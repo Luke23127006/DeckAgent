@@ -5,6 +5,7 @@ Notable changes to this repository. The newest changes are at the top.
 ## [Unreleased]
 
 ### Added
+- **Direct Editing plan:** add the phased architecture, latency performance budget and Revision 1 (Phase 1A) implementation plan under `docs/build/direct-edit/`.
 - **Animated backgrounds:** the Settings menu of the Browser offers a background behind the glass window: Default (the static gradient), Koi pond, Night rain, Firefly forest, Starry sky and Cherry blossom. Each one has a light and a dark design, pauses when the tab is hidden, draws one still frame for reduced motion and runs at about 30 frames a second. The Host keeps the choice: `GET` and `PUT /api/preferences` carry `background` next to `theme`, a write may send one or both, and `/theme.js` sets `data-background` before the first paint. The drawing code comes from the `feat/b-01/ui` branch.
 - **Code layout:** add `scripts/format-layout.mjs` with `isLayoutTarget`, `formatLayout` and `listDenseBodies`, plus the command modes `--check`, `--write` and `--dense` that add the missing blank lines between imports, top-level declarations and class members and list the dense function bodies.
 - **Browser in React:** add the seven-phase plan in `docs/build/refactor/web-react/`, pin the React, Vite, TanStack Query, Tailwind CSS, shadcn/ui, Vitest and MSW toolchain, and add the typed API client, the change feed hooks and the React shell with declarative routes.
@@ -19,7 +20,6 @@ Notable changes to this repository. The newest changes are at the top.
 - **Skills:** add `review-change`, `correct`, `commit`, `commit-push`, one `test-design` skill with a reference file for each test technique and activity, and skills for UI design review and use case and architecture writing; `write-implementation-plan` limits each plan README and task file to 15,000 bytes and keeps task reports to summary and failure lines.
 - **Deck generation:** add HTML Basic version 3 with seven controlled layouts, image search through Commons and Pexels with licence evidence, credits and per-image attempt history, resumable image progress, continuation of a confirmed Deck, and presenter notes with a Host closing report. Image generation stays deferred in [issue 106](https://github.com/Luke23127006/DeckAgent/issues/106).
 - **Attachments, sources and approvals:** add Tavily research, bounded attachment preparation, revisioned streaming uploads, saved approvals, and the request-scoped loopback MCP bridge that keeps native OpenCode tools denied.
-- **Local foundation:** add the workspace registry, chat persistence with search and drafts, provider keys stored with Windows DPAPI, and the rebuild decisions and plans under `docs/build/rebuild/`.
 
 ### Changed
 - **English source:** write all Browser text, Host and deck messages and source comments in English (ASD-STE100), and block Vietnamese text in `apps/*/src` and `packages/**/src` with `check-source-language` in `pnpm lint` and the post-edit hook.
