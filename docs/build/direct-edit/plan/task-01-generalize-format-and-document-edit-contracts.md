@@ -30,7 +30,7 @@ Read this file to learn the steps of Task 1, which generalizes `DeckFormat` and 
 
 **Forbidden:** Do not add Node I/O imports in `packages/presentation/design/` or `packages/presentation/document/`. Do not use `enum` or `any`.
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 Create `packages/presentation/document/tests/slide-edit.test.mjs` with a header comment following `docs/conventions/testware.md`:
 
@@ -96,12 +96,12 @@ test('rejects edit operation for unknown nodeId with FormatError', () => {
 })
 ```
 
-- [ ] **Step 2: Run the test and make sure that it fails**
+- [x] **Step 2: Run the test and make sure that it fails**
 
 Run: `corepack pnpm@11.28.5 build && node --test packages/presentation/document/tests/slide-edit.test.mjs`
 Expected: FAIL. The output reports that `applySlideEditOperations` is not exported.
 
-- [ ] **Step 3: Implement the generalized format and document edit contracts**
+- [x] **Step 3: Implement the generalized format and document edit contracts**
 
 1. In `packages/presentation/design/src/contracts.ts`, export `export type DeckFormat = 'html' | 'pptx'` and update `Template['format']` and `DesignSnapshot['format']` to `DeckFormat`. Re-export `DeckFormat` from `packages/presentation/design/src/index.ts`.
 2. In `packages/presentation/document/src/contracts.ts`:
@@ -112,7 +112,7 @@ Expected: FAIL. The output reports that `applySlideEditOperations` is not export
 3. In `packages/presentation/document/src/edit.ts`, implement pure `applySlideEditOperations(doc, ops)`. Apply each operation in order and preserve unchanged provenance entries. Add `{ text, kind: 'wording', origin: 'user' }` for new text strings, and check the result with `decodeSlideDocument`.
 4. Update `decodeContentOrigins` in `packages/presentation/document/src/index.ts` to accept `'user'` without requiring `source`, add `decodeEditableRegions` and `decodeLayoutWarnings`, and export all new types and functions.
 
-- [ ] **Step 4: Run tests and static checks**
+- [x] **Step 4: Run tests and static checks**
 
 Run: `corepack pnpm@11.28.5 build && node --test packages/presentation/document/tests/slide-edit.test.mjs packages/presentation/document/tests/slide-document.test.mjs packages/presentation/design/tests/design-catalog.test.mjs`
 Expected: PASS. The output contains `# fail 0`.
@@ -120,6 +120,6 @@ Expected: PASS. The output contains `# fail 0`.
 Run: `corepack pnpm@11.28.5 lint && corepack pnpm@11.28.5 check:boundaries`
 Expected: exit code 0.
 
-- [ ] **Step 5: Write the report file and stop**
+- [x] **Step 5: Write the report file and stop**
 
 Do the step `Write the report file and stop` of the Task protocol.

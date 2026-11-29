@@ -10,7 +10,7 @@ DeckAgent separates the **canonical editable model and coordinate interaction** 
 
 ### Seam 1: Canonical editable document and typed operations
 
-- Location: `packages/presentation/document/` and `packages/host/contracts/`.
+- Location: `packages/presentation/document/` and `packages/contracts/`.
 - Every direct edit is a typed `SlideEditOperation` or `DeckEditOperation` over `SlideDocument`.
 - Phase 1A operations cover `update-title`, `update-node-text`, `update-bullets`, `update-columns`, `update-metrics`, `update-image-caption`, `replace-image`, `insert-node`, `remove-node`, `reorder-nodes`, `change-layout`, `update-notes`, and deck-level `insert-slide`, `delete-slide`, and `reorder-slides`.
 - `ContentOrigin['origin']` adds `'user'` so unchanged nodes keep their original provenance (`FR-138`) while user-edited text carries `'user'`.

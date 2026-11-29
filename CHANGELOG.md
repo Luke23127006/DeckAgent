@@ -5,7 +5,7 @@ Notable changes to this repository. The newest changes are at the top.
 ## [Unreleased]
 
 ### Added
-- **Direct Editing plan:** add the phased architecture, latency performance budget and Revision 1 (Phase 1A) implementation plan under `docs/build/direct-edit/`.
+- **Direct Editing foundation & contracts layout:** add the phased architecture, latency budget and Phase 1A plan under `docs/build/direct-edit/`, generalize `DeckFormat` with pure `applySlideEditOperations` and region/warning decoders in `@deckagent/presentation-document`, and move `packages/host/contracts/` to `packages/contracts/`.
 - **Animated backgrounds:** the Settings menu of the Browser offers a background behind the glass window: Default (the static gradient), Koi pond, Night rain, Firefly forest, Starry sky and Cherry blossom. Each one has a light and a dark design, pauses when the tab is hidden, draws one still frame for reduced motion and runs at about 30 frames a second. The Host keeps the choice: `GET` and `PUT /api/preferences` carry `background` next to `theme`, a write may send one or both, and `/theme.js` sets `data-background` before the first paint. The drawing code comes from the `feat/b-01/ui` branch.
 - **Code layout:** add `scripts/format-layout.mjs` with `isLayoutTarget`, `formatLayout` and `listDenseBodies`, plus the command modes `--check`, `--write` and `--dense` that add the missing blank lines between imports, top-level declarations and class members and list the dense function bodies.
 - **Browser in React:** add the seven-phase plan in `docs/build/refactor/web-react/`, pin the React, Vite, TanStack Query, Tailwind CSS, shadcn/ui, Vitest and MSW toolchain, and add the typed API client, the change feed hooks and the React shell with declarative routes.

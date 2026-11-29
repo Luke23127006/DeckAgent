@@ -17,6 +17,7 @@ export type { WebImageIntent } from './contracts.ts'
 export type {
   CatalogRef,
   ContentBlock,
+  DeckFormat,
   DesignSnapshot,
   DesignSystem,
   Layout,

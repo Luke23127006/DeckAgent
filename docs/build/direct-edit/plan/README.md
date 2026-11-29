@@ -84,7 +84,7 @@ Each task obeys this protocol. A task file adds only its special conditions and 
 
 | Task | Status | File |
 | --- | --- | --- |
-| 1 | Pending | [Generalize format and document edit contracts](task-01-generalize-format-and-document-edit-contracts.md) |
+| 1 | Done | [Generalize format and document edit contracts](task-01-generalize-format-and-document-edit-contracts.md) ([report](../reports/task-01-generalize-format-and-document-edit-contracts.md)) |
 | 2 | Pending | [Add host contracts direct edit decoders](task-02-add-host-contracts-direct-edit-decoders.md) |
 | 3 | Pending | [Implement HTML adapter patch and capabilities](task-03-implement-html-adapter-patch-and-capabilities.md) |
 | 4 | Pending | [Extract editable regions and user overflow warnings](task-04-extract-editable-regions-and-user-overflow-warnings.md) |

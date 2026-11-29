@@ -1,9 +1,9 @@
 /**
- * Tests: host/contracts Zod decoders validate wire payloads and throw typed or expected errors on invalid input.
+ * Tests: contracts Zod decoders validate wire payloads and throw typed or expected errors on invalid input.
  * Environment: compiled @deckagent/host-contracts lib/index.js in Node.js with zero external I/O.
  * Fault check: removing a schema constraint or cross-field guard lets invalid payloads pass without throwing the expected error code or message.
- * Run: node --test --test-reporter=tap packages/host/contracts/tests/validation.test.mjs
- * Expected values source: packages/host/contracts/src/request-validation.ts, brief-validation.ts, outline-validation.ts, generation-validation.ts, chat-list-validation.ts, deck-validation.ts.
+ * Run: node --test --test-reporter=tap packages/contracts/tests/validation.test.mjs
+ * Expected values source: packages/contracts/src/request-validation.ts, brief-validation.ts, outline-validation.ts, generation-validation.ts, chat-list-validation.ts, deck-validation.ts.
  */
 import assert from 'node:assert/strict'
 import test from 'node:test'

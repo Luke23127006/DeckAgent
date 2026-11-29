@@ -7,8 +7,8 @@ Read this file to learn the steps of Task 7, which builds the pure TypeScript `a
 **Read first:**
 - [Global Constraints](README.md#global-constraints) and [Task protocol](README.md#task-protocol) in `README.md`
 - `docs/build/direct-edit/performance-budget.md`
-- `packages/host/contracts/src/deck.ts`
-- `packages/host/contracts/src/direct-edit-validation.ts`
+- `packages/contracts/src/deck.ts`
+- `packages/contracts/src/direct-edit-validation.ts`
 - `.agents/skills/tdd/SKILL.md`
 - `.agents/skills/codebase-design/SKILL.md`
 

@@ -37,8 +37,10 @@ export interface ThemeValues {
   readonly 'type.lineHeight': number
 }
 
+export type DeckFormat = 'html' | 'pptx'
+
 export interface DesignSnapshot {
-  readonly format: 'html'
+  readonly format: DeckFormat
   readonly designSystem: CatalogRef
   readonly template: CatalogRef
   readonly theme: ThemeValues

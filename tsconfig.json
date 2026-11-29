@@ -8,7 +8,7 @@
       "path": "packages/presentation/deck"
     },
     {
-      "path": "packages/host/contracts"
+      "path": "packages/contracts"
     },
     {
       "path": "apps/web"

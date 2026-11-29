@@ -34,14 +34,16 @@ export interface Layout {
   readonly capacity: Readonly<Record<string, number>>
 }
 
+export type DeckFormat = 'html' | 'pptx'
+
 export interface Template extends CatalogRef {
   readonly name: string
-  readonly format: 'html'
+  readonly format: DeckFormat
   readonly layouts: readonly Layout[]
 }
 
 export interface DesignSnapshot {
-  readonly format: 'html'
+  readonly format: DeckFormat
   readonly designSystem: CatalogRef
   readonly template: CatalogRef
   readonly theme: ThemeValues

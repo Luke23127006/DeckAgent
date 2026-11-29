@@ -32,7 +32,7 @@
     "check:boundaries:report": "node scripts/check-boundaries.mjs --report",
     "scan:module-design": "node scripts/scan-module-design.mjs",
     "test:session-persistence": "node --test apps/host/tests/session-persistence.test.mjs",
-    "test:tools-browser": "node --test packages/host/contracts/tests/validation.test.mjs apps/host/tests/http-server.test.mjs apps/host/tests/change-feed.test.mjs e2e/browser-runtime.test.mjs e2e/local-web.test.mjs",
+    "test:tools-browser": "node --test packages/contracts/tests/validation.test.mjs apps/host/tests/http-server.test.mjs apps/host/tests/change-feed.test.mjs e2e/browser-runtime.test.mjs e2e/local-web.test.mjs",
     "web": "node --env-file-if-exists=.env --use-system-ca apps/host/lib/cli.js",
     "start:local": "npm exec --yes --package=node@22.19.0 -- node --env-file-if-exists=.env --use-system-ca apps/host/lib/cli.js",
     "package:opencode": "node scripts/package-opencode.mjs",
@@ -64,6 +64,7 @@
   },
   "packageManager": "pnpm@11.28.5",
   "workspaces": [
+    "packages/contracts",
     "packages/*/*",
     "apps/*"
   ]

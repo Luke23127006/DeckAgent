@@ -1,20 +1,42 @@
 import type { ContentBlock } from '@deckagent/design'
 import { FormatError } from './contracts.ts'
-import type { ContentOrigin, SlideDocument, SlideNode, ArtifactDescriptor } from './contracts.ts'
+import type {
+  ArtifactDescriptor,
+  ContentOrigin,
+  EditableRegion,
+  EditableRegionStyle,
+  LayoutWarning,
+  LayoutWarningCode,
+  NodeBoxOverride,
+  SlideDocument,
+  SlideNode,
+} from './contracts.ts'
 
 export { FormatError } from './contracts.ts'
+export { applySlideEditOperations } from './edit.ts'
 
 export type {
-  SourceReference,
-  ContentOrigin,
-  SlideNode,
-  SlideDocument,
-  ValidationIssue,
-  FormatAsset,
   ArtifactDescriptor,
-  FormatContext,
   BuiltArtifact,
+  ContentOrigin,
+  DeckEditOperation,
+  EditableRegion,
+  EditableRegionStyle,
   FormatAdapter,
+  FormatAsset,
+  FormatContext,
+  FormatEditCapabilities,
+  LayoutWarning,
+  LayoutWarningCode,
+  MarkedSlideRegion,
+  NodeBoxOverride,
+  SlideDocument,
+  SlideEditOperation,
+  SlideNode,
+  SlideNodeMetadata,
+  SlidePreviewPayload,
+  SourceReference,
+  ValidationIssue,
 } from './contracts.ts'
 
 const object = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
@@ -28,10 +50,36 @@ const only = (v: Record<string, unknown>, keys: readonly string[]) => Object.key
 const strings = (v: unknown): v is string[] =>
   Array.isArray(v) && v.length > 0 && v.length <= 100 && v.every(s => text(s))
 
+const finiteNumber = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v)
+
 const fail = (path: string, expected: string): never => {
   throw new FormatError('SLIDE_DOCUMENT_INVALID', [
     { code: 'SLIDE_DOCUMENT_INVALID', path, message: 'Invalid portable content.', expected },
   ])
+}
+
+function isBoxOverride(value: unknown): value is NodeBoxOverride {
+  return (
+    object(value) &&
+    only(value, ['x', 'y', 'width', 'height']) &&
+    finiteNumber(value.x) &&
+    finiteNumber(value.y) &&
+    finiteNumber(value.width) &&
+    finiteNumber(value.height) &&
+    value.width > 0 &&
+    value.height > 0
+  )
+}
+
+function isStyleOverrides(value: unknown): value is Readonly<Record<string, string | number>> {
+  if (!object(value)) return false
+  const entries = Object.entries(value)
+  if (entries.length > 32) return false
+  return entries.every(
+    ([key, entry]) =>
+      /^[a-zA-Z0-9.-]{1,64}$/.test(key) &&
+      ((typeof entry === 'string' && entry.length <= 200 && entry.isWellFormed()) || finiteNumber(entry)),
+  )
 }
 
 export function decodeContentOrigins(value: unknown): readonly ContentOrigin[] {
@@ -46,7 +94,7 @@ export function decodeContentOrigins(value: unknown): readonly ContentOrigin[] {
       !only(p, ['text', 'kind', 'origin', 'source', 'label', 'location', 'quote']) ||
       !text(p.text) ||
       !['fact', 'wording', 'placeholder'].includes(String(p.kind)) ||
-      !['material', 'research', 'general-knowledge', 'unknown'].includes(String(p.origin)) ||
+      !['material', 'research', 'general-knowledge', 'unknown', 'user'].includes(String(p.origin)) ||
       (p.kind === 'fact' && !['material', 'research'].includes(String(p.origin))) ||
       ['label', 'location', 'quote'].some(key => p[key] !== undefined && !text(p[key]))
     )
@@ -85,23 +133,28 @@ export function decodeSlideDocument(value: unknown): SlideDocument {
   if (new TextEncoder().encode(JSON.stringify(value)).length > 256 * 1024) return fail('document', 'At most 256 KiB')
 
   const seen = new Set<string>()
+  const optionalMetaKeys = ['styleOverrides', 'boxOverride']
 
   for (const [index, node] of value.nodes.entries()) {
     const path = `nodes[${index}]`
     if (!object(node) || !id(node.id) || node.id === '__title' || seen.has(node.id))
       return fail(`${path}.id`, 'A unique non-reserved node ID')
+    if (node.styleOverrides !== undefined && !isStyleOverrides(node.styleOverrides))
+      return fail(`${path}.styleOverrides`, 'A bounded map of string or finite number style overrides')
+    if (node.boxOverride !== undefined && !isBoxOverride(node.boxOverride))
+      return fail(`${path}.boxOverride`, 'A box with finite coordinates and positive width and height')
     seen.add(node.id)
     const kind = node.kind
     if (
       ['subtitle', 'lead', 'text', 'source-note'].includes(String(kind)) &&
-      only(node, ['id', 'kind', 'text']) &&
+      only(node, ['id', 'kind', 'text', ...optionalMetaKeys]) &&
       text(node.text)
     )
       continue
-    if (kind === 'bullets' && only(node, ['id', 'kind', 'items']) && strings(node.items)) continue
+    if (kind === 'bullets' && only(node, ['id', 'kind', 'items', ...optionalMetaKeys]) && strings(node.items)) continue
     if (
       kind === 'columns' &&
-      only(node, ['id', 'kind', 'columns']) &&
+      only(node, ['id', 'kind', 'columns', ...optionalMetaKeys]) &&
       Array.isArray(node.columns) &&
       node.columns.length > 0 &&
       node.columns.length <= 6 &&
@@ -110,7 +163,7 @@ export function decodeSlideDocument(value: unknown): SlideDocument {
       continue
     if (
       kind === 'metrics' &&
-      only(node, ['id', 'kind', 'items']) &&
+      only(node, ['id', 'kind', 'items', ...optionalMetaKeys]) &&
       Array.isArray(node.items) &&
       node.items.length > 0 &&
       node.items.length <= 20 &&
@@ -119,7 +172,7 @@ export function decodeSlideDocument(value: unknown): SlideDocument {
       continue
     if (
       kind === 'image' &&
-      only(node, ['id', 'kind', 'assetId', 'caption']) &&
+      only(node, ['id', 'kind', 'assetId', 'caption', ...optionalMetaKeys]) &&
       id(node.assetId) &&
       (node.caption === undefined || text(node.caption))
     )
@@ -157,6 +210,120 @@ export function documentText(value: SlideDocument): readonly string[] {
               : [n.text],
     ),
   ]
+}
+
+function decodeRegionStyle(value: unknown, path: string): EditableRegionStyle {
+  if (
+    !object(value) ||
+    !only(value, ['fontFamily', 'fontSizePx', 'fontWeight', 'lineHeightPx', 'textAlign', 'color', 'backgroundColor'])
+  ) {
+    return fail(path, 'A valid EditableRegionStyle object')
+  }
+
+  const style: {
+    fontFamily?: string
+    fontSizePx?: number
+    fontWeight?: string
+    lineHeightPx?: number
+    textAlign?: 'left' | 'center' | 'right'
+    color?: string
+    backgroundColor?: string
+  } = {}
+
+  if (value.fontFamily !== undefined) {
+    if (!text(value.fontFamily, 200)) return fail(`${path}.fontFamily`, 'A non-empty font family string')
+    style.fontFamily = value.fontFamily
+  }
+
+  if (value.fontSizePx !== undefined) {
+    if (!finiteNumber(value.fontSizePx) || value.fontSizePx <= 0) return fail(`${path}.fontSizePx`, 'A positive number')
+    style.fontSizePx = value.fontSizePx
+  }
+
+  if (value.fontWeight !== undefined) {
+    if (!text(value.fontWeight, 40)) return fail(`${path}.fontWeight`, 'A font weight string')
+    style.fontWeight = value.fontWeight
+  }
+
+  if (value.lineHeightPx !== undefined) {
+    if (!finiteNumber(value.lineHeightPx) || value.lineHeightPx <= 0)
+      return fail(`${path}.lineHeightPx`, 'A positive number')
+    style.lineHeightPx = value.lineHeightPx
+  }
+
+  if (value.textAlign !== undefined) {
+    if (value.textAlign !== 'left' && value.textAlign !== 'center' && value.textAlign !== 'right') {
+      return fail(`${path}.textAlign`, 'left, center, or right')
+    }
+    style.textAlign = value.textAlign
+  }
+
+  if (value.color !== undefined) {
+    if (!text(value.color, 64)) return fail(`${path}.color`, 'A color string')
+    style.color = value.color
+  }
+
+  if (value.backgroundColor !== undefined) {
+    if (!text(value.backgroundColor, 64)) return fail(`${path}.backgroundColor`, 'A color string')
+    style.backgroundColor = value.backgroundColor
+  }
+
+  return style
+}
+
+export function decodeEditableRegions(value: unknown): readonly EditableRegion[] {
+  if (!Array.isArray(value) || value.length > 200)
+    return fail('regions', 'An array of at most 200 EditableRegion items')
+
+  return value.map((item: unknown, index) => {
+    const path = `regions[${index}]`
+    if (
+      !object(item) ||
+      !only(item, ['nodeId', 'subPath', 'bounds', 'style']) ||
+      !id(item.nodeId) ||
+      (item.subPath !== undefined && (!text(item.subPath, 100) || !/^[\w.-]{1,100}$/.test(item.subPath))) ||
+      !isBoxOverride(item.bounds)
+    ) {
+      return fail(path, 'A valid EditableRegion with positive bounds')
+    }
+
+    return {
+      nodeId: item.nodeId,
+      ...(typeof item.subPath === 'string' ? { subPath: item.subPath } : {}),
+      bounds: { ...item.bounds },
+      ...(item.style !== undefined ? { style: decodeRegionStyle(item.style, `${path}.style`) } : {}),
+    }
+  })
+}
+
+function isLayoutWarningCode(value: unknown): value is LayoutWarningCode {
+  return value === 'ARTIFACT_OVERFLOW' || value === 'ARTIFACT_LAYOUT_GEOMETRY'
+}
+
+export function decodeLayoutWarnings(value: unknown): readonly LayoutWarning[] {
+  if (!Array.isArray(value) || value.length > 100)
+    return fail('layoutWarnings', 'An array of at most 100 LayoutWarning items')
+
+  return value.map((item: unknown, index) => {
+    const path = `layoutWarnings[${index}]`
+    if (
+      !object(item) ||
+      !only(item, ['code', 'path', 'message', 'expected']) ||
+      !isLayoutWarningCode(item.code) ||
+      !text(item.path, 130) ||
+      !text(item.message, 500) ||
+      (item.expected !== undefined && !text(item.expected, 500))
+    ) {
+      return fail(path, 'A valid LayoutWarning with code ARTIFACT_OVERFLOW or ARTIFACT_LAYOUT_GEOMETRY')
+    }
+
+    return {
+      code: item.code,
+      path: item.path,
+      message: item.message,
+      ...(typeof item.expected === 'string' ? { expected: item.expected } : {}),
+    }
+  })
 }
 
 export function decodeArtifactDescriptor(value: unknown): ArtifactDescriptor {

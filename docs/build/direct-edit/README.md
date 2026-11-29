@@ -6,7 +6,7 @@ Read this file to follow the phased plan for Direct Editing (`UC-007`) and marke
 
 This workstream adds manual direct editing on generated slides while keeping the system extensible to all seven deck format groups (`BR-011.V1`) [[1]](#ref-1). It builds on the React Browser layout [[2]](#ref-2) and the Agent Core change-notice contract (`ADR-004`) [[3]](#ref-3).
 
-- Scope: `packages/presentation/{design,document,html,pptx,deck}/`, `packages/host/contracts/`, `apps/host/src/modules/deck/`, `apps/host/src/contract-sync.ts`, and `apps/web/src/{editor,api,hooks,components,text.ts}`.
+- Scope: `packages/presentation/{design,document,html,pptx,deck}/`, `packages/contracts/`, `apps/host/src/modules/deck/`, `apps/host/src/contract-sync.ts`, and `apps/web/src/{editor,api,hooks,components,text.ts}`.
 - Out of scope: live provider calls, new external npm packages, version-history restore UI (`UC-008`), deck export (`UC-004`), and Agent follow-up prompt execution (`UC-002` beyond passing marked regions `FR-131`).
 - Every phase keeps existing generation, preview security (`NFR-004`), and non-live test suites passing.
 
