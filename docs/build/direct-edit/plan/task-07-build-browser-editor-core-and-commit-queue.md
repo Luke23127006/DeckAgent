@@ -29,7 +29,7 @@ Read this file to learn the steps of Task 7, which builds the pure TypeScript `a
 
 **Forbidden:** Do not import `react`, `react-dom`, `@tanstack/*`, `../api/`, `../hooks/`, `../components/`, or `node:*` in `apps/web/src/editor/`.
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 Create `apps/web/tests/editor-core.test.ts` with a header comment following `docs/conventions/testware.md`:
 
@@ -111,12 +111,12 @@ describe('editor core', () => {
 })
 ```
 
-- [ ] **Step 2: Run the test and make sure that it fails**
+- [x] **Step 2: Run the test and make sure that it fails**
 
 Run: `corepack pnpm@11.28.5 --filter @deckagent/local-web exec vitest run --configLoader native tests/editor-core.test.ts`
 Expected: FAIL. The output reports that `../src/editor/index.ts` does not exist.
 
-- [ ] **Step 3: Implement `apps/web/src/editor/` modules**
+- [x] **Step 3: Implement `apps/web/src/editor/` modules**
 
 1. Create `apps/web/src/editor/editor-state.ts` defining immutable `EditorState` (`baseVersion`, `baseRevision`, `lastCommittedVersion`, `draft`, `regions`, `warnings`, `capabilities`, `undoStack`, `redoStack`, `inFlight`, `pendingOps`, `markedRegions`, `lastErrorCode`) and `createEditorState`.
 2. Create `apps/web/src/editor/editor-commands.ts` implementing pure `applyLocalEdit`, `undoEdit`, `redoEdit`, and `toggleMarkedRegion` (working on `SlideDocument` with zero side effects and without mutating input objects).
@@ -124,7 +124,7 @@ Expected: FAIL. The output reports that `../src/editor/index.ts` does not exist.
 4. Create `apps/web/src/editor/commit-queue.ts` implementing `coalesceOperations`, `beginCommitBatch` (single-flight guard: returns no batch while `inFlight` is set), `resolveCommitBatch` (updates `baseVersion`, `baseRevision`, `lastCommittedVersion`, `regions`, `warnings`, keeps any `pendingOps` queued during flight), `failCommitBatch` (prepends failed batch operations back into `pendingOps`, preserves `draft`, sets `lastErrorCode`), and `shouldIgnoreDeckNotice`.
 5. Export the public editor API from `apps/web/src/editor/index.ts`.
 
-- [ ] **Step 4: Run tests and static checks**
+- [x] **Step 4: Run tests and static checks**
 
 Run: `corepack pnpm@11.28.5 --filter @deckagent/local-web exec vitest run --configLoader native tests/editor-core.test.ts`
 Expected: PASS. Exit code 0.
@@ -132,6 +132,6 @@ Expected: PASS. Exit code 0.
 Run: `corepack pnpm@11.28.5 lint && corepack pnpm@11.28.5 check:boundaries`
 Expected: exit code 0.
 
-- [ ] **Step 5: Write the report file and stop**
+- [x] **Step 5: Write the report file and stop**
 
 Do the step `Write the report file and stop` of the Task protocol.
