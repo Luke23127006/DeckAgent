@@ -9,3 +9,4 @@ Read this file to find the execution report of each task in the Direct Editing p
 | 3 | [Implement HTML adapter patch and capabilities](task-03-implement-html-adapter-patch-and-capabilities.md) |
 | 4 | [Extract editable regions and user overflow warnings](task-04-extract-editable-regions-and-user-overflow-warnings.md) |
 | 5 | [Implement shared revision pipeline in DeckStore](task-05-implement-shared-revision-pipeline-in-deck-store.md) |
+| 6 | [Expose direct edit Host routes and session lock](task-06-expose-direct-edit-host-routes-and-session-lock.md) |

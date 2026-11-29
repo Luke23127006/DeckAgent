@@ -1,15 +1,18 @@
 import { randomUUID } from 'node:crypto'
 import type { DeckStore } from '@deckagent/deck'
+import { decodeDeckEditRequest, decodeSlideEditRequest } from '@deckagent/host-contracts'
 import type {
   AgentRequest,
   BriefView,
   ConfirmationResult,
   DeckChange,
+  DeckEditResult,
   DeckSnapshot,
   InterviewState,
   ModelSelection,
   OutlineSnapshot,
   SlideContent,
+  SlideEditResult,
 } from '@deckagent/host-contracts'
 import type { RunPlan, RunStartOptions, RuntimeAvailability } from '../../runs/ports.ts'
 import { BriefWorkflow } from './brief/brief-workflow.ts'
@@ -40,6 +43,7 @@ export interface DeckServiceDependencies {
 export class DeckService {
   private readonly decks: DeckStore
   private readonly chats: DeckChats
+  private readonly runs: DeckRuns
   private readonly imageResearch: WebImageResearch | undefined
   private readonly briefs: BriefWorkflow
   private readonly confirmations: GenerationConfirmation
@@ -55,6 +59,7 @@ export class DeckService {
   constructor(deps: DeckServiceDependencies) {
     this.decks = deps.decks
     this.chats = deps.chats
+    this.runs = deps.runs
     this.imageResearch = deps.imageResearch
     this.briefs = new BriefWorkflow(deps.decks, deps.chats, deps.attachments, deps.runs)
     this.generationDeps = {
@@ -144,5 +149,27 @@ export class DeckService {
 
   outlineSnapshot(sessionId: string): OutlineSnapshot {
     return this.decks.outlineSnapshot(sessionId)
+  }
+
+  async editSlide(sessionId: string, slideId: string, body: unknown, signal?: AbortSignal): Promise<SlideEditResult> {
+    if (this.runs.activeFor({ kind: 'chat', id: sessionId })) throw new DeckWorkflowError('SESSION_BUSY')
+    let parsed
+    try {
+      parsed = decodeSlideEditRequest(body)
+    } catch {
+      throw new DeckWorkflowError('EDIT_INVALID')
+    }
+    return this.decks.editSlide(sessionId, slideId, parsed, signal)
+  }
+
+  async editDeck(sessionId: string, body: unknown, signal?: AbortSignal): Promise<DeckEditResult> {
+    if (this.runs.activeFor({ kind: 'chat', id: sessionId })) throw new DeckWorkflowError('SESSION_BUSY')
+    let parsed
+    try {
+      parsed = decodeDeckEditRequest(body)
+    } catch {
+      throw new DeckWorkflowError('EDIT_INVALID')
+    }
+    return this.decks.editDeck(sessionId, parsed, signal)
   }
 }
