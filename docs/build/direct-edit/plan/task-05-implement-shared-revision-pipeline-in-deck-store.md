@@ -36,7 +36,7 @@ Read this file to learn the steps of Task 5, which adds `editSlide` and `editDec
 
 **Forbidden:** Do not import `@deckagent/html-format` or `@deckagent/pptx-format` in `packages/presentation/deck/`.
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 Create `packages/presentation/deck/tests/deck-editing.test.mjs` with a header comment following `docs/conventions/testware.md`:
 
@@ -87,12 +87,12 @@ test('editSlide commits immutable revision, skips CDP on notes-only edit, and en
 })
 ```
 
-- [ ] **Step 2: Run the test and make sure that it fails**
+- [x] **Step 2: Run the test and make sure that it fails**
 
 Run: `corepack pnpm@11.28.5 build && node --test packages/presentation/deck/tests/deck-editing.test.mjs`
 Expected: FAIL. The output reports that `store.editSlide` is not a function.
 
-- [ ] **Step 3: Implement `DeckEditing` and manifest readback**
+- [x] **Step 3: Implement `DeckEditing` and manifest readback**
 
 1. Create `packages/presentation/deck/src/deck-editing.ts`:
    - In `editSlide(sessionId, slideId, input, signal)`:
@@ -107,7 +107,7 @@ Expected: FAIL. The output reports that `store.editSlide` is not a function.
 2. Update `artifact-readback.ts` and `deck-reads.ts` to read `regions`, `layoutWarnings`, `capabilities` (from `format.capabilities(design)`), and `preview` (`{ kind: 'html', html }` for HTML) into `SlideContent`.
 3. Wire `DeckEditing` into `DeckStore` in `deck-store.ts` and add full integration cases to `deck-editing.test.mjs` covering notes-only skip, overflow warnings, `DECK_STALE`, `DECK_CONFLICT`, idempotent retry, and `reorder-slides`/`delete-slide`/`insert-slide`.
 
-- [ ] **Step 4: Run tests and static checks**
+- [x] **Step 4: Run tests and static checks**
 
 Run: `corepack pnpm@11.28.5 build && node --test packages/presentation/deck/tests/deck-editing.test.mjs packages/presentation/deck/tests/artifact-publication.test.mjs`
 Expected: PASS. The output contains `# fail 0`.
@@ -115,6 +115,6 @@ Expected: PASS. The output contains `# fail 0`.
 Run: `corepack pnpm@11.28.5 lint && corepack pnpm@11.28.5 check:boundaries`
 Expected: exit code 0.
 
-- [ ] **Step 5: Write the report file and stop**
+- [x] **Step 5: Write the report file and stop**
 
 Do the step `Write the report file and stop` of the Task protocol.

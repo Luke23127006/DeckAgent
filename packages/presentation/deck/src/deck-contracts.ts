@@ -1,9 +1,11 @@
 import type {
   ArtifactDescriptor,
+  DeckEditOperation,
   EditableRegion,
   FormatEditCapabilities,
   LayoutWarning,
   SlideDocument,
+  SlideEditOperation,
   SlidePreviewPayload,
 } from '@deckagent/presentation-document'
 import type { ContentProvenance, GenerationSnapshot, ImageCredit } from './generation-contracts.ts'
@@ -67,6 +69,28 @@ export interface SlideContent {
   readonly slideId: string
   readonly revision: number
   readonly html: string
+}
+
+export interface EditSlideInput {
+  readonly editId: string
+  readonly expectedVersion: number
+  readonly expectedRevision: number
+  readonly operations: readonly SlideEditOperation[]
+}
+
+export interface EditDeckInput {
+  readonly editId: string
+  readonly expectedVersion: number
+  readonly operations: readonly DeckEditOperation[]
+}
+
+export interface EditedSlideResult {
+  readonly version: number
+  readonly slide: SlideContent
+}
+
+export interface EditedDeckResult {
+  readonly deck: DeckSnapshot
 }
 
 export interface DeckReader {

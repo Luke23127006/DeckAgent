@@ -15,10 +15,16 @@ import type {
   DeckChange,
   DeckReader,
   DeckSnapshot,
+  EditDeckInput,
+  EditedDeckResult,
+  EditedSlideResult,
+  EditSlideInput,
   PublishedSlide,
   PublishSlide,
   SlideContent,
 } from './deck-contracts.ts'
+import { DeckEditing } from './deck-editing.ts'
+import type { EditingHost } from './deck-editing.ts'
 import { GenerationWorkflow } from './deck-generation.ts'
 import type { GenerationHost } from './deck-generation.ts'
 import { createGenerationCapability, publishLegacySlide } from './deck-publication.ts'
@@ -67,6 +73,7 @@ export class DeckStore implements DeckReader {
   private readonly authoring: DeckAuthoring
   private readonly workflow: GenerationWorkflow
   private readonly reads: DeckReads
+  private readonly editing: DeckEditing
   private readonly runtime: DeckRuntime
   private readonly host: DeckHost
 
@@ -75,6 +82,8 @@ export class DeckStore implements DeckReader {
     private readonly options: DeckOptions = {},
   ) {
     let db: DatabaseSync | undefined
+    let files: ArtifactFileStore
+    let formatMap: Map<string, NonNullable<DeckOptions['formats']>[number]>
     try {
       if (!path.trim() || path === ':memory:') throw new DeckError('DECK_CONFIG')
       mkdirSync(dirname(path), { recursive: true })
@@ -85,9 +94,9 @@ export class DeckStore implements DeckReader {
       this.outlines = new OutlineStorage(db, this.briefs)
       this.generations = new GenerationStorage(db)
       const formats = options.formats ?? []
-      const formatMap = new Map(formats.map(format => [format.id, format]))
+      formatMap = new Map(formats.map(format => [format.id, format]))
       if (formatMap.size !== formats.length) throw new DeckError('FORMAT_DUPLICATE')
-      const files = new ArtifactFileStore(options.artifactRoot)
+      files = new ArtifactFileStore(options.artifactRoot)
       this.images = new PreparedImageStore(db, files, options)
       const staging = new ArtifactStaging(files, this.images, formatMap)
       this.readback = new ArtifactReadback(db, files, formatMap)
@@ -102,6 +111,7 @@ export class DeckStore implements DeckReader {
     this.reads = new DeckReads(this.createReadHost())
     this.authoring = new DeckAuthoring(this.host)
     this.workflow = new GenerationWorkflow(this.host)
+    this.editing = new DeckEditing(this.createEditingHost(files, formatMap))
   }
 
   private createHost(): DeckHost {
@@ -134,6 +144,25 @@ export class DeckStore implements DeckReader {
       readback: this.readback,
       listeners: this.listeners,
       access: operation => this.runtime.access(operation),
+    }
+  }
+
+  private createEditingHost(
+    files: ArtifactFileStore,
+    formats: ReadonlyMap<string, NonNullable<DeckOptions['formats']>[number]>,
+  ): EditingHost {
+    return {
+      db: this.db,
+      files,
+      formats,
+      generations: this.generations,
+      options: this.options,
+      snapshot: sessionId => this.reads.snapshot(sessionId),
+      content: (sessionId, slideId, revision) => this.reads.content(sessionId, slideId, revision),
+      access: operation => this.runtime.access(operation),
+      asyncAccess: operation => this.runtime.asyncAccess(operation),
+      transaction: operation => this.runtime.transaction(operation),
+      notify: (sessionId, version) => this.runtime.notify(sessionId, version),
     }
   }
 
@@ -293,6 +322,19 @@ export class DeckStore implements DeckReader {
 
   publish(sessionId: string, input: PublishSlide, signal?: AbortSignal): PublishedSlide {
     return publishLegacySlide(this.host, sessionId, input, signal)
+  }
+
+  editSlide(
+    sessionId: string,
+    slideId: string,
+    input: EditSlideInput,
+    signal?: AbortSignal,
+  ): Promise<EditedSlideResult> {
+    return this.editing.editSlide(sessionId, slideId, input, signal)
+  }
+
+  editDeck(sessionId: string, input: EditDeckInput, signal?: AbortSignal): Promise<EditedDeckResult> {
+    return this.editing.editDeck(sessionId, input, signal)
   }
 
   provenance(sessionId: string, slideId: string, revision: number): readonly ContentProvenance[] {

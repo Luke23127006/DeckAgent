@@ -1,8 +1,22 @@
 import type { ContentBlock, DeckFormat, DesignSnapshot, WebImageIntent } from '@deckagent/design'
-import type { ContentOrigin, FormatAdapter, SlideDocument, ValidationIssue } from '@deckagent/presentation-document'
+import type {
+  ContentOrigin,
+  EditableRegion,
+  FormatAdapter,
+  LayoutWarning,
+  SlideDocument,
+  ValidationIssue,
+} from '@deckagent/presentation-document'
 import type { BriefSourceRef } from './brief-contracts.ts'
 import type { OutlineProposal } from './outline-contracts.ts'
 import type { DeckSlide, PublishedSlide } from './deck-contracts.ts'
+
+export type RenderCheckMode = 'strict' | 'user-edit'
+
+export interface RenderCheckResult {
+  readonly regions: readonly EditableRegion[]
+  readonly warnings: readonly LayoutWarning[]
+}
 
 export interface ConfirmationTarget {
   readonly confirmationId: string
@@ -49,7 +63,12 @@ export interface DeckOptions {
   readonly researchImage?: (sessionId: string, query: string, signal: AbortSignal) => Promise<PreparedResearchImage>
   readonly activeRequest?: (sessionId: string, requestId: string) => boolean
   readonly artifactRoot?: string
-  readonly renderCheck?: (html: string, requiredText: readonly string[], signal: AbortSignal) => Promise<void>
+  readonly renderCheck?: (
+    html: string,
+    requiredText: readonly string[],
+    signal: AbortSignal,
+    mode?: RenderCheckMode,
+  ) => Promise<RenderCheckResult | void>
   readonly preparedImage?: (sessionId: string, attachmentId: string, signal: AbortSignal) => Promise<PreparedImageAsset>
 }
 
