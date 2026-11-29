@@ -19,7 +19,7 @@ const receiptSchema = z.object({
 })
 
 const generationSchema = z.object({
-  format: z.literal('html'),
+  format: z.enum(['html', 'pptx']),
   design: z.custom<DesignSnapshot>(isDesignSnapshot),
   selection: z.object({
     provider: z.string().min(1),
@@ -68,7 +68,7 @@ export function decodeGeneration(value: unknown, sessionId: string): GenerationS
     receipt,
     ...(data.activeRequestId !== undefined ? { activeRequestId: data.activeRequestId } : {}),
     state: data.state,
-    format: 'html',
+    format: data.format,
     design: data.design,
     formatLocked: data.formatLocked,
     startedAt: data.startedAt,

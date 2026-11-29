@@ -30,7 +30,7 @@ Read this file to learn the steps of Task 3, which adds `capabilities()` and `pa
 
 **Forbidden:** Do not import `@deckagent/deck` or `apps/host/` in `packages/presentation/html/` or `packages/presentation/pptx/`.
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 Create `packages/presentation/html/tests/html-patch.test.mjs` with a header comment following `docs/conventions/testware.md`:
 
@@ -75,12 +75,12 @@ test('patches v3 controlled and v2 custom HTML without losing styles', () => {
 })
 ```
 
-- [ ] **Step 2: Run the test and make sure that it fails**
+- [x] **Step 2: Run the test and make sure that it fails**
 
 Run: `corepack pnpm@11.28.5 build && node --test packages/presentation/html/tests/html-patch.test.mjs`
 Expected: FAIL. The output reports that `adapter.capabilities` or `adapter.patch` is not a function.
 
-- [ ] **Step 3: Implement `patchHtmlSource`, `HtmlFormatAdapter.patch`, and `capabilities`**
+- [x] **Step 3: Implement `patchHtmlSource`, `HtmlFormatAdapter.patch`, and `capabilities`**
 
 1. Create `packages/presentation/html/src/patch.ts` exporting `patchHtmlSource(previousSource, input, fallbackStarter)`:
    - Decode `input.document` via `decodeSlideDocument`.
@@ -94,7 +94,7 @@ Expected: FAIL. The output reports that `adapter.capabilities` or `adapter.patch
    - Add `patch(previousSource, input)`. For controlled `html-basic` v3 return `controlledStarter(input)`. For v1/v2 call `patchHtmlSource(previousSource, input, ctx => starter(ctx, this.template?.style))`.
 3. In `packages/presentation/pptx/src/index.ts`, add `capabilities()` returning `{ text: true, notes: true, layoutSwitch: true, nodeStyleOverrides: false, freeformGeometry: false }`.
 
-- [ ] **Step 4: Run tests and static checks**
+- [x] **Step 4: Run tests and static checks**
 
 Run: `corepack pnpm@11.28.5 build && node --test packages/presentation/html/tests/html-patch.test.mjs packages/presentation/html/tests/html-template-v3.test.mjs packages/presentation/html/tests/html-template.test.mjs`
 Expected: PASS. The output contains `# fail 0`.
@@ -102,6 +102,6 @@ Expected: PASS. The output contains `# fail 0`.
 Run: `corepack pnpm@11.28.5 lint && corepack pnpm@11.28.5 check:boundaries`
 Expected: exit code 0.
 
-- [ ] **Step 5: Write the report file and stop**
+- [x] **Step 5: Write the report file and stop**
 
 Do the step `Write the report file and stop` of the Task protocol.

@@ -1,5 +1,15 @@
-import type { ArtifactDescriptor, ContentOrigin, SlideDocument } from '@deckagent/presentation-document'
-import type { BriefRecord, BriefSourceRef, DesignSnapshot } from './brief.ts'
+import type {
+  ArtifactDescriptor,
+  ContentOrigin,
+  DeckEditOperation,
+  EditableRegion,
+  FormatEditCapabilities,
+  LayoutWarning,
+  SlideDocument,
+  SlideEditOperation,
+  SlidePreviewPayload,
+} from '@deckagent/presentation-document'
+import type { BriefRecord, BriefSourceRef, DeckFormat, DesignSnapshot } from './brief.ts'
 
 export interface WebImageIntent {
   readonly subject: string
@@ -63,6 +73,10 @@ export interface DeckChange {
 export interface SlideContent {
   readonly document?: SlideDocument
   readonly artifact?: ArtifactDescriptor
+  readonly preview?: SlidePreviewPayload
+  readonly regions?: readonly EditableRegion[]
+  readonly layoutWarnings?: readonly LayoutWarning[]
+  readonly capabilities?: FormatEditCapabilities
   readonly imageCredits?: readonly ImageCredit[]
   readonly imageOmissions?: readonly string[]
   readonly notes?: string
@@ -71,6 +85,28 @@ export interface SlideContent {
   readonly slideId: string
   readonly revision: number
   readonly html: string
+}
+
+export interface SlideEditRequest {
+  readonly editId: string
+  readonly expectedVersion: number
+  readonly expectedRevision: number
+  readonly operations: readonly SlideEditOperation[]
+}
+
+export interface DeckEditRequest {
+  readonly editId: string
+  readonly expectedVersion: number
+  readonly operations: readonly DeckEditOperation[]
+}
+
+export interface SlideEditResult {
+  readonly version: number
+  readonly slide: SlideContent
+}
+
+export interface DeckEditResult {
+  readonly deck: DeckSnapshot
 }
 
 export interface ConfirmationTarget {
@@ -97,7 +133,7 @@ export interface GenerationSnapshot {
   readonly state: 'pending' | 'admitted' | 'generating' | 'generated' | 'incomplete'
   readonly startedAt: string | null
   readonly formatLocked: boolean
-  readonly format: 'html'
+  readonly format: DeckFormat
   readonly design: DesignSnapshot
   readonly selection: { readonly provider: string; readonly model: string }
 }

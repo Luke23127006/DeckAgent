@@ -8,6 +8,7 @@ import type {
   ConfirmationReceipt as HostConfirmationReceipt,
   ConfirmationTarget as HostConfirmationTarget,
   DeckChange as HostDeckChange,
+  DeckFormat as HostDeckFormat,
   DeckSnapshot as HostDeckSnapshot,
   ImageCredit as HostImageCredit,
   InterviewState as HostInterviewState,
@@ -22,6 +23,7 @@ import type {
   StoredRequest,
   TerminalStatus as HostTerminalStatus,
 } from '@deckagent/host-contracts'
+import type { DeckFormat as DesignDeckFormat } from '@deckagent/design'
 import type {
   BriefDraft as DeckBriefDraft,
   BriefSourceRef as DeckBriefSourceRef,
@@ -92,6 +94,7 @@ type AllSynced = AssertEqual<HostModelSelection, PersistedModelSelection> &
   AssertEqual<HostSlideContent, DeckSlideContent> &
   AssertEqual<HostContentBlock, DeckContentBlock> &
   AssertEqual<HostWebImageIntent, DeckWebImageIntent> &
-  AssertEqual<HostLayoutIssue, DeckLayoutIssue>
+  AssertEqual<HostLayoutIssue, DeckLayoutIssue> &
+  AssertEqual<HostDeckFormat, DesignDeckFormat>
 
 export type ContractSyncVerified = [AllSynced] extends [true] ? ([true] extends [AllSynced] ? true : never) : never

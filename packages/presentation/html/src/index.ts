@@ -1,16 +1,19 @@
 export { requiredSlideText } from '@deckagent/presentation-document'
 import { parseFragment } from 'parse5'
 import type { DefaultTreeAdapterMap } from 'parse5'
+import type { DesignSnapshot } from '@deckagent/design'
 import { decodeSlideDocument, documentText, FormatError } from '@deckagent/presentation-document'
 import type {
   FormatAdapter,
   FormatContext,
   FormatAsset,
+  FormatEditCapabilities,
   BuiltArtifact,
   SlideNode,
 } from '@deckagent/presentation-document'
 import { compileArtifact, materializeArtifact, htmlCapabilities } from './policy.ts'
 import { controlledStarter, verifyControlledLayout } from './controlled-template.ts'
+import { patchHtmlSource } from './patch.ts'
 export { compileArtifact, materializeArtifact, htmlCapabilities } from './policy.ts'
 export { inspectControlledLayout } from './layout-inspection.ts'
 export { validateLegacySlideHtml } from './legacy-policy.ts'
@@ -151,6 +154,23 @@ function verifyContent(source: string, input: FormatContext): void {
 export class HtmlFormatAdapter implements FormatAdapter {
   readonly id = 'html'
   constructor(private readonly template?: HtmlTemplateBundle) {}
+
+  capabilities(_design: DesignSnapshot): FormatEditCapabilities {
+    return {
+      text: true,
+      notes: true,
+      layoutSwitch: true,
+      nodeStyleOverrides: false,
+      freeformGeometry: false,
+    }
+  }
+
+  patch(previousSource: string, input: FormatContext): string {
+    const controlled =
+      !this.template && input.design.template.id === 'html-basic' && input.design.template.version === 3
+    if (controlled) return controlledStarter(input)
+    return patchHtmlSource(previousSource, input, ctx => starter(ctx, this.template?.style))
+  }
 
   context(input: FormatContext) {
     const controlled =

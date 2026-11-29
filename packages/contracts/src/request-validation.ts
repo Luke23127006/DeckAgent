@@ -1,10 +1,12 @@
 import { z } from 'zod'
+import type { MarkedSlideRegion } from '@deckagent/presentation-document'
 import type { AgentRequest, ApprovalView, AttachmentView, DeckRequest, RequestEvent } from './requests.ts'
 import {
   attachmentId,
   entityId,
   errorCode,
   invalidResponse,
+  nonEmptyText,
   nonNegativeInt,
   positiveInt,
 } from './validation-primitives.ts'
@@ -118,6 +120,16 @@ const deckRequestSchema = z.strictObject({
     .optional(),
 })
 
+const markedRegionSchema = z.strictObject({
+  slideId: entityId,
+  nodeId: entityId,
+  subPath: z
+    .string()
+    .regex(/^[\w.-]{1,100}$/)
+    .optional(),
+  label: nonEmptyText.max(200),
+})
+
 const agentRequestSchema = z.strictObject({
   sessionId: entityId,
   input: z.string(),
@@ -126,6 +138,7 @@ const agentRequestSchema = z.strictObject({
   publicResearch: z.boolean().optional(),
   deck: deckRequestSchema.optional(),
   continueDeck: z.literal(true).optional(),
+  markedRegions: z.array(markedRegionSchema).min(1).max(20).optional(),
 })
 
 const approvalDecisionBodySchema = z.strictObject({
@@ -258,6 +271,18 @@ export function decodeAgentRequest(value: unknown, maxAttachments: number): Agen
     ...(data.publicResearch !== undefined ? { publicResearch: data.publicResearch } : {}),
     ...(ids !== undefined ? { attachmentIds: ids } : {}),
     ...(data.draftRevision !== undefined ? { draftRevision: data.draftRevision } : {}),
+    ...(data.markedRegions !== undefined
+      ? {
+          markedRegions: data.markedRegions.map(
+            (region): MarkedSlideRegion => ({
+              slideId: region.slideId,
+              nodeId: region.nodeId,
+              label: region.label,
+              ...(region.subPath !== undefined ? { subPath: region.subPath } : {}),
+            }),
+          ),
+        }
+      : {}),
   }
 }
 

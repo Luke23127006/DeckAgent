@@ -1,4 +1,11 @@
-import type { ArtifactDescriptor, SlideDocument } from '@deckagent/presentation-document'
+import type {
+  ArtifactDescriptor,
+  EditableRegion,
+  FormatEditCapabilities,
+  LayoutWarning,
+  SlideDocument,
+  SlidePreviewPayload,
+} from '@deckagent/presentation-document'
 import type { ContentProvenance, GenerationSnapshot, ImageCredit } from './generation-contracts.ts'
 
 /** Trusted Host input. Model tools cannot confirm or replace a plan. */
@@ -48,6 +55,10 @@ export interface PublishedSlide extends DeckChange {
 export interface SlideContent {
   readonly document?: SlideDocument
   readonly artifact?: ArtifactDescriptor
+  readonly preview?: SlidePreviewPayload
+  readonly regions?: readonly EditableRegion[]
+  readonly layoutWarnings?: readonly LayoutWarning[]
+  readonly capabilities?: FormatEditCapabilities
   readonly imageCredits?: readonly ImageCredit[]
   readonly imageOmissions?: readonly string[]
   readonly notes?: string

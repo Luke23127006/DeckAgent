@@ -1,4 +1,10 @@
-import { decodeArtifactDescriptor, decodeContentOrigins, decodeSlideDocument } from '@deckagent/presentation-document'
+import {
+  decodeArtifactDescriptor,
+  decodeContentOrigins,
+  decodeEditableRegions,
+  decodeLayoutWarnings,
+  decodeSlideDocument,
+} from '@deckagent/presentation-document'
 import type { BriefView, InterviewState } from './brief.ts'
 import { decodeBriefView } from './brief-validation.ts'
 import type {
@@ -11,6 +17,7 @@ import type {
   OutlineSnapshot,
   SlideContent,
 } from './deck.ts'
+import { decodeFormatEditCapabilities, decodeSlidePreviewPayload } from './direct-edit-validation.ts'
 import { decodeGeneration } from './generation-validation.ts'
 import { decodeBoundProposal } from './outline-validation.ts'
 import type { ConfirmationResult } from './requests.ts'
@@ -168,6 +175,12 @@ export function decodeSlideContent(value: unknown, sessionId: string, slideId: s
   if (artifact?.documentVersion && !document) return invalidResponse()
 
   const provenance = Array.isArray(value.provenance) ? guarded(() => decodeContentOrigins(value.provenance)) : undefined
+  const preview = value.preview === undefined ? undefined : guarded(() => decodeSlidePreviewPayload(value.preview))
+  const regions = value.regions === undefined ? undefined : guarded(() => decodeEditableRegions(value.regions))
+  const layoutWarnings =
+    value.layoutWarnings === undefined ? undefined : guarded(() => decodeLayoutWarnings(value.layoutWarnings))
+  const capabilities =
+    value.capabilities === undefined ? undefined : guarded(() => decodeFormatEditCapabilities(value.capabilities))
   return {
     sessionId,
     slideId,
@@ -175,6 +188,10 @@ export function decodeSlideContent(value: unknown, sessionId: string, slideId: s
     html: value.html,
     ...(document ? { document } : {}),
     ...(artifact ? { artifact } : {}),
+    ...(preview ? { preview } : {}),
+    ...(regions === undefined ? {} : { regions }),
+    ...(layoutWarnings === undefined ? {} : { layoutWarnings }),
+    ...(capabilities ? { capabilities } : {}),
     ...(imageCredits === undefined ? {} : { imageCredits }),
     ...(imageOmissions === undefined ? {} : { imageOmissions }),
     ...(typeof value.notes === 'string' ? { notes: value.notes } : {}),

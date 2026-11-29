@@ -4,6 +4,7 @@ export type {
   BriefSnapshot,
   BriefSourceRef,
   BriefView,
+  DeckFormat,
   InterviewState,
 } from './brief.ts'
 
@@ -11,12 +12,38 @@ export type {
   ConfirmationReceipt,
   ConfirmationTarget,
   DeckChange,
+  DeckEditRequest,
+  DeckEditResult,
   DeckSnapshot,
   ImageCredit,
   OutlineProposal,
   OutlineSnapshot,
   SlideContent,
+  SlideEditRequest,
+  SlideEditResult,
 } from './deck.ts'
+
+export type {
+  DeckEditOperation,
+  EditableRegion,
+  EditableRegionStyle,
+  FormatEditCapabilities,
+  LayoutWarning,
+  LayoutWarningCode,
+  MarkedSlideRegion,
+  NodeBoxOverride,
+  SlideDocument,
+  SlideEditOperation,
+  SlideNode,
+  SlidePreviewPayload,
+} from '@deckagent/presentation-document'
+
+export {
+  decodeDeckEditRequest,
+  decodeDeckEditResult,
+  decodeSlideEditRequest,
+  decodeSlideEditResult,
+} from './direct-edit-validation.ts'
 
 export type {
   BackgroundId,

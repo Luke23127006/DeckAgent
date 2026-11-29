@@ -32,7 +32,7 @@ Read this file to learn the steps of Task 2, which adds Zod schemas, wire types,
 
 **Forbidden:** Do not import `@deckagent/deck`, `@deckagent/html-format`, `@deckagent/host`, or `node:*` in `packages/contracts/`.
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 Create `packages/contracts/tests/direct-edit-validation.test.mjs` with a header comment following `docs/conventions/testware.md`:
 
@@ -101,12 +101,12 @@ test('decodes SlideContent and SlideEditResult with regions, layoutWarnings, and
 })
 ```
 
-- [ ] **Step 2: Run the test and make sure that it fails**
+- [x] **Step 2: Run the test and make sure that it fails**
 
 Run: `corepack pnpm@11.28.5 build && node --test packages/contracts/tests/direct-edit-validation.test.mjs`
 Expected: FAIL. The output reports missing decoder exports.
 
-- [ ] **Step 3: Implement Zod schemas, wire DTOs, and parity checks**
+- [x] **Step 3: Implement Zod schemas, wire DTOs, and parity checks**
 
 1. Create `packages/contracts/src/direct-edit-validation.ts` using Zod 4 schemas for `slideEditRequestSchema`, `deckEditRequestSchema`, `slideEditResultSchema`, `deckEditResultSchema`, `editableRegionSchema`, `layoutWarningSchema`, `formatEditCapabilitiesSchema`, `slidePreviewPayloadSchema`, and `markedSlideRegionSchema`. Export `decodeSlideEditRequest`, `decodeDeckEditRequest`, `decodeSlideEditResult`, and `decodeDeckEditResult`. Enforce non-empty `operations` (max 50 per batch), safe non-negative integers for `expectedVersion` and `expectedRevision`, and valid ID regex `/^[\w-]{1,100}$/` for `editId`.
 2. Update `packages/contracts/src/deck.ts` and `deck-validation.ts` to allow optional `preview`, `regions`, `layoutWarnings`, and `capabilities` on `SlideContent` and generalize `GenerationSnapshot['format']` to `'html' | 'pptx'`.
@@ -114,7 +114,7 @@ Expected: FAIL. The output reports missing decoder exports.
 4. Re-export all new types and decoders from `packages/contracts/src/index.ts`.
 5. Update `apps/host/src/contract-sync.ts` so `tsc -b` checks type equality between `@deckagent/host-contracts` and `@deckagent/deck`.
 
-- [ ] **Step 4: Run tests and static checks**
+- [x] **Step 4: Run tests and static checks**
 
 Run: `corepack pnpm@11.28.5 build && node --test packages/contracts/tests/direct-edit-validation.test.mjs packages/contracts/tests/validation.test.mjs`
 Expected: PASS. The output contains `# fail 0`.
@@ -122,6 +122,6 @@ Expected: PASS. The output contains `# fail 0`.
 Run: `corepack pnpm@11.28.5 lint && corepack pnpm@11.28.5 check:boundaries`
 Expected: exit code 0.
 
-- [ ] **Step 5: Write the report file and stop**
+- [x] **Step 5: Write the report file and stop**
 
 Do the step `Write the report file and stop` of the Task protocol.

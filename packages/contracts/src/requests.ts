@@ -1,3 +1,4 @@
+import type { MarkedSlideRegion } from '@deckagent/presentation-document'
 import type { ConfirmationReceipt } from './deck.ts'
 
 export interface ModelSelection {
@@ -15,6 +16,7 @@ export interface AgentRequest {
   readonly input: string
   readonly attachmentIds?: readonly string[]
   readonly draftRevision?: number
+  readonly markedRegions?: readonly MarkedSlideRegion[]
 }
 
 export interface DeckRequest {

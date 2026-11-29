@@ -1,4 +1,4 @@
-import type { ContentBlock, DesignSnapshot, WebImageIntent } from '@deckagent/design'
+import type { ContentBlock, DeckFormat, DesignSnapshot, WebImageIntent } from '@deckagent/design'
 import type { ContentOrigin, FormatAdapter, SlideDocument, ValidationIssue } from '@deckagent/presentation-document'
 import type { BriefSourceRef } from './brief-contracts.ts'
 import type { OutlineProposal } from './outline-contracts.ts'
@@ -28,7 +28,7 @@ export interface GenerationSnapshot {
   readonly state: 'pending' | 'admitted' | 'generating' | 'generated' | 'incomplete'
   readonly startedAt: string | null
   readonly formatLocked: boolean
-  readonly format: 'html'
+  readonly format: DeckFormat
   readonly design: DesignSnapshot
   readonly selection: { readonly provider: string; readonly model: string }
 }
