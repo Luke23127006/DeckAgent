@@ -1,15 +1,19 @@
-import type { DeckSnapshot } from '@deckagent/host-contracts'
+import type { DeckSnapshot, MarkedSlideRegion } from '@deckagent/host-contracts'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useDeckEditor, useSlideContent } from '../hooks/use-deck-editor.ts'
 import type { DeckModel, DeckViewState } from '../hooks/use-deck-model.ts'
 import { useDeckModel } from '../hooks/use-deck-model.ts'
 import { usePanelResizer } from '../hooks/use-panel-resizer.ts'
 import { usePresentation } from '../hooks/use-presentation.ts'
 import { useSlidePreviews } from '../hooks/use-slide-previews.ts'
 import type { SlidePreview } from '../hooks/use-slide-previews.ts'
-import { deckText } from '../text.ts'
+import { deckText, errorText } from '../text.ts'
 import { SlideFrame } from './slide-frame.tsx'
+import { SlideOverlay } from './slide-overlay.tsx'
 
 const text = deckText.canvas
+const editorText = deckText.editor
+const layoutChoices = ['cover', 'section', 'title-body', 'two-column', 'key-figures', 'image-text', 'image-pair']
 /** Published HTML lays out at this viewport. Each view scales the same canvas without a new layout. */
 const slideWidth = 1280
 const slideHeight = 720
@@ -78,6 +82,157 @@ function SlideButton(props: {
   )
 }
 
+function errorMessageForCode(code: string | undefined): string | undefined {
+  if (!code) return undefined
+  if (Object.hasOwn(errorText, code)) return errorText[code as keyof typeof errorText]
+  return code
+}
+
+function PublishedDeckEditor(props: {
+  readonly sessionId: string
+  readonly version: number
+  readonly slides: DeckSnapshot['slides']
+  readonly selected: DeckSnapshot['slides'][number]
+  readonly selectedIndex: number
+  readonly markedRegions?: readonly MarkedSlideRegion[]
+  readonly onToggleMark?: (region: MarkedSlideRegion) => void
+  readonly onRefresh: () => void
+}) {
+  const { data: slideContent } = useSlideContent(props.sessionId, props.selected.slideId, props.selected.revision)
+  const editor = useDeckEditor(props.sessionId, props.version, slideContent, {
+    onSlideCommitted: () => props.onRefresh(),
+    onDeckCommitted: () => props.onRefresh(),
+  })
+
+  const activeMarked = props.markedRegions ?? editor.state.markedRegions
+  const handleToggleMark = (region: MarkedSlideRegion) => {
+    editor.toggleMark(region)
+    props.onToggleMark?.(region)
+  }
+
+  const moveSlide = (offset: -1 | 1) => {
+    const target = props.selectedIndex + offset
+    if (target < 0 || target >= props.slides.length) return
+    const nextIds = props.slides.map(item => item.slideId)
+    const [moved] = nextIds.splice(props.selectedIndex, 1)
+    if (!moved) return
+    nextIds.splice(target, 0, moved)
+    void editor.applyDeckEdit([{ kind: 'reorder-slides', slideIds: nextIds }])
+  }
+
+  const errorBanner = errorMessageForCode(editor.state.lastErrorCode)
+
+  return (
+    <>
+      <SlideOverlay
+        slideId={props.selected.slideId}
+        active
+        draft={editor.state.draft}
+        regions={editor.state.regions}
+        warnings={editor.state.warnings}
+        markedRegions={activeMarked}
+        onApplyEdit={op => editor.apply(op)}
+        onFlush={() => void editor.flush()}
+        onToggleMark={handleToggleMark}
+      />
+      <div className="flex flex-wrap items-center gap-2 border-t border-slate-200/70 px-3 py-2 text-xs">
+        <button type="button" disabled={!editor.canUndo} onClick={() => editor.undo()}>
+          {editorText.undo}
+        </button>
+        <button type="button" disabled={!editor.canRedo} onClick={() => editor.redo()}>
+          {editorText.redo}
+        </button>
+        <label className="flex items-center gap-1">
+          <span>{editorText.layoutLabel}</span>
+          <select
+            aria-label={editorText.layoutLabel}
+            value={editor.state.draft?.layoutIntent ?? 'title-body'}
+            disabled={!editor.state.draft}
+            onChange={event => editor.apply({ kind: 'change-layout', layoutIntent: event.target.value }, true)}
+          >
+            {layoutChoices.map(layout => (
+              <option key={layout} value={layout}>
+                {editorText.layouts[layout] ?? layout}
+              </option>
+            ))}
+          </select>
+        </label>
+        <button
+          type="button"
+          onClick={() =>
+            void editor.applyDeckEdit([
+              {
+                kind: 'insert-slide',
+                slideId: `slide-${Date.now().toString(36)}`,
+                title: editorText.newSlideTitle,
+                layoutIntent: 'title-body',
+                index: props.selectedIndex + 1,
+              },
+            ])
+          }
+        >
+          {editorText.addSlide}
+        </button>
+        <button type="button" disabled={props.selectedIndex <= 0} onClick={() => moveSlide(-1)}>
+          {editorText.moveUp}
+        </button>
+        <button
+          type="button"
+          disabled={props.selectedIndex < 0 || props.selectedIndex >= props.slides.length - 1}
+          onClick={() => moveSlide(1)}
+        >
+          {editorText.moveDown}
+        </button>
+        <button
+          type="button"
+          disabled={props.slides.length <= 1}
+          onClick={() => void editor.applyDeckEdit([{ kind: 'delete-slide', slideId: props.selected.slideId }])}
+        >
+          {editorText.deleteSlide}
+        </button>
+        <span className="ml-auto text-slate-500" role="status">
+          {editor.isSaving
+            ? editorText.saving
+            : editor.state.pendingOps.length > 0
+              ? editorText.unsaved
+              : editorText.saved}
+        </span>
+      </div>
+      {errorBanner && (
+        <div
+          className="flex items-center justify-between gap-2 bg-red-50 px-3 py-1.5 text-xs text-red-700"
+          role="alert"
+        >
+          <span>{errorBanner}</span>
+          <button type="button" onClick={() => void editor.retry()}>
+            {editorText.retry}
+          </button>
+        </div>
+      )}
+      {editor.state.warnings.length > 0 && (
+        <div className="bg-amber-50 px-3 py-1.5 text-xs text-amber-800" role="status">
+          {editorText.overflowWarning}
+        </div>
+      )}
+      <label className="flex flex-col gap-1 border-t border-slate-200/70 px-3 py-2 text-xs">
+        <span>{editorText.notesLabel}</span>
+        <textarea
+          rows={2}
+          className="w-full rounded border border-slate-300 bg-transparent p-1.5 text-xs"
+          placeholder={editorText.notesPlaceholder}
+          value={editor.state.draft?.notes ?? ''}
+          disabled={!editor.state.draft}
+          onChange={event => {
+            const value = event.target.value
+            editor.apply(value.trim() ? { kind: 'update-notes', notes: value } : { kind: 'update-notes' })
+          }}
+          onBlur={() => void editor.flush()}
+        />
+      </label>
+    </>
+  )
+}
+
 /**
  * The published deck of the open chat: a stage with the selected slide above a filmstrip of slide thumbnails, and a
  * presentation mode that fills the screen. The stage reads the deck model; the thumbnails read the same public routes.
@@ -86,6 +241,8 @@ export function PublishedDeck(props: {
   readonly model: DeckModel
   readonly open: boolean
   readonly onClose: () => void
+  readonly markedRegions?: readonly MarkedSlideRegion[]
+  readonly onToggleMark?: (region: MarkedSlideRegion) => void
 }) {
   const { model } = props
   const state = useDeckModel(model)
@@ -95,6 +252,7 @@ export function PublishedDeck(props: {
   const stage = useRef<HTMLDivElement>(null)
   const list = useRef<HTMLElement>(null)
   const [initialWidth] = useState(savedWidth)
+  const [editMode, setEditMode] = useState(false)
   const [failure, setFailure] = useState<{ readonly state: DeckViewState; readonly text: string }>()
   const { previews, register } = useSlidePreviews(list, snapshot)
 
@@ -198,6 +356,15 @@ export function PublishedDeck(props: {
             </small>
           </div>
           <div className="deck-actions">
+            <button
+              type="button"
+              className="deck-edit-toggle"
+              disabled={!selected || selected.status !== 'published'}
+              aria-pressed={editMode ? 'true' : 'false'}
+              onClick={() => setEditMode(value => !value)}
+            >
+              {editMode ? editorText.viewMode : editorText.editMode}
+            </button>
             <button type="button" className="deck-present" disabled={!slides.length} onClick={() => void present()}>
               {text.present}
             </button>
@@ -220,6 +387,18 @@ export function PublishedDeck(props: {
               <div className="deck-placeholder" role="status" hidden={html !== undefined}>
                 {placeholderText(state, selected?.status === 'pending')}
               </div>
+              {editMode && sessionId && snapshot && selected && selected.status === 'published' && (
+                <PublishedDeckEditor
+                  sessionId={sessionId}
+                  version={snapshot.version}
+                  slides={slides}
+                  selected={selected}
+                  selectedIndex={selectedIndex}
+                  {...(props.markedRegions ? { markedRegions: props.markedRegions } : {})}
+                  {...(props.onToggleMark ? { onToggleMark: props.onToggleMark } : {})}
+                  onRefresh={() => void model.refresh()}
+                />
+              )}
             </div>
             <nav className="deck-controls" aria-label={text.navigation}>
               <button

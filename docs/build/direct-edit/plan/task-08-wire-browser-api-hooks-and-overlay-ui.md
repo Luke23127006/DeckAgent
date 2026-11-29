@@ -37,7 +37,7 @@ Read this file to learn the steps of Task 8, which wires Browser direct edit API
 
 **Forbidden:** Do not use `dangerouslySetInnerHTML`, inline English user-visible strings outside `text.ts`, or separate CSS files for components.
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 Create `apps/web/tests/deck-editor-hook.test.tsx` with a header comment following `docs/conventions/testware.md`:
 
@@ -116,12 +116,12 @@ describe('useDeckEditor', () => {
 })
 ```
 
-- [ ] **Step 2: Run the test and make sure that it fails**
+- [x] **Step 2: Run the test and make sure that it fails**
 
 Run: `corepack pnpm@11.28.5 --filter @deckagent/local-web exec vitest run --configLoader native tests/deck-editor-hook.test.tsx`
 Expected: FAIL. The output reports that `../src/hooks/use-deck-editor.ts` does not exist.
 
-- [ ] **Step 3: Implement Browser API, editor hook, Overlay UI, and text entries**
+- [x] **Step 3: Implement Browser API, editor hook, Overlay UI, and text entries**
 
 1. Add `DECK_STALE`, `DECK_CONFLICT`, `DECK_PUBLICATION_CONFLICT`, and `EDIT_INVALID` to `CLIENT_ERROR_CODES` in `apps/web/src/api/client.ts` and map each to Vietnamese copy in `apps/web/src/text.ts`.
 2. In `apps/web/src/api/deck.ts`, export `deckKeys` (`['chats', sessionId, 'deck']` matching `queryKeyPrefixesForNotice`), `editSlide`, and `editDeck` decoded via `decodeSlideEditResult` and `decodeDeckEditResult`.
@@ -131,7 +131,7 @@ Expected: FAIL. The output reports that `../src/hooks/use-deck-editor.ts` does n
 6. Wire `SlideOverlay`, notes editor, layout selector, image picker, slide controls, and Undo/Redo into `apps/web/src/components/published-deck.tsx`. Wire `markedRegions` chips into `apps/web/src/components/chat-screen.tsx`.
 7. Add a test case to `apps/web/tests/deck-editor-hook.test.tsx` proving `409 SESSION_BUSY` preserves local draft text and allows retry.
 
-- [ ] **Step 4: Run tests and static checks**
+- [x] **Step 4: Run tests and static checks**
 
 Run: `corepack pnpm@11.28.5 --filter @deckagent/local-web exec vitest run --configLoader native tests/deck-editor-hook.test.tsx tests/editor-core.test.ts`
 Expected: PASS. Exit code 0.
@@ -139,6 +139,6 @@ Expected: PASS. Exit code 0.
 Run: `corepack pnpm@11.28.5 lint && corepack pnpm@11.28.5 check:boundaries`
 Expected: exit code 0.
 
-- [ ] **Step 5: Write the report file and stop**
+- [x] **Step 5: Write the report file and stop**
 
 Do the step `Write the report file and stop` of the Task protocol.

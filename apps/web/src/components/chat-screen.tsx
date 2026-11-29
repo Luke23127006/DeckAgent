@@ -1,4 +1,4 @@
-import type { WebPreferences } from '@deckagent/host-contracts'
+import type { MarkedSlideRegion, WebPreferences } from '@deckagent/host-contracts'
 import type { CSSProperties } from 'react'
 import { useEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router'
@@ -170,6 +170,9 @@ function AccountMenu(props: {
 function Composer(props: {
   readonly conversation: Conversation<DeckScreens>
   readonly deck: DeckScreens
+  readonly markedRegions: readonly MarkedSlideRegion[]
+  readonly onRemoveMarkedRegion: (region: MarkedSlideRegion) => void
+  readonly onClearMarkedRegions: () => void
   readonly onResearchInfo: () => void
   readonly onResearchSources: () => void
 }) {
@@ -228,12 +231,41 @@ function Composer(props: {
       data-slot="request"
       onSubmit={event => {
         event.preventDefault()
-        conversation.run(conversation.submit(conversation.text))
+        const prefix = props.markedRegions.length
+          ? `${props.markedRegions.map(r => `[${r.slideId}/${r.label}]`).join(' ')}\n`
+          : ''
+        props.onClearMarkedRegions()
+        conversation.run(conversation.submit(`${prefix}${conversation.text}`))
       }}
     >
       <p className="requests-unavailable" role="note" hidden={!blocked || !!activeId}>
         {blocked ?? ''}
       </p>
+      {props.markedRegions.length > 0 && (
+        <div
+          className="flex flex-wrap items-center gap-1.5 px-2 pt-2 text-xs"
+          aria-label={deckText.editor.markedRegionsLabel}
+        >
+          {props.markedRegions.map(region => {
+            const key = `${region.slideId}:${region.nodeId}:${region.subPath ?? ''}`
+            return (
+              <span
+                key={key}
+                className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-emerald-900"
+              >
+                <span>{region.label}</span>
+                <button
+                  type="button"
+                  aria-label={deckText.editor.removeMarkedRegion}
+                  onClick={() => props.onRemoveMarkedRegion(region)}
+                >
+                  ×
+                </button>
+              </span>
+            )
+          })}
+        </div>
+      )}
       <AttachmentDraft
         draft={draft}
         busy={conversation.attachmentsBusy()}
@@ -326,6 +358,21 @@ export function ChatScreen(props: { readonly initialSessionId?: string; readonly
   const [words, setWords] = useState('')
   const [collapsed, setCollapsed] = useState(readCollapsed)
   const [recentsOpen, setRecentsOpen] = useState(() => !matchMedia(compactLayout).matches)
+  const [markedRegions, setMarkedRegions] = useState<readonly MarkedSlideRegion[]>([])
+
+  const toggleMarkedRegion = (region: MarkedSlideRegion) => {
+    setMarkedRegions(prev => {
+      const exists = prev.some(
+        item => item.slideId === region.slideId && item.nodeId === region.nodeId && item.subPath === region.subPath,
+      )
+      return exists
+        ? prev.filter(
+            item =>
+              !(item.slideId === region.slideId && item.nodeId === region.nodeId && item.subPath === region.subPath),
+          )
+        : [...prev, region]
+    })
+  }
   const conversation = useConversation<DeckScreens>(owner => new DeckScreens(() => owner.changed()), {
     ...(props.initialSessionId === undefined ? {} : { initialSessionId: props.initialSessionId }),
     openSettings: sessionId =>
@@ -497,13 +544,22 @@ export function ChatScreen(props: { readonly initialSessionId?: string; readonly
           <Composer
             conversation={conversation}
             deck={deck}
+            markedRegions={markedRegions}
+            onRemoveMarkedRegion={toggleMarkedRegion}
+            onClearMarkedRegions={() => setMarkedRegions([])}
             onResearchInfo={() => research.current?.openSettings()}
             onResearchSources={() => research.current?.openSources()}
           />
         </div>
       </section>
       <SampleDeck open={deck.sampleOpen} onOpenChange={open => deck.setSampleOpen(open)} />
-      <PublishedDeck model={deck.model} open={deck.publishedOpen} onClose={() => deck.setPublishedOpen(false)} />
+      <PublishedDeck
+        model={deck.model}
+        open={deck.publishedOpen}
+        onClose={() => deck.setPublishedOpen(false)}
+        markedRegions={markedRegions}
+        onToggleMark={toggleMarkedRegion}
+      />
       <ResearchDialog
         ref={research}
         chatId={conversation.currentId}

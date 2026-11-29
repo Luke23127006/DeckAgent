@@ -11,3 +11,4 @@ Read this file to find the execution report of each task in the Direct Editing p
 | 5 | [Implement shared revision pipeline in DeckStore](task-05-implement-shared-revision-pipeline-in-deck-store.md) |
 | 6 | [Expose direct edit Host routes and session lock](task-06-expose-direct-edit-host-routes-and-session-lock.md) |
 | 7 | [Build Browser editor core and commit queue](task-07-build-browser-editor-core-and-commit-queue.md) |
+| 8 | [Wire Browser API, hooks, and Overlay UI](task-08-wire-browser-api-hooks-and-overlay-ui.md) |

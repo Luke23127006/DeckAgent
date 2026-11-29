@@ -1,0 +1,261 @@
+import type {
+  EditableRegion,
+  LayoutWarning,
+  MarkedSlideRegion,
+  SlideDocument,
+  SlideEditOperation,
+} from '@deckagent/host-contracts'
+import type { MouseEvent } from 'react'
+import { useState } from 'react'
+import { hitTestRegion } from '../editor/index.ts'
+import { deckText } from '../text.ts'
+
+const SLIDE_WIDTH = 1280
+const SLIDE_HEIGHT = 720
+const text = deckText.editor
+
+function regionKey(region: { readonly nodeId: string; readonly subPath?: string }): string {
+  return region.subPath ? `${region.nodeId}:${region.subPath}` : region.nodeId
+}
+
+function readRegionText(doc: SlideDocument | undefined, region: EditableRegion): string | undefined {
+  if (!doc) return undefined
+  if (region.nodeId === '__title') return doc.title
+  const node = doc.nodes.find(item => item.id === region.nodeId)
+  if (!node) return undefined
+
+  if (node.kind === 'subtitle' || node.kind === 'lead' || node.kind === 'text' || node.kind === 'source-note') {
+    return node.text
+  }
+  if (node.kind === 'bullets') {
+    if (region.subPath?.startsWith('items.')) {
+      const index = Number(region.subPath.slice('items.'.length))
+      return Number.isSafeInteger(index) ? node.items[index] : undefined
+    }
+    return node.items.join('\n')
+  }
+  if (node.kind === 'image' && region.subPath === 'caption') {
+    return node.caption ?? ''
+  }
+  return undefined
+}
+
+function buildEditOperation(
+  doc: SlideDocument | undefined,
+  region: EditableRegion,
+  nextValue: string,
+): SlideEditOperation | undefined {
+  if (!doc) return undefined
+  if (region.nodeId === '__title') return { kind: 'update-title', title: nextValue }
+  const node = doc.nodes.find(item => item.id === region.nodeId)
+  if (!node) return undefined
+
+  if (node.kind === 'subtitle' || node.kind === 'lead' || node.kind === 'text' || node.kind === 'source-note') {
+    return { kind: 'update-node-text', nodeId: node.id, text: nextValue }
+  }
+  if (node.kind === 'bullets') {
+    if (region.subPath?.startsWith('items.')) {
+      const index = Number(region.subPath.slice('items.'.length))
+      if (!Number.isSafeInteger(index) || index < 0 || index >= node.items.length) return undefined
+      const items = node.items.map((item, current) => (current === index ? nextValue : item))
+      return { kind: 'update-bullets', nodeId: node.id, items }
+    }
+    const items = nextValue
+      .split('\n')
+      .map(line => line.trim())
+      .filter(Boolean)
+    return items.length > 0 ? { kind: 'update-bullets', nodeId: node.id, items } : undefined
+  }
+  if (node.kind === 'image' && region.subPath === 'caption') {
+    const trimmed = nextValue.trim()
+    return trimmed
+      ? { kind: 'update-image-caption', nodeId: node.id, caption: trimmed }
+      : { kind: 'update-image-caption', nodeId: node.id }
+  }
+  return undefined
+}
+
+function toSlidePoint(event: MouseEvent<HTMLDivElement>): { readonly x: number; readonly y: number } {
+  const rect = event.currentTarget.getBoundingClientRect()
+  if (rect.width <= 0 || rect.height <= 0) return { x: -1, y: -1 }
+  return {
+    x: ((event.clientX - rect.left) / rect.width) * SLIDE_WIDTH,
+    y: ((event.clientY - rect.top) / rect.height) * SLIDE_HEIGHT,
+  }
+}
+
+export interface SlideOverlayProps {
+  readonly slideId: string
+  readonly active: boolean
+  readonly draft: SlideDocument | undefined
+  readonly regions: readonly EditableRegion[]
+  readonly warnings: readonly LayoutWarning[]
+  readonly markedRegions: readonly MarkedSlideRegion[]
+  readonly onApplyEdit: (op: SlideEditOperation) => void
+  readonly onFlush: () => void
+  readonly onToggleMark: (region: MarkedSlideRegion) => void
+}
+
+/**
+ * Interactive 1280x720 overlay positioned over the sandboxed `SlideFrame` iframe.
+ * Renders selection outlines, overflow warning badges, FR-131 markers, and inline text editing.
+ */
+export function SlideOverlay(props: SlideOverlayProps) {
+  const [selectedKey, setSelectedKey] = useState<string | undefined>(undefined)
+  const [editingKey, setEditingKey] = useState<string | undefined>(undefined)
+
+  if (!props.active) return null
+
+  const warningNodeIds = new Set(
+    props.warnings.filter(item => item.path.startsWith('document.')).map(item => item.path.slice('document.'.length)),
+  )
+  const markedKeys = new Set(
+    props.markedRegions.filter(item => item.slideId === props.slideId).map(item => regionKey(item)),
+  )
+
+  const selectedRegion = props.regions.find(item => regionKey(item) === selectedKey)
+  const editingRegion = props.regions.find(item => regionKey(item) === editingKey)
+
+  const handleStageClick = (event: MouseEvent<HTMLDivElement>) => {
+    if (event.target !== event.currentTarget) return
+    const point = toSlidePoint(event)
+    const hit = hitTestRegion(props.regions, point.x, point.y)
+    setSelectedKey(hit ? regionKey(hit) : undefined)
+    if (!hit || regionKey(hit) !== editingKey) setEditingKey(undefined)
+  }
+
+  const handleStageDoubleClick = (event: MouseEvent<HTMLDivElement>) => {
+    const point = toSlidePoint(event)
+    const hit = hitTestRegion(props.regions, point.x, point.y)
+    if (!hit) return
+    const key = regionKey(hit)
+    setSelectedKey(key)
+    if (readRegionText(props.draft, hit) !== undefined) {
+      setEditingKey(key)
+    }
+  }
+
+  return (
+    <div
+      className="pointer-events-auto absolute left-1/2 top-1/2 origin-center"
+      style={{
+        width: `${SLIDE_WIDTH}px`,
+        height: `${SLIDE_HEIGHT}px`,
+        transform: 'translate(-50%, -50%) scale(var(--slide-scale, 1))',
+      }}
+      role="region"
+      aria-label={text.overlayLabel}
+      onClick={handleStageClick}
+      onDoubleClick={handleStageDoubleClick}
+    >
+      {props.regions.map(region => {
+        const key = regionKey(region)
+        const isSelected = key === selectedKey
+        const isOverflow = warningNodeIds.has(region.nodeId)
+        const isMarked = markedKeys.has(key)
+        const isEditing = key === editingKey
+
+        return (
+          <div
+            key={key}
+            data-region-key={key}
+            data-overflow={isOverflow ? 'true' : undefined}
+            data-marked={isMarked ? 'true' : undefined}
+            className={`absolute box-border transition-colors ${
+              isOverflow
+                ? 'border-2 border-amber-500 bg-amber-500/10'
+                : isSelected
+                  ? 'border-2 border-sky-500 bg-sky-500/10'
+                  : isMarked
+                    ? 'border-2 border-emerald-500 bg-emerald-500/10'
+                    : 'border border-transparent hover:border-sky-400/70'
+            }`}
+            style={{
+              left: `${region.bounds.x}px`,
+              top: `${region.bounds.y}px`,
+              width: `${region.bounds.width}px`,
+              height: `${region.bounds.height}px`,
+            }}
+            onClick={event => {
+              event.stopPropagation()
+              setSelectedKey(key)
+              if (editingKey && editingKey !== key) setEditingKey(undefined)
+            }}
+            onDoubleClick={event => {
+              event.stopPropagation()
+              setSelectedKey(key)
+              if (readRegionText(props.draft, region) !== undefined) setEditingKey(key)
+            }}
+          >
+            {isOverflow && (
+              <span
+                className="absolute -top-6 right-0 rounded bg-amber-500 px-1.5 py-0.5 text-xs font-medium text-white"
+                title={text.overflowWarning}
+              >
+                !
+              </span>
+            )}
+            {isSelected && !isEditing && (
+              <button
+                type="button"
+                className="absolute -top-7 left-0 rounded bg-slate-900 px-2 py-0.5 text-xs text-white shadow"
+                onClick={event => {
+                  event.stopPropagation()
+                  props.onToggleMark({
+                    slideId: props.slideId,
+                    nodeId: region.nodeId,
+                    ...(region.subPath ? { subPath: region.subPath } : {}),
+                    label: region.nodeId === '__title' ? 'Title' : (region.subPath ?? region.nodeId),
+                  })
+                }}
+              >
+                {isMarked ? text.unmarkRegion : text.markRegion}
+              </button>
+            )}
+          </div>
+        )
+      })}
+
+      {editingRegion && (
+        <textarea
+          aria-label={text.inlineEditorLabel}
+          className="absolute box-border resize-none rounded border-2 border-sky-500 bg-white/95 p-1 text-slate-900 shadow-lg outline-none"
+          style={{
+            left: `${editingRegion.bounds.x}px`,
+            top: `${editingRegion.bounds.y}px`,
+            width: `${editingRegion.bounds.width}px`,
+            height: `${editingRegion.bounds.height}px`,
+            fontFamily: editingRegion.style?.fontFamily,
+            fontSize: editingRegion.style?.fontSizePx ? `${editingRegion.style.fontSizePx}px` : undefined,
+            fontWeight: editingRegion.style?.fontWeight,
+            lineHeight: editingRegion.style?.lineHeightPx ? `${editingRegion.style.lineHeightPx}px` : undefined,
+            textAlign: editingRegion.style?.textAlign,
+          }}
+          value={readRegionText(props.draft, editingRegion) ?? ''}
+          autoFocus
+          onChange={event => {
+            const op = buildEditOperation(props.draft, editingRegion, event.target.value)
+            if (op) props.onApplyEdit(op)
+          }}
+          onBlur={() => {
+            setEditingKey(undefined)
+            props.onFlush()
+          }}
+          onKeyDown={event => {
+            if (event.key === 'Escape') {
+              event.preventDefault()
+              setEditingKey(undefined)
+              props.onFlush()
+            }
+          }}
+        />
+      )}
+
+      {selectedRegion && props.warnings.length > 0 && warningNodeIds.has(selectedRegion.nodeId) && (
+        <div role="status" className="sr-only">
+          {text.overflowWarning}
+        </div>
+      )}
+    </div>
+  )
+}
