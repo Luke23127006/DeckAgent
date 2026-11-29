@@ -28,7 +28,7 @@ Read this file to learn the steps of Task 4, which extends CDP `ArtifactRenderer
 
 **Forbidden:** Do not disable `Network.setBlockedURLs`, incognito CDP contexts, or `1280x720` emulation in `artifact-renderer.ts`.
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 Create `apps/host/tests/direct-edit-renderer.test.mjs` with a header comment following `docs/conventions/testware.md`:
 
@@ -66,12 +66,12 @@ test('user-edit returns overflow warnings while strict mode rejects overflow', a
 })
 ```
 
-- [ ] **Step 2: Run the test and make sure that it fails**
+- [x] **Step 2: Run the test and make sure that it fails**
 
 Run: `corepack pnpm@11.28.5 build && node --test apps/host/tests/direct-edit-renderer.test.mjs`
 Expected: FAIL. The output reports that `render` throws on `'user-edit'` or returns `undefined` instead of `{ regions, warnings }`.
 
-- [ ] **Step 3: Implement single-pass region extraction and `'user-edit'` warning mode**
+- [x] **Step 3: Implement single-pass region extraction and `'user-edit'` warning mode**
 
 1. Update `buildValidationExpression(requiredText, mode)` in `apps/host/src/modules/deck/rendering/dom-validation.ts`:
    - Collect `regions` in the same `Runtime.evaluate` pass by querying every `[data-node-id]` element (and `li` children with `subPath: 'items.<index>'`, `figcaption` with `subPath: 'caption'`), reading `getBoundingClientRect()` (`x`, `y`, `width`, `height`) and computed `fontFamily`, `fontSize`, `fontWeight`, `lineHeight`, `textAlign`, `color`, and `backgroundColor`.
@@ -80,7 +80,7 @@ Expected: FAIL. The output reports that `render` throws on `'user-edit'` or retu
 2. Replace `assertValidationReport` with `parseValidationReport(report): RenderCheckResult` validating `regions` via `decodeEditableRegions` and `warnings` via `decodeLayoutWarnings`.
 3. Update `ArtifactRenderer.render` in `apps/host/src/modules/deck/rendering/artifact-renderer.ts` to accept `mode: RenderCheckMode = 'strict'` and return `Promise<RenderCheckResult>`.
 
-- [ ] **Step 4: Run tests and static checks**
+- [x] **Step 4: Run tests and static checks**
 
 Run: `corepack pnpm@11.28.5 build && node --test apps/host/tests/direct-edit-renderer.test.mjs e2e/artifact-rendering.test.mjs`
 Expected: PASS. The output contains `# fail 0`.
@@ -88,6 +88,6 @@ Expected: PASS. The output contains `# fail 0`.
 Run: `corepack pnpm@11.28.5 lint && corepack pnpm@11.28.5 check:boundaries`
 Expected: exit code 0.
 
-- [ ] **Step 5: Write the report file and stop**
+- [x] **Step 5: Write the report file and stop**
 
 Do the step `Write the report file and stop` of the Task protocol.

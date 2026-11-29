@@ -87,7 +87,7 @@ Each task obeys this protocol. A task file adds only its special conditions and 
 | 1 | Done | [Generalize format and document edit contracts](task-01-generalize-format-and-document-edit-contracts.md) ([report](../reports/task-01-generalize-format-and-document-edit-contracts.md)) |
 | 2 | Done | [Add host contracts direct edit decoders](task-02-add-host-contracts-direct-edit-decoders.md) ([report](../reports/task-02-add-host-contracts-direct-edit-decoders.md)) |
 | 3 | Done | [Implement HTML adapter patch and capabilities](task-03-implement-html-adapter-patch-and-capabilities.md) ([report](../reports/task-03-implement-html-adapter-patch-and-capabilities.md)) |
-| 4 | Pending | [Extract editable regions and user overflow warnings](task-04-extract-editable-regions-and-user-overflow-warnings.md) |
+| 4 | Done | [Extract editable regions and user overflow warnings](task-04-extract-editable-regions-and-user-overflow-warnings.md) ([report](../reports/task-04-extract-editable-regions-and-user-overflow-warnings.md)) |
 | 5 | Pending | [Implement shared revision pipeline in DeckStore](task-05-implement-shared-revision-pipeline-in-deck-store.md) |
 | 6 | Pending | [Expose direct edit Host routes and session lock](task-06-expose-direct-edit-host-routes-and-session-lock.md) |
 | 7 | Pending | [Build Browser editor core and commit queue](task-07-build-browser-editor-core-and-commit-queue.md) |
