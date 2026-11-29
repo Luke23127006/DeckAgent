@@ -577,7 +577,7 @@ test('web.sqlite schema 1 upgrades to schema 3 in place and keeps providers and 
     ['kept'],
   )
   assert.equal(settings.providersVersion, 0)
-  assert.deepEqual((await api(second)('preferences')).data, { theme: 'dark', version: 0 })
+  assert.deepEqual((await api(second)('preferences')).data, { theme: 'dark', background: 'none', version: 0 })
   const check = new DatabaseSync(path, { readOnly: true })
   assert.equal(check.prepare('PRAGMA user_version').get().user_version, 3)
   assert.deepEqual(
@@ -660,14 +660,14 @@ test('preferences and research writes increase the preferences version, send not
   const nextNotice = await changeNotices(app, t)
   assert.deepEqual(await nextNotice('preferences'), { topic: 'preferences', key: 'host', version: 0 })
   assert.equal((await call('settings')).data.preferencesVersion, 0)
-  assert.deepEqual((await call('preferences')).data, { theme: 'system', version: 0 })
+  assert.deepEqual((await call('preferences')).data, { theme: 'system', background: 'none', version: 0 })
 
   const dark = await call('preferences', 'PUT', {
     theme: 'dark',
     expectedVersion: (await call('settings')).data.preferencesVersion,
   })
   assert.equal(dark.status, 200)
-  assert.deepEqual(dark.data, { theme: 'dark', version: 1 })
+  assert.deepEqual(dark.data, { theme: 'dark', background: 'none', version: 1 })
   assert.deepEqual(await nextNotice('preferences'), { topic: 'preferences', key: 'host', version: 1 })
 
   assert.equal(
@@ -759,7 +759,7 @@ test('web.sqlite schema 2 upgrades to schema 3 in place and keeps providers, pro
     ],
   )
   assert.equal(settings.preferencesVersion, 0)
-  assert.deepEqual((await api(second)('preferences')).data, { theme: 'dark', version: 0 })
+  assert.deepEqual((await api(second)('preferences')).data, { theme: 'dark', background: 'none', version: 0 })
   const check = new DatabaseSync(path, { readOnly: true })
   assert.equal(check.prepare('PRAGMA user_version').get().user_version, 3)
   check.close()
@@ -787,7 +787,7 @@ test('research and preferences writes reject a stale expectedVersion with PREFER
   assert.equal((await call('preferences', 'PUT', { theme: 'dark', expectedVersion: 0 })).status, 200)
   const staleTheme = await call('preferences', 'PUT', { theme: 'light', expectedVersion: 0 })
   assert.deepEqual([staleTheme.status, staleTheme.data.error.code], [409, 'PREFERENCES_STALE'])
-  assert.deepEqual((await call('preferences')).data, { theme: 'dark', version: 1 })
+  assert.deepEqual((await call('preferences')).data, { theme: 'dark', background: 'none', version: 1 })
 
   const staleSave = await call('research', 'PUT', { key: 'new-key', expectedVersion: 0 })
   assert.deepEqual([staleSave.status, staleSave.data.error.code], [409, 'PREFERENCES_STALE'])
