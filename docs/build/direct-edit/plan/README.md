@@ -103,7 +103,7 @@ Each task obeys this protocol. A task file adds only its special conditions and 
 | 11 | Done | [Enable HTML user style overrides and policy exemption](task-11-enable-html-user-style-overrides-and-policy-exemption.md) ([report](../reports/task-11-enable-html-user-style-overrides-and-policy-exemption.md)) |
 | 12 | Done | [Support style overrides in Browser editor core](task-12-support-style-overrides-in-browser-editor-core.md) ([report](../reports/task-12-support-style-overrides-in-browser-editor-core.md)) |
 | 13 | Done | [Build capability-gated format bar and live style preview](task-13-build-capability-gated-format-bar-and-live-style-preview.md) ([report](../reports/task-13-build-capability-gated-format-bar-and-live-style-preview.md)) |
-| 14 | Pending | [Phase 1B exit check and theme switch verification](task-14-phase-1b-exit-check-and-theme-switch-verification.md) |
+| 14 | Done | [Phase 1B exit check and theme switch verification](task-14-phase-1b-exit-check-and-theme-switch-verification.md) ([report](../reports/task-14-phase-1b-exit-check-and-theme-switch-verification.md)) |
 
 ## Next revision
 

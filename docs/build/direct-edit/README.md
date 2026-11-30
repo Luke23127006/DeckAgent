@@ -37,7 +37,7 @@ Every phase is done only when `build`, `lint`, `format:check`, `check:boundaries
 | Phase | Name | Starts when | Done when | Status |
 | --- | --- | --- | --- | --- |
 | 1A | Foundation and core direct editing | Product decisions approved | Multi-format contracts, `FormatAdapter.patch`, CDP `EditableRegion[]`, shared `DeckStore` edits, `SESSION_BUSY` lock, Browser `src/editor/`, Overlay UI, and latency tests pass. | Done ([Revision 1](plan/README.md)) |
-| 1B | Local styling and formatting overrides | Phase 1A is done | `NodeStyleOverrides` (local color, font, weight, alignment) work per `FR-092.b` and `FR-093.c`. `HtmlFormatAdapter` permits recorded user overrides while keeping strict theme checks for Agent output. Overlay formatting toolbar is capability-gated. | Pending ([Revision 2](plan/README.md)) |
+| 1B | Local styling and formatting overrides | Phase 1A is done | `NodeStyleOverrides` (local color, font, weight, alignment) work per `FR-092.b` and `FR-093.c`. `HtmlFormatAdapter` permits recorded user overrides while keeping strict theme checks for Agent output. Overlay formatting toolbar is capability-gated. | Done ([Revision 2](plan/README.md)) |
 | 2 | Freeform geometry and non-HTML adapters | Phase 1B is done | `NodeBoxOverride` (`x, y, width, height` in `1280x720`) enables pointer drag and resize when `capabilities.freeformGeometry` is true. Non-HTML adapters (starting with `PptxFormatAdapter`) emit `SlidePreviewPayload` and `EditableRegion[]`. | Pending |
 
 ## References

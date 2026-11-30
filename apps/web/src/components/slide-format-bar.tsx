@@ -1,6 +1,6 @@
 import { STYLE_FONT_FAMILIES } from '@deckagent/host-contracts'
 import type { EditableRegionStyle, NodeStyleOverrides, StyleTextAlign } from '@deckagent/host-contracts'
-import { AlignCenter, AlignLeft, AlignRight, Bold, Italic, Minus, Plus, RemoveFormatting } from 'lucide-react'
+import { AlignCenter, AlignLeft, AlignRight, Bold, Eraser, Italic, Minus, Plus, Type } from 'lucide-react'
 import { deckText } from '../text.ts'
 
 const editorText = deckText.editor
@@ -73,140 +73,165 @@ export function SlideFormatBar(props: SlideFormatBarProps) {
   }
 
   const btnClass =
-    'inline-flex h-7 items-center justify-center rounded border border-transparent px-1.5 text-xs font-medium text-slate-200 transition-colors hover:bg-white/10 disabled:opacity-40 disabled:hover:bg-transparent'
+    'inline-flex h-7 w-7 items-center justify-center rounded-md border-0! bg-transparent! p-0! min-h-0! shadow-none! text-slate-300 transition-colors hover:bg-white/10! hover:text-white disabled:opacity-35 disabled:hover:bg-transparent! disabled:hover:text-slate-300'
+  const activeBtnClass =
+    'bg-sky-500/20! text-sky-300! ring-1 ring-inset ring-sky-400/40 hover:bg-sky-500/25! hover:text-sky-200'
 
   return (
     <div
-      className="flex flex-wrap items-center gap-1 border-t border-white/10 bg-slate-900/80 px-2.5 py-1 text-xs text-slate-100"
+      className="flex flex-wrap items-center gap-1.5 border-t border-white/10 bg-slate-900/85 px-2.5 py-1.5 text-xs text-slate-100"
       role="toolbar"
       aria-label={editorText.formatBarLabel}
     >
-      <select
-        aria-label={editorText.fontFamily}
-        title={editorText.fontFamily}
-        disabled={disabled}
-        className="h-7 rounded border border-white/15 bg-white/5 px-2 text-xs text-slate-100 outline-none disabled:opacity-40"
-        value={current.fontFamily ?? ''}
-        onChange={event => {
-          const value = event.target.value
-          if (!value) clearField('fontFamily')
-          else update({ fontFamily: value })
-        }}
-      >
-        <option value="" className="bg-slate-900 text-slate-100">
-          {editorText.themeFont}
-        </option>
-        {STYLE_FONT_FAMILIES.map(font => (
-          <option key={font} value={font} className="bg-slate-900 text-slate-100">
-            {FONT_LABELS[font] ?? font}
-          </option>
-        ))}
-      </select>
-
-      <span className="mx-0.5 h-4 w-px bg-white/15" aria-hidden="true" />
-
-      <button
-        type="button"
-        className={btnClass}
-        aria-label={editorText.fontSizeDecrease}
-        title={editorText.fontSizeDecrease}
-        disabled={disabled || activeSize <= 12}
-        onClick={() => update({ fontSizePx: Math.max(12, activeSize - 2) })}
-      >
-        <Minus className="h-3.5 w-3.5" aria-hidden="true" />
-      </button>
-      <span className="min-w-8 text-center text-[11px] tabular-nums text-slate-300">{activeSize}px</span>
-      <button
-        type="button"
-        className={btnClass}
-        aria-label={editorText.fontSizeIncrease}
-        title={editorText.fontSizeIncrease}
-        disabled={disabled || activeSize >= 144}
-        onClick={() => update({ fontSizePx: Math.min(144, activeSize + 2) })}
-      >
-        <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-      </button>
-
-      <span className="mx-0.5 h-4 w-px bg-white/15" aria-hidden="true" />
-
-      <button
-        type="button"
-        className={`${btnClass} ${activeBold ? 'bg-white/15 text-white' : ''}`}
-        aria-label={editorText.bold}
-        aria-pressed={activeBold ? 'true' : 'false'}
-        title={editorText.bold}
-        disabled={disabled}
-        onClick={() => update({ fontWeight: activeBold ? 'normal' : 'bold' })}
-      >
-        <Bold className="h-3.5 w-3.5" aria-hidden="true" />
-      </button>
-      <button
-        type="button"
-        className={`${btnClass} ${activeItalic ? 'bg-white/15 text-white' : ''}`}
-        aria-label={editorText.italic}
-        aria-pressed={activeItalic ? 'true' : 'false'}
-        title={editorText.italic}
-        disabled={disabled}
-        onClick={() => update({ fontStyle: activeItalic ? 'normal' : 'italic' })}
-      >
-        <Italic className="h-3.5 w-3.5" aria-hidden="true" />
-      </button>
-
-      <span className="mx-0.5 h-4 w-px bg-white/15" aria-hidden="true" />
-
-      <button
-        type="button"
-        className={`${btnClass} ${activeAlign === 'left' ? 'bg-white/15 text-white' : ''}`}
-        aria-label={editorText.alignLeft}
-        aria-pressed={activeAlign === 'left' ? 'true' : 'false'}
-        title={editorText.alignLeft}
-        disabled={disabled}
-        onClick={() => update({ textAlign: 'left' })}
-      >
-        <AlignLeft className="h-3.5 w-3.5" aria-hidden="true" />
-      </button>
-      <button
-        type="button"
-        className={`${btnClass} ${activeAlign === 'center' ? 'bg-white/15 text-white' : ''}`}
-        aria-label={editorText.alignCenter}
-        aria-pressed={activeAlign === 'center' ? 'true' : 'false'}
-        title={editorText.alignCenter}
-        disabled={disabled}
-        onClick={() => update({ textAlign: 'center' })}
-      >
-        <AlignCenter className="h-3.5 w-3.5" aria-hidden="true" />
-      </button>
-      <button
-        type="button"
-        className={`${btnClass} ${activeAlign === 'right' ? 'bg-white/15 text-white' : ''}`}
-        aria-label={editorText.alignRight}
-        aria-pressed={activeAlign === 'right' ? 'true' : 'false'}
-        title={editorText.alignRight}
-        disabled={disabled}
-        onClick={() => update({ textAlign: 'right' })}
-      >
-        <AlignRight className="h-3.5 w-3.5" aria-hidden="true" />
-      </button>
-
-      <span className="mx-0.5 h-4 w-px bg-white/15" aria-hidden="true" />
-
-      <label
-        className={`inline-flex h-7 items-center gap-1 rounded border border-white/15 bg-white/5 px-1.5 ${disabled ? 'opacity-40' : 'cursor-pointer hover:bg-white/10'}`}
-        title={editorText.textColor}
-      >
-        <input
-          type="color"
-          aria-label={editorText.textColor}
+      <div className="inline-flex h-7 items-center gap-1.5 rounded-md border border-white/12 bg-white/[0.04] px-2 transition-colors focus-within:border-sky-400/60">
+        <Type className="h-3.5 w-3.5 shrink-0 text-slate-400" strokeWidth={1.75} aria-hidden="true" />
+        <select
+          aria-label={editorText.fontFamily}
+          title={editorText.fontFamily}
           disabled={disabled}
-          value={activeColor}
-          className="h-4 w-5 cursor-pointer border-0 bg-transparent p-0"
-          onChange={event => update({ color: event.target.value })}
-        />
-      </label>
+          className="h-full border-0! bg-transparent! py-0! pl-0! pr-2! text-xs font-medium text-slate-100 shadow-none! outline-none disabled:opacity-40"
+          value={current.fontFamily ?? ''}
+          onChange={event => {
+            const value = event.target.value
+            if (!value) clearField('fontFamily')
+            else update({ fontFamily: value })
+          }}
+        >
+          <option value="" className="bg-slate-900 text-slate-100">
+            {editorText.themeFont}
+          </option>
+          {STYLE_FONT_FAMILIES.map(font => (
+            <option key={font} value={font} className="bg-slate-900 text-slate-100">
+              {FONT_LABELS[font] ?? font}
+            </option>
+          ))}
+        </select>
+      </div>
+
+      <div className="inline-flex h-7 items-center overflow-hidden rounded-md border border-white/12 bg-white/[0.04]">
+        <button
+          type="button"
+          className="inline-flex h-7 w-7 items-center justify-center rounded-none! border-0! bg-transparent! p-0! min-h-0! shadow-none! text-slate-300 transition-colors hover:bg-white/10! hover:text-white disabled:opacity-35 disabled:hover:bg-transparent!"
+          aria-label={editorText.fontSizeDecrease}
+          title={editorText.fontSizeDecrease}
+          disabled={disabled || activeSize <= 12}
+          onClick={() => update({ fontSizePx: Math.max(12, activeSize - 2) })}
+        >
+          <Minus className="h-3.5 w-3.5 shrink-0" strokeWidth={2} aria-hidden="true" />
+        </button>
+        <span className="min-w-9 border-x border-white/10 px-1.5 text-center text-[11px] font-medium tabular-nums text-slate-200">
+          {activeSize}
+        </span>
+        <button
+          type="button"
+          className="inline-flex h-7 w-7 items-center justify-center rounded-none! border-0! bg-transparent! p-0! min-h-0! shadow-none! text-slate-300 transition-colors hover:bg-white/10! hover:text-white disabled:opacity-35 disabled:hover:bg-transparent!"
+          aria-label={editorText.fontSizeIncrease}
+          title={editorText.fontSizeIncrease}
+          disabled={disabled || activeSize >= 144}
+          onClick={() => update({ fontSizePx: Math.min(144, activeSize + 2) })}
+        >
+          <Plus className="h-3.5 w-3.5 shrink-0" strokeWidth={2} aria-hidden="true" />
+        </button>
+      </div>
+
+      <span className="mx-0.5 h-4 w-px bg-white/12" aria-hidden="true" />
+
+      <div className="inline-flex items-center gap-0.5">
+        <button
+          type="button"
+          className={`${btnClass} ${activeBold ? activeBtnClass : ''}`}
+          aria-label={editorText.bold}
+          aria-pressed={activeBold ? 'true' : 'false'}
+          title={editorText.bold}
+          disabled={disabled}
+          onClick={() => update({ fontWeight: activeBold ? 'normal' : 'bold' })}
+        >
+          <Bold className="h-3.5 w-3.5 shrink-0" strokeWidth={2.25} aria-hidden="true" />
+        </button>
+        <button
+          type="button"
+          className={`${btnClass} ${activeItalic ? activeBtnClass : ''}`}
+          aria-label={editorText.italic}
+          aria-pressed={activeItalic ? 'true' : 'false'}
+          title={editorText.italic}
+          disabled={disabled}
+          onClick={() => update({ fontStyle: activeItalic ? 'normal' : 'italic' })}
+        >
+          <Italic className="h-3.5 w-3.5 shrink-0" strokeWidth={2} aria-hidden="true" />
+        </button>
+
+        <label
+          className={`relative inline-flex h-7 w-7 flex-col items-center justify-center rounded-md text-slate-200 transition-colors ${
+            disabled ? 'opacity-35' : 'cursor-pointer hover:bg-white/10 hover:text-white'
+          }`}
+          title={editorText.textColor}
+        >
+          <span className="text-[13px] font-semibold leading-none tracking-tight" aria-hidden="true">
+            A
+          </span>
+          <span
+            className="mt-0.5 h-[3px] w-4 rounded-full ring-1 ring-white/25"
+            style={{ backgroundColor: activeColor }}
+            aria-hidden="true"
+          />
+          <input
+            type="color"
+            aria-label={editorText.textColor}
+            disabled={disabled}
+            value={activeColor}
+            className="absolute inset-0 h-full w-full cursor-pointer border-0! p-0! opacity-0 disabled:cursor-default"
+            onChange={event => update({ color: event.target.value })}
+          />
+        </label>
+      </div>
+
+      <span className="mx-0.5 h-4 w-px bg-white/12" aria-hidden="true" />
+
+      <div className="inline-flex items-center gap-0.5 rounded-md border border-white/12 bg-white/[0.04] p-0.5">
+        <button
+          type="button"
+          className={`inline-flex h-6 w-6 items-center justify-center rounded border-0! bg-transparent! p-0! min-h-0! shadow-none! text-slate-300 transition-colors hover:bg-white/10! hover:text-white disabled:opacity-35 ${
+            activeAlign === 'left' ? activeBtnClass : ''
+          }`}
+          aria-label={editorText.alignLeft}
+          aria-pressed={activeAlign === 'left' ? 'true' : 'false'}
+          title={editorText.alignLeft}
+          disabled={disabled}
+          onClick={() => update({ textAlign: 'left' })}
+        >
+          <AlignLeft className="h-3.5 w-3.5 shrink-0" strokeWidth={1.85} aria-hidden="true" />
+        </button>
+        <button
+          type="button"
+          className={`inline-flex h-6 w-6 items-center justify-center rounded border-0! bg-transparent! p-0! min-h-0! shadow-none! text-slate-300 transition-colors hover:bg-white/10! hover:text-white disabled:opacity-35 ${
+            activeAlign === 'center' ? activeBtnClass : ''
+          }`}
+          aria-label={editorText.alignCenter}
+          aria-pressed={activeAlign === 'center' ? 'true' : 'false'}
+          title={editorText.alignCenter}
+          disabled={disabled}
+          onClick={() => update({ textAlign: 'center' })}
+        >
+          <AlignCenter className="h-3.5 w-3.5 shrink-0" strokeWidth={1.85} aria-hidden="true" />
+        </button>
+        <button
+          type="button"
+          className={`inline-flex h-6 w-6 items-center justify-center rounded border-0! bg-transparent! p-0! min-h-0! shadow-none! text-slate-300 transition-colors hover:bg-white/10! hover:text-white disabled:opacity-35 ${
+            activeAlign === 'right' ? activeBtnClass : ''
+          }`}
+          aria-label={editorText.alignRight}
+          aria-pressed={activeAlign === 'right' ? 'true' : 'false'}
+          title={editorText.alignRight}
+          disabled={disabled}
+          onClick={() => update({ textAlign: 'right' })}
+        >
+          <AlignRight className="h-3.5 w-3.5 shrink-0" strokeWidth={1.85} aria-hidden="true" />
+        </button>
+      </div>
 
       <button
         type="button"
-        className={btnClass}
+        className={`${btnClass} ml-0.5 hover:text-amber-300`}
         aria-label={editorText.resetFormatting}
         title={editorText.resetFormatting}
         disabled={disabled || Object.keys(current).length === 0}
@@ -214,7 +239,7 @@ export function SlideFormatBar(props: SlideFormatBarProps) {
           if (targetNodeId) props.onChangeStyle(targetNodeId, undefined)
         }}
       >
-        <RemoveFormatting className="h-3.5 w-3.5" aria-hidden="true" />
+        <Eraser className="h-3.5 w-3.5 shrink-0" strokeWidth={1.85} aria-hidden="true" />
       </button>
     </div>
   )

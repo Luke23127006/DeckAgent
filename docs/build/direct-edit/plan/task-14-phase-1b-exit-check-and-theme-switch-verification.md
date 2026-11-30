@@ -24,7 +24,7 @@ Read this file to learn the steps of Task 14, which adds Host route verification
 **Forbidden:**
 - Do not run live suites (`test:research-live`, `test:opencode-live`).
 
-- [ ] **Step 1: Add Host integration test for `update-node-style` persistence and capabilities**
+- [x] **Step 1: Add Host integration test for `update-node-style` persistence and capabilities**
 
 Append a test to `apps/host/tests/direct-edit-routes.test.mjs` that:
 1. Sends `PATCH /api/sessions/:sessionId/deck/slides/:slideId` with `operations: [{ kind: 'update-node-style', nodeId: '__title', styleOverrides: { color: '#1d4ed8', fontWeight: 'bold', textAlign: 'center' } }]`.
@@ -32,12 +32,12 @@ Append a test to `apps/host/tests/direct-edit-routes.test.mjs` that:
 3. Reads the committed revision via `GET /api/sessions/:sessionId/deck/slides/:slideId/revisions/:revision` and checks that `titleStyleOverrides` and `capabilities.nodeStyleOverrides === true` persist.
 4. Sends an invalid style payload `{ kind: 'update-node-style', nodeId: '__title', styleOverrides: { color: 'javascript:alert(1)' } }` and asserts HTTP `400` with `code: 'INVALID_REQUEST'`.
 
-- [ ] **Step 2: Run the Host route test**
+- [x] **Step 2: Run the Host route test**
 
 Run: `corepack pnpm@11.28.5 build && node --test apps/host/tests/direct-edit-routes.test.mjs`
 Expected: PASS. The output contains `# fail 0`.
 
-- [ ] **Step 3: Run the full Phase 1B exit gate**
+- [x] **Step 3: Run the full Phase 1B exit gate**
 
 Run: `corepack pnpm@11.28.5 lint && corepack pnpm@11.28.5 format:check && corepack pnpm@11.28.5 check:boundaries && corepack pnpm@11.28.5 check:docs`
 Expected: PASS. Exit code 0.
@@ -51,10 +51,10 @@ Expected: PASS. The output contains `# fail 0`.
 Run: `corepack pnpm@11.28.5 test:local-foundation`
 Expected: PASS. Exit code 0.
 
-- [ ] **Step 4: Mark Phase 1B Done in `docs/build/direct-edit/README.md`**
+- [x] **Step 4: Mark Phase 1B Done in `docs/build/direct-edit/README.md`**
 
 Update the Phase 1B row in `docs/build/direct-edit/README.md` from `Pending` to `Done ([Revision 2](plan/README.md))`.
 
-- [ ] **Step 5: Write the report file and stop**
+- [x] **Step 5: Write the report file and stop**
 
 Do the step `Write the report file and stop` of the Task protocol.

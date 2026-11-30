@@ -324,6 +324,64 @@ test('rejects edits during active run and enforces idempotency, optimistic locks
         reorderBody.deck.slides.map(s => s.slideId),
         [slide2Id, slideId],
       )
+
+      // 6. Phase 1B: PATCH update-node-style persists overrides, returns capabilities.nodeStyleOverrides, and rejects unsafe values.
+      const styleRes = await fetch(`${app.origin}/api/sessions/${sessionId}/deck/slides/${slideId}`, {
+        method: 'PATCH',
+        headers,
+        body: JSON.stringify({
+          editId: 'http-style-1',
+          expectedVersion: reorderBody.deck.version,
+          expectedRevision: 2,
+          operations: [
+            {
+              kind: 'update-node-style',
+              nodeId: '__title',
+              styleOverrides: { color: '#1d4ed8', fontWeight: 'bold', textAlign: 'center' },
+            },
+          ],
+        }),
+      })
+      const styleText = await styleRes.text()
+      assert.equal(styleRes.status, 200, styleText)
+      const styleBody = JSON.parse(styleText)
+      assert.equal(styleBody.slide.capabilities.nodeStyleOverrides, true)
+      assert.deepEqual(styleBody.slide.document.titleStyleOverrides, {
+        color: '#1d4ed8',
+        fontWeight: 'bold',
+        textAlign: 'center',
+      })
+      assert.ok(styleBody.slide.html.includes('color:#1d4ed8'))
+
+      const reread = await fetch(
+        `${app.origin}/api/sessions/${sessionId}/deck/slides/${slideId}/revisions/${styleBody.slide.revision}`,
+        { headers },
+      ).then(r => r.json())
+      assert.equal(reread.capabilities.nodeStyleOverrides, true)
+      assert.deepEqual(reread.document.titleStyleOverrides, {
+        color: '#1d4ed8',
+        fontWeight: 'bold',
+        textAlign: 'center',
+      })
+
+      const unsafeStyle = await fetch(`${app.origin}/api/sessions/${sessionId}/deck/slides/${slideId}`, {
+        method: 'PATCH',
+        headers,
+        body: JSON.stringify({
+          editId: 'http-style-bad',
+          expectedVersion: styleBody.version,
+          expectedRevision: styleBody.slide.revision,
+          operations: [
+            {
+              kind: 'update-node-style',
+              nodeId: '__title',
+              styleOverrides: { color: 'javascript:alert(1)' },
+            },
+          ],
+        }),
+      })
+      assert.equal(unsafeStyle.status, 400)
+      assert.equal((await unsafeStyle.json()).error.code, 'EDIT_INVALID')
     } finally {
       sseController.abort()
       await noticePromise?.catch(() => {})
