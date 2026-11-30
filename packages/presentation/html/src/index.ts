@@ -14,6 +14,7 @@ import type {
 import { compileArtifact, materializeArtifact, htmlCapabilities } from './policy.ts'
 import { controlledStarter, verifyControlledLayout } from './controlled-template.ts'
 import { patchHtmlSource } from './patch.ts'
+import { collectAllowedStyleOverrides, renderStyleAttr } from './style-overrides.ts'
 export { compileArtifact, materializeArtifact, htmlCapabilities } from './policy.ts'
 export { inspectControlledLayout } from './layout-inspection.ts'
 export { validateLegacySlideHtml } from './legacy-policy.ts'
@@ -37,7 +38,7 @@ const nodeText = (n: SlideNode): string =>
 const css = `.da-slide{height:100%;display:flex;flex-direction:column;gap:20px}.da-slide h1{margin:0}.da-body{min-height:0;display:flex;flex-direction:column;gap:16px}.da-body p,.da-body ul,.da-body figure{margin:0}.da-columns,.da-image-text,.da-image-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:28px;align-items:start}.da-images{min-width:0;display:grid;gap:16px}.da-image-pair .da-images{grid-template-columns:repeat(2,minmax(0,1fr))}.da-image-pair{display:flex;flex-direction:column}.da-images img{display:block;width:100%;height:240px;object-fit:contain}.da-images figcaption{font-size:var(--type-caption)}.da-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:24px}.da-metrics strong{font-size:var(--type-heading)}.da-cover{justify-content:center}.da-section{justify-content:center}`
 
 function nodeHtml(n: SlideNode): string {
-  const key = `data-node-id="${escapeHtml(n.id)}"`
+  const key = `data-node-id="${escapeHtml(n.id)}"${renderStyleAttr(n.styleOverrides)}`
   if (n.kind === 'image')
     return `<figure ${key}><img src="asset:${n.assetId}" alt="${escapeHtml(n.caption ?? 'Illustration')}">${n.caption ? `<figcaption>${escapeHtml(n.caption)}</figcaption>` : ''}</figure>`
   if (n.kind === 'bullets') return `<ul ${key}>${n.items.map(s => `<li>${escapeHtml(s)}</li>`).join('')}</ul>`
@@ -59,7 +60,7 @@ function starter(input: FormatContext, style = css): string {
   const content = images.length
     ? `<div class="${images.length > 1 ? 'da-image-pair' : 'da-image-text'}"><div class="da-body">${words.map(nodeHtml).join('')}</div><div class="da-images">${images.map(nodeHtml).join('')}</div></div>`
     : `<div class="da-body">${d.nodes.map(nodeHtml).join('')}</div>`
-  return `<style>${style}</style><section class="da-slide da-${escapeHtml(input.layoutId)}"><h1 data-node-id="__title">${escapeHtml(d.title)}</h1>${content}</section>`
+  return `<style>${style}</style><section class="da-slide da-${escapeHtml(input.layoutId)}"><h1 data-node-id="__title"${renderStyleAttr(d.titleStyleOverrides)}>${escapeHtml(d.title)}</h1>${content}</section>`
 }
 
 function verifyContent(source: string, input: FormatContext): void {
@@ -160,7 +161,7 @@ export class HtmlFormatAdapter implements FormatAdapter {
       text: true,
       notes: true,
       layoutSwitch: true,
-      nodeStyleOverrides: false,
+      nodeStyleOverrides: true,
       freeformGeometry: false,
     }
   }
@@ -200,7 +201,8 @@ export class HtmlFormatAdapter implements FormatAdapter {
       )
         throw new FormatError('FORMAT_TEMPLATE_UNAVAILABLE')
       verifyContent(source, input)
-      const html = compileArtifact(source, input.design, input.assets)
+      const allowedOverrides = input.allowUserStyleOverrides ? collectAllowedStyleOverrides(input.document) : undefined
+      const html = compileArtifact(source, input.design, input.assets, allowedOverrides)
       if (!this.template && input.design.template.version === 3) verifyControlledLayout(source, input)
       return {
         bytes: new TextEncoder().encode(html),

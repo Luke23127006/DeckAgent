@@ -25,7 +25,10 @@ test('patches v3 controlled and v2 custom HTML without losing styles', () => {
     nodeStyleOverrides: false,
     freeformGeometry: false,
   }
-  assert.deepEqual(adapter.capabilities(v3Design), expectedCapabilities)
+  assert.deepEqual(adapter.capabilities(v3Design), {
+    ...expectedCapabilities,
+    nodeStyleOverrides: true,
+  })
   assert.deepEqual(pptx.capabilities(v3Design), expectedCapabilities)
 
   const v3Doc = {
@@ -165,4 +168,88 @@ test('patches structured nodes, escapes script-like text, and falls back on layo
     document: { ...updatedDoc, layoutIntent: 'two-column' },
   })
   assert.equal(switchedBuilt.descriptor.policyVersion, 'html-document-v2')
+})
+
+test('FR-092.b: HtmlFormatAdapter permits recorded user style overrides on v3 and v2 while blocking Agent raw colors', () => {
+  const adapter = new HtmlFormatAdapter()
+  const v3Design = resolveDesign({ template: { id: 'html-basic', version: 3 } })
+  const v2Design = resolveDesign({ template: { id: 'html-basic', version: 2 } })
+  const baseDoc = {
+    schemaVersion: 1,
+    slideId: 's1',
+    title: 'Quarterly Results',
+    titleStyleOverrides: { color: '#dc2626', fontWeight: 'bold', textAlign: 'center' },
+    layoutIntent: 'title-body',
+    nodes: [
+      {
+        id: 'n1',
+        kind: 'bullets',
+        items: ['Revenue grew 18%'],
+        styleOverrides: { fontFamily: 'Georgia, serif', fontSizePx: 22, fontStyle: 'italic' },
+      },
+    ],
+    provenance: [],
+  }
+
+  assert.equal(adapter.capabilities(v3Design).nodeStyleOverrides, true)
+
+  const userV3 = {
+    design: v3Design,
+    layoutId: 'title-body',
+    assets: [],
+    document: baseDoc,
+    allowUserStyleOverrides: true,
+  }
+  const patchedV3 = adapter.patch('', userV3)
+  const builtV3 = adapter.build(patchedV3, userV3)
+  assert.ok(builtV3.preview?.includes('color:#dc2626'))
+  assert.ok(builtV3.preview?.includes('font-family:Georgia, serif'))
+
+  const agentV3 = { design: v3Design, layoutId: 'title-body', assets: [], document: baseDoc }
+  assert.throws(
+    () => adapter.build(patchedV3, agentV3),
+    error => error?.code === 'ARTIFACT_THEME_MISMATCH',
+  )
+
+  const customV2 =
+    '<style>.custom-card{padding:20px}</style><section class="custom-card"><h1 data-node-id="__title" style="padding:4px">Old</h1><ul data-node-id="n1"><li>Old</li></ul></section>'
+  const userV2 = {
+    design: v2Design,
+    layoutId: 'title-body',
+    assets: [],
+    document: baseDoc,
+    allowUserStyleOverrides: true,
+  }
+  const patchedV2 = adapter.patch(customV2, userV2)
+  const builtV2 = adapter.build(patchedV2, userV2)
+  assert.ok(builtV2.preview?.includes('color:#dc2626'))
+  assert.ok(builtV2.preview?.includes('padding:4px'))
+})
+
+test('FR-093.c: user style overrides persist when the deck design theme changes', () => {
+  const adapter = new HtmlFormatAdapter()
+  const v3Design = resolveDesign({ template: { id: 'html-basic', version: 3 } })
+  const doc = {
+    schemaVersion: 1,
+    slideId: 's1',
+    title: 'Theme Switch',
+    titleStyleOverrides: { color: '#2563eb' },
+    layoutIntent: 'title-body',
+    nodes: [{ id: 'n1', kind: 'bullets', items: ['Keep local color'] }],
+    provenance: [],
+  }
+  const alternateDesign = {
+    ...v3Design,
+    theme: { ...v3Design.theme, 'color.text': '#f8fafc', 'color.background': '#0f172a' },
+  }
+  const ctx = {
+    design: alternateDesign,
+    layoutId: 'title-body',
+    assets: [],
+    document: doc,
+    allowUserStyleOverrides: true,
+  }
+  const built = adapter.build(adapter.patch('', ctx), ctx)
+  assert.ok(built.preview?.includes('--color-background:#0f172a'))
+  assert.ok(built.preview?.includes('color:#2563eb'))
 })

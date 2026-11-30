@@ -36,7 +36,7 @@ Read this file to learn the steps of Task 11, which implements `FR-092.b` and `F
 - Never allow raw unrecorded `color`, `background-color`, `font-family`, or `font-size` in Agent generation (`allowUserStyleOverrides !== true`).
 - Never relax `<style>` tag theme checks. User overrides apply only to inline `style` attributes on elements with matching `data-node-id`.
 
-- [ ] **Step 1: Add failing tests for `FR-092.b`, `FR-093.c`, and Agent strict rejection**
+- [x] **Step 1: Add failing tests for `FR-092.b`, `FR-093.c`, and Agent strict rejection**
 
 Append these tests to `packages/presentation/html/tests/html-patch.test.mjs`:
 
@@ -94,12 +94,12 @@ test('FR-093.c: user style overrides persist when the deck design theme changes'
 })
 ```
 
-- [ ] **Step 2: Run the test and check that it fails**
+- [x] **Step 2: Run the test and check that it fails**
 
 Run: `corepack pnpm@11.28.5 build && node --test packages/presentation/html/tests/html-patch.test.mjs`
 Expected: FAIL. `nodeStyleOverrides` is `false` and `compileArtifact` throws `ARTIFACT_THEME_MISMATCH`.
 
-- [ ] **Step 3: Implement style serialization, policy exemption, and adapter wiring**
+- [x] **Step 3: Implement style serialization, policy exemption, and adapter wiring**
 
 1. Create `packages/presentation/html/src/style-overrides.ts`:
    - Map `fontWeight`: `normal -> 400`, `medium -> 500`, `semibold -> 600`, `bold -> 700`.
@@ -112,7 +112,7 @@ Expected: FAIL. `nodeStyleOverrides` is `false` and `compileArtifact` throws `AR
 5. In `packages/presentation/html/src/index.ts`, set `nodeStyleOverrides: true` in `HtmlFormatAdapter.capabilities`. In `HtmlFormatAdapter.build`, pass `input.allowUserStyleOverrides ? collectAllowedStyleOverrides(input.document) : undefined` to `compileArtifact`.
 6. In `packages/presentation/deck/src/deck-editing.ts`, set `allowUserStyleOverrides: true` on `context` in `prepareRebuiltArtifact`.
 
-- [ ] **Step 4: Run build, tests, and checks**
+- [x] **Step 4: Run build, tests, and checks**
 
 Run: `corepack pnpm@11.28.5 build && node --test packages/presentation/html/tests/html-patch.test.mjs packages/presentation/html/tests/html-template-v3.test.mjs`
 Expected: PASS. Both suites contain `# fail 0`.
@@ -120,6 +120,6 @@ Expected: PASS. Both suites contain `# fail 0`.
 Run: `corepack pnpm@11.28.5 lint && corepack pnpm@11.28.5 format:check && corepack pnpm@11.28.5 check:boundaries`
 Expected: PASS. Exit code 0.
 
-- [ ] **Step 5: Write the report file and stop**
+- [x] **Step 5: Write the report file and stop**
 
 Do the step `Write the report file and stop` of the Task protocol.

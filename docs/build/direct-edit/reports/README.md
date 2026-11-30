@@ -14,3 +14,4 @@ Read this file to find the execution report of each task in the Direct Editing p
 | 8 | [Wire Browser API, hooks, and Overlay UI](task-08-wire-browser-api-hooks-and-overlay-ui.md) |
 | 9 | [Phase 1A exit check and performance verification](task-09-phase-1a-exit-check-and-performance-verification.md) |
 | 10 | [Add typed node style override contracts](task-10-add-typed-node-style-override-contracts.md) |
+| 11 | [Enable HTML user style overrides and policy exemption](task-11-enable-html-user-style-overrides-and-policy-exemption.md) |

@@ -468,6 +468,7 @@ export class DeckEditing {
       layoutId: nextDoc.layoutIntent,
       assets,
       document: nextDoc,
+      allowUserStyleOverrides: true,
     }
 
     const previousSource =
