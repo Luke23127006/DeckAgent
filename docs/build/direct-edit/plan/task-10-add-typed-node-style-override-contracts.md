@@ -39,7 +39,7 @@ Read this file to learn the steps of Task 10, which adds typed `NodeStyleOverrid
 
 **Forbidden:** Task protocol only.
 
-- [ ] **Step 1: Add failing tests for `update-node-style` and `NodeStyleOverrides`**
+- [x] **Step 1: Add failing tests for `update-node-style` and `NodeStyleOverrides`**
 
 Append this test to `packages/presentation/document/tests/slide-edit.test.mjs`:
 
@@ -102,12 +102,12 @@ test('applies and clears update-node-style on title and nodes while preserving p
 
 Append a test to `packages/contracts/tests/direct-edit-validation.test.mjs` that decodes a `SlideEditRequest` containing `{ kind: 'update-node-style', nodeId: '__title', styleOverrides: { color: '#dc2626', fontSizePx: 40, textAlign: 'right' } }` and rejects `{ kind: 'update-node-style', nodeId: 'n1', styleOverrides: { fontFamily: 'Comic Sans; url(x)' } }`.
 
-- [ ] **Step 2: Run the tests and check that they fail**
+- [x] **Step 2: Run the tests and check that they fail**
 
 Run: `corepack pnpm@11.28.5 build && node --test packages/presentation/document/tests/slide-edit.test.mjs packages/contracts/tests/direct-edit-validation.test.mjs`
 Expected: FAIL. The new assertions fail because `update-node-style` and `titleStyleOverrides` do not exist yet.
 
-- [ ] **Step 3: Implement typed `NodeStyleOverrides` and `update-node-style`**
+- [x] **Step 3: Implement typed `NodeStyleOverrides` and `update-node-style`**
 
 1. In `packages/presentation/document/src/contracts.ts`, add `StyleFontWeight`, `StyleFontStyle`, `StyleTextAlign`, and `NodeStyleOverrides`. Add `readonly titleStyleOverrides?: NodeStyleOverrides` to `SlideDocument`. Change `SlideNodeMetadata.styleOverrides` to `readonly styleOverrides?: NodeStyleOverrides`. Add `readonly allowUserStyleOverrides?: boolean` to `FormatContext`. Add the `update-node-style` member to `SlideEditOperation`.
 2. In `packages/presentation/document/src/index.ts`, export `STYLE_FONT_FAMILIES` and the new types. Replace `isStyleOverrides` with strict validation:
@@ -124,7 +124,7 @@ Expected: FAIL. The new assertions fail because `update-node-style` and `titleSt
 4. In `packages/contracts/src/direct-edit-validation.ts`, update `styleOverridesSchema` to enforce the exact same strict `NodeStyleOverrides` fields and add `update-node-style` to `slideEditOperationSchema` and `buildSlideEditOperation`.
 5. In `packages/contracts/src/index.ts`, re-export `NodeStyleOverrides`, `StyleFontWeight`, `StyleFontStyle`, `StyleTextAlign`, and `STYLE_FONT_FAMILIES`.
 
-- [ ] **Step 4: Run build, tests, and checks**
+- [x] **Step 4: Run build, tests, and checks**
 
 Run: `corepack pnpm@11.28.5 build && node --test packages/presentation/document/tests/slide-edit.test.mjs packages/contracts/tests/direct-edit-validation.test.mjs`
 Expected: PASS. Both suites contain `# fail 0`.
@@ -132,6 +132,6 @@ Expected: PASS. Both suites contain `# fail 0`.
 Run: `corepack pnpm@11.28.5 lint && corepack pnpm@11.28.5 format:check && corepack pnpm@11.28.5 check:boundaries`
 Expected: PASS. Exit code 0.
 
-- [ ] **Step 5: Write the report file and stop**
+- [x] **Step 5: Write the report file and stop**
 
 Do the step `Write the report file and stop` of the Task protocol.

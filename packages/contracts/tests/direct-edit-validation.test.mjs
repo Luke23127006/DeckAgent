@@ -128,3 +128,36 @@ test('decodes SlideContent, SlideEditResult, DeckEditResult, and AgentRequest wi
   )
   assert.deepEqual(req.markedRegions, [{ slideId: 's1', nodeId: 'n1', subPath: 'items.0', label: 'Bullet 1' }])
 })
+
+test('decodes update-node-style in SlideEditRequest and rejects unsafe style values', () => {
+  const valid = decodeSlideEditRequest({
+    editId: 'edit-style-1',
+    expectedVersion: 2,
+    expectedRevision: 1,
+    operations: [
+      {
+        kind: 'update-node-style',
+        nodeId: '__title',
+        styleOverrides: { color: '#dc2626', fontSizePx: 40, textAlign: 'right' },
+      },
+      { kind: 'update-node-style', nodeId: 'n1' },
+    ],
+  })
+  assert.deepEqual(valid.operations[0], {
+    kind: 'update-node-style',
+    nodeId: '__title',
+    styleOverrides: { color: '#dc2626', fontSizePx: 40, textAlign: 'right' },
+  })
+  assert.deepEqual(valid.operations[1], { kind: 'update-node-style', nodeId: 'n1' })
+
+  assert.throws(
+    () =>
+      decodeSlideEditRequest({
+        editId: 'edit-style-2',
+        expectedVersion: 2,
+        expectedRevision: 1,
+        operations: [{ kind: 'update-node-style', nodeId: 'n1', styleOverrides: { fontFamily: 'Comic Sans; url(x)' } }],
+      }),
+    { code: 'INVALID_REQUEST' },
+  )
+})

@@ -16,6 +16,20 @@ export interface ContentOrigin {
   readonly quote?: string
 }
 
+export type StyleFontWeight = 'normal' | 'medium' | 'semibold' | 'bold'
+export type StyleFontStyle = 'normal' | 'italic'
+export type StyleTextAlign = 'left' | 'center' | 'right'
+
+export interface NodeStyleOverrides {
+  readonly color?: string
+  readonly backgroundColor?: string
+  readonly fontFamily?: string
+  readonly fontSizePx?: number
+  readonly fontWeight?: StyleFontWeight
+  readonly fontStyle?: StyleFontStyle
+  readonly textAlign?: StyleTextAlign
+}
+
 export interface NodeBoxOverride {
   readonly x: number
   readonly y: number
@@ -25,7 +39,7 @@ export interface NodeBoxOverride {
 
 export interface SlideNodeMetadata {
   readonly id: string
-  readonly styleOverrides?: Readonly<Record<string, string | number>>
+  readonly styleOverrides?: NodeStyleOverrides
   readonly boxOverride?: NodeBoxOverride
 }
 
@@ -42,6 +56,7 @@ export interface SlideDocument {
   readonly schemaVersion: 1
   readonly slideId: string
   readonly title: string
+  readonly titleStyleOverrides?: NodeStyleOverrides
   readonly layoutIntent: string
   readonly nodes: readonly SlideNode[]
   readonly provenance: readonly ContentOrigin[]
@@ -85,6 +100,7 @@ export interface FormatContext {
   readonly layoutId: string
   readonly assets: readonly FormatAsset[]
   readonly document?: SlideDocument
+  readonly allowUserStyleOverrides?: boolean
 }
 
 export interface BuiltArtifact {
@@ -159,6 +175,11 @@ export type SlideEditOperation =
   | { readonly kind: 'reorder-nodes'; readonly nodeIds: readonly string[] }
   | { readonly kind: 'change-layout'; readonly layoutIntent: string }
   | { readonly kind: 'update-notes'; readonly notes?: string }
+  | {
+      readonly kind: 'update-node-style'
+      readonly nodeId: string
+      readonly styleOverrides?: NodeStyleOverrides
+    }
 
 export type DeckEditOperation =
   | {

@@ -1,5 +1,14 @@
 import { FormatError } from './contracts.ts'
-import type { ContentOrigin, SlideDocument, SlideEditOperation, SlideNode } from './contracts.ts'
+import type {
+  ContentOrigin,
+  NodeStyleOverrides,
+  SlideDocument,
+  SlideEditOperation,
+  SlideNode,
+  StyleFontStyle,
+  StyleFontWeight,
+  StyleTextAlign,
+} from './contracts.ts'
 import { decodeSlideDocument, documentText } from './index.ts'
 
 const normalizeText = (value: string) => value.replace(/\s+/g, ' ').trim()
@@ -20,6 +29,27 @@ function replaceNodeAt(nodes: readonly SlideNode[], index: number, replacement: 
   return nodes.map((node, current) => (current === index ? replacement : node))
 }
 
+function normalizeStyleOverrides(overrides: NodeStyleOverrides | undefined): NodeStyleOverrides | undefined {
+  if (!overrides) return undefined
+  const next: {
+    color?: string
+    backgroundColor?: string
+    fontFamily?: string
+    fontSizePx?: number
+    fontWeight?: StyleFontWeight
+    fontStyle?: StyleFontStyle
+    textAlign?: StyleTextAlign
+  } = {}
+  if (overrides.color !== undefined) next.color = overrides.color
+  if (overrides.backgroundColor !== undefined) next.backgroundColor = overrides.backgroundColor
+  if (overrides.fontFamily !== undefined) next.fontFamily = overrides.fontFamily
+  if (overrides.fontSizePx !== undefined) next.fontSizePx = overrides.fontSizePx
+  if (overrides.fontWeight !== undefined) next.fontWeight = overrides.fontWeight
+  if (overrides.fontStyle !== undefined) next.fontStyle = overrides.fontStyle
+  if (overrides.textAlign !== undefined) next.textAlign = overrides.textAlign
+  return Object.keys(next).length > 0 ? next : undefined
+}
+
 function applySingleOperation(doc: SlideDocument, op: SlideEditOperation): SlideDocument {
   if (op.kind === 'update-title') return { ...doc, title: op.title }
 
@@ -28,6 +58,20 @@ function applySingleOperation(doc: SlideDocument, op: SlideEditOperation): Slide
   if (op.kind === 'update-notes') {
     const { notes: _previous, ...rest } = doc
     return op.notes === undefined ? rest : { ...rest, notes: op.notes }
+  }
+
+  if (op.kind === 'update-node-style') {
+    const normalized = normalizeStyleOverrides(op.styleOverrides)
+    if (op.nodeId === '__title') {
+      const { titleStyleOverrides: _previous, ...rest } = doc
+      return normalized === undefined ? rest : { ...rest, titleStyleOverrides: normalized }
+    }
+    const index = findNodeIndex(doc.nodes, op.nodeId)
+    const target = doc.nodes[index]
+    if (!target) failEdit(`nodes.${op.nodeId}`, 'An existing node ID on the slide')
+    const { styleOverrides: _previous, ...rest } = target
+    const nextNode: SlideNode = normalized === undefined ? rest : { ...rest, styleOverrides: normalized }
+    return { ...doc, nodes: replaceNodeAt(doc.nodes, index, nextNode) }
   }
 
   if (op.kind === 'insert-node') {

@@ -1,10 +1,15 @@
 import { z } from 'zod'
+import { STYLE_FONT_FAMILIES } from '@deckagent/presentation-document'
 import type {
   DeckEditOperation,
   FormatEditCapabilities,
+  NodeStyleOverrides,
   SlideEditOperation,
   SlideNode,
   SlidePreviewPayload,
+  StyleFontStyle,
+  StyleFontWeight,
+  StyleTextAlign,
 } from '@deckagent/presentation-document'
 import type { DeckEditRequest, DeckEditResult, SlideEditRequest, SlideEditResult } from './deck.ts'
 import { decodeDeckSnapshot, decodeSlideContent } from './deck-validation.ts'
@@ -20,18 +25,17 @@ const nodeBoxOverrideSchema = z.strictObject({
   height: finiteNumber.positive(),
 })
 
-const styleOverridesSchema = z
-  .record(
-    z.string().regex(/^[a-zA-Z0-9.-]{1,64}$/),
-    z.union([
-      z
-        .string()
-        .max(200)
-        .refine(s => s.isWellFormed()),
-      finiteNumber,
-    ]),
-  )
-  .refine(value => Object.keys(value).length <= 32)
+const hexColor = z.string().regex(/^#[0-9a-fA-F]{6}$/)
+
+const styleOverridesSchema = z.strictObject({
+  color: hexColor.optional(),
+  backgroundColor: z.union([hexColor, z.literal('transparent')]).optional(),
+  fontFamily: z.enum(STYLE_FONT_FAMILIES).optional(),
+  fontSizePx: z.number().int().min(12).max(144).optional(),
+  fontWeight: z.enum(['normal', 'medium', 'semibold', 'bold']).optional(),
+  fontStyle: z.enum(['normal', 'italic']).optional(),
+  textAlign: z.enum(['left', 'center', 'right']).optional(),
+})
 
 const nodeBaseFields = {
   id: entityId.refine(value => value !== '__title'),
@@ -108,6 +112,11 @@ const slideEditOperationSchema = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('reorder-nodes'), nodeIds: z.array(entityId).min(1).max(100) }),
   z.strictObject({ kind: z.literal('change-layout'), layoutIntent: entityId }),
   z.strictObject({ kind: z.literal('update-notes'), notes: nonEmptyText.max(16000).optional() }),
+  z.strictObject({
+    kind: z.literal('update-node-style'),
+    nodeId: entityId,
+    styleOverrides: styleOverridesSchema.optional(),
+  }),
 ])
 
 const deckEditOperationSchema = z.discriminatedUnion('kind', [
@@ -159,10 +168,32 @@ export const deckEditRequestSchema = z.strictObject({
   operations: z.array(deckEditOperationSchema).min(1).max(50),
 })
 
+function buildStyleOverrides(raw: z.infer<typeof styleOverridesSchema> | undefined): NodeStyleOverrides | undefined {
+  if (!raw) return undefined
+  const result: {
+    color?: string
+    backgroundColor?: string
+    fontFamily?: string
+    fontSizePx?: number
+    fontWeight?: StyleFontWeight
+    fontStyle?: StyleFontStyle
+    textAlign?: StyleTextAlign
+  } = {}
+  if (raw.color !== undefined) result.color = raw.color
+  if (raw.backgroundColor !== undefined) result.backgroundColor = raw.backgroundColor
+  if (raw.fontFamily !== undefined) result.fontFamily = raw.fontFamily
+  if (raw.fontSizePx !== undefined) result.fontSizePx = raw.fontSizePx
+  if (raw.fontWeight !== undefined) result.fontWeight = raw.fontWeight
+  if (raw.fontStyle !== undefined) result.fontStyle = raw.fontStyle
+  if (raw.textAlign !== undefined) result.textAlign = raw.textAlign
+  return Object.keys(result).length > 0 ? result : undefined
+}
+
 function buildSlideNode(data: z.infer<typeof slideNodeSchema>): SlideNode {
+  const styleOverrides = buildStyleOverrides(data.styleOverrides)
   const meta = {
     id: data.id,
-    ...(data.styleOverrides !== undefined ? { styleOverrides: data.styleOverrides } : {}),
+    ...(styleOverrides !== undefined ? { styleOverrides } : {}),
     ...(data.boxOverride !== undefined ? { boxOverride: data.boxOverride } : {}),
   }
 
@@ -201,6 +232,15 @@ function buildSlideEditOperation(op: z.infer<typeof slideEditOperationSchema>): 
     return {
       kind: 'update-notes',
       ...(op.notes !== undefined ? { notes: op.notes } : {}),
+    }
+  }
+
+  if (op.kind === 'update-node-style') {
+    const styleOverrides = buildStyleOverrides(op.styleOverrides)
+    return {
+      kind: 'update-node-style',
+      nodeId: op.nodeId,
+      ...(styleOverrides !== undefined ? { styleOverrides } : {}),
     }
   }
 

@@ -8,12 +8,21 @@ import type {
   LayoutWarning,
   LayoutWarningCode,
   NodeBoxOverride,
+  NodeStyleOverrides,
   SlideDocument,
   SlideNode,
 } from './contracts.ts'
 
 export { FormatError } from './contracts.ts'
 export { applySlideEditOperations } from './edit.ts'
+
+export const STYLE_FONT_FAMILIES = [
+  'Inter, system-ui, sans-serif',
+  'Georgia, serif',
+  'Merriweather, Georgia, serif',
+  'JetBrains Mono, ui-monospace, monospace',
+  'system-ui, sans-serif',
+] as const
 
 export type {
   ArtifactDescriptor,
@@ -30,12 +39,16 @@ export type {
   LayoutWarningCode,
   MarkedSlideRegion,
   NodeBoxOverride,
+  NodeStyleOverrides,
   SlideDocument,
   SlideEditOperation,
   SlideNode,
   SlideNodeMetadata,
   SlidePreviewPayload,
   SourceReference,
+  StyleFontStyle,
+  StyleFontWeight,
+  StyleTextAlign,
   ValidationIssue,
 } from './contracts.ts'
 
@@ -71,15 +84,67 @@ function isBoxOverride(value: unknown): value is NodeBoxOverride {
   )
 }
 
-function isStyleOverrides(value: unknown): value is Readonly<Record<string, string | number>> {
-  if (!object(value)) return false
-  const entries = Object.entries(value)
-  if (entries.length > 32) return false
-  return entries.every(
-    ([key, entry]) =>
-      /^[a-zA-Z0-9.-]{1,64}$/.test(key) &&
-      ((typeof entry === 'string' && entry.length <= 200 && entry.isWellFormed()) || finiteNumber(entry)),
-  )
+const HEX_COLOR = /^#[0-9a-fA-F]{6}$/
+
+const ALLOWED_STYLE_KEYS = [
+  'color',
+  'backgroundColor',
+  'fontFamily',
+  'fontSizePx',
+  'fontWeight',
+  'fontStyle',
+  'textAlign',
+] as const
+
+const ALLOWED_FONT_WEIGHTS = new Set(['normal', 'medium', 'semibold', 'bold'])
+const ALLOWED_FONT_STYLES = new Set(['normal', 'italic'])
+const ALLOWED_TEXT_ALIGNS = new Set(['left', 'center', 'right'])
+const ALLOWED_FONT_FAMILY_SET = new Set<string>(STYLE_FONT_FAMILIES)
+
+function isStyleOverrides(value: unknown): value is NodeStyleOverrides {
+  if (!object(value) || !only(value, ALLOWED_STYLE_KEYS)) return false
+  if (value.color !== undefined && (typeof value.color !== 'string' || !HEX_COLOR.test(value.color))) return false
+  if (
+    value.backgroundColor !== undefined &&
+    (typeof value.backgroundColor !== 'string' ||
+      (value.backgroundColor !== 'transparent' && !HEX_COLOR.test(value.backgroundColor)))
+  ) {
+    return false
+  }
+  if (
+    value.fontFamily !== undefined &&
+    (typeof value.fontFamily !== 'string' || !ALLOWED_FONT_FAMILY_SET.has(value.fontFamily))
+  ) {
+    return false
+  }
+  if (
+    value.fontSizePx !== undefined &&
+    (typeof value.fontSizePx !== 'number' ||
+      !Number.isSafeInteger(value.fontSizePx) ||
+      value.fontSizePx < 12 ||
+      value.fontSizePx > 144)
+  ) {
+    return false
+  }
+  if (
+    value.fontWeight !== undefined &&
+    (typeof value.fontWeight !== 'string' || !ALLOWED_FONT_WEIGHTS.has(value.fontWeight))
+  ) {
+    return false
+  }
+  if (
+    value.fontStyle !== undefined &&
+    (typeof value.fontStyle !== 'string' || !ALLOWED_FONT_STYLES.has(value.fontStyle))
+  ) {
+    return false
+  }
+  if (
+    value.textAlign !== undefined &&
+    (typeof value.textAlign !== 'string' || !ALLOWED_TEXT_ALIGNS.has(value.textAlign))
+  ) {
+    return false
+  }
+  return true
 }
 
 export function decodeContentOrigins(value: unknown): readonly ContentOrigin[] {
@@ -120,10 +185,20 @@ export function decodeContentOrigins(value: unknown): readonly ContentOrigin[] {
 export function decodeSlideDocument(value: unknown): SlideDocument {
   if (
     !object(value) ||
-    !only(value, ['schemaVersion', 'slideId', 'title', 'layoutIntent', 'nodes', 'provenance', 'notes']) ||
+    !only(value, [
+      'schemaVersion',
+      'slideId',
+      'title',
+      'titleStyleOverrides',
+      'layoutIntent',
+      'nodes',
+      'provenance',
+      'notes',
+    ]) ||
     value.schemaVersion !== 1 ||
     !id(value.slideId) ||
     !text(value.title, 1000) ||
+    (value.titleStyleOverrides !== undefined && !isStyleOverrides(value.titleStyleOverrides)) ||
     !id(value.layoutIntent) ||
     !Array.isArray(value.nodes) ||
     value.nodes.length > 100 ||
@@ -181,10 +256,15 @@ export function decodeSlideDocument(value: unknown): SlideDocument {
   }
 
   const provenance = decodeContentOrigins(value.provenance)
+  const titleStyleOverrides =
+    value.titleStyleOverrides !== undefined && Object.keys(value.titleStyleOverrides).length > 0
+      ? structuredClone(value.titleStyleOverrides)
+      : undefined
   return {
     schemaVersion: 1,
     slideId: value.slideId,
     title: value.title,
+    ...(titleStyleOverrides ? { titleStyleOverrides } : {}),
     layoutIntent: value.layoutIntent,
     nodes: structuredClone(value.nodes) as SlideNode[],
     provenance,

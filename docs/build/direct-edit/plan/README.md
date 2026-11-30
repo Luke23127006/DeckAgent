@@ -99,7 +99,7 @@ Each task obeys this protocol. A task file adds only its special conditions and 
 | 7 | Done | [Build Browser editor core and commit queue](task-07-build-browser-editor-core-and-commit-queue.md) ([report](../reports/task-07-build-browser-editor-core-and-commit-queue.md)) |
 | 8 | Done | [Wire Browser API, hooks, and Overlay UI](task-08-wire-browser-api-hooks-and-overlay-ui.md) ([report](../reports/task-08-wire-browser-api-hooks-and-overlay-ui.md)) |
 | 9 | Done | [Phase 1A exit check and performance verification](task-09-phase-1a-exit-check-and-performance-verification.md) ([report](../reports/task-09-phase-1a-exit-check-and-performance-verification.md)) |
-| 10 | Pending | [Add typed node style override contracts](task-10-add-typed-node-style-override-contracts.md) |
+| 10 | Done | [Add typed node style override contracts](task-10-add-typed-node-style-override-contracts.md) ([report](../reports/task-10-add-typed-node-style-override-contracts.md)) |
 | 11 | Pending | [Enable HTML user style overrides and policy exemption](task-11-enable-html-user-style-overrides-and-policy-exemption.md) |
 | 12 | Pending | [Support style overrides in Browser editor core](task-12-support-style-overrides-in-browser-editor-core.md) |
 | 13 | Pending | [Build capability-gated format bar and live style preview](task-13-build-capability-gated-format-bar-and-live-style-preview.md) |

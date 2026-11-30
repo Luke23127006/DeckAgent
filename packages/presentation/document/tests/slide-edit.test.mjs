@@ -123,3 +123,58 @@ test('supports insert, reorder, remove, image replace, layout change, and decode
     code: 'SLIDE_DOCUMENT_INVALID',
   })
 })
+
+test('applies and clears update-node-style on title and nodes while preserving provenance', () => {
+  const base = decodeSlideDocument({
+    schemaVersion: 1,
+    slideId: 's1',
+    title: 'Deck Title',
+    layoutIntent: 'title-body',
+    nodes: [{ id: 'n1', kind: 'text', text: 'Key fact 42%' }],
+    provenance: [
+      { text: 'Deck Title', kind: 'wording', origin: 'general-knowledge' },
+      {
+        text: 'Key fact 42%',
+        kind: 'fact',
+        origin: 'material',
+        source: { sourceId: 'src-1', version: 1, kind: 'attachment' },
+        label: 'report.pdf',
+        location: 'p.1',
+        quote: 'Key fact 42%',
+      },
+    ],
+  })
+
+  const styled = applySlideEditOperations(base, [
+    { kind: 'update-node-style', nodeId: '__title', styleOverrides: { color: '#1d4ed8', fontWeight: 'bold' } },
+    {
+      kind: 'update-node-style',
+      nodeId: 'n1',
+      styleOverrides: { fontFamily: 'Georgia, serif', fontSizePx: 24, fontStyle: 'italic', textAlign: 'center' },
+    },
+  ])
+
+  assert.deepEqual(styled.titleStyleOverrides, { color: '#1d4ed8', fontWeight: 'bold' })
+  assert.deepEqual(styled.nodes[0]?.styleOverrides, {
+    fontFamily: 'Georgia, serif',
+    fontSizePx: 24,
+    fontStyle: 'italic',
+    textAlign: 'center',
+  })
+  assert.equal(styled.provenance.find(p => p.text === 'Key fact 42%')?.origin, 'material')
+
+  const cleared = applySlideEditOperations(styled, [
+    { kind: 'update-node-style', nodeId: '__title' },
+    { kind: 'update-node-style', nodeId: 'n1', styleOverrides: {} },
+  ])
+  assert.equal(cleared.titleStyleOverrides, undefined)
+  assert.equal(cleared.nodes[0]?.styleOverrides, undefined)
+
+  assert.throws(
+    () =>
+      applySlideEditOperations(base, [
+        { kind: 'update-node-style', nodeId: 'n1', styleOverrides: { color: 'red;position:fixed' } },
+      ]),
+    error => error?.code === 'SLIDE_DOCUMENT_INVALID',
+  )
+})

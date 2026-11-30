@@ -23,6 +23,8 @@ export type {
   SlideEditResult,
 } from './deck.ts'
 
+export { STYLE_FONT_FAMILIES } from '@deckagent/presentation-document'
+
 export type {
   DeckEditOperation,
   EditableRegion,
@@ -32,10 +34,14 @@ export type {
   LayoutWarningCode,
   MarkedSlideRegion,
   NodeBoxOverride,
+  NodeStyleOverrides,
   SlideDocument,
   SlideEditOperation,
   SlideNode,
   SlidePreviewPayload,
+  StyleFontStyle,
+  StyleFontWeight,
+  StyleTextAlign,
 } from '@deckagent/presentation-document'
 
 export {
