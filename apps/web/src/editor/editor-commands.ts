@@ -1,4 +1,13 @@
-import type { MarkedSlideRegion, SlideDocument, SlideEditOperation, SlideNode } from '@deckagent/host-contracts'
+import type {
+  MarkedSlideRegion,
+  NodeStyleOverrides,
+  SlideDocument,
+  SlideEditOperation,
+  SlideNode,
+  StyleFontStyle,
+  StyleFontWeight,
+  StyleTextAlign,
+} from '@deckagent/host-contracts'
 import type { EditorHistoryEntry, EditorState } from './editor-state.ts'
 
 const MAX_UNDO_HISTORY = 100
@@ -7,12 +16,46 @@ function replaceNodeAt(nodes: readonly SlideNode[], index: number, replacement: 
   return nodes.map((node, current) => (current === index ? replacement : node))
 }
 
+function normalizeOverrides(overrides: NodeStyleOverrides | undefined): NodeStyleOverrides | undefined {
+  if (!overrides) return undefined
+  const next: {
+    color?: string
+    backgroundColor?: string
+    fontFamily?: string
+    fontSizePx?: number
+    fontWeight?: StyleFontWeight
+    fontStyle?: StyleFontStyle
+    textAlign?: StyleTextAlign
+  } = {}
+  if (overrides.color !== undefined) next.color = overrides.color
+  if (overrides.backgroundColor !== undefined) next.backgroundColor = overrides.backgroundColor
+  if (overrides.fontFamily !== undefined) next.fontFamily = overrides.fontFamily
+  if (overrides.fontSizePx !== undefined) next.fontSizePx = overrides.fontSizePx
+  if (overrides.fontWeight !== undefined) next.fontWeight = overrides.fontWeight
+  if (overrides.fontStyle !== undefined) next.fontStyle = overrides.fontStyle
+  if (overrides.textAlign !== undefined) next.textAlign = overrides.textAlign
+  return Object.keys(next).length > 0 ? next : undefined
+}
+
 export function applyOperationToDocument(doc: SlideDocument, op: SlideEditOperation): SlideDocument {
   if (op.kind === 'update-title') return { ...doc, title: op.title }
   if (op.kind === 'change-layout') return { ...doc, layoutIntent: op.layoutIntent }
   if (op.kind === 'update-notes') {
     const { notes: _previous, ...rest } = doc
     return op.notes === undefined ? rest : { ...rest, notes: op.notes }
+  }
+  if (op.kind === 'update-node-style') {
+    const normalized = normalizeOverrides(op.styleOverrides)
+    if (op.nodeId === '__title') {
+      const { titleStyleOverrides: _previous, ...rest } = doc
+      return normalized === undefined ? rest : { ...rest, titleStyleOverrides: normalized }
+    }
+    const index = doc.nodes.findIndex(node => node.id === op.nodeId)
+    const target = index === -1 ? undefined : doc.nodes[index]
+    if (!target) return doc
+    const { styleOverrides: _previous, ...rest } = target
+    const nextNode: SlideNode = normalized === undefined ? rest : { ...rest, styleOverrides: normalized }
+    return { ...doc, nodes: replaceNodeAt(doc.nodes, index, nextNode) }
   }
   if (op.kind === 'insert-node') {
     const index = op.index ?? doc.nodes.length
@@ -70,6 +113,15 @@ function buildInverseOperation(before: SlideDocument, op: SlideEditOperation): S
   if (op.kind === 'change-layout') return { kind: 'change-layout', layoutIntent: before.layoutIntent }
   if (op.kind === 'update-notes') {
     return before.notes === undefined ? { kind: 'update-notes' } : { kind: 'update-notes', notes: before.notes }
+  }
+  if (op.kind === 'update-node-style') {
+    const previous =
+      op.nodeId === '__title'
+        ? before.titleStyleOverrides
+        : before.nodes.find(node => node.id === op.nodeId)?.styleOverrides
+    return previous
+      ? { kind: 'update-node-style', nodeId: op.nodeId, styleOverrides: previous }
+      : { kind: 'update-node-style', nodeId: op.nodeId }
   }
   if (op.kind === 'insert-node') return { kind: 'remove-node', nodeId: op.node.id }
   if (op.kind === 'remove-node') {

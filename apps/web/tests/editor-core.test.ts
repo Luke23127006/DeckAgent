@@ -126,4 +126,39 @@ describe('editor core', () => {
     state = toggleMarkedRegion(state, { slideId: 's1', nodeId: 'n1', label: 'Body' })
     expect(state.markedRegions).toHaveLength(0)
   })
+
+  it('applies, undoes, redoes, and coalesces update-node-style edits on title and nodes', () => {
+    let state = createEditorState(1, baseSlide)
+    state = applyLocalEdit(state, {
+      kind: 'update-node-style',
+      nodeId: '__title',
+      styleOverrides: { color: '#dc2626' },
+    })
+    state = applyLocalEdit(state, {
+      kind: 'update-node-style',
+      nodeId: '__title',
+      styleOverrides: { color: '#2563eb', fontWeight: 'bold' },
+    })
+    state = applyLocalEdit(state, {
+      kind: 'update-node-style',
+      nodeId: 'n1',
+      styleOverrides: { textAlign: 'center', fontStyle: 'italic' },
+    })
+
+    expect(state.draft?.titleStyleOverrides).toEqual({ color: '#2563eb', fontWeight: 'bold' })
+    expect(state.draft?.nodes[0]?.styleOverrides).toEqual({ textAlign: 'center', fontStyle: 'italic' })
+
+    const coalesced = coalesceOperations(state.pendingOps)
+    expect(coalesced).toEqual([
+      { kind: 'update-node-style', nodeId: '__title', styleOverrides: { color: '#2563eb', fontWeight: 'bold' } },
+      { kind: 'update-node-style', nodeId: 'n1', styleOverrides: { textAlign: 'center', fontStyle: 'italic' } },
+    ])
+
+    state = undoEdit(state)
+    expect(state.draft?.nodes[0]?.styleOverrides).toBeUndefined()
+    state = undoEdit(state)
+    expect(state.draft?.titleStyleOverrides).toEqual({ color: '#dc2626' })
+    state = redoEdit(state)
+    expect(state.draft?.titleStyleOverrides).toEqual({ color: '#2563eb', fontWeight: 'bold' })
+  })
 })
