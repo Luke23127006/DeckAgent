@@ -1,4 +1,5 @@
-import { Ellipsis, Folder, FolderOpen, House, Plus } from 'lucide-react'
+import { Ellipsis, Folder, FolderOpen, House, Plus, TriangleAlert } from 'lucide-react'
+import { useRef } from 'react'
 import { useMenu } from '../hooks/use-menu.ts'
 import { useWorkspaceChats } from '../hooks/use-chats.ts'
 import { ChatButton } from './chat-list.tsx'
@@ -8,7 +9,8 @@ import { menuWidth, needsAttention, rowLabel, rowTitle } from './workspace-rows.
 import type { WorkspaceViewProps } from './workspace-rows.tsx'
 import { workspaceText } from '../text.ts'
 
-const scroll = 'flex min-w-0 gap-1.5 overflow-x-auto [scrollbar-width:none]'
+const scroll =
+  'flex min-w-0 gap-1.5 overflow-x-auto [scrollbar-width:none] [mask-image:linear-gradient(to_right,black_calc(100%-24px),transparent)]'
 
 /**
  * The narrow layout: the workspaces in one row, and below it the chats of the workspace in use in another row. A chip
@@ -18,6 +20,13 @@ export function WorkspaceStrip(props: WorkspaceViewProps) {
   const { list, selected } = props
   const menu = useMenu({ width: menuWidth })
   const chats = useWorkspaceChats(selected?.id ?? '', props.open)
+  // The chip of the workspace in use scrolls into the strip once each time the workspace in use changes.
+  const shown = useRef<string | undefined>(undefined)
+  const showChosen = (node: HTMLDivElement | null) => {
+    if (!node || !selected || shown.current === selected.id) return
+    shown.current = selected.id
+    node.scrollIntoView?.({ inline: 'nearest', block: 'nearest' })
+  }
   return (
     <>
       <div className="flex w-full items-center gap-1.5">
@@ -28,6 +37,7 @@ export function WorkspaceStrip(props: WorkspaceViewProps) {
             return (
               <div
                 key={item.id}
+                ref={inUse ? showChosen : undefined}
                 data-workspace-id={item.id}
                 className={cn(
                   'flex min-h-11 shrink-0 items-center rounded-xl border border-(--line) bg-(--card)',
@@ -56,13 +66,15 @@ export function WorkspaceStrip(props: WorkspaceViewProps) {
                   >
                     {item.name}
                   </span>
-                  {needsAttention(item) && <span aria-hidden className="size-2 shrink-0 rounded-full bg-(--err)" />}
+                  {needsAttention(item) && (
+                    <TriangleAlert size={14} strokeWidth={1.5} aria-hidden className="shrink-0 text-(--err)" />
+                  )}
                 </button>
                 {inUse && (
                   <button
                     type="button"
                     aria-haspopup="menu"
-                    aria-label={workspaceText.actions}
+                    aria-label={`${workspaceText.actions}: ${item.name}`}
                     title={workspaceText.actions}
                     disabled={props.locked}
                     {...menu.triggerProps}
@@ -102,9 +114,9 @@ export function WorkspaceStrip(props: WorkspaceViewProps) {
       <WorkspaceActionsMenu
         menu={menu}
         selected={selected}
-        onRename={props.onRename}
-        onRelink={props.onRelink}
-        onRemove={props.onRemove}
+        onRename={() => selected && props.onRename(selected)}
+        onRelink={() => selected && props.onRelink(selected)}
+        onRemove={() => selected && props.onRemove(selected)}
       />
     </>
   )

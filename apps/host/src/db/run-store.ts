@@ -44,6 +44,8 @@ export interface RunAdmitInput {
   readonly selection: ModelSelection
   readonly attachmentIds?: readonly string[]
   readonly draftRevision?: number
+  /** The text that the user typed, when the request text also holds selected answers. The draft check uses it. */
+  readonly draftText?: string
 }
 
 export interface RunStoreHooks {

@@ -15,6 +15,7 @@ import test from 'node:test'
 import { DeckStore } from '@deckagent/deck'
 import { HtmlFormatAdapter } from '@deckagent/html-format'
 import { brief as briefFixture } from '../../../packages/presentation/deck/tests/fixtures/brief.mjs'
+import { buildDeckWorkflowContext } from '../lib/types/modules/deck/brief/brief-prompts.js'
 import { DeckService } from '../lib/types/modules/deck/index.js'
 import { RunController } from '../lib/types/runs/lifecycle/index.js'
 import { createSourceToolsContribution } from '../lib/types/tools/index.js'
@@ -194,6 +195,43 @@ test('deck source grants expose the expected tool set for all sixteen flag combi
             JSON.stringify({ material, briefPublicResearch, requestPublicResearch, hasResearchSources }),
           )
         }
+})
+
+test('selected interview answers reach the history, the model input and the workflow data, also without typed text', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'deck-answers-plan-'))
+  const decks = new DeckStore(join(directory, 'decks.sqlite'))
+  t.after(async () => {
+    decks.close()
+    await rm(directory, { recursive: true, force: true })
+  })
+  const deck = createDeckService({ decks })
+  const answers = [
+    { topic: 'audience', value: 'Beginners' },
+    { topic: 'duration', value: '10 minutes' },
+  ]
+  const command = { action: 'collect', expectedBriefVersion: 0, expectedOutline: null, answers }
+  const onlyAnswers = await deck.prepareRun({ sessionId: 'chat-1', input: '', deck: command }, selection)
+  assert.equal(onlyAnswers.plan.input, 'Selected answers:\n- Audience: Beginners\n- Duration: 10 minutes')
+  const withText = await deck.prepareRun({ sessionId: 'chat-1', input: 'Solar energy', deck: command }, selection)
+  assert.equal(withText.plan.input, 'Solar energy\n\nSelected answers:\n- Audience: Beginners\n- Duration: 10 minutes')
+  const plain = await deck.prepareRun(
+    { sessionId: 'chat-1', input: 'Solar energy', deck: { ...command, answers: undefined } },
+    selection,
+  )
+  assert.equal(plain.plan.input, 'Solar energy')
+  const review = {
+    staged: undefined,
+    outline: undefined,
+    previousReviews: undefined,
+    resumeImages: false,
+    imageReview: undefined,
+  }
+  assert.deepEqual(buildDeckWorkflowContext(command, briefFixture(), undefined, review, null).selectedAnswers, answers)
+  assert.deepEqual(
+    buildDeckWorkflowContext({ ...command, answers: undefined }, briefFixture(), undefined, review, null)
+      .selectedAnswers,
+    [],
+  )
 })
 
 test('deck plan stages a proposal and restores it without runtime calls', async t => {

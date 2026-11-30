@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { DeckError, interviewState, skipInterview, validateBriefDraft } from '@deckagent/deck'
 import type { DeckStore, BriefDraft, BoundOutlineDraft } from '@deckagent/deck'
+import { composeAnswerInput } from '@deckagent/host-contracts'
 import type { AgentRequest, ModelSelection } from '@deckagent/host-contracts'
 import type { RunPlan, RunResult, ToolSet } from '../../../runs/index.ts'
 import type { RunTools } from '../../../runs/ports.ts'
@@ -97,7 +98,8 @@ export async function createDeckRunPlan(
   }
   const plan: RunPlan = {
     owner: { kind: 'chat', id: request.sessionId },
-    input: request.input,
+    // Selected interview answers join the typed text, so the history shows what the model received.
+    input: composeAnswerInput(request.input, command.answers),
     selection,
     grants: {
       publicResearch: initial.sources.publicResearch && request.publicResearch === true,

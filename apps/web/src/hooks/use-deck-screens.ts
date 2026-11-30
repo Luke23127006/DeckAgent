@@ -1,19 +1,23 @@
-import type { DeckRequest, DeckSnapshot, InterviewView, OutlineProposal } from '@deckagent/host-contracts'
+import { answerTopics } from '@deckagent/host-contracts'
+import type { AnswerTopic, DeckRequest, DeckSnapshot, InterviewView, OutlineProposal } from '@deckagent/host-contracts'
 import { useEffect } from 'react'
 import { readInterview } from '../api/deck.ts'
 import { DeckModel, hostDeckApi } from './use-deck-model.ts'
 import type { DeckApi, DeckViewState } from './use-deck-model.ts'
 import type { ConversationDeck } from './use-conversation.ts'
 
-/** The form controls of the Brief workflow. Their values are read when a request is sent, as the user set them. */
+/** The checkboxes of the Brief workflow. Their values are read when a request is sent, as the user set them. */
 export interface WorkflowControls {
-  mode: HTMLSelectElement | null
   material: HTMLInputElement | null
   knowledge: HTMLInputElement | null
   research: HTMLInputElement | null
-  images: HTMLSelectElement | null
-  format: HTMLSelectElement | null
-  action: HTMLSelectElement | null
+}
+
+/** The lists that the user picks from. The empty string keeps the current request of the chat. */
+export interface WorkflowChoices {
+  images: string
+  format: string
+  action: string
 }
 
 export interface SampleLayout {
@@ -71,15 +75,10 @@ export function saveSampleLayout(layout: SampleLayout): void {
 export class DeckScreens implements ConversationDeck {
   readonly model: DeckModel
 
-  readonly controls: WorkflowControls = {
-    mode: null,
-    material: null,
-    knowledge: null,
-    research: null,
-    images: null,
-    format: null,
-    action: null,
-  }
+  readonly controls: WorkflowControls = { material: null, knowledge: null, research: null }
+  readonly choices: WorkflowChoices = { images: '', format: '', action: 'revise' }
+  /** The interview answers that the user selected in the card. The next collect request sends them. */
+  readonly answers = new Map<AnswerTopic, string>()
 
   sampleOpen: boolean
   publishedOpen = false
@@ -101,7 +100,7 @@ export class DeckScreens implements ConversationDeck {
     this.model = new DeckModel(api, state => this.onDeck(state))
   }
 
-  /** The workflow form gives each of its controls, and `null` when the control unmounts. */
+  /** The workflow form gives each of its checkboxes, and `null` when the checkbox unmounts. */
   attach<K extends keyof WorkflowControls>(name: K, node: WorkflowControls[K]): void {
     this.controls[name] = node
   }
@@ -130,7 +129,7 @@ export class DeckScreens implements ConversationDeck {
   inputHint(proposal: OutlineProposal | undefined): 'chat' | 'collect' | 'question' | 'clarify' | 'revise' {
     if (!this.preparingDeck) return 'chat'
     if (!proposal) return 'collect'
-    const action = this.controls.action?.value
+    const { action } = this.choices
     return action === 'question' || action === 'clarify' ? action : 'revise'
   }
 
@@ -143,10 +142,10 @@ export class DeckScreens implements ConversationDeck {
     this.sessionId = sessionId
     this.interview = undefined
     this.active = false
-    const { material, knowledge, research, images, format, action } = this.controls
+    const { material, knowledge, research } = this.controls
     for (const box of [material, knowledge, research]) if (box) box.checked = false
-    for (const select of [images, format]) if (select) select.value = ''
-    if (action) action.value = 'revise'
+    Object.assign(this.choices, { images: '', format: '', action: 'revise' })
+    this.answers.clear()
     this.changed()
     await this.refreshWorkflow(sessionId)
   }
@@ -176,14 +175,36 @@ export class DeckScreens implements ConversationDeck {
     this.changed()
   }
 
-  /** The user chose another kind of Outline request. The composer shows another hint. */
-  chooseAction(): void {
+  /** The user selected an answer for a topic, or took it back with `undefined`. */
+  answer(topic: AnswerTopic, value: string | undefined): void {
+    if (value) this.answers.set(topic, value)
+    else this.answers.delete(topic)
+    this.changed()
+  }
+
+  hasAnswers(): boolean {
+    return this.preparingDeck && this.answers.size > 0
+  }
+
+  clearAnswers(): void {
+    this.answers.clear()
+    this.changed()
+  }
+
+  /** A choice that is read from the form changed. The workflow shows it again. */
+  touch(): void {
+    this.changed()
+  }
+
+  /** The user picked a value from a list. A new kind of Outline request gives the composer another hint. */
+  choose(name: keyof WorkflowChoices, value: string): void {
+    this.choices[name] = value
     this.changed()
   }
 
   requestRevision(): void {
     this.active = true
-    if (this.controls.action) this.controls.action.value = 'revise'
+    this.choices.action = 'revise'
     this.changed()
   }
 
@@ -191,10 +212,13 @@ export class DeckScreens implements ConversationDeck {
     if (!this.active || this.locked) return undefined
     if (!this.interview) throw new Error('BRIEF_UNAVAILABLE')
 
-    const { material, knowledge, research, images, format, action } = this.controls
-    const chosen = action?.value
+    const { material, knowledge, research } = this.controls
+    const { action: chosen, images: image, format } = this.choices
     const kind = proposal ? (chosen === 'question' || chosen === 'clarify' ? chosen : 'revise') : 'collect'
-    const image = images?.value ?? ''
+    const answers = answerTopics.flatMap(topic => {
+      const value = this.answers.get(topic)
+      return value ? [{ topic, value }] : []
+    })
 
     return {
       action: skip ? 'skip' : kind,
@@ -205,7 +229,7 @@ export class DeckScreens implements ConversationDeck {
         modelKnowledge: knowledge?.checked ?? false,
         publicResearch: research?.checked ?? false,
       },
-      ...(format?.value === 'html' ? { formatChoice: 'html' as const } : {}),
+      ...(format === 'html' ? { formatChoice: 'html' as const } : {}),
       ...(image === 'none' || image === 'attachments'
         ? { imageChoice: image }
         : image === 'public-research' || image === 'commons'
@@ -214,6 +238,7 @@ export class DeckScreens implements ConversationDeck {
               imageProviderChoice: image === 'commons' ? ('commons' as const) : ('tavily' as const),
             }
           : {}),
+      ...(!skip && kind === 'collect' && answers.length ? { answers } : {}),
     }
   }
 

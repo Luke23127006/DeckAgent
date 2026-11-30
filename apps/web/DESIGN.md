@@ -165,7 +165,7 @@ The dark `fill` and `line` values have no frontmatter entry. They are the glass 
 
 ## Typography
 
-System sans only. Four sizes: 15px content, 13px chrome, 12px meta and 20px for the welcome heading. Titles in the header and panels are 13px, weight 600. Mono (12px) appears only in tool output and model chips. Request codes and captions use tabular numerals.
+System sans only. Four sizes: 15px content, 13px chrome, 12px meta and 20px for the welcome heading and the title of a workspace page. Titles in the header and panels are 13px, weight 600. Mono (12px) appears only in tool output and model chips. Request codes and captions use tabular numerals.
 
 ## Layout
 
@@ -175,7 +175,7 @@ From 721 to 1000px the sidebar is 206px and the deck may shrink to 260px. At 720
 
 ## Sidebar behaviour
 
-The sidebar follows the Claude app. The top row holds the wordmark and a toggle (a drawn panel icon). Below it come **Chat mới** (a blue circle with a plus) and the **Gần đây** list. At the bottom is one trigger row, **Cài đặt**, with a round blue avatar that carries the sliders icon and a chevron. It opens a glass menu above it (below it on a phone, where the sidebar is a top strip) with: a muted line "Chạy trên máy của bạn", **Cài đặt model**, the **Giao diện** switch (Sáng, Tối, Hệ thống) and **Kết nối lại / đọc lịch sử** (formerly the "…" menu in the header, now removed). The developer-tools group that opened the sample deck is gone from the menu. The menu closes on Escape, on any press outside it, and after choosing an action. The toggle folds the whole sidebar into a 64px rail that keeps the toggle, the new-chat icon and the avatar trigger. The fold state is kept per browser in `localStorage` (`deckagent-nav`), like the deck width, and is ignored at 720px and below. Model choice stays in the composer.
+The sidebar follows the Claude app. The top row holds the wordmark and a toggle (a drawn panel icon). Below it come **Chat mới** (a blue circle with a plus) and the **Gần đây** list. At the bottom is one trigger row, **Cài đặt**, with a round blue avatar that carries the sliders icon and a chevron. It opens a glass menu above it (below it on a phone, where the sidebar is a top strip) with: a muted line "Chạy trên máy của bạn", **Cài đặt model**, the **Giao diện** switch (Sáng, Tối, Hệ thống) and **Kết nối lại / đọc lịch sử** (formerly the "…" menu in the header, now removed). The developer-tools group that opened the sample deck is gone from the menu. The menu closes on Escape, on any press outside it, and after choosing an action. The toggle folds the whole sidebar into a 64px rail that keeps the toggle, the icon of each workspace (a warning mark on a workspace whose folder cannot be read), the add-workspace plus and the avatar trigger. The fold state is kept per browser in `localStorage` (`deckagent-nav`), like the deck width, and is ignored at 720px and below. Model choice stays in the composer.
 
 ## Motion
 

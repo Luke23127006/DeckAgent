@@ -5,6 +5,10 @@ import { revealOrigin, usePreferences, useThemeMutation } from '../../hooks/use-
 import { useSettingsNavigation } from '../../hooks/use-settings-navigation.ts'
 import { settingsText as text, errorText } from '../../text.ts'
 import { ProviderForm } from './components/provider-form.tsx'
+import { ResearchForm, researchStatus } from './components/research-form.tsx'
+
+/** The settings item of the Tavily key of public sources. */
+const researchItem = 'research:tavily'
 
 export function SettingsPage() {
   const settings = useSettings()
@@ -12,7 +16,13 @@ export function SettingsPage() {
   const theme = useThemeMutation()
   const navigate = useNavigate()
   const location = useLocation()
-  const [selected, setSelected] = useState('new:custom')
+  const opened: unknown = location.state
+  // A chat opens the settings at the Tavily key when the user asks to set up public sources.
+  const [selected, setSelected] = useState(() =>
+    opened && typeof opened === 'object' && 'section' in opened && opened.section === 'research'
+      ? researchItem
+      : 'new:custom',
+  )
   const [dirty, setDirty] = useState(false)
   const [busy, setBusy] = useState(false)
   const [revision, setRevision] = useState(0)
@@ -87,33 +97,54 @@ export function SettingsPage() {
           <button disabled={busy} onClick={() => choose('new:custom')}>
             {text.custom}
           </button>
+          <h2 className="font-semibold">{text.publicSources}</h2>
+          <button
+            className="rounded border p-3 text-left"
+            data-settings-item={researchItem}
+            aria-pressed={selected === researchItem}
+            disabled={busy}
+            onClick={() => choose(researchItem)}
+          >
+            {text.tavily}
+            <small className="block">{researchStatus(settings.data.research)}</small>
+          </button>
         </nav>
         <section className="space-y-6">
           {!settings.data.persistentKeys && <p role="note">{text.noKeyStore}</p>}
           {notice && <p role="status">{notice}</p>}
-          <ProviderForm
-            key={`${selected}:${revision}`}
-            saved={saved}
-            template={template}
-            version={settings.data.providersVersion}
-            onSaved={id => {
-              setSelected(id)
-              setRevision(value => value + 1)
-              setDirty(false)
-              setNotice(text.saved)
-            }}
-            onStale={() => {
-              setRevision(value => value + 1)
-              setDirty(false)
-              setNotice(errorText.PROVIDERS_STALE)
-            }}
-            onDirty={setDirty}
-            onBusy={setBusy}
-            onRemoved={() => {
-              setSelected('new:custom')
-              setDirty(false)
-            }}
-          />
+          {selected === researchItem ? (
+            <ResearchForm
+              key={revision}
+              research={settings.data.research}
+              version={settings.data.preferencesVersion}
+              onDirty={setDirty}
+              onBusy={setBusy}
+            />
+          ) : (
+            <ProviderForm
+              key={`${selected}:${revision}`}
+              saved={saved}
+              template={template}
+              version={settings.data.providersVersion}
+              onSaved={id => {
+                setSelected(id)
+                setRevision(value => value + 1)
+                setDirty(false)
+                setNotice(text.saved)
+              }}
+              onStale={() => {
+                setRevision(value => value + 1)
+                setDirty(false)
+                setNotice(errorText.PROVIDERS_STALE)
+              }}
+              onDirty={setDirty}
+              onBusy={setBusy}
+              onRemoved={() => {
+                setSelected('new:custom')
+                setDirty(false)
+              }}
+            />
+          )}
           <section className="space-y-3" aria-label={text.theme}>
             <h2 className="font-semibold">{text.theme}</h2>
             {preferences.data &&

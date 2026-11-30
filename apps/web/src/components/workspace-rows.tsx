@@ -1,6 +1,7 @@
 import type { WebSession, WorkspaceList, WorkspaceView } from '@deckagent/host-contracts'
 import type { ReactNode } from 'react'
-import { ChevronDown, ChevronRight, Ellipsis, Folder, FolderOpen, House, Plus } from 'lucide-react'
+import { ChevronDown, ChevronRight, Ellipsis, Folder, FolderOpen, House, Plus, TriangleAlert } from 'lucide-react'
+import { useState } from 'react'
 import { useExpandedWorkspaces } from '../hooks/use-expanded-workspaces.ts'
 import { useChats } from '../hooks/use-chats.ts'
 import { useMenu } from '../hooks/use-menu.ts'
@@ -21,9 +22,9 @@ export interface WorkspaceViewProps {
   readonly chatsLocked: boolean
   readonly open: OpenChatState
   readonly onAdd: () => void
-  readonly onRename: () => void
-  readonly onRelink: () => void
-  readonly onRemove: () => void
+  readonly onRename: (item: WorkspaceView) => void
+  readonly onRelink: (item: WorkspaceView) => void
+  readonly onRemove: (item: WorkspaceView) => void
   readonly onOpenChat: (chat: WebSession) => void
   /** Opens the page of a workspace: the workspace becomes the workspace in use, with a new chat to write in. */
   readonly onOpenPage: (workspaceId: string) => void
@@ -44,7 +45,7 @@ export function rowLabel(item: WorkspaceView): string {
 }
 
 export function rowTitle(item: WorkspaceView): string {
-  return `${item.name} · ${item.folder ?? workspaceText.defaultPath}`
+  return `${item.name} - ${item.folder ?? workspaceText.defaultPath}`
 }
 
 /** A path that fits a narrow place: the root, an ellipsis and the last folder. The full path stays in the tooltip. */
@@ -70,17 +71,27 @@ function Row(props: {
   /** The actions menu waits for a workspace write or an open request. */
   readonly menuLocked: boolean
   readonly menu: Menu
+  /** The menu of actions is open for this row. */
+  readonly menuOpen: boolean
+  readonly onMenu: () => void
   readonly onPick: () => void
   readonly onToggle: () => void
   readonly children?: ReactNode
 }) {
   const { item, inUse, menu } = props
   const Icon = item.isDefault ? House : props.inUse ? FolderOpen : Folder
+  const Chevron = props.open ? ChevronDown : ChevronRight
+  const attention = needsAttention(item)
   return (
-    <div data-workspace-id={item.id} data-on-page={props.onPage ? 'true' : undefined} className="group/row grid">
+    // A long name must not widen the list: the track is as wide as the sidebar, and the name ends in an ellipsis.
+    <div
+      data-workspace-id={item.id}
+      data-on-page={props.onPage ? 'true' : undefined}
+      className="group/row grid min-w-0 grid-cols-[minmax(0,1fr)]"
+    >
       <div
         className={cn(
-          'flex min-h-9 items-center rounded-[10px] pr-1.5 rail:min-h-11 rail:w-11 rail:pr-0',
+          'flex min-h-9 min-w-0 items-center rounded-[10px] pr-1.5 rail:min-h-11 rail:w-11 rail:pr-0',
           props.onPage && 'bg-(--selected)',
         )}
       >
@@ -89,30 +100,10 @@ function Row(props: {
           data-part="toggle"
           aria-expanded={props.open}
           aria-label={`${props.open ? workspaceText.collapse : workspaceText.expand} ${item.name}`}
-          className="grid size-9 shrink-0 place-items-center rounded-[10px]! border-transparent! bg-transparent! p-0! text-(--ink)! shadow-none! rail:hidden"
+          className="grid size-7 shrink-0 place-items-center rounded-lg! border-transparent! bg-transparent! p-0! text-(--mut)! shadow-none! hover:text-(--ink)! rail:hidden"
           onClick={props.onToggle}
         >
-          <Icon
-            size={16}
-            strokeWidth={1.5}
-            aria-hidden
-            className="group-focus-within/row:hidden group-hover/row:hidden"
-          />
-          {props.open ? (
-            <ChevronDown
-              size={16}
-              strokeWidth={1.5}
-              aria-hidden
-              className="hidden text-(--mut) group-focus-within/row:block group-hover/row:block"
-            />
-          ) : (
-            <ChevronRight
-              size={16}
-              strokeWidth={1.5}
-              aria-hidden
-              className="hidden text-(--mut) group-focus-within/row:block group-hover/row:block"
-            />
-          )}
+          <Chevron size={14} strokeWidth={1.5} aria-hidden />
         </button>
         <button
           type="button"
@@ -124,29 +115,51 @@ function Row(props: {
           className="relative flex min-h-[inherit]! min-w-0 flex-1 items-center gap-2 rounded-[10px]! border-transparent! bg-transparent! py-1! pr-2! pl-0.5! text-left font-normal! shadow-none! rail:size-11 rail:flex-none rail:justify-center rail:p-0!"
           onClick={props.onPick}
         >
-          <span data-part="name" className="min-w-0 flex-1 truncate text-sm text-(--ink) rail:hidden">
+          <Icon size={16} strokeWidth={1.5} aria-hidden className="shrink-0 text-(--ink)" />
+          <span data-part="name" className="min-w-0 flex-[0_1_auto] truncate text-sm text-(--ink) rail:hidden">
             {item.name}
           </span>
-          {needsAttention(item) && (
-            <span
-              aria-hidden
-              className="size-2 shrink-0 rounded-full bg-(--err) rail:absolute rail:top-2 rail:right-2"
-            />
+          {/* A missing folder shows a drawn mark and a word, never color alone. */}
+          {attention && (
+            <span className="ml-auto flex shrink-0 items-center gap-1 text-xs text-(--err) rail:absolute rail:top-1 rail:right-1 rail:ml-0">
+              <TriangleAlert size={14} strokeWidth={1.5} aria-hidden />
+              {/* The row in use keeps its room for the name: its page and the notice say what to check. */}
+              {!inUse && <span className="rail:hidden">{workspaceText.checkShort}</span>}
+            </span>
           )}
         </button>
-        {inUse && (
+        {/* Every row has its menu, on the workspace that the row shows. The rail has no menus. */}
+        <span className="contents rail:hidden">
           <button
             type="button"
+            data-part="actions"
             aria-haspopup="menu"
-            aria-label={workspaceText.actions}
+            aria-label={`${workspaceText.actions}: ${item.name}`}
             title={workspaceText.actions}
             disabled={props.menuLocked}
             {...menu.triggerProps}
-            className="grid size-7 shrink-0 place-items-center rounded-lg! border-transparent! bg-transparent! p-0! text-(--mut)! shadow-none! hover:text-(--ink)! disabled:text-(--disabled-fg)! rail:hidden"
+            ref={props.menuOpen ? menu.triggerProps.ref : undefined}
+            aria-expanded={props.menuOpen && menu.open}
+            onClick={event => {
+              if (props.menuOpen && menu.open) return menu.close()
+              // The menu acts on this row and hangs from its button.
+              props.onMenu()
+              menu.show(event.currentTarget)
+            }}
+            onKeyDown={event => {
+              if (menu.open || (event.key !== 'ArrowDown' && event.key !== 'ArrowUp')) return
+              event.preventDefault()
+              props.onMenu()
+              menu.show(event.currentTarget)
+            }}
+            className={cn(
+              'grid size-7 shrink-0 place-items-center rounded-lg! border-transparent! bg-transparent! p-0! text-(--mut)! shadow-none! hover:text-(--ink)! disabled:text-(--disabled-fg)! rail:hidden',
+              !inUse && !(props.menuOpen && menu.open) && 'hidden! group-focus-within/row:grid! group-hover/row:grid!',
+            )}
           >
             <Ellipsis size={16} strokeWidth={1.5} aria-hidden />
           </button>
-        )}
+        </span>
       </div>
       {props.children}
     </div>
@@ -165,12 +178,16 @@ export function WorkspaceRows(props: WorkspaceViewProps) {
   // The chat that is open stays in view when another workspace is chosen (FR-071.e).
   const openWorkspace = chats.data?.find(item => item.sessionId === props.open.currentSessionId)?.workspaceId
   const expanded = useExpandedWorkspaces([selected?.id, openWorkspace])
+  // The workspace whose menu of actions is open; the menu acts on it.
+  const [target, setTarget] = useState<WorkspaceView | undefined>()
+  // Before any row opens the menu, it acts on the workspace in use, as the menu of the strip does.
+  const menuTarget = target ?? selected
   const firstRun = list.workspaces.length > 0 && list.workspaces.every(item => item.isDefault)
   return (
     <>
       <div
         data-action="select-workspace"
-        className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-auto rail:flex-none rail:items-center"
+        className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-x-hidden overflow-y-auto rail:flex-none rail:items-center"
       >
         {list.workspaces.map(item => {
           const inUse = item.id === selected?.id
@@ -185,6 +202,8 @@ export function WorkspaceRows(props: WorkspaceViewProps) {
               pickLocked={props.chatsLocked}
               menuLocked={props.locked}
               menu={menu}
+              menuOpen={target?.id === item.id}
+              onMenu={() => setTarget(item)}
               onPick={() => {
                 props.onOpenPage(item.id)
                 expanded.open(item.id)
@@ -220,10 +239,10 @@ export function WorkspaceRows(props: WorkspaceViewProps) {
       </p>
       <WorkspaceActionsMenu
         menu={menu}
-        selected={selected}
-        onRename={props.onRename}
-        onRelink={props.onRelink}
-        onRemove={props.onRemove}
+        selected={menuTarget}
+        onRename={() => menuTarget && props.onRename(menuTarget)}
+        onRelink={() => menuTarget && props.onRelink(menuTarget)}
+        onRemove={() => menuTarget && props.onRemove(menuTarget)}
       />
     </>
   )

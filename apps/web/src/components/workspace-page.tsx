@@ -1,10 +1,11 @@
 import type { WebSession, WorkspaceView } from '@deckagent/host-contracts'
+import { TriangleAlert } from 'lucide-react'
 import { useWorkspaceChats } from '../hooks/use-chats.ts'
 import type { OpenChatState } from '../hooks/use-chats.ts'
 import { chatListText, workspacePageText } from '../text.ts'
 import { cn } from './ui/cn.ts'
 import { chatName } from './chat-list.tsx'
-import { shortPath } from './workspace-rows.tsx'
+import { needsAttention, shortPath } from './workspace-rows.tsx'
 
 /** The side padding of the conversation column: 20 pixels, and more when the window is wider than 760 pixels. */
 const column = 'px-[max(20px,calc((100%-760px)/2))]'
@@ -27,7 +28,9 @@ export function WorkspaceTitle(props: { readonly workspace: WorkspaceView }) {
   const { workspace } = props
   return (
     <div className={cn('workspace-page-title order-1 w-full shrink-0 pt-14 pb-7', column)}>
-      <h1 className="m-0 font-serif text-[30px]/9 font-semibold tracking-tight text-(--ink)">{workspace.name}</h1>
+      <h1 className="m-0 line-clamp-2 text-[20px]/7 font-semibold text-balance break-words text-(--ink)">
+        {workspace.name}
+      </h1>
       <p className="m-0 mt-1 truncate text-xs text-(--mut)" title={workspace.folder ?? workspacePageText.noFolderTitle}>
         {workspace.folder ? (
           <span className="font-mono">{shortPath(workspace.folder, 56)}</span>
@@ -35,6 +38,12 @@ export function WorkspaceTitle(props: { readonly workspace: WorkspaceView }) {
           workspacePageText.noFolder
         )}
       </p>
+      {needsAttention(workspace) && (
+        <p role="note" className="m-0 mt-2 flex items-center gap-1.5 text-xs text-(--err)">
+          <TriangleAlert size={14} strokeWidth={1.5} aria-hidden className="shrink-0" />
+          {workspacePageText.missingFolder}
+        </p>
+      )}
     </div>
   )
 }
@@ -62,10 +71,11 @@ export function WorkspaceRecents(props: {
           data-unreadable={chat.readable ? undefined : 'true'}
           title={chatName(chat)}
           disabled={props.locked}
-          className="flex min-h-13.5 w-full items-center justify-between gap-4 rounded-none! border-0! border-b! border-b-(--line)! bg-transparent! px-0! py-0! text-left font-normal! shadow-none! last:border-b-0! hover:rounded-xl! hover:px-3! hover:[margin-inline:-12px]"
+          className="-mx-[12px] box-border flex min-h-13.5 w-[calc(100%+24px)] items-center justify-between gap-4 rounded-xl! border-0! bg-transparent! px-3! py-0! text-left font-normal! shadow-none! hover:bg-(--hover)!"
           onClick={() => props.onOpen(chat)}
         >
           <span className="truncate text-[15px] text-(--ink)">{chatName(chat)}</span>
+          {chat.hasSlides && <span className="ml-auto shrink-0 text-xs text-(--mut)">{chatListText.hasSlides}</span>}
           <span className="shrink-0 text-sm text-(--mut)">{shortDate(chat.updatedAt)}</span>
         </button>
       ))}

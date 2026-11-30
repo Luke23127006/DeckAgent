@@ -32,14 +32,16 @@ export function ChatButton(props: {
 }) {
   const { chat } = props
   const date = new Date(chat.updatedAt)
-  const updated = Number.isNaN(date.getTime()) ? chatListText.unknownTime : date.toLocaleString('vi-VN')
+  const updated = Number.isNaN(date.getTime())
+    ? chatListText.unknownTime
+    : date.toLocaleString('en', { dateStyle: 'medium', timeStyle: 'short' })
   const slides = slidesText(chat)
   const name = chatName(chat)
 
   return (
     <button
       type="button"
-      title={`${name} · ${updated} · ${slides}`}
+      title={`${name} - ${updated} - ${slides}`}
       data-session-id={chat.sessionId}
       data-unreadable={chat.readable ? undefined : 'true'}
       aria-current={props.current ? 'true' : 'false'}

@@ -55,6 +55,10 @@ export interface ConversationDeck {
   requestRevision(): void
   /** The deck part of a request, or `undefined` for a chat request. `proposal` is the current Outline. */
   command(skip: boolean, proposal: OutlineProposal | undefined): DeckRequest | undefined
+  /** Whether the user selected interview answers that the next request sends. */
+  hasAnswers(): boolean
+  /** Forgets the selected answers after a request took them. */
+  clearAnswers(): void
 }
 
 export interface ConversationStatus {
@@ -71,7 +75,8 @@ export interface AttachmentPreview {
 
 export interface ConversationOptions {
   readonly initialSessionId?: string
-  readonly openSettings: (sessionId?: string) => void
+  /** Opens the settings; `research` opens them at the key of public sources. */
+  readonly openSettings: (sessionId?: string, section?: 'research') => void
   readonly missingChat: () => void
 }
 
@@ -515,13 +520,13 @@ export class Conversation<D extends ConversationDeck = ConversationDeck> {
     }
   }
 
-  async openSettings(): Promise<void> {
+  async openSettings(section?: 'research'): Promise<void> {
     const id = this.currentId
     if (id) {
       this.saveDraft()
       if (!(await this.flushDraft(id))) return
     }
-    this.options.openSettings(id)
+    this.options.openSettings(id, section)
   }
 
   async chooseModel(selection: ModelSelection): Promise<void> {
@@ -637,7 +642,9 @@ export class Conversation<D extends ConversationDeck = ConversationDeck> {
       return
     }
 
-    if (!text.trim() && !this.draftStates.get(id)?.attachments?.length) return
+    // Selected interview answers are content of a deck request, also without typed text.
+    const answers = !skip && !continueDeck && this.deck.hasAnswers()
+    if (!text.trim() && !this.draftStates.get(id)?.attachments?.length && !answers) return
 
     if ([...text].length > requestLimit) {
       this.setStatus({ text: conversationText.tooLong, kind: 'error' })
@@ -676,6 +683,7 @@ export class Conversation<D extends ConversationDeck = ConversationDeck> {
         return reply
       })
       if (this.generation === expected && this.currentId === id) {
+        if (command?.answers) this.deck.clearAnswers()
         if (this.text === text) {
           this.setText('')
           this.drafts.set(id, '')
@@ -698,20 +706,12 @@ export class Conversation<D extends ConversationDeck = ConversationDeck> {
   }
 
   skipQuestions(): void {
-    if (this.text.trim() || this.draft()?.attachments?.length) {
+    // A skip sends no answer, so selected answers must be sent first, like typed text.
+    if (this.text.trim() || this.draft()?.attachments?.length || this.deck.hasAnswers()) {
       this.setStatus({ text: conversationText.sendBeforeSkip })
       return
     }
     this.run(this.submit(conversationText.skipInput, true))
-  }
-
-  /** Adds a suggested answer of the Brief interview to the draft. */
-  appendAnswer(text: string): void {
-    const value = this.text
-    this.setText(`${value}${value.trim() ? '\n' : ''}${text}`)
-    this.input?.focus()
-    this.saveDraft()
-    this.changed()
   }
 
   /** Selects a revision of the current Outline, and adds `text` to the draft when it is given. */

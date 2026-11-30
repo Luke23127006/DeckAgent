@@ -11,15 +11,16 @@ import { useMotion } from '../hooks/use-motion.ts'
 import { revealOrigin, usePreferences, useThemeMutation } from '../hooks/use-preferences.ts'
 import { useWorkspaces } from '../hooks/use-workspaces.ts'
 import { BackgroundControl } from './background-control.tsx'
-import { conversationText, deckText, researchText, settingsText, attachmentText, workspacePageText } from '../text.ts'
+import { conversationText, deckText, researchText, settingsText, workspacePageText } from '../text.ts'
 import { AttachmentDraft, AttachmentPicker, AttachmentPreviewDialog } from './attachment-draft.tsx'
 import { ConversationMessages } from './conversation-messages.tsx'
-import { DeckWorkflow } from './deck-workflow.tsx'
+import { ComposerMenu } from './composer-menu.tsx'
+import { DeckWorkflow, ModeChip } from './deck-workflow.tsx'
 import { ModelPicker } from './model-picker.tsx'
 import { OutlineDock } from './outline-card.tsx'
 import type { OutlineActions } from './outline-card.tsx'
 import { PublishedDeck } from './published-deck.tsx'
-import { ResearchChoice, ResearchDialog } from './research-controls.tsx'
+import { ResearchDialog } from './research-controls.tsx'
 import type { ResearchDialogHandle } from './research-controls.tsx'
 import { SampleDeck } from './sample-deck.tsx'
 import { cn } from './ui/cn.ts'
@@ -243,7 +244,9 @@ function Composer(props: {
   const activeId = conversation.activeRequestId
   const disabled = conversation.submitDisabled()
   const text = conversation.text
-  const ariaDisabled = disabled || (!text.trim() && !draft?.attachments?.length) || [...text].length > requestLimit
+  // Selected interview answers can be sent without typed text.
+  const ariaDisabled =
+    disabled || (!text.trim() && !draft?.attachments?.length && !deck.hasAnswers()) || [...text].length > requestLimit
   const pickerId = 'composer-files'
   const hint = deck.inputHint(conversation.currentProposal())
 
@@ -265,7 +268,10 @@ function Composer(props: {
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== 'Enter' || event.shiftKey || event.isComposing) return
       event.preventDefault()
-      if (!conversation.submitDisabled() && (node.value.trim() || conversation.draft()?.attachments?.length))
+      if (
+        !conversation.submitDisabled() &&
+        (node.value.trim() || conversation.draft()?.attachments?.length || conversation.deck.hasAnswers())
+      )
         form.current?.requestSubmit()
     }
     node.addEventListener('input', onInput)
@@ -279,6 +285,7 @@ function Composer(props: {
     }
   }, [conversation])
 
+  const busy = conversation.working() || conversation.busy
   const researchDisabled =
     !current || !!activeId || (settings.research?.configured !== true && !conversation.researchEnabled())
   return (
@@ -315,27 +322,26 @@ function Composer(props: {
       />
       <div className="composer-actions">
         <div className="composer-controls">
-          <button
-            type="button"
-            className="attachment-action"
-            title={attachmentText.addTitle}
-            aria-label={attachmentText.add}
-            disabled={!draft || conversation.attachmentsBusy()}
-            onClick={() => document.getElementById(pickerId)?.click()}
+          <ComposerMenu
+            deck={deck}
+            proposal={conversation.currentProposal()}
+            busy={busy}
+            files={{
+              disabled: !draft || conversation.attachmentsBusy(),
+              onAdd: () => document.getElementById(pickerId)?.click(),
+            }}
+            research={{
+              configured: settings.research?.configured === true,
+              checked: conversation.researchEnabled(),
+              disabled: researchDisabled,
+              sourcesDisabled: !current,
+              onChange: checked => conversation.setResearch(checked),
+              onSettings: props.onResearchInfo,
+              onSources: props.onResearchSources,
+            }}
           >
-            +
-          </button>
-          <ResearchChoice
-            settings={settings}
-            checked={conversation.researchEnabled()}
-            disabled={researchDisabled}
-            hidden={deck.preparingDeck}
-            onChange={checked => conversation.setResearch(checked)}
-            onInfo={props.onResearchInfo}
-          />
-          <button type="button" disabled={!current} onClick={props.onResearchSources}>
-            {researchText.sources}
-          </button>
+            <ModeChip deck={deck} busy={busy} />
+          </ComposerMenu>
         </div>
         <div className="composer-primary">
           <ModelPicker
@@ -400,8 +406,11 @@ export function ChatScreen(props: { readonly initialSessionId?: string; readonly
   })
   const conversation = useConversation<DeckScreens>(owner => new DeckScreens(() => owner.changed()), {
     ...(props.initialSessionId === undefined ? {} : { initialSessionId: props.initialSessionId }),
-    openSettings: sessionId =>
-      navigate({ pathname: '/settings', hash }, { state: { returnTo: sessionId ? `/chats/${sessionId}` : '/' } }),
+    openSettings: (sessionId, section) =>
+      navigate(
+        { pathname: '/settings', hash },
+        { state: { returnTo: sessionId ? `/chats/${sessionId}` : '/', ...(section ? { section } : {}) } },
+      ),
     missingChat: () => props.onMissingChat?.(),
   })
   const deck = useDeckScreens(conversation.deck)
@@ -454,6 +463,19 @@ export function ChatScreen(props: { readonly initialSessionId?: string; readonly
   const generation = ownDeck ? saved?.generation : undefined
   const continueHidden = !generation || !['pending', 'incomplete'].includes(generation.state)
   const status = conversation.status
+  // The interview card sits above the composer in a chat, and below it on the page of a workspace, so the composer
+  // does not move when the deck mode turns on.
+  const interviewCard = (
+    <DeckWorkflow
+      deck={deck}
+      proposal={conversation.currentProposal()}
+      busy={working || conversation.busy}
+      onPage={onPage}
+      researchAvailable={conversation.settings.research?.configured === true}
+      onWrite={() => document.querySelector<HTMLTextAreaElement>('.composer textarea')?.focus()}
+      onSkip={() => conversation.skipQuestions()}
+    />
+  )
   const label = collapsed ? conversationText.showList : conversationText.hideList
   return (
     <main id="app" ref={root} data-nav={collapsed ? 'collapsed' : undefined}>
@@ -479,7 +501,7 @@ export function ChatScreen(props: { readonly initialSessionId?: string; readonly
         />
         <AccountMenu
           onModelSettings={() => conversation.run(conversation.openSettings())}
-          onResearch={() => research.current?.openSettings()}
+          onResearch={() => conversation.run(conversation.openSettings('research'))}
           onReconnect={() => conversation.run(conversation.reconnect())}
         />
       </aside>
@@ -531,14 +553,6 @@ export function ChatScreen(props: { readonly initialSessionId?: string; readonly
         >
           {status?.text ?? ''}
         </p>
-        <DeckWorkflow
-          deck={deck}
-          proposal={conversation.currentProposal()}
-          busy={working || conversation.busy}
-          researchAvailable={conversation.settings.research?.configured === true}
-          onChoose={answer => conversation.appendAnswer(answer)}
-          onSkip={() => conversation.skipQuestions()}
-        />
         {onPage && workspace && <WorkspaceTitle workspace={workspace} />}
         <ConversationMessages
           records={conversation}
@@ -554,15 +568,17 @@ export function ChatScreen(props: { readonly initialSessionId?: string; readonly
         />
         <div className={cn('composer-dock', onPage && 'order-2 max-h-none!')}>
           <OutlineDock proposal={conversation.currentProposal()} actions={outlineActions} />
+          {!onPage && interviewCard}
           <Composer
             conversation={conversation}
             deck={deck}
-            onResearchInfo={() => research.current?.openSettings()}
+            onResearchInfo={() => conversation.run(conversation.openSettings('research'))}
             onResearchSources={() => research.current?.openSources()}
             workspaceName={onPage ? workspace?.name : undefined}
           />
         </div>
-        {onPage && workspace && (
+        {onPage && interviewCard}
+        {onPage && workspace && !deck.active && (
           <WorkspaceRecents
             workspace={workspace}
             open={openState}
@@ -573,11 +589,7 @@ export function ChatScreen(props: { readonly initialSessionId?: string; readonly
       </section>
       <SampleDeck open={deck.sampleOpen} onOpenChange={open => deck.setSampleOpen(open)} />
       <PublishedDeck model={deck.model} open={deck.publishedOpen} onClose={() => deck.setPublishedOpen(false)} />
-      <ResearchDialog
-        ref={research}
-        chatId={conversation.currentId}
-        preferencesVersion={conversation.settings.preferencesVersion}
-      />
+      <ResearchDialog ref={research} chatId={conversation.currentId} />
       {conversation.preview && (
         <AttachmentPreviewDialog
           key={conversation.preview.name}

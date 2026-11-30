@@ -1,4 +1,4 @@
-// Checks provider writes, credential handling, stale recovery, and theme persistence.
+// Checks provider writes, the Tavily key of public sources, credential handling, stale recovery, and theme persistence.
 // Runs in Vitest and jsdom. MSW replaces only the Host HTTP boundary.
 // The theme reveal test also fakes `document.startViewTransition` and `Element.animate`, which jsdom lacks.
 // Checked by breaking the code once: with the view transition path turned off, the reveal test failed; with the
@@ -48,11 +48,11 @@ afterEach(() => {
 
 afterAll(() => server.close())
 
-function mount() {
+function mount(state?: unknown) {
   configureApiClient({ origin, token: 'test-token' })
   return render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <MemoryRouter>
+      <MemoryRouter initialEntries={[{ pathname: '/settings', state }]}>
         <SettingsPage />
       </MemoryRouter>
     </QueryClientProvider>,
@@ -359,4 +359,95 @@ it('keeps the draft guard when the selected provider is clicked again', async ()
   } finally {
     window.confirm = original
   }
+})
+
+const research = (configured: boolean, environmentKey = false) => ({
+  provider: 'tavily',
+  configured,
+  environmentKey,
+  freeOnly: true,
+})
+
+it('opens at the Tavily key when a chat asks to set up public sources, and lists Tavily with the providers', async () => {
+  mount({ section: 'research' })
+  expect(await screen.findByRole('heading', { name: 'Public sources - Tavily' })).toBeVisible()
+  const item = screen.getByRole('button', { name: /^Tavily/ })
+  expect(item).toHaveAttribute('aria-pressed', 'true')
+  expect(item).toHaveTextContent('Not set up')
+  expect(screen.queryByLabelText('Provider ID')).toBeNull()
+})
+
+it('checks and saves the Tavily key like a provider key, with the read version, and clears the field', async () => {
+  let body: unknown
+  let saved = false
+  server.use(
+    http.get(`${origin}/api/settings`, () =>
+      HttpResponse.json({ ...settings, research: research(saved), preferencesVersion: saved ? 3 : 2 }),
+    ),
+    http.put(`${origin}/api/research`, async ({ request }) => {
+      body = await request.json()
+      saved = true
+      return HttpResponse.json({ saved: true })
+    }),
+  )
+  mount()
+  const user = userEvent.setup()
+  await user.click(await screen.findByRole('button', { name: /^Tavily/ }))
+  const key = screen.getByLabelText('Tavily API key')
+  await user.type(key, 'tvly-private')
+  await user.click(screen.getByRole('button', { name: 'Check and save the key' }))
+  await waitFor(() => expect(body).toEqual({ key: 'tvly-private', expectedVersion: 2 }))
+  await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('DeckAgent checked and saved the key'))
+  expect(key).toHaveValue('')
+  expect(screen.getByRole('button', { name: /^Tavily/ })).toHaveTextContent('Key saved')
+})
+
+it('uses the key of the environment, and removes the configuration after a confirmation', async () => {
+  const bodies: unknown[] = []
+  let configured = false
+  server.use(
+    http.get(`${origin}/api/settings`, () =>
+      HttpResponse.json({ ...settings, research: research(configured, configured) }),
+    ),
+    http.put(`${origin}/api/research`, async ({ request }) => {
+      bodies.push(await request.json())
+      configured = true
+      return HttpResponse.json({ saved: true })
+    }),
+    http.delete(`${origin}/api/research`, async ({ request }) => {
+      bodies.push(await request.json())
+      configured = false
+      return HttpResponse.json({ removed: true })
+    }),
+  )
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
+  try {
+    mount({ section: 'research' })
+    const user = userEvent.setup()
+    expect(screen.queryByRole('button', { name: 'Remove the research configuration' })).toBeNull()
+    await user.click(await screen.findByRole('button', { name: 'Check the key from .env' }))
+    await waitFor(() => expect(screen.getByRole('button', { name: /^Tavily/ })).toHaveTextContent('Key from .env'))
+    await user.click(screen.getByRole('button', { name: 'Remove the research configuration' }))
+    expect(confirm).toHaveBeenCalledTimes(1)
+    await waitFor(() => expect(screen.getByRole('button', { name: /^Tavily/ })).toHaveTextContent('Not set up'))
+    expect(bodies).toEqual([{ useEnvironment: true, expectedVersion: 2 }, { expectedVersion: 2 }])
+  } finally {
+    confirm.mockRestore()
+  }
+})
+
+it('says that the settings changed in a different place, reads them again and never sends the key again', async () => {
+  let writes = 0
+  server.use(
+    http.put(`${origin}/api/research`, () => {
+      writes++
+      return HttpResponse.json({ error: { code: 'PREFERENCES_STALE' } }, { status: 409 })
+    }),
+  )
+  mount({ section: 'research' })
+  const user = userEvent.setup()
+  await user.type(await screen.findByLabelText('Tavily API key'), 'tvly-private')
+  await user.click(screen.getByRole('button', { name: 'Check and save the key' }))
+  await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('changed in a different place'))
+  expect(writes).toBe(1)
 })

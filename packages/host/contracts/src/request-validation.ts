@@ -1,5 +1,13 @@
 import { z } from 'zod'
-import type { AgentRequest, ApprovalView, AttachmentView, DeckRequest, RequestEvent } from './requests.ts'
+import type {
+  AgentRequest,
+  AnswerTopic,
+  ApprovalView,
+  AttachmentView,
+  DeckRequest,
+  InterviewAnswer,
+  RequestEvent,
+} from './requests.ts'
 import {
   attachmentId,
   entityId,
@@ -27,6 +35,39 @@ export class RequestValidationError extends Error {
 }
 
 const requestTextLimit = 16000
+const answerLimit = 300
+
+/** The topics that the interview card can answer, in the order of the interview. */
+export const answerTopics = [
+  'topic',
+  'audience',
+  'duration',
+  'purpose',
+  'language',
+  'template',
+  'design-system',
+] as const satisfies readonly AnswerTopic[]
+
+const answerLabels: Readonly<Record<AnswerTopic, string>> = {
+  topic: 'Topic',
+  audience: 'Audience',
+  duration: 'Duration',
+  purpose: 'Purpose',
+  language: 'Language',
+  template: 'Template',
+  'design-system': 'Design system',
+}
+
+/**
+ * The text of a request with selected interview answers: the typed text, then one line for each answer. The Host
+ * keeps this text in the history and gives it to the model, so the user sees what DeckAgent received.
+ */
+export function composeAnswerInput(input: string, answers: readonly InterviewAnswer[] | undefined): string {
+  if (!answers?.length) return input
+  const lines = ['Selected answers:', ...answers.map(answer => `- ${answerLabels[answer.topic]}: ${answer.value}`)]
+  const typed = input.trim()
+  return typed ? `${typed}\n\n${lines.join('\n')}` : lines.join('\n')
+}
 
 const approvalViewSchema = z.object({
   approvalId: entityId,
@@ -115,6 +156,11 @@ const deckRequestSchema = z.strictObject({
       modelKnowledge: z.boolean(),
       publicResearch: z.boolean(),
     })
+    .optional(),
+  answers: z
+    .array(z.strictObject({ topic: z.enum(answerTopics), value: z.string() }))
+    .min(1)
+    .max(answerTopics.length)
     .optional(),
 })
 
@@ -209,6 +255,15 @@ function decodeDeckRequest(deck: z.infer<typeof deckRequestSchema>): DeckRequest
   if (deck.imageProviderChoice !== undefined && deck.imageChoice !== 'public-research') {
     throw new RequestValidationError('INVALID_REQUEST', 'Request payload is invalid')
   }
+  const answers = deck.answers?.map(answer => ({ topic: answer.topic, value: answer.value.trim() }))
+  if (
+    answers !== undefined &&
+    (deck.action !== 'collect' ||
+      new Set(answers.map(answer => answer.topic)).size !== answers.length ||
+      answers.some(answer => !answer.value || [...answer.value].length > answerLimit || !answer.value.isWellFormed()))
+  ) {
+    throw new RequestValidationError('INVALID_REQUEST', 'Request payload is invalid')
+  }
   return {
     action: deck.action,
     expectedBriefVersion: deck.expectedBriefVersion,
@@ -218,6 +273,7 @@ function decodeDeckRequest(deck: z.infer<typeof deckRequestSchema>): DeckRequest
     ...(deck.imageProviderChoice !== undefined ? { imageProviderChoice: deck.imageProviderChoice } : {}),
     ...(deck.restoreOutlineId !== undefined ? { restoreOutlineId: deck.restoreOutlineId } : {}),
     ...(deck.sourceChoice !== undefined ? { sourceChoice: deck.sourceChoice } : {}),
+    ...(answers !== undefined ? { answers } : {}),
   }
 }
 
@@ -240,10 +296,11 @@ export function decodeAgentRequest(value: unknown, maxAttachments: number): Agen
   if (ids !== undefined && (ids.length > maxAttachments || new Set(ids).size !== ids.length)) {
     throw new RequestValidationError('INVALID_REQUEST', 'Request payload is invalid')
   }
-  if (!data.input.trim() && !(ids !== undefined && ids.length > 0)) {
+  // Selected interview answers are content too: a request may carry only them.
+  if (!data.input.trim() && !(ids !== undefined && ids.length > 0) && !deck?.answers?.length) {
     throw new RequestValidationError('REQUEST_EMPTY', 'Request input is empty')
   }
-  if ([...data.input].length > requestTextLimit) {
+  if ([...composeAnswerInput(data.input, deck?.answers)].length > requestTextLimit) {
     throw new RequestValidationError('REQUEST_TEXT_TOO_LONG', 'Request input exceeds the character limit')
   }
   if (!data.input.isWellFormed()) {
