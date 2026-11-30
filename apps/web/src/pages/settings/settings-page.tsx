@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useLocation, useNavigate } from 'react-router'
 import { useSettings, settingsError } from '../../hooks/use-settings.ts'
-import { usePreferences, useThemeMutation } from '../../hooks/use-preferences.ts'
+import { revealOrigin, usePreferences, useThemeMutation } from '../../hooks/use-preferences.ts'
 import { useSettingsNavigation } from '../../hooks/use-settings-navigation.ts'
 import { settingsText as text, errorText } from '../../text.ts'
 import { ProviderForm } from './components/provider-form.tsx'
@@ -123,8 +123,9 @@ export function SettingsPage() {
                   className="mr-3 rounded border px-4 py-2"
                   aria-pressed={preferences.data.theme === value}
                   disabled={theme.isPending}
-                  onClick={() => {
-                    if (preferences.data) theme.mutate({ theme: value, version: preferences.data.version })
+                  onClick={event => {
+                    if (preferences.data)
+                      theme.mutate({ theme: value, version: preferences.data.version, origin: revealOrigin(event) })
                   }}
                 >
                   {text[value]}

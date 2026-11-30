@@ -4,10 +4,10 @@ import { WorkspaceError } from './workspaces.errors.ts'
 
 export interface WorkspaceChats {
   hasActiveRequest(workspaceId: string): Promise<boolean>
-  ungroup(workspaceId: string): Promise<void>
+  moveToDefault(workspaceId: string): Promise<void>
 }
 
-/** Coordinates workspace store changes with active-request checks and chat ungrouping. */
+/** Coordinates workspace store changes with active-request checks and moving chats to the default workspace. */
 export class WorkspaceService {
   constructor(
     private readonly store: SqliteWorkspaceStore,
@@ -42,7 +42,7 @@ export class WorkspaceService {
   async remove(id: string, expectedVersion: number): Promise<WorkspaceList> {
     await this.requireNoActiveRequest(id)
     const version = this.store.remove(id, expectedVersion, { publish: false })
-    await this.chats.ungroup(id)
+    await this.chats.moveToDefault(id)
     this.store.publishVersion(version)
     return this.listWorkspaces()
   }

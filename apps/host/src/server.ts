@@ -244,7 +244,7 @@ async function openStorageLayer(
       return request?.owner.kind === 'chat' && request.owner.id === id
     })
     // A remove interrupted between the registry and the chats is completed here: no chat is lost or hidden.
-    await store.chats.ungroupExcept(registry.activeIds())
+    await store.chats.moveToDefaultExcept(registry.activeIds())
     for (const plan of options.confirmedDecks ?? []) {
       if (!(await store.chats.getInfo(plan.sessionId))) {
         if (initial) await store.chats.bind(plan.sessionId, initial)

@@ -166,7 +166,7 @@ test('first boot -> default workspace -> create chat -> restart -> reopen with t
   assert.deepEqual(layout.toSorted(), ['db', 'files'], 'Application Storage keeps databases and managed files apart')
 })
 
-test('the same folder twice gives one workspace; relink keeps ID and chats; remove makes chats ungrouped; no file changes', async t => {
+test('the same folder twice gives one workspace; relink keeps ID and chats; remove moves chats to the default workspace; no file changes', async t => {
   const { start, project } = await area(t)
   const app = await start()
   const call = api(app)
@@ -214,8 +214,8 @@ test('the same folder twice gives one workspace; relink keeps ID and chats; remo
     'default',
     'Removing the workspace in use makes the default workspace the workspace in use',
   )
-  const ungrouped = (await call('sessions')).data.find(item => item.sessionId === chat.sessionId)
-  assert.equal(ungrouped.workspaceId, null, 'Its chat becomes an ungrouped chat')
+  const moved = (await call('sessions')).data.find(item => item.sessionId === chat.sessionId)
+  assert.equal(moved.workspaceId, 'default', 'Its chat moves to the default workspace')
   assert.equal((await call(`sessions/${chat.sessionId}/draft`)).data.text, 'kept')
   assert.deepEqual(
     (await call(`workspaces/${id}`, 'DELETE', { expectedVersion: removed.version })).data.error.code,
@@ -445,7 +445,7 @@ test('workspace manifests, TypeScript projects and lockfile exclude the legacy r
   assert.equal(toolsEntry.includes('createWorkspaceReader'), false)
 })
 
-test('workspace routes check expectedVersion, return 409 WORKSPACES_STALE and publish change notices after ungroup', async t => {
+test('workspace routes check expectedVersion, return 409 WORKSPACES_STALE and publish change notices after the chats move', async t => {
   const { start, project } = await area(t)
   const app = await start()
   const call = api(app)
@@ -475,7 +475,7 @@ test('workspace routes check expectedVersion, return 409 WORKSPACES_STALE and pu
   assert.equal(removed.data.version, 2)
   assert.deepEqual(await noticeAfterRemove, { topic: 'workspaces', key: 'host', version: 2 })
   const sessionsAfterNotice = (await call('sessions')).data
-  assert.equal(sessionsAfterNotice.find(item => item.sessionId === chat.sessionId).workspaceId, null)
+  assert.equal(sessionsAfterNotice.find(item => item.sessionId === chat.sessionId).workspaceId, 'default')
 })
 
 test('chat writes publish a chats notice after the commit, and each connection starts with the current version', async t => {

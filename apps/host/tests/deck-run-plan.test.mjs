@@ -29,7 +29,7 @@ const providers = {
 function sourceOptions(hasResearchSources) {
   return {
     chats: {
-      getInfo: async () => ({ workspaceId: null }),
+      getInfo: async () => ({ workspaceId: 'default' }),
     },
     attachmentRecords: {
       sent: () => [],
@@ -88,7 +88,7 @@ function createDeckService({ decks, runs = runStore(), runStarter, sourceTools, 
   return new DeckService({
     decks,
     chats: {
-      getInfo: async () => ({ workspaceId: null }),
+      getInfo: async () => ({ workspaceId: 'default' }),
       history: async () => [],
     },
     attachments: { sent: () => [] },

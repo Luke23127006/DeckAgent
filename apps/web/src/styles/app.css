@@ -3,6 +3,16 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 
+/* The layout breakpoint of legacy.css: 720px and narrower is the narrow layout. Wider, with the navigation collapsed, is the rail. */
+@custom-variant narrow (@media (max-width: 720px));
+@custom-variant rail {
+  @media (min-width: 721px) {
+    &:where(#app[data-nav="collapsed"] *) {
+      @slot;
+    }
+  }
+}
+
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);

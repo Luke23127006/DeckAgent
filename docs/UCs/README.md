@@ -90,11 +90,10 @@ flowchart LR
 | Model chọn được | Một model đã thêm của một cấu hình provider đã lưu, mà một chat được phép chọn |
 | Mức suy luận | Mức độ model đã chọn suy luận cho một request, trong các mức mà model đó có |
 | Tài liệu | Những gì người dùng đưa cho một deck: nội dung request, file đính kèm và các file của thư mục dự án mà một request đọc, có nêu tên hoặc không |
-| Workspace | Một nhóm chat có tên. Mỗi workspace, trừ workspace mặc định, có một thư mục dự án, và hai workspace không có cùng thư mục dự án |
+| Workspace | Một nhóm chat có tên. Mỗi chat thuộc đúng một workspace. Mỗi workspace, trừ workspace mặc định, có một thư mục dự án, và hai workspace không có cùng thư mục dự án |
 | Thư mục dự án | Thư mục trên máy của người dùng mà người dùng đã chọn cho một workspace. Thư mục này chứa các file của người dùng |
 | Workspace đang dùng | Workspace có các chat mà hệ thống hiển thị làm chat cũ, và là workspace mà chat mới thuộc vào |
 | Workspace mặc định | Workspace không có thư mục dự án, có từ lần khởi động đầu tiên. Workspace này không bao giờ bị xoá |
-| Chat không thuộc nhóm | Chat có workspace đã bị xoá. Chat này không thuộc workspace nào và không có thư mục dự án |
 | Phỏng vấn | Các câu hỏi hệ thống hỏi trước outline đầu tiên, về những chủ đề mà request không trả lời |
 | Câu trả lời gợi ý | Câu trả lời hệ thống đưa ra để người dùng chọn thay vì tự gõ |
 | Bản sửa gợi ý | Một thay đổi cho outline hiện tại mà hệ thống đưa ra để người dùng chọn thay vì tự gõ |

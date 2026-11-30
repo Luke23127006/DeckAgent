@@ -32,7 +32,7 @@ async function chooseChat(evaluate, id) {
   await eventually(
     () =>
       evaluate(
-        `document.querySelector('.chat-navigation [aria-current=true]')?.dataset.sessionId===${JSON.stringify(id)} && !document.querySelector(${JSON.stringify(selector)}).disabled`,
+        `sessionStorage.getItem('deckagent-session')===${JSON.stringify(id)} && !document.querySelector(${JSON.stringify(selector)})?.disabled`,
       ),
     'Selected Chat did not finish opening',
   )
@@ -264,8 +264,12 @@ test('chat and deck controls show one effective research choice and matching inp
   session = await openBrowser(dir)
   const { protocol, evaluate } = session
   await protocol.call('Page.navigate', { url: `${app.origin}/#token=${app.token}` })
-  await eventually(() => evaluate(`!!document.querySelector('.chat-navigation [aria-current=true]')`), 'Chat not ready')
-  assert.equal(await evaluate(`document.querySelector('.welcome h2').textContent`), 'What do you want to discuss?')
+  await eventually(() => evaluate(`!!sessionStorage.getItem('deckagent-session')`), 'Chat not ready')
+  assert.equal(await evaluate(`document.querySelector('.workspace-page-title h1').textContent`), 'Default workspace')
+  assert.equal(
+    await evaluate(`document.querySelector('.composer textarea').placeholder`),
+    'New chat in Default workspace',
+  )
   await eventually(
     () => evaluate(`!!document.querySelector('[aria-label="Conversation mode"]:not(:disabled)')`),
     'Conversation mode is not ready',
@@ -276,7 +280,6 @@ test('chat and deck controls show one effective research choice and matching inp
     control.value=${JSON.stringify(value)};control.dispatchEvent(new Event('change'));
   } true`)
   await mode('deck')
-  assert.equal(await evaluate(`document.querySelector('.welcome h2').textContent`), 'Describe the deck that you want')
   assert.equal(
     await evaluate(`document.querySelector('.composer textarea').placeholder`),
     'Describe the deck or answer the questions above…',
@@ -298,7 +301,7 @@ test('chat and deck controls show one effective research choice and matching inp
     false,
     'Changing mode must not grant generic Chat research',
   )
-  assert.equal(await evaluate(`document.querySelector('.composer textarea').placeholder`), 'Type your message…')
+  assert.equal(await evaluate(`document.querySelector('.composer textarea').placeholder`), 'New chat in Default workspace')
 })
 
 test('research checkbox stays beside its clickable label on desktop and mobile without sending a request', {
@@ -328,7 +331,7 @@ test('research checkbox stays beside its clickable label on desktop and mobile w
   await eventually(
     () =>
       evaluate(
-        `!!document.querySelector('.chat-navigation [aria-current=true]') && !!document.querySelector('[aria-label="Conversation mode"]:not(:disabled)')`,
+        `!!sessionStorage.getItem('deckagent-session') && !!document.querySelector('[aria-label="Conversation mode"]:not(:disabled)')`,
       ),
     'Chat is not ready for research selection',
   )
@@ -376,7 +379,7 @@ test('research checkbox stays beside its clickable label on desktop and mobile w
   assert.equal(
     await requestCount(
       app,
-      await evaluate(`document.querySelector('.chat-navigation [aria-current=true]').dataset.sessionId`),
+      await evaluate(`sessionStorage.getItem('deckagent-session')`),
     ),
     0,
   )
@@ -448,7 +451,7 @@ test('Outline review names its exact target, hides resolved interview questions 
   session = await openBrowser(dir)
   const { protocol, evaluate } = session
   await protocol.call('Page.navigate', { url: `${app.origin}/#token=${app.token}` })
-  await eventually(() => evaluate(`!!document.querySelector('.chat-navigation [aria-current=true]')`), 'Chat not ready')
+  await eventually(() => evaluate(`!!sessionStorage.getItem('deckagent-session')`), 'Chat not ready')
   await eventually(
     () => evaluate(`!!document.querySelector('[data-session-id="review-controls"]:not(:disabled)')`),
     'Chat navigation not ready',
@@ -698,7 +701,7 @@ test('Create deck UI collects missing answers, revises, confirms once, previews 
     'The explicit failed Brief request is counted; duplicate confirmation, restart and reload must not replay generation',
   )
   await writeFile(`${log}.generation.json`, JSON.stringify({ stopAfterFirst: true }))
-  await evaluate(`document.querySelector('[data-action=new-chat]').click(); true`)
+  await evaluate(`document.querySelector('.workspace-controls [aria-current=location]').click(); true`)
   await eventually(
     () =>
       evaluate(
@@ -1013,7 +1016,7 @@ test('saving a Custom API model ID from the input makes it available without a s
   await eventually(
     () =>
       evaluate(
-        `!!document.querySelector('.chat-navigation [aria-current=true]') && !!document.querySelector('[aria-label="Conversation mode"]:not(:disabled)')`,
+        `!!sessionStorage.getItem('deckagent-session') && !!document.querySelector('[aria-label="Conversation mode"]:not(:disabled)')`,
       ),
     'Chat is not ready',
   )
@@ -1071,7 +1074,7 @@ test('interactive composer: model choice, Send, live reply and Stop survive a re
     openCode: fakeOpenCode(dir),
   })
   await protocol.call('Page.navigate', { url: `${app.origin}/#token=${app.token}` })
-  await eventually(() => evaluate(`!!document.querySelector('.welcome:not([hidden])')`), 'Welcome missing')
+  await eventually(() => evaluate(`!!document.querySelector('.workspace-page-title')`), 'Workspace page missing')
   const send = `document.querySelector('.composer [aria-label="Send request"]')`
   const note = `document.querySelector('.requests-unavailable')`
   // FR-046: no selected model, no Send, and the composer says why.
@@ -1100,7 +1103,7 @@ test('interactive composer: model choice, Send, live reply and Stop survive a re
     'Selection not saved',
   )
   const chatId = await evaluate(
-    `document.querySelector('.chat-navigation nav button[aria-current=true]').dataset.sessionId`,
+    `sessionStorage.getItem('deckagent-session')`,
   )
   assert.equal(await requestCount(app, chatId), 0, 'Selecting a model must not start work')
   await eventually(
@@ -1168,11 +1171,11 @@ test('interactive composer: model choice, Send, live reply and Stop survive a re
     'The draft survives the reload',
   )
   // Going to another chat stops nothing (UC-003 A13); coming back shows the request still running.
-  await evaluate(`document.querySelector('[data-action=new-chat]').click(); true`)
+  await evaluate(`document.querySelector('.workspace-controls [aria-current=location]').click(); true`)
   await eventually(
     () =>
       evaluate(
-        `document.querySelector('.chat-navigation nav button[aria-current=true]')?.dataset.sessionId !== ${JSON.stringify(chatId)}`,
+        `sessionStorage.getItem('deckagent-session') !== ${JSON.stringify(chatId)}`,
       ),
     'Another chat could not be opened while a request runs',
   )
@@ -1385,7 +1388,7 @@ test('Deck Canvas renders saved revisions, keeps selection and restores content 
       'Fixture Session missing',
     )
     await eventually(
-      () => evaluate(`Boolean(document.querySelector('.chat-navigation [aria-current=true]'))`),
+      () => evaluate(`Boolean(sessionStorage.getItem('deckagent-session'))`),
       'Initial chat did not finish opening',
     )
     await eventually(
@@ -1504,7 +1507,7 @@ test('Deck Canvas renders saved revisions, keeps selection and restores content 
   )
   const savedModel = await evaluate(`document.querySelector('.composer select').value`)
   await evaluate(
-    `[...document.querySelectorAll('button')].find(button=>button.dataset.action==='new-chat').click(); true`,
+    `document.querySelector('.workspace-controls [aria-current=location]').click(); true`,
   )
   await eventually(
     () =>
@@ -1886,7 +1889,7 @@ test('attachments survive reload and Chat switching, preview safely, reject inva
   await eventually(
     () =>
       evaluate(
-        `document.querySelector('.chat-navigation button[aria-current=true]')?.dataset.sessionId === '${chat.sessionId}' && !document.querySelector('.composer select').disabled`,
+        `sessionStorage.getItem('deckagent-session') === '${chat.sessionId}' && !document.querySelector('.composer select').disabled`,
       ),
     'Selected attachment Chat did not finish opening',
   )
@@ -2069,7 +2072,7 @@ test('step approval survives reload and chat switching; refusal continues and St
   await eventually(() => evaluate(`!${visible}`), 'Cancelled approval controls remained visible')
 })
 
-test('real browser boots without a model: workspaces, chats, search, drafts and an unreadable chat', {
+test('real browser boots without a model: workspaces, chats, drafts and an unreadable chat', {
   timeout: 60000,
 }, async t => {
   const dir = await mkdtemp(join(tmpdir(), 'deckagent-browser-'))
@@ -2110,7 +2113,7 @@ test('real browser boots without a model: workspaces, chats, search, drafts and 
   await eventually(
     () =>
       evaluate(
-        `!!document.querySelector('.welcome:not([hidden])') && !!document.querySelector('.chat-navigation nav button[aria-current=true]')`,
+        `!!document.querySelector('.workspace-page-title') && !!sessionStorage.getItem('deckagent-session')`,
       ),
     'Browser boot failed',
   )
@@ -2129,7 +2132,7 @@ test('real browser boots without a model: workspaces, chats, search, drafts and 
   )
   assert.equal(
     await evaluate(
-      `[...document.querySelectorAll('.workspace-controls select option')].map(o=>o.textContent).join('|')`,
+      `[...document.querySelectorAll('.workspace-controls [data-part=pick]')].map(b=>b.getAttribute('aria-label')).join('|')`,
     ),
     'Default workspace · default',
     'First start uses the default workspace and asks for no folder',
@@ -2147,7 +2150,7 @@ test('real browser boots without a model: workspaces, chats, search, drafts and 
     'A chat whose saved work cannot be read stays listed',
   )
   const firstChat = await evaluate(
-    `document.querySelector('.chat-navigation nav button[aria-current=true]').dataset.sessionId`,
+    `sessionStorage.getItem('deckagent-session')`,
   )
   await evaluate(
     `{const ta=document.querySelector('.composer textarea'); ta.value='Nháp A'; ta.dispatchEvent(new Event('input'))} true`,
@@ -2162,7 +2165,7 @@ test('real browser boots without a model: workspaces, chats, search, drafts and 
     'Unreadable chat was not reported',
   )
   assert.equal(
-    await evaluate(`document.querySelector('.chat-navigation nav button[aria-current=true]').dataset.sessionId`),
+    await evaluate(`sessionStorage.getItem('deckagent-session')`),
     firstChat,
   )
   assert.equal(await evaluate(`document.querySelector('.composer textarea').value`), 'Nháp A')
@@ -2170,34 +2173,6 @@ test('real browser boots without a model: workspaces, chats, search, drafts and 
     await evaluate(`!!document.querySelector('.chat-navigation [data-session-id="damaged"]')`),
     true,
     'The unreadable chat is not removed',
-  )
-  // FR-134: find by words of the name or the conversation.
-  await evaluate(`{const s=document.querySelector('.chat-search input'); s.value='nhựa'; s.form.requestSubmit()} true`)
-  await eventually(
-    () =>
-      evaluate(
-        `[...document.querySelectorAll('.chat-navigation nav button')].map(b=>b.dataset.sessionId).join() === 'recycling'`,
-      ),
-    'Search did not find the chat by its conversation',
-  )
-  await evaluate(
-    `{const s=document.querySelector('.chat-search input'); s.value='không có từ này'; s.form.requestSubmit()} true`,
-  )
-  await eventually(
-    () => evaluate(`document.querySelector('.chat-navigation nav').textContent.includes('No chat matches')`),
-    'No-match message missing',
-  )
-  assert.equal(
-    await evaluate(`document.querySelector('.chat-search input').value`),
-    'không có từ này',
-    'The search keeps the words',
-  )
-  await evaluate(
-    `{const s=document.querySelector('.chat-search input'); s.value=''; s.dispatchEvent(new Event('input'))} true`,
-  )
-  await eventually(
-    () => evaluate(`!!document.querySelector('.chat-navigation [data-session-id="budget"]')`),
-    'Clearing the search did not restore the list',
   )
   // UC-013 A9 and BR-019: a refused folder sets up no workspace.
   await evaluate(`document.querySelector('[data-action=add-workspace]').click(); true`)
@@ -2212,7 +2187,7 @@ test('real browser boots without a model: workspaces, chats, search, drafts and 
       ),
     'Drive root was not refused with its reason',
   )
-  assert.equal(await evaluate(`document.querySelectorAll('.workspace-controls select option').length`), 1)
+  assert.equal(await evaluate(`document.querySelectorAll('.workspace-controls [data-part=pick]').length`), 1)
   // UC-013 S2: set up a workspace for a folder; it becomes the workspace in use; the open chat and draft stay.
   await evaluate(
     `document.querySelector('.workspace-dialog input').value=${JSON.stringify(project)}; document.querySelector('.workspace-dialog form').requestSubmit(); true`,
@@ -2220,14 +2195,14 @@ test('real browser boots without a model: workspaces, chats, search, drafts and 
   await eventually(
     () =>
       evaluate(
-        `!document.querySelector('.workspace-dialog').open && document.querySelector('.workspace-controls select').selectedOptions[0]?.textContent === 'Dự án tái chế'`,
+        `!document.querySelector('.workspace-dialog').open && document.querySelector('.workspace-controls [aria-current=location] [data-part=name]')?.textContent === 'Dự án tái chế'`,
       ),
     'Workspace was not set up and selected',
   )
   assert.equal(
-    await evaluate(`document.querySelector('.chat-navigation nav button[aria-current=true]')`),
-    null,
-    'The list shows the chats of the workspace in use',
+    await evaluate(`sessionStorage.getItem('deckagent-session')`),
+    firstChat,
+    'Adding a workspace keeps the open chat',
   )
   assert.equal(
     await evaluate(`document.querySelector('.composer textarea').value`),
@@ -2235,16 +2210,16 @@ test('real browser boots without a model: workspaces, chats, search, drafts and 
     'Adding a workspace keeps the open chat and its draft',
   )
   // UC-012: a new chat joins the workspace in use, with an empty draft.
-  await evaluate(`document.querySelector('[data-action=new-chat]').click(); true`)
+  await evaluate(`document.querySelector('.workspace-controls [aria-current=location]').click(); true`)
   await eventually(
     () =>
       evaluate(
-        `!!document.querySelector('.chat-navigation nav button[aria-current=true]') && document.querySelector('.composer textarea').value === ''`,
+        `!!sessionStorage.getItem('deckagent-session') && document.querySelector('.composer textarea').value === ''`,
       ),
     'New chat did not open in the workspace',
   )
   const projectChat = await evaluate(
-    `document.querySelector('.chat-navigation nav button[aria-current=true]').dataset.sessionId`,
+    `sessionStorage.getItem('deckagent-session')`,
   )
   assert.notEqual(projectChat, firstChat)
   await evaluate(
@@ -2252,16 +2227,23 @@ test('real browser boots without a model: workspaces, chats, search, drafts and 
   )
   // UC-013 A7: switch back to the default workspace; then open the first chat with its own draft.
   await evaluate(
-    `{const sel=document.querySelector('.workspace-controls select'); sel.value='default'; sel.dispatchEvent(new Event('change'))} true`,
+    `document.querySelector('.workspace-controls [data-workspace-id=default] [data-part=pick]').click(); true`,
   )
   await eventually(
     () => evaluate(`!!document.querySelector('.chat-navigation [data-session-id="${firstChat}"]')`),
     'Switching workspace did not show its chats',
   )
-  assert.equal(
-    await evaluate(`document.querySelector('.composer textarea').value`),
-    'Nháp B',
-    'Switching keeps the open chat and its draft',
+  // FR-071.e: choosing a workspace by its name opens a new chat in it; the chat that the user left keeps its draft.
+  await eventually(
+    () =>
+      evaluate(
+        `sessionStorage.getItem('deckagent-session') !== ${JSON.stringify(projectChat)} && document.querySelector('.composer textarea').value === ''`,
+      ),
+    'Choosing the workspace did not open a new chat with an empty draft',
+  )
+  await eventually(
+    () => evaluate(`!!document.querySelector('.chat-navigation [data-session-id="${projectChat}"]')`),
+    'The chat that the user left is not in the list with its draft',
   )
   await evaluate(`document.querySelector('.chat-navigation [data-session-id="${firstChat}"]').click(); true`)
   await eventually(
@@ -2275,12 +2257,12 @@ test('real browser boots without a model: workspaces, chats, search, drafts and 
   )
   // FR-141: rename with whitespace dropped.
   await evaluate(
-    `{const sel=document.querySelector('.workspace-controls select'); sel.value=[...sel.options].find(o=>o.textContent.startsWith('Dự án')).value; sel.dispatchEvent(new Event('change'))} true`,
+    `[...document.querySelectorAll('.workspace-controls [data-part=pick]')].find(b=>b.querySelector('[data-part=name]').textContent.startsWith('Dự án')).click(); true`,
   )
   await eventually(
     () =>
       evaluate(
-        `document.querySelector('.workspace-controls select').selectedOptions[0]?.textContent === 'Dự án tái chế'`,
+        `document.querySelector('.workspace-controls [aria-current=location] [data-part=name]')?.textContent === 'Dự án tái chế'`,
       ),
     'Workspace not selected again',
   )
@@ -2299,32 +2281,39 @@ test('real browser boots without a model: workspaces, chats, search, drafts and 
   )
   await eventually(
     () =>
-      evaluate(`document.querySelector('.workspace-controls select').selectedOptions[0]?.textContent === 'Dự án Việt'`),
+      evaluate(`document.querySelector('.workspace-controls [aria-current=location] [data-part=name]')?.textContent === 'Dự án Việt'`),
     'Rename failed',
   )
-  // UC-013 A2: remove after confirm; its chats become ungrouped; the default workspace is in use.
-  await evaluate(`window.confirm=()=>true; document.querySelector('[data-action=remove-workspace]').click(); true`)
+  // UC-013 A2: remove after confirm; its chats move to the default workspace; the default workspace is in use.
+  await evaluate(`document.querySelector('[data-action=remove-workspace]').click(); true`)
+  await eventually(() => evaluate(`document.querySelector('.workspace-dialog').open`), 'Remove confirmation did not open')
+  assert.equal(
+    await evaluate(`document.querySelector('.workspace-dialog').textContent.includes('DeckAgent keeps the project folder and all its files')`),
+    true,
+    'The confirmation says what stays',
+  )
+  await evaluate(`document.querySelector('.workspace-dialog form').requestSubmit(); true`)
   await eventually(
-    () => evaluate(`document.querySelector('.workspace-controls select').value === 'default'`),
+    () => evaluate(`document.querySelector('.workspace-controls [aria-current=location]').closest('[data-workspace-id]').dataset.workspaceId === 'default'`),
     'Default workspace not in use after remove',
   )
   await eventually(
     () =>
       evaluate(
-        `(() => { const heading=[...document.querySelectorAll('.chat-navigation nav h3')].find(h=>h.textContent==='Ungrouped chats'); return !!heading && !!heading.parentElement.querySelector('[data-session-id="${projectChat}"]') })()`,
+        `!!document.querySelector('.workspace-controls [data-workspace-id=default] [data-session-id="${projectChat}"]')`,
       ),
-    'Chat of the removed workspace is not ungrouped',
+    'Chat of the removed workspace did not move to the default workspace',
   )
   assert.deepEqual(await tree(project), before, 'No file of the project folder was created, changed or deleted')
   await evaluate(`document.querySelector('.chat-navigation [data-session-id="${projectChat}"]').click(); true`)
   await eventually(
     () => evaluate(`document.querySelector('.composer textarea').value === 'Nháp B'`),
-    'Ungrouped chat lost its draft',
+    'Moved chat lost its draft',
   )
   assert.equal(
-    await evaluate(`document.querySelector('.workspace-controls select').value`),
+    await evaluate(`document.querySelector('.workspace-controls [aria-current=location]').closest('[data-workspace-id]').dataset.workspaceId`),
     'default',
-    'Opening an ungrouped chat keeps the workspace in use',
+    'Opening a chat of the default workspace keeps the default workspace in use',
   )
   // The sample deck panel keeps its sandbox; samples are served with a sandbox CSP.
   await evaluate(
@@ -2377,7 +2366,7 @@ test('Browser updates workspaces from /api/changes and handles WORKSPACES_STALE 
   await eventually(
     () =>
       evaluate(
-        `!!document.querySelector('.workspace-controls select option') && !!document.querySelector('.chat-navigation nav button[aria-current=true]')`,
+        `!!document.querySelector('.workspace-controls [data-part=pick]') && !!sessionStorage.getItem('deckagent-session')`,
       ),
     'Browser boot failed',
   )
@@ -2397,7 +2386,7 @@ test('Browser updates workspaces from /api/changes and handles WORKSPACES_STALE 
   await eventually(
     () =>
       evaluate(
-        `document.querySelector('.workspace-controls select').selectedOptions[0]?.textContent === 'Dự án từ tab khác'`,
+        `document.querySelector('.workspace-controls [aria-current=location] [data-part=name]')?.textContent === 'Dự án từ tab khác'`,
       ),
     'Browser did not refresh workspace list after /api/changes notice',
   )
@@ -2407,7 +2396,7 @@ test('Browser updates workspaces from /api/changes and handles WORKSPACES_STALE 
   await eventually(
     () =>
       evaluate(
-        `document.querySelector('.workspace-controls select').selectedOptions[0]?.textContent === 'Tên mới bên ngoài'`,
+        `document.querySelector('.workspace-controls [aria-current=location] [data-part=name]')?.textContent === 'Tên mới bên ngoài'`,
       ),
     'Browser did not show renamed workspace after second /api/changes notice',
   )
@@ -2445,7 +2434,7 @@ test('Browser updates workspaces from /api/changes and handles WORKSPACES_STALE 
   assert.equal(await evaluate(`window.__workspaceWrites`), 1, 'Browser must not resend the stale write')
   assert.equal(await evaluate(`document.querySelector('.workspace-dialog').open`), true)
   assert.equal(
-    await evaluate(`document.querySelector('.workspace-controls select').selectedOptions[0]?.textContent`),
+    await evaluate(`document.querySelector('.workspace-controls [aria-current=location] [data-part=name]')?.textContent`),
     'Tên mới bên ngoài',
   )
 })
@@ -2469,7 +2458,7 @@ test('Browser shows a chat that another client creates, from the chats notice of
   await protocol.call('Page.enable')
   await protocol.call('Page.navigate', { url: `${app.origin}/#token=${app.token}` })
   await eventually(
-    () => evaluate(`!!document.querySelector('.chat-navigation nav button[aria-current=true]')`),
+    () => evaluate(`!!sessionStorage.getItem('deckagent-session')`),
     'Browser boot failed',
   )
   await evaluate(`{
@@ -2495,7 +2484,7 @@ test('Browser shows a chat that another client creates, from the chats notice of
   assert.ok((await evaluate('window.__chatListReads')) >= 1, 'Browser must read the chat list again')
   assert.equal(
     await evaluate(
-      `document.querySelector('.chat-navigation nav button[aria-current=true]').dataset.sessionId === '${created.sessionId}'`,
+      `sessionStorage.getItem('deckagent-session') === '${created.sessionId}'`,
     ),
     false,
     'A chats notice must not open the new chat',
@@ -2526,7 +2515,7 @@ async function openProviderChanges(t, name) {
   await protocol.call('Page.enable')
   await protocol.call('Page.navigate', { url: `${state.app.origin}/#token=${state.app.token}` })
   await eventually(
-    () => evaluate(`!!document.querySelector('.chat-navigation nav button[aria-current=true]')`),
+    () => evaluate(`!!sessionStorage.getItem('deckagent-session')`),
     'Browser boot failed',
   )
   await delay(500)
@@ -2614,11 +2603,11 @@ test('Browser updates the open draft from the draft notice of /api/sessions/:ses
   await protocol.call('Page.enable')
   await protocol.call('Page.navigate', { url: `${state.app.origin}/#token=${state.app.token}` })
   await eventually(
-    () => evaluate(`!!document.querySelector('.chat-navigation nav button[aria-current=true]')`),
+    () => evaluate(`!!sessionStorage.getItem('deckagent-session')`),
     'Browser boot failed',
   )
   const sessionId = await evaluate(
-    `document.querySelector('.chat-navigation nav button[aria-current=true]').dataset.sessionId`,
+    `sessionStorage.getItem('deckagent-session')`,
   )
   await delay(300)
   const saved = await fetch(`${state.app.origin}/api/sessions/${sessionId}/draft`, {
@@ -2665,11 +2654,11 @@ test('A draft save after a change in another client gets DRAFT_CONFLICT, keeps t
   await protocol.call('Page.enable')
   await protocol.call('Page.navigate', { url: `${state.app.origin}/#token=${state.app.token}` })
   await eventually(
-    () => evaluate(`!!document.querySelector('.chat-navigation nav button[aria-current=true]')`),
+    () => evaluate(`!!sessionStorage.getItem('deckagent-session')`),
     'Browser boot failed',
   )
   const sessionId = await evaluate(
-    `document.querySelector('.chat-navigation nav button[aria-current=true]').dataset.sessionId`,
+    `sessionStorage.getItem('deckagent-session')`,
   )
   await delay(300)
   await evaluate(`{
@@ -2866,10 +2855,10 @@ test('Browser updates Brief and Outline views from brief and outline notices on 
   await protocol.call('Page.enable')
   await protocol.call('Page.navigate', { url: `${state.app.origin}/#token=${state.app.token}` })
   await eventually(
-    () => evaluate(`!!document.querySelector('[data-session-id]')`),
+    () => evaluate(`!!sessionStorage.getItem('deckagent-session')`),
     'Browser did not open initial chat',
   )
-  const sessionId = await evaluate(`document.querySelector('[data-session-id][aria-current="true"]').dataset.sessionId`)
+  const sessionId = await evaluate(`sessionStorage.getItem('deckagent-session')`)
   await delay(300)
   const headers = { authorization: `Bearer ${state.app.token}`, 'content-type': 'application/json' }
   const first = await fetch(`${state.app.origin}/api/sessions/${sessionId}/brief`, {
@@ -2897,4 +2886,91 @@ test('Browser updates Brief and Outline views from brief and outline notices on 
       ),
     'Browser did not show second Brief version from brief notice',
   )
+})
+
+test('the navigation resizes by drag and keys, remembers its width, and gives it back when collapsed or narrow', {
+  timeout: 60000,
+}, async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'deckagent-navigation-width-'))
+  let app, session
+  t.after(async () => {
+    try {
+      await closeBrowser(session)
+      if (app) await app.close()
+    } finally {
+      await rm(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 })
+    }
+  })
+  session = await openBrowser(dir)
+  const { protocol, evaluate } = session
+  app = await startLocalWeb({ dataDir: join(dir, 'data'), home: join(dir, 'home') })
+  await protocol.call('Page.enable')
+  await protocol.call('Page.navigate', { url: `${app.origin}/#token=${app.token}` })
+  await eventually(
+    () => evaluate(`!!document.querySelector('.workspace-controls [data-part=pick]')`),
+    'Workspace list not shown',
+  )
+  const divider = `document.querySelector('[role=separator][aria-label="Resize the navigation"]')`
+  const width = () => evaluate(`Math.round(document.querySelector('.chat-navigation').getBoundingClientRect().width)`)
+  const widthIs = async (expected, message) =>
+    eventually(async () => (await width()) === expected, `${message}: ${await width()} pixels, not ${expected}`)
+  const mouse = (type, x, y, buttons) =>
+    protocol.call('Input.dispatchMouseEvent', {
+      type,
+      x,
+      y,
+      button: buttons || type === 'mouseReleased' ? 'left' : 'none',
+      buttons,
+      clickCount: 1,
+    })
+  const dragTo = async to => {
+    const from = await evaluate(`${divider}.getBoundingClientRect().left`)
+    await mouse('mouseMoved', from, 300, 0)
+    await mouse('mousePressed', from, 300, 1)
+    for (const step of [0.25, 0.5, 0.75, 1]) await mouse('mouseMoved', from + (to - from) * step, 300, 1)
+    await mouse('mouseReleased', to, 300, 0)
+  }
+  const press = async key => {
+    const code = { ArrowRight: 39, End: 35 }[key]
+    await protocol.call('Input.dispatchKeyEvent', { type: 'keyDown', key, code: key, windowsVirtualKeyCode: code })
+    await protocol.call('Input.dispatchKeyEvent', { type: 'keyUp', key, code: key, windowsVirtualKeyCode: code })
+  }
+
+  assert.equal(await width(), 236, 'The navigation starts at the width of the stylesheet')
+  assert.equal(await evaluate(`${divider}.getAttribute('aria-valuemin')`), '200')
+  assert.equal(await evaluate(`${divider}.getAttribute('aria-valuemax')`), '480')
+  await dragTo(236 + 120)
+  await widthIs(356, 'A drag to the right makes the navigation wider')
+  await dragTo(1500)
+  await widthIs(480, 'The navigation stops at its widest')
+  await dragTo(20)
+  await widthIs(200, 'The navigation stops at its narrowest')
+  await dragTo(300)
+  await widthIs(300, 'The last drag sets the width')
+  await eventually(
+    () => evaluate(`localStorage.getItem('deckagent-nav-width') === '300'`),
+    'The release of the drag keeps the width',
+  )
+  await protocol.call('Page.reload')
+  await eventually(() => evaluate(`!!document.querySelector('.workspace-controls [data-part=pick]')`), 'Reload failed')
+  await widthIs(300, 'A reload keeps the width')
+  await evaluate(`${divider}.dispatchEvent(new MouseEvent('dblclick', { bubbles: true })); true`)
+  await widthIs(236, 'A double press gives back the width of the stylesheet')
+  await eventually(
+    () => evaluate(`localStorage.getItem('deckagent-nav-width') === null`),
+    'The reset forgets the width',
+  )
+  await evaluate(`${divider}.focus(); true`)
+  await press('ArrowRight')
+  await widthIs(252, 'The right arrow makes the navigation 16 pixels wider')
+  await press('End')
+  await widthIs(480, 'End goes to the widest')
+  await evaluate(`document.querySelector('.nav-toggle').click(); true`)
+  await widthIs(64, 'A collapsed navigation has its own width')
+  assert.equal(await evaluate(`getComputedStyle(${divider}).display`), 'none', 'The divider is hidden when collapsed')
+  await evaluate(`document.querySelector('.nav-toggle').click(); true`)
+  await widthIs(480, 'An open navigation takes the width of the user again')
+  await protocol.call('Emulation.setDeviceMetricsOverride', { width: 600, height: 900, deviceScaleFactor: 1, mobile: false })
+  await widthIs(600, 'The narrow layout gives the navigation the whole width')
+  assert.equal(await evaluate(`getComputedStyle(${divider}).display`), 'none', 'The divider is hidden on a narrow screen')
 })

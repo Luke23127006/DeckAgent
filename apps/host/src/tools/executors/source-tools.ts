@@ -223,7 +223,7 @@ async function buildSourceTools(options: SourceToolOptions): Promise<SourceTools
   const chat = await chats.getInfo(sessionId)
   if (!chat) throw new SourceToolFailure('SESSION_NOT_FOUND')
 
-  const workspace = chat.workspaceId ? await registry.get(chat.workspaceId) : undefined
+  const workspace = await registry.get(chat.workspaceId)
   const root = workspace?.folderStatus === 'available' ? (workspace.folder ?? undefined) : undefined
   const access = await createSourceAccess({
     ...(root ? { root } : {}),
@@ -233,8 +233,7 @@ async function buildSourceTools(options: SourceToolOptions): Promise<SourceTools
       if (!current || current.workspaceId !== chat.workspaceId) throw new SourceError('SOURCE_CHANGED')
       if (
         root &&
-        (!current.workspaceId ||
-          (await registry.get(current.workspaceId)).folderStatus !== 'available' ||
+        ((await registry.get(current.workspaceId)).folderStatus !== 'available' ||
           (await registry.get(current.workspaceId)).folder !== root)
       )
         throw new SourceError('SOURCE_CHANGED')

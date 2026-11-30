@@ -59,8 +59,8 @@ export interface WebSession {
   readonly removedSelection?: ModelSelection
   readonly selectable: boolean
   readonly activeRequestId?: string
-  /** Workspace of the chat; `null` for an ungrouped chat. */
-  readonly workspaceId: string | null
+  /** Workspace of the chat. Every chat belongs to one workspace. */
+  readonly workspaceId: string
   /** False when the saved work of the chat cannot be read; the chat stays listed (FR-050). */
   readonly readable: boolean
   /** True while the Host keeps a non-empty draft for the chat. */

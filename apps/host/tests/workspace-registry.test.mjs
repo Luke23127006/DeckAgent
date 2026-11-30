@@ -497,7 +497,7 @@ test('WorkspaceError and mapWorkspaceError map codes to HTTP status and safe det
   assert.equal(mapWorkspaceError(new Error('other')), undefined)
 })
 
-test('WorkspaceService blocks relink and remove on active requests and ungroups before publishing', async t => {
+test('WorkspaceService blocks relink and remove on active requests and moves chats to the default workspace before publishing', async t => {
   const { dir, home, dataRoot } = await setup(t)
   const events = []
   const store = new SqliteWorkspaceStore({
@@ -510,8 +510,8 @@ test('WorkspaceService blocks relink and remove on active requests and ungroups 
   let active = true
   const service = new WorkspaceService(store, {
     hasActiveRequest: async () => active,
-    ungroup: async workspaceId => {
-      events.push(['ungroup', workspaceId])
+    moveToDefault: async workspaceId => {
+      events.push(['moveToDefault', workspaceId])
     },
   })
   const first = await folder(dir, 'first')
@@ -536,7 +536,7 @@ test('WorkspaceService blocks relink and remove on active requests and ungroups 
   assert.equal(afterRemove.selectedId, 'default')
   assert.equal(afterRemove.version, added.version + 1)
   assert.deepEqual(events, [
-    ['ungroup', id],
+    ['moveToDefault', id],
     ['publish', added.version + 1],
   ])
   store.close()

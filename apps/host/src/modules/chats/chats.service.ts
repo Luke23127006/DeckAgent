@@ -13,7 +13,7 @@ import type { ResearchChats } from '../research/index.ts'
 import { ChatError } from './chats.errors.ts'
 
 export interface ChatInfo {
-  readonly workspaceId: string | null
+  readonly workspaceId: string
 }
 
 /** One saved chat as the chat store reads it. */
@@ -22,7 +22,7 @@ export interface ChatRecord {
   readonly createdAt: string
   readonly updatedAt: string
   readonly messageCount: number
-  readonly workspaceId: string | null
+  readonly workspaceId: string
   readonly selection?: ModelSelection
   readonly removedSelection?: ModelSelection
   readonly title: string
@@ -34,11 +34,11 @@ export interface ChatStore {
   getInfo(sessionId: string): Promise<ChatInfo | undefined>
   read(sessionId: string): Promise<readonly ChatHistoryMessage[]>
   chats(): Promise<readonly ChatRecord[]>
-  list(): Promise<readonly { readonly sessionId: string; readonly workspaceId: string | null }[]>
+  list(): Promise<readonly { readonly sessionId: string; readonly workspaceId: string }[]>
   create(workspaceId: string, selection?: ModelSelection): Promise<{ readonly sessionId: string }>
   select(sessionId: string, selection: ModelSelection): Promise<unknown>
   search(words: string, chatIds: readonly string[]): Promise<readonly string[]>
-  ungroup(workspaceId: string): Promise<void>
+  moveToDefault(workspaceId: string): Promise<void>
 }
 
 /** One stored request of a chat, with the run owner that the run store keeps. */
@@ -94,8 +94,8 @@ export class ChatService implements WorkspaceChats, AttachmentChats, ResearchCha
       .some(chat => this.runs.activeFor({ kind: 'chat', id: chat.sessionId }))
   }
 
-  ungroup(workspaceId: string): Promise<void> {
-    return this.store.ungroup(workspaceId)
+  moveToDefault(workspaceId: string): Promise<void> {
+    return this.store.moveToDefault(workspaceId)
   }
 
   async history(id: string): Promise<readonly ChatHistoryMessage[]> {

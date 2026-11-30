@@ -496,14 +496,14 @@ test('providerProtocols lists the four API protocols of BR-005 V-4', () => {
   assert.deepEqual([...providerProtocols], ['chat-completions', 'responses', 'anthropic-messages', 'gemini'])
 })
 
-test('decodeChatList keeps the listed chat fields and refuses a chat without a workspace field', () => {
+test('decodeChatList keeps the listed chat fields and refuses a chat without a workspace (BR-004.V4)', () => {
   const chat = {
     sessionId: 's1',
     createdAt: '2026-11-01T00:00:00.000Z',
     updatedAt: '2026-11-02T00:00:00.000Z',
     messageCount: 2,
     selectable: true,
-    workspaceId: null,
+    workspaceId: 'default',
     readable: true,
     title: 'Kế hoạch',
     hasDraft: false,
@@ -517,14 +517,20 @@ test('decodeChatList keeps the listed chat fields and refuses a chat without a w
       updatedAt: '2026-11-02T00:00:00.000Z',
       messageCount: 2,
       selectable: true,
-      workspaceId: null,
+      workspaceId: 'default',
       readable: true,
       title: 'Kế hoạch',
       selection: { provider: 'river', model: 'deepseek' },
     },
   ])
   const { workspaceId: _workspaceId, ...withoutWorkspace } = chat
-  for (const bad of [undefined, {}, [withoutWorkspace], [{ ...chat, readable: 'yes' }]])
+  for (const bad of [
+    undefined,
+    {},
+    [withoutWorkspace],
+    [{ ...chat, workspaceId: null }],
+    [{ ...chat, readable: 'yes' }],
+  ])
     assert.throws(() => decodeChatList(bad), { message: 'INVALID_RESPONSE' })
 })
 
