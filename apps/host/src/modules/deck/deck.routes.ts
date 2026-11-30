@@ -99,8 +99,26 @@ export function createDeckRoutes(deck: DeckService, context: HostRouteContext): 
   router.get(
     '/api/sessions/:sessionId/deck/slides/:slideId/revisions/:revision',
     params({ sessionId: WORD_ID, slideId: WORD_ID, revision: /^[1-9][0-9]{0,9}$/ }),
-    route((req, res) => {
-      json(res, 200, deck.content(param(req, 'sessionId'), param(req, 'slideId'), Number(param(req, 'revision'))))
+    route(async (req, res) => {
+      const controller = new AbortController()
+      const onClose = () => {
+        if (!res.writableEnded) controller.abort()
+      }
+      res.on('close', onClose)
+      try {
+        json(
+          res,
+          200,
+          await deck.contentWithRegions(
+            param(req, 'sessionId'),
+            param(req, 'slideId'),
+            Number(param(req, 'revision')),
+            controller.signal,
+          ),
+        )
+      } finally {
+        res.off('close', onClose)
+      }
     }),
   )
 

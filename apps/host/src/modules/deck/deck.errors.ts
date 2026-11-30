@@ -1,4 +1,5 @@
 import { DeckError } from '@deckagent/deck'
+import { FormatError } from '@deckagent/presentation-document'
 import type { HttpFailureResponse } from '../../http/route-helpers.ts'
 
 export type OutlineNotFoundReason = 'current-outline-required' | 'restore-outline-missing'
@@ -142,6 +143,11 @@ export function mapDeckError(error: unknown): HttpFailureResponse | undefined {
       error.code === 'DECK_NOT_CONFIRMED'
     )
       return { status: 409, code: error.code }
+  }
+  if (error instanceof FormatError) {
+    if (error.code === 'DESIGN_LAYOUT_INCOMPATIBLE' || error.code === 'ARTIFACT_LAYOUT_CAPACITY')
+      return { status: 400, code: 'DESIGN_LAYOUT_INCOMPATIBLE' }
+    if (error.code === 'SLIDE_DOCUMENT_INVALID') return { status: 400, code: 'EDIT_INVALID' }
   }
   if (error instanceof DeckWorkflowError) {
     const status =

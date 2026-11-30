@@ -1,6 +1,18 @@
 import { randomUUID } from 'node:crypto'
-import { decodeArtifactDescriptor, documentText, requiredSlideText } from '@deckagent/presentation-document'
-import type { SlideDocument, FormatAdapter, BuiltArtifact } from '@deckagent/presentation-document'
+import {
+  decodeArtifactDescriptor,
+  decodeEditableRegions,
+  decodeLayoutWarnings,
+  documentText,
+  requiredSlideText,
+} from '@deckagent/presentation-document'
+import type {
+  BuiltArtifact,
+  EditableRegion,
+  FormatAdapter,
+  LayoutWarning,
+  SlideDocument,
+} from '@deckagent/presentation-document'
 import { DeckError, isRecord, sha256Hex, validId } from './errors.ts'
 import type {
   ArtifactAsset,
@@ -333,9 +345,11 @@ export class ArtifactStorage {
 
     check()
 
+    let regions: readonly EditableRegion[] | undefined
+    let layoutWarnings: readonly LayoutWarning[] | undefined
     if (artifact.preview !== undefined) {
       if (!this.options.renderCheck) throw new DeckError('ARTIFACT_RENDERER_UNAVAILABLE')
-      await this.options.renderCheck(
+      const checkResult = await this.options.renderCheck(
         artifact.preview,
         [
           ...requiredSlideText(slide),
@@ -343,7 +357,12 @@ export class ArtifactStorage {
           ...stage.provenance.map(p => p.text),
         ],
         signal,
+        'strict',
       )
+      if (checkResult) {
+        regions = decodeEditableRegions(checkResult.regions)
+        layoutWarnings = decodeLayoutWarnings(checkResult.warnings)
+      }
     }
 
     signal.throwIfAborted()
@@ -355,13 +374,21 @@ export class ArtifactStorage {
 
     const artifactId = `artifact-${randomUUID()}`
     this.files.write(`${artifactId}.${descriptor.extension}`, document)
-    const manifest = this.manifest(stage, generation, slide)
+    const baseManifest = this.manifest(stage, generation, slide)
+    const manifest =
+      regions !== undefined || layoutWarnings !== undefined
+        ? JSON.stringify({
+            ...parseJsonObject(baseManifest),
+            ...(regions !== undefined ? { regions } : {}),
+            ...(layoutWarnings !== undefined ? { layoutWarnings } : {}),
+          })
+        : baseManifest
 
     return {
       artifactId,
       digest: sha256Hex(document),
       manifest,
-      fingerprint: sha256Hex(JSON.stringify([input.slideId, input.expectedRevision, stage.digest, manifest])),
+      fingerprint: sha256Hex(JSON.stringify([input.slideId, input.expectedRevision, stage.digest, baseManifest])),
     }
   }
 

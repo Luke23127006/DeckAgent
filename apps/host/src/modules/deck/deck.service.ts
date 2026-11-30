@@ -23,6 +23,7 @@ import { createGenerationRunPlan } from './generation/generation-run-plan.ts'
 import type { GenerationRuntimeOverride, GenerationSourceToolsPort } from './generation/generation-run-plan.ts'
 import type { WebImageResearch } from './images/index.ts'
 import type { DeckAttachments, DeckChats, DeckRuns, DeckRunStarter } from './ports.ts'
+import type { ArtifactRenderer, RenderCheckResult } from './rendering/index.ts'
 
 export interface DeckServiceDependencies {
   readonly decks: DeckStore
@@ -32,6 +33,7 @@ export interface DeckServiceDependencies {
   readonly runStarter: DeckRunStarter
   readonly sourceTools: GenerationSourceToolsPort
   readonly imageResearch?: WebImageResearch
+  readonly renderer?: ArtifactRenderer
   readSelection(sessionId: string): Promise<ModelSelection>
   runtimeAvailability(): Promise<RuntimeAvailability>
   preflightResearch(publicResearch: boolean): Promise<void>
@@ -45,6 +47,8 @@ export class DeckService {
   private readonly chats: DeckChats
   private readonly runs: DeckRuns
   private readonly imageResearch: WebImageResearch | undefined
+  private readonly renderer: ArtifactRenderer | undefined
+  private readonly regionCache = new Map<string, RenderCheckResult>()
   private readonly briefs: BriefWorkflow
   private readonly confirmations: GenerationConfirmation
 
@@ -61,6 +65,7 @@ export class DeckService {
     this.chats = deps.chats
     this.runs = deps.runs
     this.imageResearch = deps.imageResearch
+    this.renderer = deps.renderer
     this.briefs = new BriefWorkflow(deps.decks, deps.chats, deps.attachments, deps.runs)
     this.generationDeps = {
       decks: deps.decks,
@@ -137,6 +142,32 @@ export class DeckService {
 
   content(sessionId: string, slideId: string, revision: number): SlideContent {
     return this.decks.content(sessionId, slideId, revision)
+  }
+
+  /** Reads slide content and lazily backfills editable regions for older revisions that lack them. */
+  async contentWithRegions(
+    sessionId: string,
+    slideId: string,
+    revision: number,
+    signal: AbortSignal = new AbortController().signal,
+  ): Promise<SlideContent> {
+    const content = this.decks.content(sessionId, slideId, revision)
+    if (!content.document || content.regions !== undefined || !content.html || !this.renderer) return content
+
+    const cacheKey = `${sessionId}:${slideId}:${revision}`
+    const cached = this.regionCache.get(cacheKey)
+    if (cached) {
+      return { ...content, regions: cached.regions, layoutWarnings: cached.warnings }
+    }
+
+    try {
+      const extracted = await this.renderer.render(content.html, [], signal, 'user-edit')
+      if (this.regionCache.size >= 200) this.regionCache.clear()
+      this.regionCache.set(cacheKey, extracted)
+      return { ...content, regions: extracted.regions, layoutWarnings: extracted.warnings }
+    } catch {
+      return content
+    }
   }
 
   subscribe(sessionId: string, listener: (change: DeckChange) => void): () => void {

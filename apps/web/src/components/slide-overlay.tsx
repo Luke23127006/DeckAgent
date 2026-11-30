@@ -88,12 +88,19 @@ export interface SlideOverlayProps {
   readonly slideId: string
   readonly active: boolean
   readonly draft: SlideDocument | undefined
+  readonly savedDraft?: SlideDocument | undefined
   readonly regions: readonly EditableRegion[]
   readonly warnings: readonly LayoutWarning[]
   readonly markedRegions: readonly MarkedSlideRegion[]
+  readonly autoFlushOnBlur?: boolean
   readonly onApplyEdit: (op: SlideEditOperation) => void
   readonly onFlush: () => void
   readonly onToggleMark: (region: MarkedSlideRegion) => void
+}
+
+function opaquePreviewBg(color: string | undefined): string {
+  if (!color || color === 'transparent' || color === 'rgba(0, 0, 0, 0)') return '#ffffff'
+  return color
 }
 
 /**
@@ -154,6 +161,15 @@ export function SlideOverlay(props: SlideOverlayProps) {
         const isOverflow = warningNodeIds.has(region.nodeId)
         const isMarked = markedKeys.has(key)
         const isEditing = key === editingKey
+        const draftValue = readRegionText(props.draft, region)
+        const savedValue = readRegionText(props.savedDraft, region)
+        const isLeafDirty =
+          !isEditing &&
+          draftValue !== undefined &&
+          savedValue !== undefined &&
+          draftValue !== savedValue &&
+          (region.subPath !== undefined ||
+            !props.regions.some(other => other.nodeId === region.nodeId && other.subPath))
 
         return (
           <div
@@ -161,14 +177,17 @@ export function SlideOverlay(props: SlideOverlayProps) {
             data-region-key={key}
             data-overflow={isOverflow ? 'true' : undefined}
             data-marked={isMarked ? 'true' : undefined}
+            data-dirty={isLeafDirty ? 'true' : undefined}
             className={`absolute box-border transition-colors ${
               isOverflow
                 ? 'border-2 border-amber-500 bg-amber-500/10'
                 : isSelected
                   ? 'border-2 border-sky-500 bg-sky-500/10'
-                  : isMarked
-                    ? 'border-2 border-emerald-500 bg-emerald-500/10'
-                    : 'border border-transparent hover:border-sky-400/70'
+                  : isLeafDirty
+                    ? 'border border-dashed border-sky-500'
+                    : isMarked
+                      ? 'border-2 border-emerald-500 bg-emerald-500/10'
+                      : 'border border-transparent hover:border-sky-400/70'
             }`}
             style={{
               left: `${region.bounds.x}px`,
@@ -184,9 +203,25 @@ export function SlideOverlay(props: SlideOverlayProps) {
             onDoubleClick={event => {
               event.stopPropagation()
               setSelectedKey(key)
-              if (readRegionText(props.draft, region) !== undefined) setEditingKey(key)
+              if (draftValue !== undefined) setEditingKey(key)
             }}
           >
+            {isLeafDirty && (
+              <div
+                className="h-full w-full overflow-hidden whitespace-pre-wrap"
+                style={{
+                  backgroundColor: opaquePreviewBg(region.style?.backgroundColor),
+                  color: region.style?.color ?? '#0f172a',
+                  fontFamily: region.style?.fontFamily,
+                  fontSize: region.style?.fontSizePx ? `${region.style.fontSizePx}px` : undefined,
+                  fontWeight: region.style?.fontWeight,
+                  lineHeight: region.style?.lineHeightPx ? `${region.style.lineHeightPx}px` : undefined,
+                  textAlign: region.style?.textAlign,
+                }}
+              >
+                {draftValue}
+              </div>
+            )}
             {isOverflow && (
               <span
                 className="absolute -top-6 right-0 rounded bg-amber-500 px-1.5 py-0.5 text-xs font-medium text-white"
@@ -239,13 +274,13 @@ export function SlideOverlay(props: SlideOverlayProps) {
           }}
           onBlur={() => {
             setEditingKey(undefined)
-            props.onFlush()
+            if (props.autoFlushOnBlur !== false) props.onFlush()
           }}
           onKeyDown={event => {
             if (event.key === 'Escape') {
               event.preventDefault()
               setEditingKey(undefined)
-              props.onFlush()
+              if (props.autoFlushOnBlur !== false) props.onFlush()
             }
           }}
         />

@@ -19,6 +19,7 @@ export function SlideFrame(props: {
   readonly hidden?: boolean
   /** A thumbnail: hidden from assistive technology and from the tab order. */
   readonly decorative?: boolean
+  readonly interactive?: boolean
 }) {
   if (props.preview?.kind === 'image') {
     return (
@@ -27,6 +28,7 @@ export function SlideFrame(props: {
         alt={props.decorative ? '' : (props.title ?? '')}
         hidden={props.hidden}
         aria-hidden={props.decorative ? 'true' : undefined}
+        className={props.interactive === false ? 'pointer-events-none' : undefined}
       />
     )
   }
@@ -42,6 +44,7 @@ export function SlideFrame(props: {
       hidden={props.hidden}
       aria-hidden={props.decorative ? 'true' : undefined}
       tabIndex={props.decorative ? -1 : undefined}
+      className={props.interactive === false ? 'pointer-events-none' : undefined}
     />
   )
 }

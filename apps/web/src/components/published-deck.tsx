@@ -1,5 +1,18 @@
-import type { DeckSnapshot, MarkedSlideRegion } from '@deckagent/host-contracts'
+import type { DeckEditResult, DeckSnapshot, MarkedSlideRegion, SlideEditResult } from '@deckagent/host-contracts'
+import {
+  ArrowLeft,
+  ArrowRight,
+  Check,
+  LayoutTemplate,
+  Plus,
+  Redo2,
+  RotateCcw,
+  StickyNote,
+  Trash2,
+  Undo2,
+} from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { useDeckEditor, useSlideContent } from '../hooks/use-deck-editor.ts'
 import type { DeckModel, DeckViewState } from '../hooks/use-deck-model.ts'
 import { useDeckModel } from '../hooks/use-deck-model.ts'
@@ -89,6 +102,8 @@ function errorMessageForCode(code: string | undefined): string | undefined {
 }
 
 function PublishedDeckEditor(props: {
+  readonly toolbarHost: HTMLElement | null
+  readonly overlayHost: HTMLElement | null
   readonly sessionId: string
   readonly version: number
   readonly slides: DeckSnapshot['slides']
@@ -96,13 +111,29 @@ function PublishedDeckEditor(props: {
   readonly selectedIndex: number
   readonly markedRegions?: readonly MarkedSlideRegion[]
   readonly onToggleMark?: (region: MarkedSlideRegion) => void
-  readonly onRefresh: () => void
+  readonly onSlideCommitted: (result: SlideEditResult) => void
+  readonly onDeckCommitted: (result: DeckEditResult) => void
 }) {
+  const [notesOpen, setNotesOpen] = useState(false)
   const { data: slideContent } = useSlideContent(props.sessionId, props.selected.slideId, props.selected.revision)
   const editor = useDeckEditor(props.sessionId, props.version, slideContent, {
-    onSlideCommitted: () => props.onRefresh(),
-    onDeckCommitted: () => props.onRefresh(),
+    autoCommit: false,
+    onSlideCommitted: result => props.onSlideCommitted(result),
+    onDeckCommitted: result => props.onDeckCommitted(result),
   })
+
+  // Support Ctrl+S / Cmd+S shortcut to save all queued edits in one commit.
+  const flushEditor = editor.flush
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
+        event.preventDefault()
+        void flushEditor()
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [flushEditor])
 
   const activeMarked = props.markedRegions ?? editor.state.markedRegions
   const handleToggleMark = (region: MarkedSlideRegion) => {
@@ -121,44 +152,76 @@ function PublishedDeckEditor(props: {
   }
 
   const errorBanner = errorMessageForCode(editor.state.lastErrorCode)
+  const overlay = (
+    <SlideOverlay
+      slideId={props.selected.slideId}
+      active
+      draft={editor.state.draft}
+      savedDraft={editor.savedDraft}
+      regions={editor.state.regions}
+      warnings={editor.state.warnings}
+      markedRegions={activeMarked}
+      autoFlushOnBlur={false}
+      onApplyEdit={op => editor.apply(op)}
+      onFlush={() => void editor.flush()}
+      onToggleMark={handleToggleMark}
+    />
+  )
 
-  return (
-    <>
-      <SlideOverlay
-        slideId={props.selected.slideId}
-        active
-        draft={editor.state.draft}
-        regions={editor.state.regions}
-        warnings={editor.state.warnings}
-        markedRegions={activeMarked}
-        onApplyEdit={op => editor.apply(op)}
-        onFlush={() => void editor.flush()}
-        onToggleMark={handleToggleMark}
-      />
-      <div className="flex flex-wrap items-center gap-2 border-t border-slate-200/70 px-3 py-2 text-xs">
-        <button type="button" disabled={!editor.canUndo} onClick={() => editor.undo()}>
-          {editorText.undo}
+  const iconBtnClass =
+    'inline-flex h-8 items-center justify-center gap-1.5 rounded-md border border-transparent px-2 text-xs font-medium text-slate-200 transition-colors hover:bg-white/10 disabled:opacity-40 disabled:hover:bg-transparent'
+
+  const topToolbar = (
+    <div className="flex flex-col border-b border-white/10 bg-slate-900/95 text-slate-100">
+      <div className="flex flex-wrap items-center gap-1 px-2.5 py-1.5" role="toolbar" aria-label={editorText.editMode}>
+        <button
+          type="button"
+          className={iconBtnClass}
+          title={editorText.undo}
+          aria-label={editorText.undo}
+          disabled={!editor.canUndo}
+          onClick={() => editor.undo()}
+        >
+          <Undo2 className="h-3.5 w-3.5" aria-hidden="true" />
         </button>
-        <button type="button" disabled={!editor.canRedo} onClick={() => editor.redo()}>
-          {editorText.redo}
+        <button
+          type="button"
+          className={iconBtnClass}
+          title={editorText.redo}
+          aria-label={editorText.redo}
+          disabled={!editor.canRedo}
+          onClick={() => editor.redo()}
+        >
+          <Redo2 className="h-3.5 w-3.5" aria-hidden="true" />
         </button>
-        <label className="flex items-center gap-1">
-          <span>{editorText.layoutLabel}</span>
+
+        <span className="mx-1 h-4 w-px bg-white/15" aria-hidden="true" />
+
+        <div className="inline-flex h-8 items-center gap-1.5 rounded-md border border-white/15 bg-white/5 px-2">
+          <LayoutTemplate className="h-3.5 w-3.5 shrink-0 text-slate-400" aria-hidden="true" />
           <select
             aria-label={editorText.layoutLabel}
+            title={editorText.layoutLabel}
+            className="h-full bg-transparent pr-1 text-xs font-medium text-slate-100 outline-none disabled:opacity-40"
             value={editor.state.draft?.layoutIntent ?? 'title-body'}
             disabled={!editor.state.draft}
-            onChange={event => editor.apply({ kind: 'change-layout', layoutIntent: event.target.value }, true)}
+            onChange={event => editor.apply({ kind: 'change-layout', layoutIntent: event.target.value })}
           >
             {layoutChoices.map(layout => (
-              <option key={layout} value={layout}>
+              <option key={layout} value={layout} className="bg-slate-900 text-slate-100">
                 {editorText.layouts[layout] ?? layout}
               </option>
             ))}
           </select>
-        </label>
+        </div>
+
+        <span className="mx-1 h-4 w-px bg-white/15" aria-hidden="true" />
+
         <button
           type="button"
+          className={iconBtnClass}
+          title={editorText.addSlide}
+          aria-label={editorText.addSlide}
           onClick={() =>
             void editor.applyDeckEdit([
               {
@@ -171,64 +234,177 @@ function PublishedDeckEditor(props: {
             ])
           }
         >
-          {editorText.addSlide}
-        </button>
-        <button type="button" disabled={props.selectedIndex <= 0} onClick={() => moveSlide(-1)}>
-          {editorText.moveUp}
+          <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+          <span>{editorText.addSlide}</span>
         </button>
         <button
           type="button"
+          className={iconBtnClass}
+          title={editorText.moveUp}
+          aria-label={editorText.moveUp}
+          disabled={props.selectedIndex <= 0}
+          onClick={() => moveSlide(-1)}
+        >
+          <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+        </button>
+        <button
+          type="button"
+          className={iconBtnClass}
+          title={editorText.moveDown}
+          aria-label={editorText.moveDown}
           disabled={props.selectedIndex < 0 || props.selectedIndex >= props.slides.length - 1}
           onClick={() => moveSlide(1)}
         >
-          {editorText.moveDown}
+          <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
         </button>
         <button
           type="button"
+          className={`${iconBtnClass} hover:text-rose-300`}
+          title={editorText.deleteSlide}
+          aria-label={editorText.deleteSlide}
           disabled={props.slides.length <= 1}
           onClick={() => void editor.applyDeckEdit([{ kind: 'delete-slide', slideId: props.selected.slideId }])}
         >
-          {editorText.deleteSlide}
+          <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
         </button>
-        <span className="ml-auto text-slate-500" role="status">
-          {editor.isSaving
-            ? editorText.saving
-            : editor.state.pendingOps.length > 0
-              ? editorText.unsaved
-              : editorText.saved}
-        </span>
+
+        <span className="mx-1 h-4 w-px bg-white/15" aria-hidden="true" />
+
+        <button
+          type="button"
+          className={`${iconBtnClass} ${notesOpen ? 'bg-white/15 text-white' : ''}`}
+          aria-pressed={notesOpen ? 'true' : 'false'}
+          title={editorText.notesLabel}
+          onClick={() => setNotesOpen(open => !open)}
+        >
+          <StickyNote className="h-3.5 w-3.5" aria-hidden="true" />
+          <span>{editorText.notesToggle}</span>
+        </button>
+
+        <div className="ml-auto flex items-center gap-1.5">
+          <span className="px-1.5 text-[11px] text-slate-400" role="status">
+            {editor.isSaving ? editorText.saving : editor.isDirty ? editorText.unsaved : editorText.saved}
+          </span>
+          {editor.isDirty && (
+            <button
+              type="button"
+              className={iconBtnClass}
+              disabled={editor.isSaving}
+              title={editorText.discard}
+              onClick={() => editor.discard()}
+            >
+              <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>{editorText.discard}</span>
+            </button>
+          )}
+          <button
+            type="button"
+            className="inline-flex h-8 items-center gap-1.5 rounded-md bg-sky-500 px-3 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-sky-400 disabled:bg-white/10 disabled:text-slate-400"
+            title={editorText.saveTitle}
+            disabled={!editor.isDirty || editor.isSaving}
+            onClick={() => void editor.flush()}
+          >
+            <Check className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>{editorText.save}</span>
+          </button>
+        </div>
       </div>
+
       {errorBanner && (
         <div
-          className="flex items-center justify-between gap-2 bg-red-50 px-3 py-1.5 text-xs text-red-700"
+          className="flex items-center justify-between gap-2 border-t border-red-500/30 bg-red-950/70 px-3 py-1.5 text-xs text-red-200"
           role="alert"
         >
           <span>{errorBanner}</span>
-          <button type="button" onClick={() => void editor.retry()}>
+          <button
+            type="button"
+            className="rounded border border-red-400/40 px-2 py-0.5 text-xs font-medium hover:bg-red-500/20"
+            onClick={() => void editor.retry()}
+          >
             {editorText.retry}
           </button>
         </div>
       )}
+
       {editor.state.warnings.length > 0 && (
-        <div className="bg-amber-50 px-3 py-1.5 text-xs text-amber-800" role="status">
+        <div className="border-t border-amber-500/30 bg-amber-950/60 px-3 py-1.5 text-xs text-amber-200" role="status">
           {editorText.overflowWarning}
         </div>
       )}
-      <label className="flex flex-col gap-1 border-t border-slate-200/70 px-3 py-2 text-xs">
-        <span>{editorText.notesLabel}</span>
-        <textarea
-          rows={2}
-          className="w-full rounded border border-slate-300 bg-transparent p-1.5 text-xs"
-          placeholder={editorText.notesPlaceholder}
-          value={editor.state.draft?.notes ?? ''}
-          disabled={!editor.state.draft}
-          onChange={event => {
-            const value = event.target.value
-            editor.apply(value.trim() ? { kind: 'update-notes', notes: value } : { kind: 'update-notes' })
-          }}
-          onBlur={() => void editor.flush()}
-        />
-      </label>
+    </div>
+  )
+
+  return (
+    <>
+      {props.toolbarHost ? createPortal(topToolbar, props.toolbarHost) : topToolbar}
+      {props.overlayHost ? createPortal(overlay, props.overlayHost) : overlay}
+      {editor.state.draft && editor.state.regions.length === 0 && (
+        <div className="flex flex-col gap-2 border-t border-white/10 bg-slate-900/90 px-3 py-2 text-xs text-slate-100">
+          <label className="flex flex-col gap-1">
+            <span className="text-slate-400">{editorText.titleLabel}</span>
+            <input
+              type="text"
+              className="w-full rounded border border-white/15 bg-white/5 px-2 py-1 text-xs text-slate-100 outline-none focus:border-sky-400"
+              value={editor.state.draft.title}
+              onChange={event => editor.apply({ kind: 'update-title', title: event.target.value })}
+            />
+          </label>
+          {editor.state.draft.nodes.map(node => {
+            if (
+              node.kind === 'subtitle' ||
+              node.kind === 'lead' ||
+              node.kind === 'text' ||
+              node.kind === 'source-note'
+            ) {
+              return (
+                <textarea
+                  key={node.id}
+                  rows={2}
+                  className="w-full rounded border border-white/15 bg-white/5 p-1.5 text-xs text-slate-100 outline-none focus:border-sky-400"
+                  value={node.text}
+                  onChange={event =>
+                    editor.apply({ kind: 'update-node-text', nodeId: node.id, text: event.target.value })
+                  }
+                />
+              )
+            }
+            if (node.kind === 'bullets') {
+              return (
+                <textarea
+                  key={node.id}
+                  rows={Math.max(2, node.items.length)}
+                  className="w-full rounded border border-white/15 bg-white/5 p-1.5 text-xs text-slate-100 outline-none focus:border-sky-400"
+                  value={node.items.join('\n')}
+                  onChange={event => {
+                    const items = event.target.value
+                      .split('\n')
+                      .map(line => line.trim())
+                      .filter(Boolean)
+                    if (items.length > 0) editor.apply({ kind: 'update-bullets', nodeId: node.id, items })
+                  }}
+                />
+              )
+            }
+            return null
+          })}
+        </div>
+      )}
+      {notesOpen && (
+        <label className="flex flex-col gap-1 border-t border-white/10 bg-slate-900/90 px-3 py-2 text-xs text-slate-100">
+          <span className="text-slate-400">{editorText.notesLabel}</span>
+          <textarea
+            rows={2}
+            className="w-full rounded border border-white/15 bg-white/5 p-1.5 text-xs text-slate-100 outline-none focus:border-sky-400"
+            placeholder={editorText.notesPlaceholder}
+            value={editor.state.draft?.notes ?? ''}
+            disabled={!editor.state.draft}
+            onChange={event => {
+              const value = event.target.value
+              editor.apply(value.trim() ? { kind: 'update-notes', notes: value } : { kind: 'update-notes' })
+            }}
+          />
+        </label>
+      )}
     </>
   )
 }
@@ -253,6 +429,8 @@ export function PublishedDeck(props: {
   const list = useRef<HTMLElement>(null)
   const [initialWidth] = useState(savedWidth)
   const [editMode, setEditMode] = useState(false)
+  const [toolbarHost, setToolbarHost] = useState<HTMLDivElement | null>(null)
+  const [overlayHost, setOverlayHost] = useState<HTMLDivElement | null>(null)
   const [failure, setFailure] = useState<{ readonly state: DeckViewState; readonly text: string }>()
   const { previews, register } = useSlidePreviews(list, snapshot)
 
@@ -382,24 +560,29 @@ export function PublishedDeck(props: {
         </p>
         <div className="deck-workspace">
           <div className="deck-viewer">
+            <div ref={setToolbarHost} className="flex-none" />
             <div ref={stage} className="deck-stage">
-              <SlideFrame title={text.frame} html={html} hidden={html === undefined} />
+              <SlideFrame title={text.frame} html={html} hidden={html === undefined} interactive={!editMode} />
               <div className="deck-placeholder" role="status" hidden={html !== undefined}>
                 {placeholderText(state, selected?.status === 'pending')}
               </div>
-              {editMode && sessionId && snapshot && selected && selected.status === 'published' && (
-                <PublishedDeckEditor
-                  sessionId={sessionId}
-                  version={snapshot.version}
-                  slides={slides}
-                  selected={selected}
-                  selectedIndex={selectedIndex}
-                  {...(props.markedRegions ? { markedRegions: props.markedRegions } : {})}
-                  {...(props.onToggleMark ? { onToggleMark: props.onToggleMark } : {})}
-                  onRefresh={() => void model.refresh()}
-                />
-              )}
+              <div ref={setOverlayHost} className="pointer-events-none absolute inset-0 z-10" />
             </div>
+            {editMode && sessionId && snapshot && selected && selected.status === 'published' && (
+              <PublishedDeckEditor
+                toolbarHost={toolbarHost}
+                overlayHost={overlayHost}
+                sessionId={sessionId}
+                version={snapshot.version}
+                slides={slides}
+                selected={selected}
+                selectedIndex={selectedIndex}
+                {...(props.markedRegions ? { markedRegions: props.markedRegions } : {})}
+                {...(props.onToggleMark ? { onToggleMark: props.onToggleMark } : {})}
+                onSlideCommitted={result => model.applyCommittedSlide(result.version, result.slide)}
+                onDeckCommitted={result => model.applyCommittedDeck(result.deck)}
+              />
+            )}
             <nav className="deck-controls" aria-label={text.navigation}>
               <button
                 type="button"
