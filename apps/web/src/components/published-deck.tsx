@@ -1,16 +1,5 @@
 import type { DeckEditResult, DeckSnapshot, MarkedSlideRegion, SlideEditResult } from '@deckagent/host-contracts'
-import {
-  ArrowLeft,
-  ArrowRight,
-  Check,
-  LayoutTemplate,
-  Plus,
-  Redo2,
-  RotateCcw,
-  StickyNote,
-  Trash2,
-  Undo2,
-} from 'lucide-react'
+import { Check, Plus, Redo2, RotateCcw, StickyNote, Trash2, Undo2 } from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useDeckEditor, useSlideContent } from '../hooks/use-deck-editor.ts'
@@ -26,7 +15,6 @@ import { SlideOverlay } from './slide-overlay.tsx'
 
 const text = deckText.canvas
 const editorText = deckText.editor
-const layoutChoices = ['cover', 'section', 'title-body', 'two-column', 'key-figures', 'image-text', 'image-pair']
 /** Published HTML lays out at this viewport. Each view scales the same canvas without a new layout. */
 const slideWidth = 1280
 const slideHeight = 720
@@ -60,8 +48,16 @@ function SlideButton(props: {
   readonly slide: DeckSnapshot['slides'][number]
   readonly selected: boolean
   readonly preview: SlidePreview | undefined
+  readonly draggable?: boolean
+  readonly dragging?: boolean
+  readonly dropTarget?: boolean
   readonly register: (slideId: string, node: HTMLElement | null) => void
   readonly onSelect: (slideId: string) => void
+  readonly onDragStart?: (slideId: string) => void
+  readonly onDragOver?: (slideId: string) => void
+  readonly onDragLeave?: (slideId: string) => void
+  readonly onDrop?: (targetSlideId: string) => void
+  readonly onDragEnd?: () => void
 }) {
   const { slide, preview, register } = props
   const slideId = slide.slideId
@@ -80,7 +76,36 @@ function SlideButton(props: {
       data-slide-id={slideId}
       data-status={slide.status}
       data-preview={preview?.key}
+      draggable={props.draggable}
+      className={
+        props.draggable
+          ? `cursor-grab active:cursor-grabbing ${props.dragging ? 'opacity-45' : ''} ${props.dropTarget ? 'rounded-md ring-2 ring-sky-400 ring-offset-2 ring-offset-slate-950' : ''}`
+          : undefined
+      }
       onClick={() => props.onSelect(slideId)}
+      onDragStart={event => {
+        if (!props.draggable) return
+        event.dataTransfer.effectAllowed = 'move'
+        event.dataTransfer.setData('text/plain', slideId)
+        props.onDragStart?.(slideId)
+      }}
+      onDragOver={event => {
+        if (!props.draggable) return
+        event.preventDefault()
+        event.dataTransfer.dropEffect = 'move'
+        props.onDragOver?.(slideId)
+      }}
+      onDragLeave={() => {
+        if (props.draggable) props.onDragLeave?.(slideId)
+      }}
+      onDrop={event => {
+        if (!props.draggable) return
+        event.preventDefault()
+        props.onDrop?.(slideId)
+      }}
+      onDragEnd={() => {
+        if (props.draggable) props.onDragEnd?.()
+      }}
     >
       <span className="thumbnail-index" aria-hidden="true">
         {slide.order + 1}
@@ -113,6 +138,7 @@ function PublishedDeckEditor(props: {
   readonly onToggleMark?: (region: MarkedSlideRegion) => void
   readonly onSlideCommitted: (result: SlideEditResult) => void
   readonly onDeckCommitted: (result: DeckEditResult) => void
+  readonly onRegisterReorder: (handler: ((slideIds: readonly string[]) => void) | undefined) => void
 }) {
   const [notesOpen, setNotesOpen] = useState(false)
   const { data: slideContent } = useSlideContent(props.sessionId, props.selected.slideId, props.selected.revision)
@@ -135,20 +161,19 @@ function PublishedDeckEditor(props: {
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [flushEditor])
 
+  const applyDeckEdit = editor.applyDeckEdit
+  const registerReorder = props.onRegisterReorder
+  useEffect(() => {
+    registerReorder(slideIds => {
+      void applyDeckEdit([{ kind: 'reorder-slides', slideIds }])
+    })
+    return () => registerReorder(undefined)
+  }, [applyDeckEdit, registerReorder])
+
   const activeMarked = props.markedRegions ?? editor.state.markedRegions
   const handleToggleMark = (region: MarkedSlideRegion) => {
     editor.toggleMark(region)
     props.onToggleMark?.(region)
-  }
-
-  const moveSlide = (offset: -1 | 1) => {
-    const target = props.selectedIndex + offset
-    if (target < 0 || target >= props.slides.length) return
-    const nextIds = props.slides.map(item => item.slideId)
-    const [moved] = nextIds.splice(props.selectedIndex, 1)
-    if (!moved) return
-    nextIds.splice(target, 0, moved)
-    void editor.applyDeckEdit([{ kind: 'reorder-slides', slideIds: nextIds }])
   }
 
   const errorBanner = errorMessageForCode(editor.state.lastErrorCode)
@@ -197,26 +222,6 @@ function PublishedDeckEditor(props: {
 
         <span className="mx-1 h-4 w-px bg-white/15" aria-hidden="true" />
 
-        <div className="inline-flex h-8 items-center gap-1.5 rounded-md border border-white/15 bg-white/5 px-2">
-          <LayoutTemplate className="h-3.5 w-3.5 shrink-0 text-slate-400" aria-hidden="true" />
-          <select
-            aria-label={editorText.layoutLabel}
-            title={editorText.layoutLabel}
-            className="h-full bg-transparent pr-1 text-xs font-medium text-slate-100 outline-none disabled:opacity-40"
-            value={editor.state.draft?.layoutIntent ?? 'title-body'}
-            disabled={!editor.state.draft}
-            onChange={event => editor.apply({ kind: 'change-layout', layoutIntent: event.target.value })}
-          >
-            {layoutChoices.map(layout => (
-              <option key={layout} value={layout} className="bg-slate-900 text-slate-100">
-                {editorText.layouts[layout] ?? layout}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        <span className="mx-1 h-4 w-px bg-white/15" aria-hidden="true" />
-
         <button
           type="button"
           className={iconBtnClass}
@@ -236,26 +241,6 @@ function PublishedDeckEditor(props: {
         >
           <Plus className="h-3.5 w-3.5" aria-hidden="true" />
           <span>{editorText.addSlide}</span>
-        </button>
-        <button
-          type="button"
-          className={iconBtnClass}
-          title={editorText.moveUp}
-          aria-label={editorText.moveUp}
-          disabled={props.selectedIndex <= 0}
-          onClick={() => moveSlide(-1)}
-        >
-          <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
-        </button>
-        <button
-          type="button"
-          className={iconBtnClass}
-          title={editorText.moveDown}
-          aria-label={editorText.moveDown}
-          disabled={props.selectedIndex < 0 || props.selectedIndex >= props.slides.length - 1}
-          onClick={() => moveSlide(1)}
-        >
-          <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
         </button>
         <button
           type="button"
@@ -431,6 +416,12 @@ export function PublishedDeck(props: {
   const [editMode, setEditMode] = useState(false)
   const [toolbarHost, setToolbarHost] = useState<HTMLDivElement | null>(null)
   const [overlayHost, setOverlayHost] = useState<HTMLDivElement | null>(null)
+  const [draggedSlideId, setDraggedSlideId] = useState<string | undefined>(undefined)
+  const [dropTargetId, setDropTargetId] = useState<string | undefined>(undefined)
+  const reorderRef = useRef<((slideIds: readonly string[]) => void) | undefined>(undefined)
+  const registerReorder = useCallback((handler: ((slideIds: readonly string[]) => void) | undefined) => {
+    reorderRef.current = handler
+  }, [])
   const [failure, setFailure] = useState<{ readonly state: DeckViewState; readonly text: string }>()
   const { previews, register } = useSlidePreviews(list, snapshot)
 
@@ -581,6 +572,7 @@ export function PublishedDeck(props: {
                 {...(props.onToggleMark ? { onToggleMark: props.onToggleMark } : {})}
                 onSlideCommitted={result => model.applyCommittedSlide(result.version, result.slide)}
                 onDeckCommitted={result => model.applyCommittedDeck(result.deck)}
+                onRegisterReorder={registerReorder}
               />
             )}
             <nav className="deck-controls" aria-label={text.navigation}>
@@ -636,8 +628,36 @@ export function PublishedDeck(props: {
                 slide={slide}
                 selected={slide.slideId === selectedId}
                 preview={previews.get(slide.slideId)}
+                draggable={editMode && slides.length > 1}
+                dragging={draggedSlideId === slide.slideId}
+                dropTarget={dropTargetId === slide.slideId && draggedSlideId !== slide.slideId}
                 register={register}
                 onSelect={slideId => model.select(slideId)}
+                onDragStart={slideId => setDraggedSlideId(slideId)}
+                onDragOver={slideId => {
+                  if (draggedSlideId && draggedSlideId !== slideId) setDropTargetId(slideId)
+                }}
+                onDragLeave={slideId => {
+                  if (dropTargetId === slideId) setDropTargetId(undefined)
+                }}
+                onDrop={targetSlideId => {
+                  const sourceSlideId = draggedSlideId
+                  setDraggedSlideId(undefined)
+                  setDropTargetId(undefined)
+                  if (!sourceSlideId || sourceSlideId === targetSlideId) return
+                  const ids = slides.map(item => item.slideId)
+                  const from = ids.indexOf(sourceSlideId)
+                  const to = ids.indexOf(targetSlideId)
+                  if (from === -1 || to === -1) return
+                  const [moved] = ids.splice(from, 1)
+                  if (!moved) return
+                  ids.splice(to, 0, moved)
+                  reorderRef.current?.(ids)
+                }}
+                onDragEnd={() => {
+                  setDraggedSlideId(undefined)
+                  setDropTargetId(undefined)
+                }}
               />
             ))}
           </nav>
