@@ -1,9 +1,52 @@
 import { useEffect, useRef } from 'react'
-import type { RefObject } from 'react'
+import type { MouseEvent, RefObject } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { getPreferences, preferencesKeys, saveBackground, saveTheme } from '../api/preferences.ts'
 import type { BackgroundId, WebPreferences } from '@deckagent/host-contracts'
 import { createBackdrop } from '../background/backdrop.ts'
+
+type Theme = WebPreferences['theme']
+
+/** The point in the viewport, in pixels, where the new theme starts to open. */
+export type RevealOrigin = { readonly x: number; readonly y: number }
+
+function paintTheme(theme: Theme): void {
+  const dark = theme === 'dark' || (theme === 'system' && matchMedia('(prefers-color-scheme: dark)').matches)
+  document.documentElement.classList.toggle('dark', dark)
+}
+
+/**
+ * Paints `theme`. The new theme opens as a circle from `origin`. Without view transitions, or when the user asks
+ * for less motion, the theme changes at once. Resolves after the new theme is painted.
+ */
+function revealTheme(theme: Theme, origin: RevealOrigin): Promise<void> {
+  if (typeof document.startViewTransition !== 'function' || matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    paintTheme(theme)
+    return Promise.resolve()
+  }
+
+  const { x, y } = origin
+  const radius = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y))
+  const transition = document.startViewTransition(() => paintTheme(theme))
+  // `ready` rejects when the browser skips the transition. The theme is painted all the same; only the circle is lost.
+  transition.ready
+    .then(() => {
+      document.documentElement.animate(
+        { clipPath: [`circle(0px at ${x}px ${y}px)`, `circle(${radius}px at ${x}px ${y}px)`] },
+        { duration: 700, easing: 'cubic-bezier(.23,1,.32,1)', pseudoElement: '::view-transition-new(root)' },
+      )
+    })
+    .catch(() => {})
+  return transition.updateCallbackDone
+}
+
+/** Where the theme reveal starts: the pointer for a click, the middle of the control for the keyboard. */
+export function revealOrigin(event: MouseEvent<HTMLElement>): RevealOrigin {
+  if (event.detail > 0) return { x: event.clientX, y: event.clientY }
+
+  const box = event.currentTarget.getBoundingClientRect()
+  return { x: box.left + box.width / 2, y: box.top + box.height / 2 }
+}
 
 export function usePreferences() {
   const query = useQuery({
@@ -13,10 +56,10 @@ export function usePreferences() {
   })
   useEffect(() => {
     if (!query.data) return
+
     const theme = query.data.theme
     const media = matchMedia('(prefers-color-scheme: dark)')
-    const paint = () =>
-      document.documentElement.classList.toggle('dark', theme === 'dark' || (theme === 'system' && media.matches))
+    const paint = () => paintTheme(theme)
     paint()
     media.addEventListener('change', paint)
     return () => media.removeEventListener('change', paint)
@@ -24,10 +67,27 @@ export function usePreferences() {
   return query
 }
 
+/**
+ * Saves the theme. The choice shows at once, opening from `origin`; when the Host refuses it, the saved theme
+ * shows again, so the screen always shows what the Host keeps.
+ */
 export function useThemeMutation() {
   const cache = useQueryClient()
   return useMutation({
-    mutationFn: ({ theme, version }: { theme: WebPreferences['theme']; version: number }) => saveTheme(theme, version),
+    mutationFn: ({ theme, version }: { theme: Theme; version: number; origin: RevealOrigin }) =>
+      saveTheme(theme, version),
+    onMutate: async ({ theme, origin }) => {
+      await cache.cancelQueries({ queryKey: preferencesKeys.all })
+      const previous = cache.getQueryData<WebPreferences>(preferencesKeys.all)
+      // The cache changes only after the paint. Otherwise the effect of `usePreferences` can paint the new theme
+      // before the view transition takes its picture of the old one, and the circle shows no change.
+      await revealTheme(theme, origin)
+      if (previous) cache.setQueryData<WebPreferences>(preferencesKeys.all, { ...previous, theme })
+      return { previous }
+    },
+    onError: (_error, _change, context) => {
+      if (context?.previous) cache.setQueryData(preferencesKeys.all, context.previous)
+    },
     onSettled: async () => {
       await Promise.all([
         cache.invalidateQueries({ queryKey: preferencesKeys.all }),

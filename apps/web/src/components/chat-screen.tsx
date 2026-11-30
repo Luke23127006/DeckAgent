@@ -6,7 +6,7 @@ import type { Conversation } from '../hooks/use-conversation.ts'
 import { requestLimit, sendBlocked, useConversation } from '../hooks/use-conversation.ts'
 import { DeckScreens, useDeckScreens } from '../hooks/use-deck-screens.ts'
 import { useMotion } from '../hooks/use-motion.ts'
-import { usePreferences, useThemeMutation } from '../hooks/use-preferences.ts'
+import { revealOrigin, usePreferences, useThemeMutation } from '../hooks/use-preferences.ts'
 import { BackgroundControl } from './background-control.tsx'
 import { conversationText, deckText, researchText, settingsText, attachmentText } from '../text.ts'
 import { AttachmentDraft, AttachmentPicker, AttachmentPreviewDialog } from './attachment-draft.tsx'
@@ -51,8 +51,9 @@ function ThemeControl() {
           key={value}
           type="button"
           aria-pressed={current === value ? 'true' : 'false'}
-          onClick={() => {
-            if (preferences.data) theme.mutate({ theme: value, version: preferences.data.version })
+          onClick={event => {
+            if (preferences.data)
+              theme.mutate({ theme: value, version: preferences.data.version, origin: revealOrigin(event) })
           }}
         >
           {label}

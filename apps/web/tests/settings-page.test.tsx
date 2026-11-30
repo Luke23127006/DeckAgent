@@ -1,15 +1,18 @@
 // Checks provider writes, credential handling, stale recovery, and theme persistence.
 // Runs in Vitest and jsdom. MSW replaces only the Host HTTP boundary.
+// The theme reveal test also fakes `document.startViewTransition` and `Element.animate`, which jsdom lacks.
+// Checked by breaking the code once: with the view transition path turned off, the reveal test failed; with the
+// theme painted only after the Host answers, the "before the Host answers" test failed.
 // Run: corepack pnpm@11.28.5 test:web
 // Expected values follow the existing settings HTTP contract and the Phase 3 requirements.
 import '@testing-library/jest-dom/vitest'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { cleanup, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { HttpResponse, http } from 'msw'
 import { setupServer } from 'msw/node'
 import { MemoryRouter } from 'react-router'
-import { afterAll, afterEach, beforeAll, expect, it } from 'vitest'
+import { afterAll, afterEach, beforeAll, expect, it, vi } from 'vitest'
 import { configureApiClient } from '../src/api/client.ts'
 import { SettingsPage } from '../src/pages/settings/settings-page.tsx'
 
@@ -110,6 +113,55 @@ it('saves theme using the read version and applies the saved theme', async () =>
   const user = userEvent.setup()
   await user.click(await screen.findByRole('button', { name: 'Dark' }))
   await waitFor(() => expect(document.documentElement).toHaveClass('dark'))
+})
+
+it('shows the chosen theme before the Host answers the write', async () => {
+  let answer: () => void = () => {}
+  const answered = new Promise<void>(resolve => {
+    answer = resolve
+  })
+  server.use(
+    http.put(`${origin}/api/preferences`, async () => {
+      await answered
+      return HttpResponse.json({ theme: 'dark', background: 'none', version: 3 })
+    }),
+  )
+  mount()
+  const user = userEvent.setup()
+  await user.click(await screen.findByRole('button', { name: 'Dark' }))
+  await waitFor(() => expect(document.documentElement).toHaveClass('dark'))
+  expect(screen.getByRole('button', { name: 'Dark' })).toHaveAttribute('aria-pressed', 'true')
+  answer()
+})
+
+it('opens the new theme as a circle from the pressed point', async () => {
+  // jsdom has no view transitions. The fake runs the update at once, as a browser does after its snapshot.
+  const animate = vi.fn()
+  Object.defineProperty(document, 'startViewTransition', {
+    configurable: true,
+    value: (update: () => void) => {
+      update()
+      return { ready: Promise.resolve(), updateCallbackDone: Promise.resolve(), finished: Promise.resolve() }
+    },
+  })
+  Object.defineProperty(document.documentElement, 'animate', { configurable: true, value: animate })
+  server.use(
+    http.put(`${origin}/api/preferences`, () => HttpResponse.json({ theme: 'dark', background: 'none', version: 3 })),
+  )
+  try {
+    mount()
+    fireEvent.click(await screen.findByRole('button', { name: 'Dark' }), { clientX: 40, clientY: 30, detail: 1 })
+    await waitFor(() => expect(animate).toHaveBeenCalledTimes(1))
+    // jsdom's viewport is 1024 × 768, so the farthest corner from (40, 30) is 1230 px away.
+    expect(animate.mock.calls[0]?.[0]).toEqual({
+      clipPath: ['circle(0px at 40px 30px)', 'circle(1230px at 40px 30px)'],
+    })
+    expect(animate.mock.calls[0]?.[1]).toMatchObject({ pseudoElement: '::view-transition-new(root)' })
+    expect(document.documentElement).toHaveClass('dark')
+  } finally {
+    Reflect.deleteProperty(document, 'startViewTransition')
+    Reflect.deleteProperty(document.documentElement, 'animate')
+  }
 })
 
 it('updates an existing provider without sending a blank key, then explicitly removes its key', async () => {

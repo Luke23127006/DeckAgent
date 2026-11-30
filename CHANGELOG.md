@@ -35,10 +35,10 @@ Notable changes to this repository. The newest changes are at the top.
 - Add Zod chat and approval body decoders in `@deckagent/host-contracts`, and split `apps/host/src/modules/chats/message.ts` into `message-validation.ts` and `chat-text.ts`.
 - Move HTTP helpers into Host and remove the host-api package. Enforce HTTP helper boundaries for module routes and error maps.
 - Move deck routes, deck workflows and image and rendering adapters into the Host deck module, and session activity and request reads into chats. Keep the deck package boundary and remove the old management contracts.
-- Rewrite `docs/conventions/code.md` around the rules production code follows; use oxlint 1.94.0 as the only linter and Biome as the formatter only.
 - Separate Browser transport from UI features, Node builds from Browser builds, and application failure classes from HTTP status mapping.
 
 ### Fixed
+- **Theme reveal:** a theme choice in the Settings menu and on the Settings page shows at once and opens as a circle from the pressed point, as before the move to React. The saved theme shows again when the Host refuses the write.
 - Share one strict Brief schema between Host validation, Browser decoding and model tools; validate layout capacities before image search; report exact field errors and derived layout blockers.
 - Reuse request-scoped web images on layout retries, register concurrent identical image calls once, and explain that web images are already attached.
 - Write MCP responses with native Node HTTP framing so the pinned OpenCode client can read tool replies.
