@@ -30,7 +30,7 @@ Read this file to learn the steps of Task 13, which builds `SlideFormatBar` and 
 - Never put Vietnamese text inside `apps/web/src/`. All strings in `apps/web/src/text.ts` must be English (`check-source-language`).
 - Never unmount `<iframe sandbox="">` in `SlideFrame`.
 
-- [ ] **Step 1: Write failing component tests for capability gating and formatting actions**
+- [x] **Step 1: Write failing component tests for capability gating and formatting actions**
 
 Create `apps/web/tests/slide-format-bar.test.tsx`:
 
@@ -76,12 +76,12 @@ describe('SlideFormatBar', () => {
 })
 ```
 
-- [ ] **Step 2: Run the test and check that it fails**
+- [x] **Step 2: Run the test and check that it fails**
 
 Run: `corepack pnpm@11.28.5 --filter @deckagent/local-web exec vitest run --configLoader native tests/slide-format-bar.test.tsx`
 Expected: FAIL. `slide-format-bar.tsx` does not exist.
 
-- [ ] **Step 3: Implement `SlideFormatBar`, English labels, and live style preview**
+- [x] **Step 3: Implement `SlideFormatBar`, English labels, and live style preview**
 
 1. In `apps/web/src/text.ts`, add English labels to `deckText.editor`: `formatBarLabel: 'Text formatting'`, `fontFamily: 'Font family'`, `themeFont: 'Theme font'`, `fontSizeDecrease: 'Decrease font size'`, `fontSizeIncrease: 'Increase font size'`, `bold: 'Bold'`, `italic: 'Italic'`, `alignLeft: 'Align left'`, `alignCenter: 'Align center'`, `alignRight: 'Align right'`, `textColor: 'Text color'`, `resetFormatting: 'Reset formatting'`.
 2. Create `apps/web/src/components/slide-format-bar.tsx`:
@@ -103,7 +103,7 @@ Expected: FAIL. `slide-format-bar.tsx` does not exist.
    - Track `selectedNodeId` state in `PublishedDeckEditor` (reset to `undefined` when `props.selected.slideId` changes) and pass `onSelectNode={setSelectedNodeId}` to `SlideOverlay`.
    - Render `<SlideFormatBar>` as a compact second row inside `topToolbar` when `editor.state.capabilities.nodeStyleOverrides` is `true`. Wire `onChangeStyle` to `editor.apply({ kind: 'update-node-style', nodeId, ...(next ? { styleOverrides: next } : {}) })`.
 
-- [ ] **Step 4: Run build, tests, and checks**
+- [x] **Step 4: Run build, tests, and checks**
 
 Run: `corepack pnpm@11.28.5 build && corepack pnpm@11.28.5 test:web`
 Expected: PASS. All web test files pass with 0 failures.
@@ -111,6 +111,6 @@ Expected: PASS. All web test files pass with 0 failures.
 Run: `corepack pnpm@11.28.5 lint && corepack pnpm@11.28.5 format:check && corepack pnpm@11.28.5 check:boundaries`
 Expected: PASS. Exit code 0.
 
-- [ ] **Step 5: Write the report file and stop**
+- [x] **Step 5: Write the report file and stop**
 
 Do the step `Write the report file and stop` of the Task protocol.

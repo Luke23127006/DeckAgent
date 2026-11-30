@@ -10,6 +10,7 @@ import { usePresentation } from '../hooks/use-presentation.ts'
 import { useSlidePreviews } from '../hooks/use-slide-previews.ts'
 import type { SlidePreview } from '../hooks/use-slide-previews.ts'
 import { deckText, errorText } from '../text.ts'
+import { SlideFormatBar } from './slide-format-bar.tsx'
 import { SlideFrame } from './slide-frame.tsx'
 import { SlideOverlay } from './slide-overlay.tsx'
 
@@ -141,12 +142,17 @@ function PublishedDeckEditor(props: {
   readonly onRegisterReorder: (handler: ((slideIds: readonly string[]) => void) | undefined) => void
 }) {
   const [notesOpen, setNotesOpen] = useState(false)
+  const [selectedNode, setSelectedNode] = useState<{ readonly slideId: string; readonly nodeId: string } | undefined>(
+    undefined,
+  )
   const { data: slideContent } = useSlideContent(props.sessionId, props.selected.slideId, props.selected.revision)
   const editor = useDeckEditor(props.sessionId, props.version, slideContent, {
     autoCommit: false,
     onSlideCommitted: result => props.onSlideCommitted(result),
     onDeckCommitted: result => props.onDeckCommitted(result),
   })
+
+  const selectedNodeId = selectedNode?.slideId === props.selected.slideId ? selectedNode.nodeId : undefined
 
   // Support Ctrl+S / Cmd+S shortcut to save all queued edits in one commit.
   const flushEditor = editor.flush
@@ -176,6 +182,17 @@ function PublishedDeckEditor(props: {
     props.onToggleMark?.(region)
   }
 
+  const selectedOverrides =
+    selectedNodeId === '__title'
+      ? editor.state.draft?.titleStyleOverrides
+      : selectedNodeId
+        ? editor.state.draft?.nodes.find(node => node.id === selectedNodeId)?.styleOverrides
+        : undefined
+  const selectedRegionStyle = selectedNodeId
+    ? (editor.state.regions.find(region => region.nodeId === selectedNodeId && !region.subPath)?.style ??
+      editor.state.regions.find(region => region.nodeId === selectedNodeId)?.style)
+    : undefined
+
   const errorBanner = errorMessageForCode(editor.state.lastErrorCode)
   const overlay = (
     <SlideOverlay
@@ -187,6 +204,7 @@ function PublishedDeckEditor(props: {
       warnings={editor.state.warnings}
       markedRegions={activeMarked}
       autoFlushOnBlur={false}
+      onSelectNode={nodeId => setSelectedNode(nodeId ? { slideId: props.selected.slideId, nodeId } : undefined)}
       onApplyEdit={op => editor.apply(op)}
       onFlush={() => void editor.flush()}
       onToggleMark={handleToggleMark}
@@ -294,6 +312,18 @@ function PublishedDeckEditor(props: {
           </button>
         </div>
       </div>
+
+      <SlideFormatBar
+        enabled={editor.state.capabilities?.nodeStyleOverrides === true}
+        targetNodeId={selectedNodeId}
+        overrides={selectedOverrides}
+        computedStyle={selectedRegionStyle}
+        onChangeStyle={(nodeId, next) =>
+          editor.apply(
+            next ? { kind: 'update-node-style', nodeId, styleOverrides: next } : { kind: 'update-node-style', nodeId },
+          )
+        }
+      />
 
       {errorBanner && (
         <div

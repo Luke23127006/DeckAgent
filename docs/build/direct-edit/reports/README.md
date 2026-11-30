@@ -16,3 +16,4 @@ Read this file to find the execution report of each task in the Direct Editing p
 | 10 | [Add typed node style override contracts](task-10-add-typed-node-style-override-contracts.md) |
 | 11 | [Enable HTML user style overrides and policy exemption](task-11-enable-html-user-style-overrides-and-policy-exemption.md) |
 | 12 | [Support style overrides in Browser editor core](task-12-support-style-overrides-in-browser-editor-core.md) |
+| 13 | [Build capability-gated format bar and live style preview](task-13-build-capability-gated-format-bar-and-live-style-preview.md) |

@@ -2,6 +2,7 @@ import type {
   EditableRegion,
   LayoutWarning,
   MarkedSlideRegion,
+  NodeStyleOverrides,
   SlideDocument,
   SlideEditOperation,
 } from '@deckagent/host-contracts'
@@ -93,9 +94,22 @@ export interface SlideOverlayProps {
   readonly warnings: readonly LayoutWarning[]
   readonly markedRegions: readonly MarkedSlideRegion[]
   readonly autoFlushOnBlur?: boolean
+  readonly onSelectNode?: (nodeId: string | undefined) => void
   readonly onApplyEdit: (op: SlideEditOperation) => void
   readonly onFlush: () => void
   readonly onToggleMark: (region: MarkedSlideRegion) => void
+}
+
+const WEIGHT_MAP = { normal: '400', medium: '500', semibold: '600', bold: '700' } as const
+
+function readNodeStyleOverrides(doc: SlideDocument | undefined, nodeId: string): NodeStyleOverrides | undefined {
+  if (!doc) return undefined
+  if (nodeId === '__title') return doc.titleStyleOverrides
+  return doc.nodes.find(item => item.id === nodeId)?.styleOverrides
+}
+
+function sameStyleOverrides(left: NodeStyleOverrides | undefined, right: NodeStyleOverrides | undefined): boolean {
+  return JSON.stringify(left ?? {}) === JSON.stringify(right ?? {})
 }
 
 function opaquePreviewBg(color: string | undefined): string {
@@ -123,11 +137,16 @@ export function SlideOverlay(props: SlideOverlayProps) {
   const selectedRegion = props.regions.find(item => regionKey(item) === selectedKey)
   const editingRegion = props.regions.find(item => regionKey(item) === editingKey)
 
+  const selectRegion = (region: EditableRegion | undefined) => {
+    setSelectedKey(region ? regionKey(region) : undefined)
+    props.onSelectNode?.(region?.nodeId)
+  }
+
   const handleStageClick = (event: MouseEvent<HTMLDivElement>) => {
     if (event.target !== event.currentTarget) return
     const point = toSlidePoint(event)
     const hit = hitTestRegion(props.regions, point.x, point.y)
-    setSelectedKey(hit ? regionKey(hit) : undefined)
+    selectRegion(hit)
     if (!hit || regionKey(hit) !== editingKey) setEditingKey(undefined)
   }
 
@@ -136,7 +155,7 @@ export function SlideOverlay(props: SlideOverlayProps) {
     const hit = hitTestRegion(props.regions, point.x, point.y)
     if (!hit) return
     const key = regionKey(hit)
-    setSelectedKey(key)
+    selectRegion(hit)
     if (readRegionText(props.draft, hit) !== undefined) {
       setEditingKey(key)
     }
@@ -163,13 +182,16 @@ export function SlideOverlay(props: SlideOverlayProps) {
         const isEditing = key === editingKey
         const draftValue = readRegionText(props.draft, region)
         const savedValue = readRegionText(props.savedDraft, region)
+        const draftStyle = readNodeStyleOverrides(props.draft, region.nodeId)
+        const savedStyle = readNodeStyleOverrides(props.savedDraft, region.nodeId)
+        const isStyleDirty = !sameStyleOverrides(draftStyle, savedStyle)
+        const isLeaf =
+          region.subPath !== undefined || !props.regions.some(other => other.nodeId === region.nodeId && other.subPath)
         const isLeafDirty =
           !isEditing &&
           draftValue !== undefined &&
-          savedValue !== undefined &&
-          draftValue !== savedValue &&
-          (region.subPath !== undefined ||
-            !props.regions.some(other => other.nodeId === region.nodeId && other.subPath))
+          isLeaf &&
+          ((savedValue !== undefined && draftValue !== savedValue) || isStyleDirty)
 
         return (
           <div
@@ -197,12 +219,12 @@ export function SlideOverlay(props: SlideOverlayProps) {
             }}
             onClick={event => {
               event.stopPropagation()
-              setSelectedKey(key)
+              selectRegion(region)
               if (editingKey && editingKey !== key) setEditingKey(undefined)
             }}
             onDoubleClick={event => {
               event.stopPropagation()
-              setSelectedKey(key)
+              selectRegion(region)
               if (draftValue !== undefined) setEditingKey(key)
             }}
           >
@@ -210,13 +232,19 @@ export function SlideOverlay(props: SlideOverlayProps) {
               <div
                 className="h-full w-full overflow-hidden whitespace-pre-wrap"
                 style={{
-                  backgroundColor: opaquePreviewBg(region.style?.backgroundColor),
-                  color: region.style?.color ?? '#0f172a',
-                  fontFamily: region.style?.fontFamily,
-                  fontSize: region.style?.fontSizePx ? `${region.style.fontSizePx}px` : undefined,
-                  fontWeight: region.style?.fontWeight,
+                  backgroundColor: draftStyle?.backgroundColor ?? opaquePreviewBg(region.style?.backgroundColor),
+                  color: draftStyle?.color ?? region.style?.color ?? '#0f172a',
+                  fontFamily: draftStyle?.fontFamily ?? region.style?.fontFamily,
+                  fontSize:
+                    draftStyle?.fontSizePx !== undefined
+                      ? `${draftStyle.fontSizePx}px`
+                      : region.style?.fontSizePx
+                        ? `${region.style.fontSizePx}px`
+                        : undefined,
+                  fontWeight: draftStyle?.fontWeight ? WEIGHT_MAP[draftStyle.fontWeight] : region.style?.fontWeight,
+                  fontStyle: draftStyle?.fontStyle,
                   lineHeight: region.style?.lineHeightPx ? `${region.style.lineHeightPx}px` : undefined,
-                  textAlign: region.style?.textAlign,
+                  textAlign: draftStyle?.textAlign ?? region.style?.textAlign,
                 }}
               >
                 {draftValue}
@@ -251,40 +279,51 @@ export function SlideOverlay(props: SlideOverlayProps) {
         )
       })}
 
-      {editingRegion && (
-        <textarea
-          aria-label={text.inlineEditorLabel}
-          className="absolute box-border resize-none rounded border-2 border-sky-500 bg-white/95 p-1 text-slate-900 shadow-lg outline-none"
-          style={{
-            left: `${editingRegion.bounds.x}px`,
-            top: `${editingRegion.bounds.y}px`,
-            width: `${editingRegion.bounds.width}px`,
-            height: `${editingRegion.bounds.height}px`,
-            fontFamily: editingRegion.style?.fontFamily,
-            fontSize: editingRegion.style?.fontSizePx ? `${editingRegion.style.fontSizePx}px` : undefined,
-            fontWeight: editingRegion.style?.fontWeight,
-            lineHeight: editingRegion.style?.lineHeightPx ? `${editingRegion.style.lineHeightPx}px` : undefined,
-            textAlign: editingRegion.style?.textAlign,
-          }}
-          value={readRegionText(props.draft, editingRegion) ?? ''}
-          autoFocus
-          onChange={event => {
-            const op = buildEditOperation(props.draft, editingRegion, event.target.value)
-            if (op) props.onApplyEdit(op)
-          }}
-          onBlur={() => {
-            setEditingKey(undefined)
-            if (props.autoFlushOnBlur !== false) props.onFlush()
-          }}
-          onKeyDown={event => {
-            if (event.key === 'Escape') {
-              event.preventDefault()
-              setEditingKey(undefined)
-              if (props.autoFlushOnBlur !== false) props.onFlush()
-            }
-          }}
-        />
-      )}
+      {editingRegion &&
+        (() => {
+          const editStyle = readNodeStyleOverrides(props.draft, editingRegion.nodeId)
+          return (
+            <textarea
+              aria-label={text.inlineEditorLabel}
+              className="absolute box-border resize-none rounded border-2 border-sky-500 bg-white/95 p-1 text-slate-900 shadow-lg outline-none"
+              style={{
+                left: `${editingRegion.bounds.x}px`,
+                top: `${editingRegion.bounds.y}px`,
+                width: `${editingRegion.bounds.width}px`,
+                height: `${editingRegion.bounds.height}px`,
+                color: editStyle?.color ?? editingRegion.style?.color ?? '#0f172a',
+                fontFamily: editStyle?.fontFamily ?? editingRegion.style?.fontFamily,
+                fontSize:
+                  editStyle?.fontSizePx !== undefined
+                    ? `${editStyle.fontSizePx}px`
+                    : editingRegion.style?.fontSizePx
+                      ? `${editingRegion.style.fontSizePx}px`
+                      : undefined,
+                fontWeight: editStyle?.fontWeight ? WEIGHT_MAP[editStyle.fontWeight] : editingRegion.style?.fontWeight,
+                fontStyle: editStyle?.fontStyle,
+                lineHeight: editingRegion.style?.lineHeightPx ? `${editingRegion.style.lineHeightPx}px` : undefined,
+                textAlign: editStyle?.textAlign ?? editingRegion.style?.textAlign,
+              }}
+              value={readRegionText(props.draft, editingRegion) ?? ''}
+              autoFocus
+              onChange={event => {
+                const op = buildEditOperation(props.draft, editingRegion, event.target.value)
+                if (op) props.onApplyEdit(op)
+              }}
+              onBlur={() => {
+                setEditingKey(undefined)
+                if (props.autoFlushOnBlur !== false) props.onFlush()
+              }}
+              onKeyDown={event => {
+                if (event.key === 'Escape') {
+                  event.preventDefault()
+                  setEditingKey(undefined)
+                  if (props.autoFlushOnBlur !== false) props.onFlush()
+                }
+              }}
+            />
+          )
+        })()}
 
       {selectedRegion && props.warnings.length > 0 && warningNodeIds.has(selectedRegion.nodeId) && (
         <div role="status" className="sr-only">
