@@ -12,7 +12,6 @@ import { apiJson } from './client.ts'
 export const chatsKeys = {
   all: ['chats'] as const,
   list: ['chats', 'list'] as const,
-  search: (words: string) => ['chats', 'search', words] as const,
 }
 
 function chatPath(sessionId: string, part: string): string {
@@ -22,16 +21,6 @@ function chatPath(sessionId: string, part: string): string {
 /** Reads every saved chat from GET /api/sessions. */
 export function listChats(signal?: AbortSignal) {
   return apiJson('/api/sessions', decodeChatList, { signal: signal ?? null })
-}
-
-/** Reads the chats that hold the given words (FR-134). */
-export function searchChats(words: string, signal?: AbortSignal) {
-  return apiJson('/api/sessions/search', decodeChatList, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ words }),
-    signal: signal ?? null,
-  })
 }
 
 /** Creates an empty chat in the workspace in use. The Host gives it the most recent model choice (FR-053). */

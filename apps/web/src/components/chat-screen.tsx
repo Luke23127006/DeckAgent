@@ -1,17 +1,18 @@
-import type { WebPreferences } from '@deckagent/host-contracts'
+import type { WebPreferences, WebSession } from '@deckagent/host-contracts'
 import type { CSSProperties } from 'react'
 import { useEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router'
 import type { Conversation } from '../hooks/use-conversation.ts'
+import { usePanelResizer } from '../hooks/use-panel-resizer.ts'
+import type { PanelBounds } from '../hooks/use-panel-resizer.ts'
 import { requestLimit, sendBlocked, useConversation } from '../hooks/use-conversation.ts'
 import { DeckScreens, useDeckScreens } from '../hooks/use-deck-screens.ts'
 import { useMotion } from '../hooks/use-motion.ts'
 import { revealOrigin, usePreferences, useThemeMutation } from '../hooks/use-preferences.ts'
+import { useWorkspaces } from '../hooks/use-workspaces.ts'
 import { BackgroundControl } from './background-control.tsx'
-import { conversationText, deckText, researchText, settingsText, attachmentText } from '../text.ts'
+import { conversationText, deckText, researchText, settingsText, attachmentText, workspacePageText } from '../text.ts'
 import { AttachmentDraft, AttachmentPicker, AttachmentPreviewDialog } from './attachment-draft.tsx'
-import { ChatList } from './chat-list.tsx'
-import { ChatSearch } from './chat-search.tsx'
 import { ConversationMessages } from './conversation-messages.tsx'
 import { DeckWorkflow } from './deck-workflow.tsx'
 import { ModelPicker } from './model-picker.tsx'
@@ -21,7 +22,9 @@ import { PublishedDeck } from './published-deck.tsx'
 import { ResearchChoice, ResearchDialog } from './research-controls.tsx'
 import type { ResearchDialogHandle } from './research-controls.tsx'
 import { SampleDeck } from './sample-deck.tsx'
+import { cn } from './ui/cn.ts'
 import { WorkspaceControls } from './workspace-controls.tsx'
+import { WorkspaceRecents, WorkspaceTitle } from './workspace-page.tsx'
 
 const themes: readonly (readonly [WebPreferences['theme'], string])[] = [
   ['light', settingsText.light],
@@ -29,7 +32,25 @@ const themes: readonly (readonly [WebPreferences['theme'], string])[] = [
   ['system', settingsText.system],
 ]
 
-const compactLayout = '(max-width:720px)'
+/** Opens the chat and reports a failure in the conversation. Resolves to true when the chat is open afterwards. */
+async function openChat(conversation: Conversation<DeckScreens>, chat: WebSession): Promise<boolean> {
+  const work = conversation.open(chat)
+  conversation.run(work)
+
+  try {
+    await work
+  } catch {
+    return false
+  }
+  return conversation.currentId === chat.sessionId
+}
+
+/** Starts a chat in the workspace in use and reports a failure in the conversation. */
+async function startChat(conversation: Conversation<DeckScreens>): Promise<void> {
+  const work = conversation.newChat()
+  conversation.run(work)
+  await work.catch(() => undefined)
+}
 
 function readCollapsed(): boolean {
   try {
@@ -37,6 +58,42 @@ function readCollapsed(): boolean {
   } catch {
     return false
   }
+}
+
+const navigationWidthKey = 'deckagent-nav-width'
+const navigationMinimum = 200
+const navigationMaximum = 480
+const conversationMinimum = 320
+
+/** The width that the user gave the navigation, or nothing for the width of the stylesheet. */
+function readNavigationWidth(): number | undefined {
+  try {
+    const width = Number(localStorage.getItem(navigationWidthKey))
+    return Number.isFinite(width) && width > 0 ? width : undefined
+  } catch {
+    return undefined
+  }
+}
+
+function saveNavigationWidth(width: number | undefined): void {
+  try {
+    if (width === undefined) localStorage.removeItem(navigationWidthKey)
+    else localStorage.setItem(navigationWidthKey, String(width))
+  } catch {
+    /* Optional layout preference. */
+  }
+  // The slide deck beside the conversation fits itself again to the space that is left.
+  window.dispatchEvent(new Event('resize'))
+}
+
+/** The navigation never leaves the conversation less than 320 pixels, with a slide deck beside it too. */
+function navigationBounds(): PanelBounds {
+  const deck = [...document.querySelectorAll<HTMLElement>('.deck-sidebar')].reduce(
+    (sum, node) => sum + (node.offsetParent ? node.getBoundingClientRect().width : 0),
+    0,
+  )
+  const room = Math.floor(innerWidth - deck - conversationMinimum)
+  return { minimum: navigationMinimum, maximum: Math.max(navigationMinimum, Math.min(navigationMaximum, room)) }
 }
 
 function ThemeControl() {
@@ -173,6 +230,8 @@ function Composer(props: {
   readonly deck: DeckScreens
   readonly onResearchInfo: () => void
   readonly onResearchSources: () => void
+  /** The workspace of the page that shows this composer. A new chat says in its placeholder where it starts. */
+  readonly workspaceName?: string | undefined
 }) {
   const { conversation, deck } = props
   const input = useRef<HTMLTextAreaElement>(null)
@@ -186,6 +245,7 @@ function Composer(props: {
   const text = conversation.text
   const ariaDisabled = disabled || (!text.trim() && !draft?.attachments?.length) || [...text].length > requestLimit
   const pickerId = 'composer-files'
+  const hint = deck.inputHint(conversation.currentProposal())
 
   // A native listener also gets an `input` event that does not bubble, as a script sends it.
   useEffect(() => {
@@ -246,7 +306,11 @@ function Composer(props: {
         ref={input}
         name="input"
         required
-        placeholder={deckText.inputHints[deck.inputHint(conversation.currentProposal())]}
+        placeholder={
+          props.workspaceName && hint === 'chat'
+            ? workspacePageText.composer(props.workspaceName)
+            : deckText.inputHints[hint]
+        }
         aria-label={conversationText.inputLabel}
       />
       <div className="composer-actions">
@@ -322,11 +386,18 @@ export function ChatScreen(props: { readonly initialSessionId?: string; readonly
   const navigate = useNavigate()
   const { hash } = useLocation()
   const root = useRef<HTMLElement>(null)
-  const navigation = useRef<HTMLElement>(null)
   const research = useRef<ResearchDialogHandle>(null)
-  const [words, setWords] = useState('')
   const [collapsed, setCollapsed] = useState(readCollapsed)
-  const [recentsOpen, setRecentsOpen] = useState(() => !matchMedia(compactLayout).matches)
+  const [navigationWidth] = useState(readNavigationWidth)
+  const { container: navigation, divider } = usePanelResizer({
+    initial: navigationWidth,
+    save: saveNavigationWidth,
+    reset: () => saveNavigationWidth(undefined),
+    valueText: conversationText.navigationResizer.value,
+    side: 'end',
+    bounds: navigationBounds,
+    disabled: collapsed,
+  })
   const conversation = useConversation<DeckScreens>(owner => new DeckScreens(() => owner.changed()), {
     ...(props.initialSessionId === undefined ? {} : { initialSessionId: props.initialSessionId }),
     openSettings: sessionId =>
@@ -337,22 +408,16 @@ export function ChatScreen(props: { readonly initialSessionId?: string; readonly
 
   useMotion(root)
 
-  // The narrow layout folds the chat list; the navigation height stays free for the chat.
+  // The narrow layout puts the navigation above the chat; the chat takes the height that is left.
   useEffect(() => {
-    const media = matchMedia(compactLayout)
-    const onChange = () => setRecentsOpen(!media.matches)
-    media.addEventListener('change', onChange)
     const size = new ResizeObserver(() => {
       const box = navigation.current?.getBoundingClientRect()
       if (box) root.current?.style.setProperty('--navigation-height', `${box.height}px`)
     })
     if (navigation.current) size.observe(navigation.current)
 
-    return () => {
-      media.removeEventListener('change', onChange)
-      size.disconnect()
-    }
-  }, [])
+    return () => size.disconnect()
+  }, [navigation])
 
   const setNavigation = (value: boolean) => {
     setCollapsed(value)
@@ -366,9 +431,18 @@ export function ChatScreen(props: { readonly initialSessionId?: string; readonly
   const current = conversation.current
   const activeId = conversation.activeRequestId
   const working = conversation.working()
-  const preparing = deck.preparingDeck
   const opening = conversation.opening !== undefined
   const welcomeHidden = conversation.historyPresent || working || !current || opening
+  const workspaces = useWorkspaces()
+  const workspace = workspaces.data?.workspaces.find(item => item.id === current?.workspaceId)
+  // A new chat with nothing in it shows the page of its workspace, like a project of Claude Desktop.
+  const onPage = !welcomeHidden && !!workspace
+  const openState = {
+    currentSessionId: conversation.currentId,
+    locked: conversation.locked,
+    draftIds: conversation.draftIds(),
+    onPage,
+  }
   const saved = deck.deck
   const ownDeck = saved?.sessionId === current?.sessionId
   const openDeckHidden = (!conversation.outlines?.confirmedId && !(ownDeck && saved?.outlineId)) || deck.publishedOpen
@@ -395,48 +469,36 @@ export function ChatScreen(props: { readonly initialSessionId?: string; readonly
             onClick={() => setNavigation(!collapsed)}
           />
         </div>
-        <WorkspaceControls busy={conversation.busy} />
-        <button
-          type="button"
-          data-action="new-chat"
-          title={conversationText.newChat}
-          disabled={conversation.locked}
-          onClick={() => conversation.run(conversation.newChat())}
-        >
-          {conversationText.newChat}
-        </button>
-        <p className="navigation-hint" hidden={!activeId || !recentsOpen}>
-          {conversationText.navigationHint}
-        </p>
-        <button
-          type="button"
-          className="recents-toggle"
-          aria-expanded={recentsOpen ? 'true' : 'false'}
-          aria-controls="recent-chats"
-          onClick={() => setRecentsOpen(!recentsOpen)}
-        >
-          {conversationText.recents}
-        </button>
-        <ChatSearch onWords={setWords} />
-        <nav id="recent-chats" aria-label={conversationText.chatHistory} hidden={!recentsOpen}>
-          <ChatList
-            words={words}
-            open={{
-              currentSessionId: conversation.currentId,
-              locked: conversation.locked,
-              draftIds: conversation.draftIds(),
-            }}
-            onOpen={chat => conversation.run(conversation.open(chat))}
-          />
-        </nav>
+        <WorkspaceControls
+          busy={conversation.busy}
+          chats={{
+            open: openState,
+            onOpen: chat => openChat(conversation, chat),
+            onNewChat: () => startChat(conversation),
+          }}
+        />
         <AccountMenu
           onModelSettings={() => conversation.run(conversation.openSettings())}
           onResearch={() => research.current?.openSettings()}
           onReconnect={() => conversation.run(conversation.reconnect())}
         />
       </aside>
-      <section className="conversation">
-        <header className="conversation-header">
+      <div
+        ref={divider}
+        role="separator"
+        aria-orientation="vertical"
+        aria-label={conversationText.navigationResizer.label}
+        title={conversationText.navigationResizer.title}
+        className="group relative z-20 w-0 shrink-0 cursor-col-resize touch-none outline-none narrow:hidden rail:hidden"
+      >
+        <span aria-hidden className="absolute inset-y-0 -left-1 w-2" />
+        <span
+          aria-hidden
+          className="absolute top-1/2 -left-px h-8 w-[3px] -translate-y-1/2 rounded-sm bg-(--line-strong) opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100"
+        />
+      </div>
+      <section className="conversation" data-page={onPage ? 'true' : undefined}>
+        <header className="conversation-header" hidden={onPage}>
           <div className="chat-heading">
             <h1 title={conversation.chatTitle}>{conversation.chatTitle}</h1>
             <small className="chat-state" aria-live="polite" data-waiting="false">
@@ -477,10 +539,7 @@ export function ChatScreen(props: { readonly initialSessionId?: string; readonly
           onChoose={answer => conversation.appendAnswer(answer)}
           onSkip={() => conversation.skipQuestions()}
         />
-        <section className="welcome" hidden={welcomeHidden}>
-          <h2>{preparing ? conversationText.welcomeDeck : conversationText.welcomeChat}</h2>
-          <p>{preparing ? conversationText.welcomeDeckDetail : conversationText.welcomeChatDetail}</p>
-        </section>
+        {onPage && workspace && <WorkspaceTitle workspace={workspace} />}
         <ConversationMessages
           records={conversation}
           hidden={!welcomeHidden}
@@ -493,15 +552,24 @@ export function ChatScreen(props: { readonly initialSessionId?: string; readonly
             approve: (requestId, approvalId, decision) => conversation.approve(requestId, approvalId, decision),
           }}
         />
-        <div className="composer-dock">
+        <div className={cn('composer-dock', onPage && 'order-2 max-h-none!')}>
           <OutlineDock proposal={conversation.currentProposal()} actions={outlineActions} />
           <Composer
             conversation={conversation}
             deck={deck}
             onResearchInfo={() => research.current?.openSettings()}
             onResearchSources={() => research.current?.openSources()}
+            workspaceName={onPage ? workspace?.name : undefined}
           />
         </div>
+        {onPage && workspace && (
+          <WorkspaceRecents
+            workspace={workspace}
+            open={openState}
+            locked={conversation.locked}
+            onOpen={chat => openChat(conversation, chat)}
+          />
+        )}
       </section>
       <SampleDeck open={deck.sampleOpen} onOpenChange={open => deck.setSampleOpen(open)} />
       <PublishedDeck model={deck.model} open={deck.publishedOpen} onClose={() => deck.setPublishedOpen(false)} />

@@ -1,16 +1,8 @@
 import type { WebSession } from '@deckagent/host-contracts'
-import { useChatSearch, useChats } from '../hooks/use-chats.ts'
-import { useWorkspaces } from '../hooks/use-workspaces.ts'
+import { useWorkspaceChats } from '../hooks/use-chats.ts'
+import type { OpenChatState } from '../hooks/use-chats.ts'
 import { chatListText } from '../text.ts'
-
-/** The state of the open chat that the legacy conversation screen owns until Phase 5. */
-export interface OpenChatState {
-  readonly currentSessionId: string | undefined
-  /** An open or a send in progress blocks switching (UC-003 A13). */
-  readonly locked: boolean
-  /** The chats with draft text that the conversation screen has not saved yet. */
-  readonly draftIds: readonly string[]
-}
+import { cn } from './ui/cn.ts'
 
 function slidesText(chat: WebSession): string {
   if (!chat.readable) return chatListText.unreadable
@@ -18,16 +10,24 @@ function slidesText(chat: WebSession): string {
   return chat.hasSlides ? chatListText.hasSlides : chatListText.noSlides
 }
 
-function chatName(chat: WebSession): string {
+export function chatName(chat: WebSession): string {
   if (!chat.readable) return chatListText.unreadableName
   if (!chat.messageCount) return chatListText.newChat
   return chat.title ?? chatListText.untitled
 }
 
-function ChatButton(props: {
+const row =
+  'flex min-h-8.5! w-full items-center rounded-[10px]! border-transparent! bg-transparent! px-2.5! py-1! text-left font-normal! shadow-none!'
+
+const chip =
+  'flex min-h-9! shrink-0 items-center rounded-[10px]! border! border-(--line)! bg-(--card)! px-3! py-0! font-normal! shadow-none!'
+
+/** One chat of the list. The time and the state of its slides are for a screen reader and for the tooltip. */
+export function ChatButton(props: {
   readonly chat: WebSession
   readonly current: boolean
   readonly disabled: boolean
+  readonly layout: 'row' | 'chip'
   readonly onOpen: (chat: WebSession) => void
 }) {
   const { chat } = props
@@ -44,64 +44,45 @@ function ChatButton(props: {
       data-unreadable={chat.readable ? undefined : 'true'}
       aria-current={props.current ? 'true' : 'false'}
       disabled={props.disabled}
+      className={cn(
+        props.layout === 'row' ? row : cn(chip, 'max-w-45'),
+        props.current && 'bg-(--selected)!',
+        props.current && props.layout === 'chip' && 'border-transparent!',
+      )}
       onClick={() => props.onOpen(chat)}
     >
-      <strong>{name}</strong>
-      <time dateTime={chat.updatedAt}>{updated}</time>
-      <small>{`${slides}${chat.activeRequestId ? chatListText.working : ''}`}</small>
+      <strong className="truncate text-sm font-normal">{name}</strong>
+      <time className="sr-only" dateTime={chat.updatedAt}>
+        {updated}
+      </time>
+      <small className="sr-only">{`${slides}${chat.activeRequestId ? chatListText.working : ''}`}</small>
     </button>
   )
 }
 
-/**
- * The chats of the workspace in use, then the ungrouped chats (UC-006 S1). With search words, only the chats that
- * hold the words (FR-134). Each chat keeps its place when opened; a new chat has the newest time, so it lists first.
- */
-export function ChatList(props: {
-  readonly words: string
+/** The chats of one workspace, below its row and behind a thin line, newest first (UC-006 S1). */
+export function WorkspaceChats(props: {
+  readonly workspaceId: string
   readonly open: OpenChatState
+  readonly locked: boolean
   readonly onOpen: (chat: WebSession) => void
 }) {
-  const { words, open } = props
-  const chats = useChats()
-  const found = useChatSearch(words)
-  const workspaces = useWorkspaces()
-
-  const selectedId = workspaces.data?.selectedId ?? 'default'
-  const foundIds = words && found.data ? new Set(found.data.map(chat => chat.sessionId)) : undefined
-  const listed = (chat: WebSession) =>
-    chat.sessionId === open.currentSessionId ||
-    !!chat.messageCount ||
-    !!chat.selection ||
-    !!chat.hasSlides ||
-    !chat.readable ||
-    !!chat.hasDraft ||
-    open.draftIds.includes(chat.sessionId)
-  const visible = (chats.data ?? [])
-    .filter(chat => (foundIds ? foundIds.has(chat.sessionId) : listed(chat)))
-    .toSorted((a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.sessionId.localeCompare(b.sessionId))
-  const grouped = visible.filter(chat => chat.workspaceId === selectedId)
-  const ungrouped = visible.filter(chat => chat.workspaceId === null)
-  const button = (chat: WebSession) => (
-    <ChatButton
-      key={chat.sessionId}
-      chat={chat}
-      current={chat.sessionId === open.currentSessionId}
-      disabled={open.locked}
-      onOpen={props.onOpen}
-    />
-  )
-  if (!grouped.length && !ungrouped.length) return <p>{foundIds ? chatListText.noMatch : chatListText.empty}</p>
-
+  const chats = useWorkspaceChats(props.workspaceId, props.open)
   return (
-    <>
-      {grouped.map(button)}
-      {ungrouped.length > 0 && (
-        <>
-          <h3 className="chat-group-heading mt-2.5 mb-1 text-xs opacity-80">{chatListText.ungrouped}</h3>
-          {ungrouped.map(button)}
-        </>
+    <div className="mt-0.5 mb-1.5 ml-[17px] grid gap-px border-l border-(--line-strong) pl-3.5 rail:hidden">
+      {chats?.length === 0 && (
+        <p className="m-0 px-2.5 py-1 text-xs leading-normal text-(--mut)">{chatListText.none}</p>
       )}
-    </>
+      {chats?.map(chat => (
+        <ChatButton
+          key={chat.sessionId}
+          chat={chat}
+          current={chat.sessionId === props.open.currentSessionId}
+          disabled={props.locked}
+          layout="row"
+          onOpen={props.onOpen}
+        />
+      ))}
+    </div>
   )
 }

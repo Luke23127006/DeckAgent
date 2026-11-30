@@ -213,7 +213,7 @@ function sourceOptions(sources = []) {
   return {
     chats: {
       async getInfo() {
-        return { workspaceId: null }
+        return { workspaceId: 'default' }
       },
     },
     attachmentRecords: {

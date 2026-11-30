@@ -33,7 +33,7 @@ test('source access separates project reads, one-step outside approval and perma
   assert.equal(await readFile(join(f.project, 'notes.txt'), 'utf8'), 'first\nsecond\n')
 })
 
-test('ungrouped access has no cwd fallback; links and root replacement cannot widen a grant', async t => {
+test('access with no project folder has no cwd fallback; links and root replacement cannot widen a grant', async t => {
   const f = await fixture(t)
   const signal = new AbortController().signal
   const empty = await files.createSourceAccess({ deniedRoots: f.deniedRoots })

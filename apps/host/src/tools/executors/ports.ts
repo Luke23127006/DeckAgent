@@ -2,7 +2,7 @@ import type { ParsedAttachment } from '../sources/attachment.types.ts'
 
 /** Chat metadata the executors read; the composition supplies the real chat store. */
 export interface ToolSessionInfo {
-  readonly workspaceId: string | null
+  readonly workspaceId: string
 }
 
 /** Project folders the executors may read; the composition supplies the workspace registry. */

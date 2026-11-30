@@ -158,26 +158,38 @@ export class SqliteChatStore {
     })
   }
 
-  /** Chats of a removed workspace become ungrouped, with their conversations and selected models. */
-  async ungroup(workspaceId: string): Promise<void> {
+  /** Chats of a removed workspace move to the default workspace, with their conversations and selected models (BR-004.V3). */
+  async moveToDefault(workspaceId: string): Promise<void> {
     this.sessionDb.transaction(() => {
-      const result = this.db.prepare('UPDATE sessions SET workspace_id = NULL WHERE workspace_id = ?').run(workspaceId)
+      const result = this.db
+        .prepare('UPDATE sessions SET workspace_id = ? WHERE workspace_id = ?')
+        .run(defaultWorkspaceId, workspaceId)
       if (Number(result.changes) > 0) this.changedChats()
     })
   }
 
-  /** Startup reconciliation: a chat of a workspace that is no longer set up becomes ungrouped. */
-  async ungroupExcept(workspaceIds: readonly string[]): Promise<void> {
+  /**
+   * Startup reconciliation, safe to run again: a chat of a workspace that is no longer set up, and a chat of no
+   * workspace (a chat saved before every chat had a workspace), move to the default workspace (BR-004.V3, BR-004.V4).
+   */
+  async moveToDefaultExcept(workspaceIds: readonly string[]): Promise<void> {
     this.sessionDb.transaction(() => {
       const keep = new Set(workspaceIds)
-      const update = this.db.prepare('UPDATE sessions SET workspace_id = NULL WHERE workspace_id = ?')
+      const update = this.db.prepare('UPDATE sessions SET workspace_id = ? WHERE workspace_id = ?')
       let changed = false
       for (const row of this.db
         .prepare('SELECT DISTINCT workspace_id FROM sessions WHERE workspace_id IS NOT NULL')
         .all()) {
-        if (!keep.has(String(row.workspace_id)) && Number(update.run(String(row.workspace_id)).changes) > 0)
+        if (
+          !keep.has(String(row.workspace_id)) &&
+          Number(update.run(defaultWorkspaceId, String(row.workspace_id)).changes) > 0
+        )
           changed = true
       }
+      const orphans = this.db
+        .prepare('UPDATE sessions SET workspace_id = ? WHERE workspace_id IS NULL')
+        .run(defaultWorkspaceId)
+      if (Number(orphans.changes) > 0) changed = true
       if (changed) this.changedChats()
     })
   }
@@ -331,7 +343,7 @@ export class SqliteChatStore {
       createdAt: String(row.created_at),
       updatedAt: String(row.updated_at),
       messageCount: Number(row.message_count),
-      workspaceId: row.workspace_id === null ? null : String(row.workspace_id),
+      workspaceId: row.workspace_id === null ? defaultWorkspaceId : String(row.workspace_id),
       ...(row.provider !== null ? { selection: { provider: String(row.provider), model: String(row.model) } } : {}),
       ...(row.provider === null && row.removed_provider !== null
         ? { removedSelection: { provider: String(row.removed_provider), model: String(row.removed_model) } }

@@ -140,19 +140,44 @@ test('search matches every word in the name or the conversation of each chat onl
   )
 })
 
-test('chats of a removed workspace become ungrouped with their model; reconciliation ungroups chats of unknown workspaces', async t => {
+test('chats of a removed workspace move to the default workspace with their model; reconciliation moves chats of unknown workspaces (BR-004.V3)', async t => {
   const store = storeIn(t, await directory(t))
   const kept = await store.create('kept')
   const removed = await store.create('removed', { provider: 'p', model: 'm' })
-  const orphan = await store.create('crashed-before-ungroup')
-  await store.ungroup('removed')
+  const orphan = await store.create('crashed-before-move')
+  await store.moveToDefault('removed')
   const after = await store.getInfo(removed.sessionId)
-  assert.equal(after.workspaceId, null)
+  assert.equal(after.workspaceId, 'default')
   assert.deepEqual(after.selection, { provider: 'p', model: 'm' })
-  await store.ungroupExcept(['default', 'kept'])
-  assert.equal((await store.getInfo(orphan.sessionId)).workspaceId, null)
+  await store.moveToDefaultExcept(['default', 'kept'])
+  assert.equal((await store.getInfo(orphan.sessionId)).workspaceId, 'default')
   assert.equal((await store.getInfo(kept.sessionId)).workspaceId, 'kept')
   assert.equal((await store.chats()).length, 3, 'No chat is deleted')
+})
+
+test('a chat saved with no workspace moves to the default workspace at startup, and a second startup changes nothing (BR-004.V4)', async t => {
+  const dir = await directory(t)
+  const path = join(dir, 'sessions.sqlite')
+  const first = openSessionStore(path)
+  const chat = await first.create('workspace-a')
+  first.close()
+  const raw = new DatabaseSync(path)
+  raw.prepare('UPDATE sessions SET workspace_id = NULL WHERE id = ?').run(chat.sessionId)
+  raw.close()
+  const seen = []
+  const second = openSessionStore(path, { onChatsChanged: version => seen.push(version) })
+  stores.get(t).push(second)
+  await second.moveToDefaultExcept(['default', 'workspace-a'])
+  const check = new DatabaseSync(path)
+  assert.equal(
+    check.prepare('SELECT workspace_id FROM sessions WHERE id = ?').get(chat.sessionId).workspace_id,
+    'default',
+  )
+  check.close()
+  assert.equal((await second.getInfo(chat.sessionId)).workspaceId, 'default')
+  assert.equal(seen.length, 1, 'One chats notice follows the move')
+  await second.moveToDefaultExcept(['default', 'workspace-a'])
+  assert.equal(seen.length, 1, 'A second startup changes nothing and sends no notice')
 })
 
 test('corrupt research_sources rows throw SESSION_CORRUPT', async t => {
@@ -426,7 +451,7 @@ test('each chat write increases the chats version once and sends the notice afte
     selection: { provider: 'p', model: 'm' },
   })
   await store.clearSelections('p')
-  await store.ungroup('workspace-a')
+  await store.moveToDefault('workspace-a')
   await store.open('chat-opened')
   assert.deepEqual(seen, [
     [1, 1],
@@ -447,8 +472,8 @@ test('a write that changes no chat, or that fails, keeps the chats version and s
   stores.get(t).push(store)
   await store.open('chat-a')
   await store.open('chat-a')
-  await store.ungroup('workspace-none')
-  await store.ungroupExcept(['default'])
+  await store.moveToDefault('workspace-none')
+  await store.moveToDefaultExcept(['default'])
   await store.clearSelections('provider-none')
   await assert.rejects(store.select('chat-missing', { provider: 'p', model: 'm' }), { code: 'SESSION_NOT_FOUND' })
   await assert.rejects(
@@ -548,7 +573,7 @@ test('ChatService implements WorkspaceChats and projects stored chat requests', 
   assert.equal(requests[0].requestId, 'req-ws-a')
   assert.equal(requests[0].sessionId, chatA.sessionId)
   assert.equal('owner' in requests[0], false)
-  await service.ungroup('workspace-b')
-  assert.equal((await store.getInfo(chatB.sessionId)).workspaceId, null)
+  await service.moveToDefault('workspace-b')
+  assert.equal((await store.getInfo(chatB.sessionId)).workspaceId, 'default')
   assert.equal((await store.getInfo(chatA.sessionId)).workspaceId, 'workspace-a')
 })

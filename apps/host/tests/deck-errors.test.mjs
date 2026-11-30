@@ -76,7 +76,7 @@ test('DeckService.confirm translates DeckError and unexpected failures while pre
     briefVersion: 1,
   }
   const baseDeps = {
-    chats: { getInfo: async () => ({ workspaceId: null }), history: async () => [] },
+    chats: { getInfo: async () => ({ workspaceId: 'default' }), history: async () => [] },
     attachments: { sent: () => [] },
     runs: {
       activeFor: () => undefined,

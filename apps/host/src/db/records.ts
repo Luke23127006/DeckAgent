@@ -73,8 +73,8 @@ export interface SessionInfo {
   /** The selected model that was removed from its provider configuration; the chat has no selected model (FR-065). */
   readonly removedSelection?: ModelSelection
   readonly messageCount: number
-  /** `null` is an ungrouped chat: its workspace was removed. */
-  readonly workspaceId: string | null
+  /** Every chat belongs to one workspace. A chat of a removed workspace is in the default workspace. */
+  readonly workspaceId: string
 }
 
 /** Request lifecycle owned by the Host (ADR-0004). `active` and `waiting_approval` hold the chat's one active slot. */

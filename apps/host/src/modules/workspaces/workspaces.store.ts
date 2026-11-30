@@ -235,7 +235,7 @@ export class SqliteWorkspaceStore {
   }
 
   /**
-   * FR-073: removes the workspace record only. Changes no folder or file. The caller makes its chats ungrouped.
+   * FR-073: removes the workspace record only. Changes no folder or file. The caller moves its chats to the default workspace.
    * When it was the workspace in use, the default workspace becomes the workspace in use.
    */
   remove(id: string, expectedVersion?: number, options?: { readonly publish?: boolean }): number {

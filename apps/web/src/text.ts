@@ -174,20 +174,34 @@ const workspaceRefusals: Readonly<Record<string, string>> = {
   'deckagent-data': 'it contains DeckAgent data, or it is inside DeckAgent data',
 }
 
+/** The page of a workspace: the title, the composer of a new chat and the chats of the workspace. */
+export const workspacePageText = {
+  recents: 'Recents',
+  noFolder: 'No project folder',
+  noFolderTitle: 'The default workspace has no project folder',
+  composer: (name: string) => `New chat in ${name}`,
+} as const
+
 export const workspaceText = {
-  label: 'Workspace',
+  label: 'Workspaces',
   defaultSuffix: ' · default',
   checkFolderSuffix: ' · check the folder',
   defaultTitle: 'Default workspace, with no project folder',
-  add: '+ Folder',
+  defaultPath: 'Default · no folder',
+  firstRunHint: 'Add a folder to keep the chats of a project together.',
+  add: 'Add workspace',
+  expand: 'Show the chats of',
+  collapse: 'Hide the chats of',
   addTitle: 'Add a workspace for a folder',
+  actions: 'Workspace actions',
   rename: 'Rename',
   relink: 'Change folder',
-  remove: 'Remove',
-  removeTitle: 'Remove workspace',
+  remove: 'Remove workspace',
+  removeDefaultTitle: 'You cannot remove the default workspace',
   adopt: 'Use this folder',
   save: 'Save',
   cancel: 'Cancel',
+  close: 'Close',
   renameHeading: 'Rename workspace',
   renameHelp: 'The name can have a maximum of 100 characters. A new name keeps the project folder and the chats.',
   nameLabel: 'Workspace name',
@@ -196,8 +210,10 @@ export const workspaceText = {
   folderHelp:
     'Type the full path of a folder on this computer. During setup, DeckAgent does not read files in the folder, does not send data to the model and does not write to the folder.',
   folderLabel: 'Folder path',
-  confirmRemove: (name: string) =>
-    `Remove workspace “${name}”? DeckAgent keeps the project folder and all its files. The chats of the workspace move to the “Ungrouped chats” group, with their conversations, decks and selected models.`,
+  folderPlaceholder: 'C:\\Users\\name\\Documents\\project',
+  removeHeading: (name: string) => `Remove workspace “${name}”?`,
+  removeHelp:
+    'DeckAgent keeps the project folder and all its files. The chats of the workspace move to the default workspace, with their conversations, decks and selected models.',
   /** FR-074 and FR-142: name the workspace and say what the user does next; name no unknown cause. */
   unreadableFolder: (name: string) =>
     `Workspace “${name}”: DeckAgent cannot read the files of the project folder. Put the folder back, give read permission again, or select a different folder. You can still open the chats.`,
@@ -239,11 +255,6 @@ export function workspaceErrorText(code: ClientErrorCode, detail: Readonly<Recor
 }
 
 export const chatListText = {
-  searchPlaceholder: 'Search chats by word…',
-  searchLabel: 'Search previous chats by word',
-  noMatch: 'No chat matches the words that you typed.',
-  empty: 'No previous chats.',
-  ungrouped: 'Ungrouped chats',
   unknownTime: 'Update time unknown',
   unreadable: 'This chat cannot be opened',
   slidesUnknown: 'Slides unknown',
@@ -251,6 +262,7 @@ export const chatListText = {
   noSlides: 'No slides',
   unreadableName: 'Unreadable chat',
   newChat: 'New chat',
+  none: 'No chats yet.',
   untitled: 'Untitled chat',
   working: ' · Working…',
 } as const
@@ -625,18 +637,15 @@ export const requestText = {
 export const conversationText = {
   newChat: 'New chat',
   wordmark: 'DeckAgent',
-  welcomeChat: 'What do you want to discuss?',
-  welcomeChatDetail: 'Send a message or add documents. Select Make deck above when you want to make a presentation.',
-  welcomeDeck: 'Describe the deck that you want',
-  welcomeDeckDetail:
-    'Paste your notes or ideas. DeckAgent first proposes an Outline and a Brief. DeckAgent makes slides only after you confirm.',
   conversation: 'Conversation',
   working: 'Working',
   sendingState: 'Sending…',
   sending: 'Sending',
-  navigationHint: 'The request continues when you open a different chat. Come back to this chat to see the progress.',
-  recents: 'Recent',
-  chatHistory: 'Chat history',
+  navigationResizer: {
+    label: 'Resize the navigation',
+    title: 'Drag to resize the navigation; press twice to reset; use Left and Right arrow keys',
+    value: (width: number) => `${width} pixels`,
+  },
   hideList: 'Hide the chat list',
   showList: 'Show the chat list',
   settings: 'Settings',

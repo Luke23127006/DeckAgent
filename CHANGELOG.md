@@ -5,6 +5,7 @@ Notable changes to this repository. The newest changes are at the top.
 ## [Unreleased]
 
 ### Added
+- **Workspace tree and page:** the sidebar lists each workspace with its chats under a thin line, and a press on a workspace name makes it the workspace in use and opens its page: the name, the folder, a composer for a new chat and the chats with their dates. The sidebar width can be dragged (200 to 480 pixels, double press resets). A removed workspace moves its chats to the default workspace, and opening a chat of another workspace makes that workspace the one in use. FR-071.e changes and FR-071.g is new.
 - **Animated backgrounds:** the Settings menu of the Browser offers a background behind the glass window: Default (the static gradient), Koi pond, Night rain, Firefly forest, Starry sky and Cherry blossom. Each one has a light and a dark design, pauses when the tab is hidden, draws one still frame for reduced motion and runs at about 30 frames a second. The Host keeps the choice: `GET` and `PUT /api/preferences` carry `background` next to `theme`, a write may send one or both, and `/theme.js` sets `data-background` before the first paint. The drawing code comes from the `feat/b-01/ui` branch.
 - **Code layout:** add `scripts/format-layout.mjs` with `isLayoutTarget`, `formatLayout` and `listDenseBodies`, plus the command modes `--check`, `--write` and `--dense` that add the missing blank lines between imports, top-level declarations and class members and list the dense function bodies.
 - **Browser in React:** add the seven-phase plan in `docs/build/refactor/web-react/`, pin the React, Vite, TanStack Query, Tailwind CSS, shadcn/ui, Vitest and MSW toolchain, and add the typed API client, the change feed hooks and the React shell with declarative routes.
@@ -30,12 +31,9 @@ Notable changes to this repository. The newest changes are at the top.
 - Refactor the Host deck module into capability folders behind `DeckService`, `DeckWorkflowError`, `DeckChats` and `DeckAttachments`, move deck run planning out of `server.ts`, remove the `chatSessions` adapter by splitting `ToolSessionStore`, and enable `role-file-symbol` for `deck`.
 - Refactor attachment storage and errors behind `AttachmentService`. Preserve HTTP responses and separate chat access from attachment metadata.
 - Serve the Vite output in `apps/web/dist` from the Host with an SPA fallback and a dynamic `/theme.js`, and remove `loadWebAssets`, `apps/web/src/index.ts` and the Host dependency on `@deckagent/local-web`.
-- Refactor `providers` and `research` behind `ProviderService`, `ProviderError`, `ResearchService`, `ResearchError`, `TavilyErrorCode` and split `ResearchChats`/`ResearchRuns` ports, move `providerProtocols` into `@deckagent/host-contracts`, narrow both module indexes, and enable `role-file-symbol` for both modules.
 - Replace the chat operation functions with `ChatService` and `ChatRequestService`, move the chat error class, the error map and the conversation contribution into their own files, and narrow `modules/chats/index.ts` to the symbols that other modules use.
 - Add Zod chat and approval body decoders in `@deckagent/host-contracts`, and split `apps/host/src/modules/chats/message.ts` into `message-validation.ts` and `chat-text.ts`.
-- Move HTTP helpers into Host and remove the host-api package. Enforce HTTP helper boundaries for module routes and error maps.
 - Move deck routes, deck workflows and image and rendering adapters into the Host deck module, and session activity and request reads into chats. Keep the deck package boundary and remove the old management contracts.
-- Separate Browser transport from UI features, Node builds from Browser builds, and application failure classes from HTTP status mapping.
 
 ### Fixed
 - **Theme reveal:** a theme choice in the Settings menu and on the Settings page shows at once and opens as a circle from the pressed point, as before the move to React. The saved theme shows again when the Host refuses the write.
@@ -45,5 +43,6 @@ Notable changes to this repository. The newest changes are at the top.
 - Keep Chat and Create deck guidance, research permissions and Outline revision targets aligned, with the interface layout and theme unchanged.
 
 ### Removed
+- Remove the New chat button, the Recents list and the chat search from the sidebar, because every chat belongs to a workspace.
 - Remove `apps/web/src/ui-assets.ts`, the Node dependencies of `@deckagent/local-web`, `@deckagent/workspace-registry`, `@deckagent/browser-runtime`, the legacy Agent Loop and the Cordis runtime.
 - Remove `check:comments`, the `domain-modeling` and `spec-authoring` skills, `docs/versions/`, `docs/design/` and the unused agent guides.

@@ -10,7 +10,7 @@ const chatSchema = z.object({
   updatedAt: z.string(),
   messageCount: z.number(),
   selectable: z.boolean(),
-  workspaceId: z.string().nullable(),
+  workspaceId: z.string(),
   readable: z.boolean(),
   activeRequestId: z.string().optional(),
   title: z.string().optional(),

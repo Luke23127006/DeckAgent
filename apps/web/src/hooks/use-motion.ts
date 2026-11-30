@@ -99,71 +99,6 @@ function menuIn(menu: HTMLElement): void {
   })
 }
 
-/** Wraps each letter so it can move on its own. Words stay whole, so a narrow screen never breaks a word. */
-function splitLetters(node: HTMLElement): { letters: HTMLElement[]; restore: () => void } {
-  const text = node.textContent ?? ''
-  const letters: HTMLElement[] = []
-  const parts: (HTMLElement | string)[] = []
-
-  for (const word of text.split(/(\s+)/)) {
-    if (!word.trim()) {
-      parts.push(word)
-      continue
-    }
-    const wrapper = document.createElement('span')
-    wrapper.style.display = 'inline-block'
-    wrapper.style.whiteSpace = 'nowrap'
-    wrapper.setAttribute('aria-hidden', 'true')
-    for (const character of word) {
-      const letter = document.createElement('span')
-      letter.style.display = 'inline-block'
-      letter.textContent = character
-      letters.push(letter)
-      wrapper.append(letter)
-    }
-    parts.push(wrapper)
-  }
-
-  node.setAttribute('aria-label', text)
-  node.replaceChildren(...parts)
-  return {
-    letters,
-    restore: () => {
-      node.textContent = text
-      node.removeAttribute('aria-label')
-    },
-  }
-}
-
-function welcomeIn(welcome: HTMLElement): void {
-  const heading = welcome.querySelector<HTMLElement>('h2')
-  const text = welcome.querySelector<HTMLElement>('p')
-  if (heading) {
-    // The letters are split only while moving; the plain heading is restored afterwards.
-    const split = splitLetters(heading)
-    utils.set(split.letters, { opacity: 0 })
-    animate(split.letters, {
-      translateY: ['0.7em', 0],
-      opacity: [0, 1],
-      delay: stagger(22),
-      duration: 640,
-      ease: 'outExpo',
-      onComplete: () => split.restore(),
-    })
-  }
-  if (text) {
-    utils.set(text, { opacity: 0 })
-    animate(text, {
-      translateY: [14, 0],
-      opacity: [0, 1],
-      delay: 380,
-      duration: 700,
-      ease: 'outExpo',
-      onComplete: () => settle(text),
-    })
-  }
-}
-
 function deckIn(deck: HTMLElement): void {
   // Clipped from the right, never moved: the resize divider on the left edge has to stay where the pointer expects it.
   animate(deck, {
@@ -273,7 +208,7 @@ function recordChanged(record: HTMLElement): void {
 
 function intro(root: HTMLElement): void {
   const near = (selector: string) => [...root.querySelectorAll<HTMLElement>(selector)]
-  const rail = near('.nav-top, .chat-navigation > button, .recents-toggle')
+  const rail = near('.nav-top, .chat-navigation > button, .workspace-controls')
   const header = near('.conversation-header')
   const dock = near('.composer-dock')
   const all = [...rail, ...header, ...dock]
@@ -340,7 +275,6 @@ function watch(root: HTMLElement): (() => void) | undefined {
           ring(target.querySelector<HTMLElement>('.thumbnail') ?? target, '--accent')
       } else if (record.attributeName === 'hidden' && !target.hidden) {
         if (target.matches('.account-menu')) menuIn(target)
-        else if (target.matches('.welcome')) welcomeIn(target)
         else if (target.matches('.published-deck-sidebar')) deckIn(target)
       } else if (record.attributeName === 'srcdoc' && target.matches('.deck-stage iframe')) {
         // Keep the iframe's viewport-fitting transform owned by the canvas.
