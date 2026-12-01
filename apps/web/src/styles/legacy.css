@@ -228,6 +228,35 @@ details[open]:not(.request-record):not(.chat-more-actions):not(.activity-detail)
 .deck-workflow p{white-space:pre-wrap}
 .deck-workflow summary{cursor:pointer}
 .deck-workflow[data-page]{order:3;flex:none;align-self:center;width:min(760px,calc(100% - 40px));box-sizing:border-box;margin-top:12px}
+.interview{display:grid;gap:12px}
+.interview-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 12px}
+.deck-workflow .interview-title{margin:0;font-size:13px;line-height:20px;font-weight:600;color:var(--ink)}
+.interview-count{margin-left:8px;font-weight:400;color:var(--mut);font-variant-numeric:tabular-nums}
+.deck-workflow .interview-skip{min-height:32px;margin-right:-8px;padding:0 8px;border:0;border-radius:8px;background:transparent;box-shadow:none;font-size:13px;font-weight:500;color:var(--accent-text)}
+.deck-workflow .interview-skip:disabled{color:var(--mut)}
+.interview-answers{display:flex;flex-wrap:wrap;gap:6px}
+.deck-workflow .interview-answer{display:inline-flex;align-items:center;gap:6px;min-height:28px;padding:0 10px 0 8px;border:0;border-radius:8px;background:var(--fill);box-shadow:none;font-size:12px;line-height:16px;font-weight:400;color:var(--ink)}
+.interview-answer>svg{color:var(--mut)}
+.interview-question{display:grid;gap:8px}
+.deck-workflow .interview-prompt{margin:0 0 4px;font-size:16px;line-height:24px;font-weight:600;color:var(--ink)}
+.interview-required{display:inline-block;margin-left:8px;padding:0 6px;border-radius:6px;background:var(--fill);vertical-align:2px;font-size:12px;line-height:20px;font-weight:400;color:var(--mut)}
+.interview-choices{display:grid;gap:2px}
+.deck-workflow .interview-choice{display:flex;align-items:center;gap:12px;width:100%;min-height:40px;padding:8px 12px;border:0;border-radius:10px;background:transparent;box-shadow:none;text-align:left;font-size:14px;line-height:20px;font-weight:400;color:var(--ink)}
+.deck-workflow .interview-choice:active:not(:disabled){transform:none}
+.deck-workflow .interview-choice[aria-checked=true]{background-color:var(--accent-soft)}
+.deck-workflow .interview-choice[data-other]{color:var(--mut)}
+.deck-workflow .interview-choice:disabled{color:var(--mut)}
+.interview-mark{display:grid;flex:none;place-items:center;box-sizing:border-box;width:16px;height:16px;border:1.5px solid var(--line-strong);border-radius:50%;background:var(--card);color:#fff}
+.interview-mark[data-kind=check]{border-radius:4px}
+.interview-choice:disabled>.interview-mark{opacity:.5}
+.interview-choice[aria-checked=true]>.interview-mark{border-color:var(--accent-fill);background:var(--accent-fill)}
+.interview-choice[aria-checked=true]>.interview-mark[data-kind=radio]::after{content:'';width:6px;height:6px;border-radius:50%;background:#fff}
+.deck-workflow .interview-hint{margin:0;font-size:12px;line-height:16px;color:var(--mut)}
+.interview-foot{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding-top:4px}
+.deck-workflow .interview-step{display:inline-flex;align-items:center;gap:4px;min-height:32px;padding:0 12px 0 8px;border-radius:10px;font-size:13px;font-weight:500}
+.deck-workflow .interview-step[data-next]{padding:0 8px 0 12px}
+.deck-workflow .interview-later{flex:1 1 200px;margin:0;text-align:right;font-size:12px;line-height:16px;color:var(--mut)}
+@media(max-width:720px){.deck-workflow .interview-skip,.deck-workflow .interview-choice,.deck-workflow .interview-step{min-height:44px}.deck-workflow .interview-skip{margin:0 0 0 -8px}.deck-workflow .interview-later{flex-basis:100%;text-align:left}}
 .outline-proposal{border-top:1px solid var(--line);margin-top:10px;padding-top:10px}
 .outline-proposal h3{margin:0 0 6px;font-size:var(--t-sm);font-weight:600;color:var(--ink)}
 .outline-status{color:var(--ink)!important;font-weight:600;margin-bottom:8px!important}

@@ -886,6 +886,8 @@ export const deckText = {
     sendAnswers: 'Press Send to give the selected answers to DeckAgent.',
     /** The place of the question that shows, for a screen reader and for the eye. */
     progress: (position: number, count: number) => position + ' of ' + count,
+    /** The topics of the questions after the one that shows, beside the Next button. */
+    later: (topics: readonly string[]) => 'Next: ' + topics.join(', '),
     /** The text of a pill for an answered question: a press shows the question again. */
     answered: (topic: string, value: string) => topic + ': ' + value,
     topics: {
