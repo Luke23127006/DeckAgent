@@ -5,9 +5,8 @@ import { useId, useState } from 'react'
 import type { DeckScreens } from '../hooks/use-deck-screens.ts'
 import { deckText } from '../text.ts'
 import { BriefRows } from './brief-details.tsx'
-import { ChipMenu, chipClass, ghostClass } from './chip.tsx'
+import { ChipMenu } from './chip.tsx'
 import type { ChipOption } from './chip.tsx'
-import { cn } from './ui/cn.ts'
 
 const text = deckText.workflow
 
@@ -110,10 +109,10 @@ function answerOf(question: Question, deck: DeckScreens, researchAvailable: bool
 }
 
 /**
- * The interview of the Brief as a card next to the composer: one question at a time, its choices as chips that the
- * user selects, the answered questions as pills, the way to skip the questions, the items to resolve and the current
- * Brief. A selection does not write text into the composer: the next request sends it. The card shows only while the
- * deck mode is on.
+ * The interview of the Brief as a card next to the composer: one question at a time, its choices as rows that the
+ * user selects, the answered questions as pills over it, the topics of the next questions, the way to skip the
+ * questions, the items to resolve and the current Brief. A selection does not write text into the composer: the next
+ * request sends it. The card shows only while the deck mode is on.
  */
 export function DeckWorkflow(props: {
   readonly deck: DeckScreens
@@ -142,6 +141,12 @@ export function DeckWorkflow(props: {
   const asked = new Set<string>(questions.map(question => question.topic))
   const noteOf = (topic: string) => blockers.find(blocker => blockerTopics[blocker.code] === topic)?.message
   const looseBlockers = blockers.filter(blocker => !asked.has(blockerTopics[blocker.code] ?? ''))
+  // The answered questions show as pills over the question; the names of the next questions show beside Next.
+  const answered = questions.flatMap((question, index) => {
+    const answer = index === at ? undefined : answerOf(question, deck, researchAvailable)
+    return answer ? [{ question, index, answer }] : []
+  })
+  const later = questions.slice(at + 1).map(question => text.topics[question.topic] ?? question.topic)
 
   // A new question gives the focus to its first choice, after it shows.
   const show = (next: number) => {
@@ -158,32 +163,51 @@ export function DeckWorkflow(props: {
       aria-label={text.label}
       hidden={!active}
     >
-      <div aria-label={text.questions} hidden={!showQuestions} className="grid gap-3">
+      <div aria-label={text.questions} hidden={!showQuestions} className="interview">
+        <div className="interview-head">
+          <p className="interview-title">
+            {text.questions}
+            <span aria-live="polite" className="interview-count">
+              {text.progress(at + 1, questions.length)}
+            </span>
+          </p>
+          <button type="button" className="interview-skip" disabled={disabled} onClick={props.onSkip}>
+            {text.skip}
+          </button>
+        </div>
+        {answered.length > 0 && (
+          <div className="interview-answers">
+            {answered.map(({ question, index, answer }) => (
+              <button
+                key={question.topic}
+                type="button"
+                data-answered={question.topic}
+                className="interview-answer"
+                onClick={() => show(index)}
+              >
+                <Check size={14} strokeWidth={1.5} aria-hidden className="shrink-0" />
+                {text.answered(text.topics[question.topic] ?? question.topic, answer)}
+              </button>
+            ))}
+          </div>
+        )}
         {questions.map((question, index) => {
           const promptId = `${ids}-${question.topic}`
           const choices = choicesOf(question, deck, researchAvailable)
           const multiple = question.topic === 'sources'
           return (
-            <div key={question.topic} data-question={question.topic} hidden={index !== at} className="grid gap-3">
-              <div className="flex items-start justify-between gap-3">
-                <p id={promptId} className="m-0! text-[15px]/6 font-medium text-(--ink)">
-                  {question.prompt}
-                  {question.required && (
-                    <span className="ml-2 inline-block rounded-md bg-(--fill) px-1.5 align-[2px] text-xs/5 font-normal text-(--mut)">
-                      {text.required}
-                    </span>
-                  )}
-                </p>
-                <span aria-live="polite" className="shrink-0 pt-0.5 text-xs/5 text-(--mut) tabular-nums">
-                  {text.progress(index + 1, questions.length)}
-                </span>
-              </div>
+            <div
+              key={question.topic}
+              data-question={question.topic}
+              hidden={index !== at}
+              className="interview-question"
+            >
+              <p id={promptId} className="interview-prompt">
+                {question.prompt}
+                {question.required && <span className="interview-required">{text.required}</span>}
+              </p>
               {choices.length > 0 ? (
-                <div
-                  role={multiple ? 'group' : 'radiogroup'}
-                  aria-labelledby={promptId}
-                  className="flex flex-wrap gap-2"
-                >
+                <div role={multiple ? 'group' : 'radiogroup'} aria-labelledby={promptId} className="interview-choices">
                   {choices.map(choice => (
                     <button
                       key={choice.key}
@@ -193,11 +217,7 @@ export function DeckWorkflow(props: {
                       data-choice-of={question.topic}
                       data-value={choice.key}
                       disabled={disabled || choice.disabled}
-                      className={cn(
-                        chipClass,
-                        'hover:bg-(--hover)! disabled:cursor-not-allowed disabled:text-(--mut)!',
-                        choice.checked && 'border-transparent! bg-(--accent-soft)! text-(--accent-text)!',
-                      )}
+                      className="interview-choice"
                       onClick={() => {
                         const choosing = !choice.checked
                         choice.toggle()
@@ -205,7 +225,9 @@ export function DeckWorkflow(props: {
                         if (choosing && !multiple && index < questions.length - 1) show(index + 1)
                       }}
                     >
-                      {choice.checked && <Check size={16} strokeWidth={1.5} aria-hidden className="shrink-0" />}
+                      <span className="interview-mark" data-kind={multiple ? 'check' : 'radio'} aria-hidden>
+                        {multiple && choice.checked && <Check size={12} strokeWidth={2.5} />}
+                      </span>
                       {choice.label}
                     </button>
                   ))}
@@ -213,64 +235,43 @@ export function DeckWorkflow(props: {
                     <button
                       type="button"
                       data-choice-of={question.topic}
-                      className={cn(chipClass, 'text-(--mut)! hover:bg-(--hover)!')}
+                      data-other
+                      className="interview-choice"
                       onClick={props.onWrite}
                     >
+                      <span className="interview-mark" data-kind="radio" aria-hidden />
                       {text.other}
                     </button>
                   )}
                 </div>
               ) : (
-                <p className="m-0! text-sm text-(--mut)">{text.typeTopic}</p>
+                <p className="interview-hint">{text.typeTopic}</p>
               )}
               {noteOf(question.topic) && (
-                <p data-question-note className="m-0! text-xs/4 text-(--mut)">
+                <p data-question-note className="interview-hint">
                   {noteOf(question.topic)}
                 </p>
               )}
             </div>
           )
         })}
-        <div className="flex flex-wrap items-center gap-1.5">
-          {questions.map((question, index) => {
-            const answer = index === at ? undefined : answerOf(question, deck, researchAvailable)
-            if (!answer) return null
-            return (
-              <button
-                key={question.topic}
-                type="button"
-                data-answered={question.topic}
-                className={cn(ghostClass, 'min-h-[28px]! bg-(--fill)! px-2! text-xs/4! text-(--ink)!')}
-                onClick={() => show(index)}
-              >
-                {text.answered(text.topics[question.topic] ?? question.topic, answer)}
-              </button>
-            )
-          })}
-        </div>
-        {deck.hasAnswers() && <p className="m-0! text-xs/4 text-(--mut)">{text.sendAnswers}</p>}
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            className={cn(ghostClass, 'narrow:order-last narrow:w-full')}
-            disabled={disabled}
-            onClick={props.onSkip}
-          >
-            {text.skip}
-          </button>
-          <button type="button" className={cn(ghostClass, 'ml-auto')} disabled={at === 0} onClick={() => show(at - 1)}>
+        {deck.hasAnswers() && <p className="interview-hint">{text.sendAnswers}</p>}
+        <div className="interview-foot">
+          <button type="button" className="interview-step" disabled={at === 0} onClick={() => show(at - 1)}>
             <ChevronLeft size={16} strokeWidth={1.5} aria-hidden />
             {text.back}
           </button>
           <button
             type="button"
-            className={cn(chipClass, 'hover:bg-(--hover)! disabled:cursor-not-allowed disabled:text-(--mut)!')}
+            className="interview-step"
+            data-next
             disabled={at >= questions.length - 1}
             onClick={() => show(at + 1)}
           >
             {text.next}
             <ChevronRight size={16} strokeWidth={1.5} aria-hidden />
           </button>
+          {later.length > 0 && <p className="interview-later">{text.later(later)}</p>}
         </div>
       </div>
       <div aria-label={text.blockers} hidden={!looseBlockers.length} className="grid gap-1">
