@@ -8,6 +8,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
+  composeAnswerInput,
   decodeAgentRequest,
   decodeApprovalDecisionBody,
   decodeAttachment,
@@ -129,6 +130,72 @@ test('decodeAgentRequest rejects empty, oversized, and malformed payloads with R
       error => error instanceof RequestValidationError && error.code === 'INVALID_REQUEST',
     )
   }
+})
+
+test('decodeAgentRequest takes selected interview answers of a collect request, also without typed text', () => {
+  const collect = (answers, input = '') => ({
+    sessionId,
+    input,
+    deck: { action: 'collect', expectedBriefVersion: 0, expectedOutline: null, answers },
+  })
+  const request = decodeAgentRequest(
+    collect([
+      { topic: 'audience', value: ' Beginners ' },
+      { topic: 'duration', value: '10 minutes' },
+    ]),
+    4,
+  )
+  assert.deepEqual(request.deck?.answers, [
+    { topic: 'audience', value: 'Beginners' },
+    { topic: 'duration', value: '10 minutes' },
+  ])
+  assert.equal(request.input, '')
+  for (const bad of [
+    collect([{ topic: 'sources', value: 'General knowledge of the model' }]),
+    collect([{ topic: 'images', value: 'No images' }]),
+    collect([
+      { topic: 'audience', value: 'Beginners' },
+      { topic: 'audience', value: 'Experts' },
+    ]),
+    collect([{ topic: 'audience', value: '   ' }]),
+    collect([{ topic: 'audience', value: 'x'.repeat(301) }]),
+    collect([]),
+    {
+      sessionId,
+      input: 'Why three parts?',
+      deck: {
+        action: 'question',
+        expectedBriefVersion: 1,
+        expectedOutline: { outlineId: 'out-1', version: 1 },
+        answers: [{ topic: 'audience', value: 'Beginners' }],
+      },
+    },
+  ]) {
+    assert.throws(
+      () => decodeAgentRequest(bad, 4),
+      error => error instanceof RequestValidationError && error.code === 'INVALID_REQUEST',
+    )
+  }
+  assert.throws(
+    () => decodeAgentRequest(collect([{ topic: 'audience', value: 'Beginners' }], 'x'.repeat(15990)), 4),
+    error => error instanceof RequestValidationError && error.code === 'REQUEST_TEXT_TOO_LONG',
+  )
+})
+
+test('composeAnswerInput puts the typed text first, then one line for each selected answer', () => {
+  const answers = [
+    { topic: 'audience', value: 'Beginners' },
+    { topic: 'design-system', value: 'DeckAgent Neutral' },
+  ]
+  assert.equal(
+    composeAnswerInput(' Năng lượng mặt trời ', answers),
+    'Năng lượng mặt trời\n\nSelected answers:\n- Audience: Beginners\n- Design system: DeckAgent Neutral',
+  )
+  assert.equal(
+    composeAnswerInput('', answers),
+    'Selected answers:\n- Audience: Beginners\n- Design system: DeckAgent Neutral',
+  )
+  assert.equal(composeAnswerInput('Only text', undefined), 'Only text')
 })
 
 test('decodeAttachment and requestEvent reject invalid wire shapes with INVALID_RESPONSE', () => {

@@ -51,11 +51,13 @@ export {
 export type {
   ActivityStatus,
   AgentRequest,
+  AnswerTopic,
   ApprovalView,
   AttachmentView,
   ConfirmationResult,
   DeckRequest,
   HistoryMessage,
+  InterviewAnswer,
   ModelSelection,
   RequestEvent,
   RequestEventBody,
@@ -67,6 +69,8 @@ export type {
 } from './requests.ts'
 
 export {
+  answerTopics,
+  composeAnswerInput,
   decodeAgentRequest,
   decodeApprovalDecisionBody,
   decodeApprovalView,

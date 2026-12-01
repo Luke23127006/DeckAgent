@@ -98,7 +98,9 @@ export class ChatRequestService {
         await this.deps.runs.start(prepared.plan, {
           ...prepared.options,
           ...(request.attachmentIds === undefined ? {} : { attachmentIds: request.attachmentIds }),
-          ...(request.draftRevision === undefined ? {} : { draftRevision: request.draftRevision }),
+          ...(request.draftRevision === undefined
+            ? {}
+            : { draftRevision: request.draftRevision, draftText: request.input }),
         }),
       )
     } catch (error) {

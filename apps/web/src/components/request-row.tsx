@@ -149,8 +149,8 @@ function ActivityDetail(props: { readonly entry: StoredActivity }) {
   const failedTool = entry.type === 'tool' && entry.status === 'failed'
   return (
     <details className="activity-detail" data-activity-id={entry.id} data-status={entry.status}>
-      <summary>{`${name} · ${outcome}`}</summary>
-      <p>{`${name} · ${outcome}.${failedTool ? activityText.toolSkipped : ''}`}</p>
+      <summary>{`${name} - ${outcome}`}</summary>
+      <p>{`${name} - ${outcome}.${failedTool ? activityText.toolSkipped : ''}`}</p>
     </details>
   )
 }

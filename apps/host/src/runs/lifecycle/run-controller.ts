@@ -134,6 +134,7 @@ export class RunController {
         ...(plan.grants.publicResearch ? { publicResearch: true } : {}),
         ...(options?.attachmentIds === undefined ? {} : { attachmentIds: options.attachmentIds }),
         ...(options?.draftRevision === undefined ? {} : { draftRevision: options.draftRevision }),
+        ...(options?.draftText === undefined ? {} : { draftText: options.draftText }),
       }
       let admitted: RunRecord
       try {

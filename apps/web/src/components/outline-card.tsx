@@ -113,7 +113,7 @@ function ImageReviewFigure(props: {
           </a>
           {credit.licenseUrl.startsWith('https://') && (
             <>
-              {' · '}
+              {' - '}
               <a href={credit.licenseUrl} target="_blank" rel="noopener noreferrer">
                 {imageText.license}
               </a>

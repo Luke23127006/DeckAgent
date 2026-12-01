@@ -55,6 +55,8 @@ export interface RunLifecycleContext {
 export interface RunStartOptions {
   readonly attachmentIds?: readonly string[]
   readonly draftRevision?: number
+  /** The text that the user typed, when the request text also holds selected answers. The draft check uses it. */
+  readonly draftText?: string
   readonly onAdmitted?: () => void
   readonly runtime?: AgentRuntime
 }
@@ -275,6 +277,7 @@ export interface RunStore {
     readonly selection: ModelSelection
     readonly attachmentIds?: readonly string[]
     readonly draftRevision?: number
+    readonly draftText?: string
   }): RunRecord
   append(requestId: string, event: RunEvent): RequestEvent
   finish(requestId: string, status: TerminalStatus, errorCode?: string): readonly RequestEvent[] | undefined

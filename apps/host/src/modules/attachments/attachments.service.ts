@@ -45,6 +45,8 @@ export interface DraftAdmitInput {
   readonly input: string
   readonly attachmentIds?: readonly string[]
   readonly draftRevision?: number
+  /** The text that the user typed, when the request text also holds selected answers. The draft check uses it. */
+  readonly draftText?: string
 }
 
 function attachmentView(item: AttachmentRecordView): AttachmentView {
@@ -294,7 +296,10 @@ export class AttachmentService implements DeckAttachments {
   /** Runs the draft checks of one admission, saves through `admit`, then clears the exact submitted draft. */
   admitDraft<TInput extends DraftAdmitInput, TResult>(input: TInput, admit: (input: TInput) => TResult): TResult {
     const draft = this.drafts.snapshot(input.sessionId)
-    if (input.draftRevision !== undefined && (input.draftRevision !== draft.revision || input.input !== draft.text))
+    if (
+      input.draftRevision !== undefined &&
+      (input.draftRevision !== draft.revision || (input.draftText ?? input.input) !== draft.text)
+    )
       throw new AttachmentError('DRAFT_CONFLICT')
     if (draft.attachmentIds.length > this.limits.files) throw new AttachmentError('ATTACHMENT_COUNT_EXCEEDED')
 

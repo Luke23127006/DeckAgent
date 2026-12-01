@@ -1,13 +1,19 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { CSSProperties, KeyboardEvent, RefObject } from 'react'
 
-/** What a menu needs from the screen: its width in pixels. The menu lines up with the right edge of its button. */
+/**
+ * What a menu needs from the screen: its width in pixels, and the edge of its button that it lines up with. A menu
+ * lines up with the right edge of its button unless `align` is `start`.
+ */
 export interface MenuOptions {
   readonly width: number
+  readonly align?: 'start' | 'end'
 }
 
 export interface Menu {
   readonly open: boolean
+  /** Opens the menu below or above its button, or below or above `anchor` when a button of a list row opens it. */
+  readonly show: (anchor?: HTMLElement) => void
   readonly close: (restoreFocus?: boolean) => void
   readonly triggerProps: {
     readonly ref: RefObject<HTMLButtonElement | null>
@@ -24,7 +30,21 @@ export interface Menu {
   }
 }
 
-const items = '[role=menuitem]:not([aria-disabled=true])'
+const items = ['menuitem', 'menuitemradio', 'menuitemcheckbox']
+  .map(role => `[role=${role}]:not([aria-disabled=true]):not(:disabled)`)
+  .join(',')
+
+/** The items of a menu that can take the focus: not disabled, and not inside a hidden part of the menu. */
+function rowsOf(root: HTMLElement | null): HTMLElement[] {
+  return [...(root?.querySelectorAll<HTMLElement>(items) ?? [])].filter(row => !row.closest('[hidden]'))
+}
+
+/** Gives the focus to the item in use, or else to the first item, of the part of the menu that shows. */
+export function focusMenuItem(root: HTMLElement | null): void {
+  const rows = rowsOf(root)
+  ;(rows.find(row => row.getAttribute('aria-checked') === 'true') ?? rows[0])?.focus()
+}
+
 const gap = 4
 const edge = 8
 
@@ -34,7 +54,7 @@ const edge = 8
  * outside it, on Tab and on a resize. The arrow keys, Home and End move between its items.
  */
 export function useMenu(options: MenuOptions): Menu {
-  const { width: menuWidth } = options
+  const { width: menuWidth, align = 'end' } = options
   const [open, setOpen] = useState(false)
   const [placement, setPlacement] = useState<{ readonly style: CSSProperties; readonly side: 'above' | 'below' }>({
     style: {},
@@ -46,24 +66,27 @@ export function useMenu(options: MenuOptions): Menu {
     setOpen(false)
     if (restoreFocus) trigger.current?.focus()
   }, [])
-  const show = useCallback(() => {
-    const box = trigger.current?.getBoundingClientRect()
-    if (box) {
-      const width = Math.min(menuWidth, innerWidth - edge * 2)
-      const above = box.top > innerHeight / 2
-      setPlacement({
-        side: above ? 'above' : 'below',
-        style: {
-          width,
-          left: Math.max(edge, Math.min(box.right - width, innerWidth - width - edge)),
-          ...(above
-            ? { bottom: innerHeight - box.top + gap, maxHeight: box.top - gap - edge }
-            : { top: box.bottom + gap, maxHeight: innerHeight - box.bottom - gap - edge }),
-        },
-      })
-    }
-    setOpen(true)
-  }, [menuWidth])
+  const show = useCallback(
+    (anchor?: HTMLElement) => {
+      const box = (anchor ?? trigger.current)?.getBoundingClientRect()
+      if (box) {
+        const width = Math.min(menuWidth, innerWidth - edge * 2)
+        const above = box.top > innerHeight / 2
+        setPlacement({
+          side: above ? 'above' : 'below',
+          style: {
+            width,
+            left: Math.max(edge, Math.min(align === 'start' ? box.left : box.right - width, innerWidth - width - edge)),
+            ...(above
+              ? { bottom: innerHeight - box.top + gap, maxHeight: box.top - gap - edge }
+              : { top: box.bottom + gap, maxHeight: innerHeight - box.bottom - gap - edge }),
+          },
+        })
+      }
+      setOpen(true)
+    },
+    [menuWidth, align],
+  )
 
   useEffect(() => {
     if (!open) return
@@ -79,8 +102,8 @@ export function useMenu(options: MenuOptions): Menu {
     document.addEventListener('keydown', onKey)
     document.addEventListener('pointerdown', onPointer)
     window.addEventListener('resize', onResize)
-    // The first item takes the focus, so the keyboard works at once.
-    menu.current?.querySelector<HTMLElement>(items)?.focus()
+    // The item in use takes the focus, or the first item, so the keyboard works at once.
+    focusMenuItem(menu.current)
 
     return () => {
       document.removeEventListener('keydown', onKey)
@@ -91,6 +114,7 @@ export function useMenu(options: MenuOptions): Menu {
 
   return {
     open,
+    show,
     close,
     triggerProps: {
       ref: trigger,
@@ -111,7 +135,13 @@ export function useMenu(options: MenuOptions): Menu {
       onKeyDown: event => {
         if (event.key === 'Tab') return close(true)
 
-        const rows = [...(menu.current?.querySelectorAll<HTMLElement>(items) ?? [])]
+        // The arrows move inside the menu that holds the focus: the menu itself, or a list that opens beside it.
+        const active = document.activeElement
+        const scope =
+          active instanceof HTMLElement && menu.current?.contains(active)
+            ? active.closest<HTMLElement>('[role=menu]')
+            : null
+        const rows = rowsOf(scope ?? menu.current)
         const index = rows.findIndex(row => row === document.activeElement)
         const target =
           event.key === 'ArrowDown'

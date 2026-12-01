@@ -132,11 +132,15 @@ export const settingsText = {
     gemini: 'Google Gemini',
   },
   title: 'Model settings',
+  /** The label of the close button of the settings dialog. */
   back: 'Back to chat',
   loading: 'Reading the settings…',
   retry: 'Try again',
   custom: 'Custom model API',
   savedProviders: 'Saved providers',
+  /** The section of the settings for the search service of public sources. */
+  publicSources: 'Public sources',
+  tavily: 'Tavily',
   addProvider: 'Add provider',
   providerId: 'Provider ID',
   name: 'Display name',
@@ -148,6 +152,19 @@ export const settingsText = {
   save: 'Save provider',
   remove: 'Delete configuration',
   catalog: 'Get model catalog',
+  /** Why Get model catalog is off on a provider that is not saved. */
+  saveFirst: 'Save the provider first',
+  /** The label of the disclosure that holds Provider ID, API protocol and Base URL. */
+  connection: 'Connection',
+  /** Adds the typed model ID to the list. */
+  addModel: 'Add',
+  /** The name of the list of the model IDs of a provider, for screen readers. */
+  modelList: 'Model IDs of this provider',
+  removeModel: (model: string) => `Remove ${model}`,
+  /** The lead of the settings when no provider is saved. */
+  start: 'Add a provider and a model to send requests.',
+  /** After a key that the provider refused. */
+  keyRetry: 'Check the key, then try again.',
   saved: 'The configuration is saved. Select a model in the chat to use it.',
   keyHelp: 'Leave this empty to keep the saved key. DeckAgent does not show the key again after you save it.',
   keyAvailable: 'Key available',
@@ -156,7 +173,6 @@ export const settingsText = {
   noKeyStore: 'This computer has no protected key store. You can use providers that do not need a key.',
   discard: 'Discard the unsaved changes?',
   confirmRemove: 'Delete this provider? DeckAgent keeps the chat history.',
-  theme: 'Theme',
   light: 'Light',
   dark: 'Dark',
   system: 'System',
@@ -180,14 +196,18 @@ export const workspacePageText = {
   noFolder: 'No project folder',
   noFolderTitle: 'The default workspace has no project folder',
   composer: (name: string) => `New chat in ${name}`,
+  /** Under the folder of a workspace whose folder DeckAgent cannot read. */
+  missingFolder: 'DeckAgent cannot read this folder. Use Change folder in the menu of the workspace.',
 } as const
 
 export const workspaceText = {
   label: 'Workspaces',
-  defaultSuffix: ' · default',
-  checkFolderSuffix: ' · check the folder',
+  defaultSuffix: ' - default',
+  checkFolderSuffix: ' - check the folder',
+  checkShort: 'Check folder',
+  removeCount: (count: number) => `${count} ${count === 1 ? 'chat moves' : 'chats move'} to the default workspace.`,
   defaultTitle: 'Default workspace, with no project folder',
-  defaultPath: 'Default · no folder',
+  defaultPath: 'Default - no folder',
   firstRunHint: 'Add a folder to keep the chats of a project together.',
   add: 'Add workspace',
   expand: 'Show the chats of',
@@ -264,7 +284,7 @@ export const chatListText = {
   newChat: 'New chat',
   none: 'No chats yet.',
   untitled: 'Untitled chat',
-  working: ' · Working…',
+  working: ' - Working…',
 } as const
 
 /** Label, detail and whether the text sends the user to model settings, for each failure code of a request. */
@@ -606,12 +626,12 @@ export const requestText = {
     'The progress does not update live. The request still runs in DeckAgent. DeckAgent is connecting again to read the saved part.',
   activeDetail: 'The request is still active. You can stop the request.',
   done: 'Done',
-  doneWithToolErrors: ' · some steps did not run',
+  doneWithToolErrors: ' - some steps did not run',
   doneDetail: 'The request is done. You can send a new request.',
   doneToolErrorsDetail: 'A tool step failed, but the request is closed. Check the response below.',
   stopped: 'Stopped',
   stoppedDetail: 'You stopped the request. DeckAgent keeps the completed part and does not continue automatically.',
-  notFinished: 'Not complete · ',
+  notFinished: 'Not complete - ',
   notFinishedSuffix: ' DeckAgent keeps the completed part and does not run the request again.',
   number: (value: string) => `Request ${value}`,
   publicResearch: 'The request lets DeckAgent search public sources through Tavily',
@@ -680,7 +700,7 @@ export const conversationText = {
   stopLabel: 'Stop the request',
   summaryBoundary:
     'DeckAgent summarized the conversation above because it is longer than the model context. From here, the model reads the summary instead of the messages above. You can still read all of them.',
-  unassignedTool: 'Tool result · request unknown',
+  unassignedTool: 'Tool result - request unknown',
   assistant: 'DeckAgent',
   user: 'You',
   interrupted: 'The answer is not complete',
@@ -731,7 +751,7 @@ export const attachmentText = {
   unusable: 'You cannot use this file. Remove the file, then try again.',
   preparing: 'Preparing',
   ready: 'Ready',
-  partial: 'Ready · partly read',
+  partial: 'Ready - partly read',
   partialNote:
     'DeckAgent made a part smaller or could not read a part. The model uses only the part that the tool returns.',
   preview: 'Preview',
@@ -739,22 +759,26 @@ export const attachmentText = {
   saving: 'Saving the file to the draft…',
   picker: 'Select attachments',
   add: 'Attach files',
-  addTitle: 'Add files · maximum 10 files, 20 MiB for each file',
+  addTitle: 'Add files - maximum 10 files, 20 MiB for each file',
   draftFiles: 'Draft files',
   previewNote: 'The preview has a limit. The file status shows the parts that DeckAgent did not read or made smaller.',
   closePreview: 'Close preview',
 } as const
 
 export const researchText = {
-  choice: 'Search public sources',
+  choice: 'Public sources',
   choiceTitle:
     'DeckAgent sends the search query to Tavily. The query can contain data from documents. Maximum 3 searches for each request, free plan only.',
   info: 'Source search details',
   notConfigured: 'Not set up',
+  /** Shown under the chips while the public sources choice is on: the disclosure must not depend on a tooltip. */
+  checkedNote: 'DeckAgent sends the query to Tavily. It can contain data from your documents. Free plan only.',
   notConfiguredTitle: 'Public source search is not set up. Open the settings to connect Tavily.',
   settings: 'Search settings',
   sources: 'Found sources',
-  heading: 'Public sources · Tavily',
+  heading: 'Public sources - Tavily',
+  savedKey: 'Key saved',
+  environmentKey: 'Key from .env',
   intro:
     'DeckAgent uses only the free plan. When the quota is used, research stops. DeckAgent sends the query to Tavily. DeckAgent does not send full files or the history. Keep the account on the Free plan, and turn off PAYG in the Tavily dashboard.',
   key: 'Tavily API key',
@@ -787,15 +811,35 @@ export const researchText = {
   } as Readonly<Record<string, string>>,
 } as const
 
+/** The text of the menu behind the plus button of the composer: files, sources and the choices of a deck. */
+export const composerMenuText = {
+  open: 'Add files and options',
+  label: 'Files and options',
+  files: 'Add files',
+  setUp: 'Set up public sources',
+  setUpShort: 'Set up',
+  back: 'Back',
+  /** The name of a pill for a choice that is on: a press turns it off. */
+  turnOff: (name: string) => `${name} is on. Press to turn it off`,
+  /** The name of a pill for a list choice that is not the default one: a press opens its list. */
+  change: (name: string, value: string) => `${name}: ${value}. Press to change it`,
+} as const
+
 /** The text of the deck screens: the Brief workflow, the Outline proposals, the published deck and the sample deck. */
 export const deckText = {
   workflow: {
     label: 'Prepare the deck',
     mode: 'Conversation mode',
-    chatMode: 'Normal chat',
-    deckMode: 'Make deck',
+    chatMode: 'Chat',
+    chatModeHint: 'Ask, write and discuss',
+    deckMode: 'Deck',
+    deckModeHint: 'Answer questions, review the outline, build slides',
+    /** The chips show the short text. The full sentence is the tooltip of the chip. */
+    materialChip: 'Chat documents',
     material: 'Use the chat documents',
+    knowledgeChip: 'Model knowledge',
     knowledge: 'Use the general knowledge of the model',
+    researchChip: 'Public sources',
     research: 'Search public sources (free only)',
     researchTitle:
       'DeckAgent sends the query to Tavily. The query can contain data from documents. DeckAgent uses only free quota.',
@@ -806,30 +850,63 @@ export const deckText = {
       ['', 'Keep the current image request'],
       ['none', 'No images'],
       ['attachments', 'Use the attached images'],
-      ['public-research', 'Search web images · Tavily · free only'],
-      ['commons', 'Search web images · Wikimedia Commons'],
+      ['public-research', 'Search web images - Tavily - free only'],
+      ['commons', 'Search web images - Wikimedia Commons'],
     ],
+    /** The text of an image choice on its chip, when the full text is too long for the chip. */
+    imageShort: {
+      '': 'Current',
+      none: 'No images',
+      attachments: 'Attached images',
+      'public-research': 'Web images - Tavily',
+      commons: 'Web images - Commons',
+    } as Readonly<Record<string, string>>,
     format: 'Deck format',
     formatOptions: [
       ['', 'Keep the current format request'],
-      ['html', 'HTML · HTML Basic · DeckAgent Neutral'],
+      ['html', 'HTML - HTML Basic - DeckAgent Neutral'],
     ],
+    formatShort: { '': 'Current', html: 'HTML Basic' } as Readonly<Record<string, string>>,
     action: 'Outline request type',
     actionOptions: [
       ['revise', 'Answer / ask for Outline changes'],
       ['question', 'Only ask about the Outline'],
       ['clarify', 'Clarify the request'],
     ],
+    actionShort: { revise: 'Revise', question: 'Ask', clarify: 'Clarify' } as Readonly<Record<string, string>>,
     questions: 'Open questions',
     blockers: 'Items to resolve',
     skip: 'Skip the remaining questions',
+    /** The mark of a question that the Host sends as required. */
+    required: 'Required',
+    back: 'Back',
+    next: 'Next',
+    other: 'Other…',
+    typeTopic: 'Type the topic in the box below.',
+    sendAnswers: 'Press Send to give the selected answers to DeckAgent.',
+    /** The place of the question that shows, for a screen reader and for the eye. */
+    progress: (position: number, count: number) => position + ' of ' + count,
+    /** The text of a pill for an answered question: a press shows the question again. */
+    answered: (topic: string, value: string) => topic + ': ' + value,
+    topics: {
+      topic: 'Topic',
+      audience: 'Audience',
+      duration: 'Duration',
+      purpose: 'Purpose',
+      sources: 'Sources',
+      language: 'Language',
+      images: 'Images',
+      format: 'Format',
+      template: 'Template',
+      'design-system': 'Design system',
+    } as Readonly<Record<string, string>>,
     lockedSummary: 'The Brief is locked for this deck',
     summary: 'Current Brief and assumptions',
-    currentSummary: (version: number) => `Current Brief · v${version} and assumptions`,
+    currentSummary: (version: number) => `Current Brief - v${version} and assumptions`,
   },
   inputHints: {
     chat: 'Type your message…',
-    collect: 'Describe the deck or answer the questions above…',
+    collect: 'Describe the deck or answer the questions…',
     question: 'Type a question about the Outline. The Outline does not change…',
     clarify: 'Clarify the request before you change the Outline…',
     revise: 'Describe the changes that you want for the current Outline…',
@@ -863,7 +940,7 @@ export const deckText = {
       research: 'Public source',
     },
     sourceReferences: (count: number) => `Saved source references (${count})`,
-    sourceReference: (kind: string, sourceId: string, version: number) => `${kind} · ${sourceId} · v${version}`,
+    sourceReference: (kind: string, sourceId: string, version: number) => `${kind} - ${sourceId} - v${version}`,
     boundTitle: (version: number) => `Brief of proposal v${version}`,
     presenterNotes: 'Presenter notes: requested.',
     field: (label: string, value: string | number) => `${label}: ${value}`,
@@ -879,16 +956,16 @@ export const deckText = {
       unavailable: 'Image request not met',
     },
     webImages: (provider: 'commons' | 'tavily') =>
-      `Web images from ${provider === 'commons' ? 'Wikimedia Commons' : 'Tavily · free only'}. DeckAgent sends the image query to this service.`,
+      `Web images from ${provider === 'commons' ? 'Wikimedia Commons' : 'Tavily - free only'}. DeckAgent sends the image query to this service.`,
     webImagesUnknown:
       'Web images. See the source that DeckAgent saved with each image. This Brief version does not record the image search service.',
     images: (text: string) => `Images: ${text}`,
-    design: (template: string, designSystem: string) => `Template: ${template} · Design System: ${designSystem}`,
+    design: (template: string, designSystem: string) => `Template: ${template} - Design System: ${designSystem}`,
     templateNames: { 'html-basic': 'HTML Basic' } as Readonly<Record<string, string>>,
     designSystemNames: { 'deckagent-neutral': 'DeckAgent Neutral' } as Readonly<Record<string, string>>,
     technical: 'Theme and version details',
     versions: (template: string, templateVersion: string, system: string, systemVersion: string) =>
-      `${template}@${templateVersion} · ${system}@${systemVersion}`,
+      `${template}@${templateVersion} - ${system}@${systemVersion}`,
     unmetImage: (need: string) => `Image not met: ${need}`,
   },
   outline: {
@@ -902,25 +979,25 @@ export const deckText = {
     view: 'See the Outline to confirm',
     cancel: 'Cancel the outline',
     target: (version: number, slides: number, briefVersion?: number) =>
-      `Outline v${version} · ${counted(slides, 'slide', 'slides')}${briefVersion === undefined ? '' : ` · Brief v${briefVersion}`}`,
+      `Outline v${version} - ${counted(slides, 'slide', 'slides')}${briefVersion === undefined ? '' : ` - Brief v${briefVersion}`}`,
     noSlidesYet: 'DeckAgent makes no slides until you confirm.',
     orType: 'Or type the changes that you want in the box below.',
-    confirmed: 'Confirmed · read-only',
-    layoutBlocked: 'You cannot confirm yet · change the content to fit the layout',
-    imagesBlocked: (count: number) => `You cannot confirm yet · required images not ready: ${count}`,
-    waiting: 'Current · waiting for your confirmation',
+    confirmed: 'Confirmed - read-only',
+    layoutBlocked: 'You cannot confirm yet - change the content to fit the layout',
+    imagesBlocked: (count: number) => `You cannot confirm yet - required images not ready: ${count}`,
+    waiting: 'Current - waiting for your confirmation',
     cancelled: 'Cancelled',
-    superseded: 'Old proposal · no longer current',
+    superseded: 'Old proposal - no longer current',
     layoutFields: { title: 'Title', caption: 'Image caption', content: 'Content' },
     layoutLimit: (slide: number, field: string, actual: number, limit: number) =>
-      `Slide ${slide} · ${field}: ${actual} characters, maximum ${limit}. Ask for outline changes to make the text shorter and keep the main points.`,
+      `Slide ${slide} - ${field}: ${actual} characters, maximum ${limit}. Ask for outline changes to make the text shorter and keep the main points.`,
     layoutMismatch: (slide: number) =>
-      `Slide ${slide} · The content does not fit the layout. Ask for outline changes to arrange the content again and keep the selected requirements.`,
+      `Slide ${slide} - The content does not fit the layout. Ask for outline changes to arrange the content again and keep the selected requirements.`,
     slideTitle: (index: number, title: string) => `${index}. ${title}`,
     attachedImage: (caption?: string) => `Attached image${caption ? `: ${caption}` : ''}`,
     webImage: (query: string, required: boolean) => `Web image: ${query}${required ? ' (required)' : ' (optional)'}`,
     metric: (value: string, label: string) => `${value}: ${label}`,
-    summary: (slides: number, briefVersion: number) => `${counted(slides, 'slide', 'slides')} · Brief v${briefVersion}`,
+    summary: (slides: number, briefVersion: number) => `${counted(slides, 'slide', 'slides')} - Brief v${briefVersion}`,
     suggestion: (text: string) => `Suggested change: ${text}`,
     changes: (added: number, removed: number, changed: number, reordered: boolean, fields: string) =>
       `Changes: ${added} new slides, ${removed} removed slides, ${changed} changed slides. ${reordered ? 'New order.' : ''} Brief: ${fields || 'no change'}.`,
@@ -928,15 +1005,15 @@ export const deckText = {
     changeKinds: { added: 'Added', removed: 'Removed', changed: 'Changed' },
     change: (kind: string, title: string) => `${kind}: ${title}`,
     overviewChanges: (overview: boolean, suggestions: boolean) =>
-      `Overview: ${overview ? 'changed' : 'no change'} · Suggested changes: ${suggestions ? 'changed' : 'no change'}`,
+      `Overview: ${overview ? 'changed' : 'no change'} - Suggested changes: ${suggestions ? 'changed' : 'no change'}`,
   },
   images: {
-    prepared: 'Prepared images · review them before DeckAgent makes slides',
+    prepared: 'Prepared images - review them before DeckAgent makes slides',
     requiredNote: ' The image is necessary before you confirm.',
     optionalNote: ' The slide will not show this image.',
     reason: (text: string) => `Reason for selection: ${text}`,
     unverified: 'This check uses the source description. The model did not do a visual check.',
-    credit: (author: string, license: string) => `${author} · ${license}`,
+    credit: (author: string, license: string) => `${author} - ${license}`,
     source: 'See the source page',
     license: 'Image usage conditions',
     audit: (count: number) => `Image check history (${counted(count, 'check', 'checks')})`,
@@ -996,14 +1073,14 @@ export const deckText = {
     progress: (published: number, total: number, generation: string) =>
       `${published}/${total} slides saved${generation}`,
     generation: {
-      pending: ' · Confirmed, not scheduled',
-      admitted: ' · Making',
-      generating: ' · Making',
-      generated: ' · Complete',
-      incomplete: ' · Not complete, does not continue automatically',
+      pending: ' - Confirmed, not scheduled',
+      admitted: ' - Making',
+      generating: ' - Making',
+      generated: ' - Complete',
+      incomplete: ' - Not complete, does not continue automatically',
     },
     design: (template: string, designSystem: string, locked: boolean) =>
-      `HTML · ${template} · ${designSystem}${locked ? ' · Locked' : ''}`,
+      `HTML - ${template} - ${designSystem}${locked ? ' - Locked' : ''}`,
     connection: {
       connecting: 'Connecting',
       live: 'Connected',
@@ -1011,10 +1088,10 @@ export const deckText = {
       error: 'The deck did not load. Connect again.',
     },
     slideState: (pending: boolean, revision: number) => (pending ? 'Not complete' : `Version ${revision}`),
-    slideLabel: (number: number, title: string, state: string) => `${number}. ${title} · ${state}`,
-    slideShort: (number: number, pending: boolean) => `${number} · ${pending ? 'pending' : 'done'}`,
+    slideLabel: (number: number, title: string, state: string) => `${number}. ${title} - ${state}`,
+    slideShort: (number: number, pending: boolean) => `${number} - ${pending ? 'pending' : 'done'}`,
     position: (index: number, total: number) => `${index} / ${total}`,
-    caption: (number: number, total: number, state: string) => `Slide ${number}/${total} · ${state}`,
+    caption: (number: number, total: number, state: string) => `Slide ${number}/${total} - ${state}`,
     pendingSlide: 'This slide is not complete. The completed content will show here after DeckAgent saves it.',
     loadFailed: 'The saved slide did not load. Connect again.',
     loadingSlide: 'Loading the saved slide…',
@@ -1024,7 +1101,7 @@ export const deckText = {
     label: 'Sample deck',
     close: 'Close deck',
     frame: 'Sample slide',
-    caption: (number: number) => `Slide ${number}/3 · Sample content`,
+    caption: (number: number) => `Slide ${number}/3 - Sample content`,
     fullscreen: 'Full screen',
     noFullscreen: 'The browser does not support full screen',
   },

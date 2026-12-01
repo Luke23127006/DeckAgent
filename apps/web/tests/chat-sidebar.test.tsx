@@ -123,6 +123,22 @@ function recordSelections(events: string[] = []) {
   return bodies
 }
 
+/** The menu button on the row of the workspace in use. Every row has one; it acts on the workspace of its row. */
+function actionsOfInUse(): HTMLElement {
+  const row = document.querySelector('[aria-current=location]')?.closest('[data-workspace-id]')
+  const button = row?.querySelector<HTMLElement>('[data-part=actions]')
+  if (!button) throw new Error('no actions button on the workspace in use')
+  return button
+}
+
+async function inUseActions(): Promise<HTMLElement> {
+  let button: HTMLElement | undefined
+  await waitFor(() => {
+    button = actionsOfInUse()
+  })
+  return button as HTMLElement
+}
+
 it('lists the chats of each workspace under it, newest first, and shows the workspace in use open and the others closed (UC-006 S1)', async () => {
   mount()
   const user = userEvent.setup()
@@ -135,13 +151,13 @@ it('lists the chats of each workspace under it, newest first, and shows the work
   expect(document.querySelector('[data-session-id=damaged]')).toHaveAttribute('data-unreadable', 'true')
   await user.click(screen.getByRole('button', { name: 'Show the chats of Dự án' }))
   expect(within(workspaceRow('Dự án')).getByText('other')).toBeInTheDocument()
-  expect(within(workspaceRow('Mặc định · default')).queryByText('other')).toBeNull()
+  expect(within(workspaceRow('Mặc định - default')).queryByText('other')).toBeNull()
 })
 
 it('says under a workspace that it has no chat yet, and has no row that starts a chat (UC-006.A1)', async () => {
   server.use(http.get(`${origin}/api/sessions`, () => HttpResponse.json([chat('other', { workspaceId: 'w1' })])))
   mount()
-  const row = await screen.findByRole('button', { name: 'Mặc định · default' })
+  const row = await screen.findByRole('button', { name: 'Mặc định - default' })
   const own = row.closest('[data-workspace-id]') as HTMLElement
   await waitFor(() => expect(within(own).getByText('No chats yet.')).toBeInTheDocument())
   expect(document.querySelector('[data-action=new-chat]')).toBeNull()
@@ -176,7 +192,7 @@ it('makes the workspace of an opened chat the workspace in use, with the version
   expect(onOpen).toHaveBeenCalledWith(expect.objectContaining({ sessionId: 'other', workspaceId: 'w1' }))
   await waitFor(() => expect(selections).toEqual([{ id: 'w1', expectedVersion: 4 }]))
   await waitFor(() => expect(screen.getByRole('button', { name: 'Dự án' })).toHaveAttribute('aria-current', 'location'))
-  expect(screen.getByRole('button', { name: 'Mặc định · default' })).not.toHaveAttribute('aria-current')
+  expect(screen.getByRole('button', { name: 'Mặc định - default' })).not.toHaveAttribute('aria-current')
 })
 
 it('keeps the workspace in use when the chat did not open', async () => {
@@ -188,7 +204,7 @@ it('keeps the workspace in use when the chat did not open', async () => {
   await waitFor(() => expect(onOpen).toHaveBeenCalled())
   await new Promise(resolve => setTimeout(resolve, 50))
   expect(selections).toEqual([])
-  expect(screen.getByRole('button', { name: 'Mặc định · default' })).toHaveAttribute('aria-current', 'location')
+  expect(screen.getByRole('button', { name: 'Mặc định - default' })).toHaveAttribute('aria-current', 'location')
 })
 
 it('opens the page of a workspace that is not in use: chooses the workspace first, then starts a chat in it (FR-053.b, FR-071.e)', async () => {
@@ -225,7 +241,7 @@ it('opens the page of the workspace in use without choosing a workspace', async 
   const selections = recordSelections()
   const { onNewChat } = mount()
   const user = userEvent.setup()
-  await user.click(await screen.findByRole('button', { name: 'Mặc định · default' }))
+  await user.click(await screen.findByRole('button', { name: 'Mặc định - default' }))
   await waitFor(() => expect(onNewChat).toHaveBeenCalledTimes(1))
   expect(selections).toEqual([])
 })
@@ -241,7 +257,7 @@ it('opens and closes the chats of a workspace with its arrow, and the arrow does
   expect(listedIds()).toEqual(['other'])
   await user.click(screen.getByRole('button', { name: 'Show the chats of Mặc định' }))
   expect(listedIds().toSorted()).toEqual(['damaged', 'empty', 'newer', 'older', 'other'])
-  expect(screen.getByRole('button', { name: 'Mặc định · default' })).toHaveAttribute('aria-current', 'location')
+  expect(screen.getByRole('button', { name: 'Mặc định - default' })).toHaveAttribute('aria-current', 'location')
   expect(selections).toEqual([])
   expect(onNewChat).not.toHaveBeenCalled()
 })
@@ -260,13 +276,13 @@ it('keeps the workspace of the open chat open when another workspace is chosen, 
 it('marks the row of the workspace whose page is open, and leaves the new chat of that page out of the list', async () => {
   mount({ open: { currentSessionId: 'empty', onPage: true } })
   await waitFor(() => expect(listedIds()).toEqual(['newer', 'damaged', 'older']))
-  expect(workspaceRow('Mặc định · default')).toHaveAttribute('data-on-page', 'true')
+  expect(workspaceRow('Mặc định - default')).toHaveAttribute('data-on-page', 'true')
   expect(workspaceRow('Dự án')).not.toHaveAttribute('data-on-page')
   cleanup()
   document.body.replaceChildren()
   mount({ open: { currentSessionId: 'older', onPage: false } })
   await waitFor(() => expect(listedIds()).toContain('older'))
-  expect(workspaceRow('Mặc định · default')).not.toHaveAttribute('data-on-page')
+  expect(workspaceRow('Mặc định - default')).not.toHaveAttribute('data-on-page')
 })
 
 it('keeps the choice to open or close a workspace when the page loads again', async () => {
@@ -292,7 +308,7 @@ it('shows the workspaces in one row and the chats of the workspace in use in ano
   const selections = recordSelections()
   const { onOpen, onNewChat } = mount()
   const user = userEvent.setup()
-  expect(await screen.findByRole('button', { name: 'Mặc định · default' })).toHaveAttribute('aria-current', 'location')
+  expect(await screen.findByRole('button', { name: 'Mặc định - default' })).toHaveAttribute('aria-current', 'location')
   await waitFor(() => expect(listedIds()).toEqual(['newer', 'damaged', 'empty', 'older']))
   expect(screen.queryByRole('button', { name: /^(Hide|Show) the chats of/ })).toBeNull()
   await user.click(document.querySelector('[data-session-id=older]') as HTMLElement)
@@ -304,17 +320,17 @@ it('shows the workspaces in one row and the chats of the workspace in use in ano
 
 it('locks the chats while a chat opens and the workspace controls while a request is open, each by its own rule', async () => {
   mount({ busy: true, open: { locked: true } })
-  await screen.findByRole('button', { name: 'Mặc định · default' })
+  await screen.findByRole('button', { name: 'Mặc định - default' })
   for (const button of screen.getAllByRole('button'))
     if (button.dataset.part !== 'toggle') expect(button).toBeDisabled()
   cleanup()
   document.body.replaceChildren()
   mount({ busy: true, open: { locked: false } })
   await waitFor(() => expect(listedIds()).toContain('older'))
-  expect(screen.getByRole('button', { name: 'Workspace actions' })).toBeDisabled()
+  expect(actionsOfInUse()).toBeDisabled()
   expect(screen.getByRole('button', { name: 'Add workspace' })).toBeDisabled()
   expect(document.querySelector('[data-session-id=older]')).toBeEnabled()
-  expect(screen.getByRole('button', { name: 'Mặc định · default' })).toBeEnabled()
+  expect(screen.getByRole('button', { name: 'Mặc định - default' })).toBeEnabled()
 })
 
 it('keeps a refused folder out of the list and says why in the dialog', async () => {
@@ -376,7 +392,7 @@ it('renames the workspace in use with the version it read and keeps the others',
   )
   mount()
   const user = userEvent.setup()
-  await user.click(await screen.findByRole('button', { name: 'Workspace actions' }))
+  await user.click(await inUseActions())
   await user.click(screen.getByRole('menuitem', { name: 'Rename' }))
   const dialog = document.querySelector('.workspace-dialog') as HTMLDialogElement
   const field = within(dialog).getByLabelText('Workspace name') as HTMLInputElement
@@ -386,14 +402,14 @@ it('renames the workspace in use with the version it read and keeps the others',
   await user.click(within(dialog).getByRole('button', { name: 'Save' }))
   await waitFor(() => expect(body).toEqual({ name: 'Tên mới', expectedVersion: 4 }))
   await waitFor(() => expect(dialog.open).toBe(false))
-  expect(await screen.findByRole('button', { name: 'Tên mới · default' })).toHaveAttribute('aria-current', 'location')
+  expect(await screen.findByRole('button', { name: 'Tên mới - default' })).toHaveAttribute('aria-current', 'location')
   expect(screen.getByRole('button', { name: 'Dự án' })).toBeInTheDocument()
 })
 
 it('lets the default workspace be renamed but not moved or removed (FR-072.c, FR-083.d)', async () => {
   mount()
   const user = userEvent.setup()
-  await user.click(await screen.findByRole('button', { name: 'Workspace actions' }))
+  await user.click(await inUseActions())
   expect(screen.getByRole('menuitem', { name: 'Rename' })).not.toHaveAttribute('aria-disabled')
   expect(screen.getByRole('menuitem', { name: 'Change folder' })).toHaveAttribute('aria-disabled', 'true')
   expect(screen.getByRole('menuitem', { name: 'Remove workspace' })).toHaveAttribute('aria-disabled', 'true')
@@ -406,7 +422,7 @@ it('moves through the actions menu with the arrow keys and closes it on Escape, 
   server.use(http.get(`${origin}/api/workspaces`, () => HttpResponse.json({ ...twoWorkspaces, selectedId: 'w1' })))
   mount()
   const user = userEvent.setup()
-  const actions = await screen.findByRole('button', { name: 'Workspace actions' })
+  const actions = await inUseActions()
   await waitFor(() => expect(actions).toBeEnabled())
   await user.click(actions)
   expect(actions).toHaveAttribute('aria-expanded', 'true')
@@ -436,7 +452,7 @@ it('asks before it removes a workspace, and Cancel or Close sends no write (FR-0
   mount()
   const user = userEvent.setup()
   const dialog = () => document.querySelector('.workspace-dialog') as HTMLDialogElement
-  await user.click(await screen.findByRole('button', { name: 'Workspace actions' }))
+  await user.click(await inUseActions())
   await user.click(screen.getByRole('menuitem', { name: 'Remove workspace' }))
   expect(dialog().open).toBe(true)
   expect(within(dialog()).getByRole('heading', { name: 'Remove workspace “Dự án”?' })).toBeInTheDocument()
@@ -445,7 +461,7 @@ it('asks before it removes a workspace, and Cancel or Close sends no write (FR-0
   await user.click(within(dialog()).getByRole('button', { name: 'Cancel' }))
   expect(dialog().open).toBe(false)
   expect(writes).toEqual([])
-  await user.click(screen.getByRole('button', { name: 'Workspace actions' }))
+  await user.click(actionsOfInUse())
   await user.click(screen.getByRole('menuitem', { name: 'Remove workspace' }))
   await user.click(within(dialog()).getByRole('button', { name: 'Close' }))
   expect(dialog().open).toBe(false)
@@ -465,7 +481,7 @@ it('reads the list again after a stale write and names the cause', async () => {
   )
   mount()
   const user = userEvent.setup()
-  await user.click(await screen.findByRole('button', { name: 'Workspace actions' }))
+  await user.click(await inUseActions())
   await user.click(screen.getByRole('menuitem', { name: 'Remove workspace' }))
   const dialog = document.querySelector('.workspace-dialog') as HTMLDialogElement
   await user.click(within(dialog).getByRole('button', { name: 'Remove workspace' }))
@@ -493,7 +509,7 @@ it('keeps the name in the remove question when the list refreshes under the dial
   )
   mount()
   const user = userEvent.setup()
-  await user.click(await screen.findByRole('button', { name: 'Workspace actions' }))
+  await user.click(await inUseActions())
   await user.click(screen.getByRole('menuitem', { name: 'Remove workspace' }))
   const dialog = document.querySelector('.workspace-dialog') as HTMLDialogElement
   await user.click(within(dialog).getByRole('button', { name: 'Remove workspace' }))
@@ -514,7 +530,7 @@ it('names the workspace and the next step when its folder cannot be read, and op
   )
   mount()
   const user = userEvent.setup()
-  expect(await screen.findByRole('button', { name: 'Dự án · check the folder' })).toHaveAttribute(
+  expect(await screen.findByRole('button', { name: 'Dự án - check the folder' })).toHaveAttribute(
     'aria-current',
     'location',
   )
@@ -565,7 +581,102 @@ it('shows the first step only while the default workspace is the only workspace'
     http.get(`${origin}/api/workspaces`, () => HttpResponse.json({ ...twoWorkspaces, workspaces: [defaultWorkspace] })),
   )
   mount()
-  await screen.findByRole('button', { name: 'Mặc định · default' })
+  await screen.findByRole('button', { name: 'Mặc định - default' })
   expect(screen.getByText(hint)).toBeVisible()
   expect(screen.getByRole('button', { name: 'Add workspace' })).toBeEnabled()
+})
+
+it('opens the menu of a workspace that is not in use and renames that workspace, not the one in use', async () => {
+  let path = ''
+  let body: unknown
+  server.use(
+    http.put(`${origin}/api/workspaces/:id`, async ({ request, params }) => {
+      path = String(params.id)
+      body = await request.json()
+      return HttpResponse.json({
+        ...twoWorkspaces,
+        version: 5,
+        workspaces: [defaultWorkspace, { ...projectWorkspace, name: 'Dự án mới' }],
+      })
+    }),
+  )
+  mount()
+  const user = userEvent.setup()
+  const actions = await screen.findByRole('button', { name: 'Workspace actions: Dự án' })
+  await user.click(actions)
+  expect(actions).toHaveAttribute('aria-expanded', 'true')
+  await user.click(screen.getByRole('menuitem', { name: 'Rename' }))
+  const dialog = document.querySelector('.workspace-dialog') as HTMLDialogElement
+  const field = within(dialog).getByLabelText('Workspace name') as HTMLInputElement
+  expect(field.value).toBe('Dự án')
+  await user.clear(field)
+  await user.type(field, 'Dự án mới')
+  await user.click(within(dialog).getByRole('button', { name: 'Save' }))
+  await waitFor(() => expect(body).toEqual({ name: 'Dự án mới', expectedVersion: 4 }))
+  expect(path).toBe('w1')
+  // The workspace in use stays the workspace in use.
+  expect(screen.getByRole('button', { name: 'Mặc định - default' })).toHaveAttribute('aria-current', 'location')
+})
+
+it('marks a workspace whose folder cannot be read with a word beside the mark, not with color alone', async () => {
+  server.use(
+    http.get(`${origin}/api/workspaces`, () =>
+      HttpResponse.json({
+        ...twoWorkspaces,
+        workspaces: [defaultWorkspace, { ...projectWorkspace, folderStatus: 'unreadable' }],
+      }),
+    ),
+  )
+  mount()
+  const row = await screen.findByRole('button', { name: 'Dự án - check the folder' })
+  expect(row).toHaveTextContent('Check folder')
+  expect(screen.getByRole('button', { name: 'Mặc định - default' })).not.toHaveTextContent('Check folder')
+})
+
+it('says in the remove question how many listed chats move to the default workspace', async () => {
+  server.use(
+    http.get(`${origin}/api/workspaces`, () => HttpResponse.json({ ...twoWorkspaces, selectedId: 'w1' })),
+    http.get(`${origin}/api/sessions`, () =>
+      HttpResponse.json([
+        chat('a', { workspaceId: 'w1' }),
+        chat('b', { workspaceId: 'w1' }),
+        // An empty chat is in the count only when the list shows it.
+        chat('empty', { workspaceId: 'w1', messageCount: 0 }),
+        chat('old-empty', { workspaceId: 'w1', messageCount: 0, updatedAt: '2026-10-01T00:00:00.000Z' }),
+        chat('c', { workspaceId: 'default' }),
+      ]),
+    ),
+  )
+  mount()
+  const user = userEvent.setup()
+  await user.click(await inUseActions())
+  await user.click(screen.getByRole('menuitem', { name: 'Remove workspace' }))
+  const dialog = document.querySelector('.workspace-dialog') as HTMLDialogElement
+  // The count is the number of chats that the sidebar lists under the workspace.
+  const listed = document.querySelectorAll('[data-workspace-id=w1] [data-session-id]').length
+  expect(listed).toBeGreaterThanOrEqual(2)
+  await waitFor(() => expect(dialog).toHaveTextContent(`${listed} chats move to the default workspace.`))
+})
+
+it('ties the error of the workspace dialog to its field', async () => {
+  server.use(
+    http.post(`${origin}/api/workspaces`, () =>
+      HttpResponse.json(
+        { error: { code: 'WORKSPACE_FOLDER_REFUSED', detail: { reason: 'drive-root', allowInside: true } } },
+        { status: 400 },
+      ),
+    ),
+  )
+  mount()
+  const user = userEvent.setup()
+  const add = await screen.findByRole('button', { name: 'Add workspace' })
+  await waitFor(() => expect(add).toBeEnabled())
+  await user.click(add)
+  const dialog = document.querySelector('.workspace-dialog') as HTMLDialogElement
+  const field = within(dialog).getByLabelText('Folder path') as HTMLInputElement
+  expect(field).toHaveAttribute('aria-invalid', 'false')
+  await user.type(field, 'C:\\khong-co')
+  await user.click(within(dialog).getByRole('button', { name: 'Add workspace' }))
+  await waitFor(() => expect(field).toHaveAttribute('aria-invalid', 'true'))
+  expect(field).toHaveAccessibleDescription(within(dialog).getByRole('alert').textContent ?? '')
 })

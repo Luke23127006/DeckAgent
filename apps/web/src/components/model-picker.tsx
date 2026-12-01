@@ -19,6 +19,8 @@ export function ModelPicker(props: {
   readonly chatId: string | undefined
   readonly onChoose: (selection: ModelSelection) => void
   readonly onManage: () => void
+  /** Opens the settings at a new provider. */
+  readonly onAdd: () => void
 }) {
   const { settings, selection, disabled } = props
   const providers = settings.providers
@@ -183,7 +185,7 @@ export function ModelPicker(props: {
             title={modelPickerText.add}
             onClick={() => {
               close(false)
-              props.onManage()
+              props.onAdd()
             }}
           >
             +

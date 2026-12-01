@@ -2,6 +2,7 @@ import type { WebSession, WorkspaceList, WorkspaceView } from '@deckagent/host-c
 import { TriangleAlert, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
+import { useWorkspaceChats } from '../hooks/use-chats.ts'
 import type { OpenChatState } from '../hooks/use-chats.ts'
 import { useNarrow } from '../hooks/use-narrow.ts'
 import { useWorkspaceChange, useWorkspaces, workspaceFailure } from '../hooks/use-workspaces.ts'
@@ -62,6 +63,9 @@ export function WorkspaceControls(props: { readonly busy: boolean; readonly chat
   const chatsLocked = props.chats.open.locked || change.isPending
   const latest = useRef(list)
   const notice = folderNotice(selected)
+  // The count matches the chats that the list shows for the workspace: empty chats stay out of both.
+  const removedId = dialog?.mode.kind === 'remove' ? dialog.mode.id : ''
+  const movingChats = useWorkspaceChats(removedId, props.chats.open)?.length ?? 0
   const failure = change.error ? workspaceFailure(change.error) : undefined
   const failureText = failure ? workspaceErrorText(failure.code, failure.detail) : ''
   const mode = dialog?.mode
@@ -112,13 +116,12 @@ export function WorkspaceControls(props: { readonly busy: boolean; readonly chat
     await props.chats.onNewChat()
   }
 
-  function openDialog(next: DialogMode): void {
+  function openDialog(next: DialogMode, target: WorkspaceView | undefined = selected): void {
     if (locked) return
 
     change.reset()
-    const initial =
-      next.kind === 'rename' ? (selected?.name ?? '') : next.kind === 'relink' ? (selected?.folder ?? '') : ''
-    setDialog(previous => ({ mode: next, count: (previous?.count ?? 0) + 1, initial, name: selected?.name ?? '' }))
+    const initial = next.kind === 'rename' ? (target?.name ?? '') : next.kind === 'relink' ? (target?.folder ?? '') : ''
+    setDialog(previous => ({ mode: next, count: (previous?.count ?? 0) + 1, initial, name: target?.name ?? '' }))
   }
 
   function closeDialog(): void {
@@ -169,9 +172,9 @@ export function WorkspaceControls(props: { readonly busy: boolean; readonly chat
     chatsLocked,
     open: props.chats.open,
     onAdd: () => openDialog({ kind: 'add' }),
-    onRename: () => selected && openDialog({ kind: 'rename', id: selected.id }),
-    onRelink: () => selected && openDialog({ kind: 'relink', id: selected.id }),
-    onRemove: () => selected && openDialog({ kind: 'remove', id: selected.id }),
+    onRename: (item: WorkspaceView) => openDialog({ kind: 'rename', id: item.id }, item),
+    onRelink: (item: WorkspaceView) => openDialog({ kind: 'relink', id: item.id }, item),
+    onRemove: (item: WorkspaceView) => openDialog({ kind: 'remove', id: item.id }, item),
     onOpenChat: chat => void openChat(chat),
     onOpenPage: id => void newChatIn(id),
   }
@@ -240,7 +243,10 @@ export function WorkspaceControls(props: { readonly busy: boolean; readonly chat
             </button>
           </header>
           {removing ? (
-            <p className="m-0 text-(length:--t-sm) leading-normal">{workspaceText.removeHelp}</p>
+            <p className="m-0 text-(length:--t-sm) leading-normal">
+              {workspaceText.removeHelp}
+              {movingChats > 0 && ` ${workspaceText.removeCount(movingChats)}`}
+            </p>
           ) : (
             <>
               <p className="m-0 text-xs leading-normal text-(--mut)">
@@ -256,12 +262,18 @@ export function WorkspaceControls(props: { readonly busy: boolean; readonly chat
                   spellCheck={false}
                   placeholder={renaming ? undefined : workspaceText.folderPlaceholder}
                   defaultValue={dialog?.initial}
+                  aria-invalid={errorPlace === 'dialog' && !!failureText}
+                  aria-describedby="workspace-dialog-error"
                   className={cn('box-border w-full min-w-0', !renaming && 'font-mono! text-xs!')}
                 />
               </label>
             </>
           )}
-          <p className="workspace-error m-0 text-xs text-destructive empty:hidden" role="alert">
+          <p
+            id="workspace-dialog-error"
+            className="workspace-error m-0 text-xs text-destructive empty:hidden"
+            role="alert"
+          >
             {errorPlace === 'dialog' ? failureText : ''}
           </p>
           <div className="flex justify-end gap-2">

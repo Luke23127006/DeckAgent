@@ -1,3 +1,4 @@
+import type { InterviewTopic } from './brief.ts'
 import type { ConfirmationReceipt } from './deck.ts'
 
 export interface ModelSelection {
@@ -17,6 +18,18 @@ export interface AgentRequest {
   readonly draftRevision?: number
 }
 
+/** The interview topics that the user can answer by a selection. Sources, images and format use their own choices. */
+export type AnswerTopic = Extract<
+  InterviewTopic,
+  'topic' | 'audience' | 'duration' | 'purpose' | 'language' | 'template' | 'design-system'
+>
+
+/** An answer that the user selected in the interview card, not typed text. */
+export interface InterviewAnswer {
+  readonly topic: AnswerTopic
+  readonly value: string
+}
+
 export interface DeckRequest {
   readonly action: 'collect' | 'skip' | 'revise' | 'question' | 'clarify' | 'restore'
   readonly expectedBriefVersion: number
@@ -30,6 +43,8 @@ export interface DeckRequest {
     readonly modelKnowledge: boolean
     readonly publicResearch: boolean
   }
+  /** Selected interview answers. Only a `collect` request carries them, each topic at most once. */
+  readonly answers?: readonly InterviewAnswer[]
 }
 
 /** Safe history projection, independent of private managed-file metadata. */
