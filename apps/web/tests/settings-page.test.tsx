@@ -1,20 +1,19 @@
-// Checks provider writes, the Tavily key of public sources, credential handling, stale recovery, and theme persistence.
-// Runs in Vitest and jsdom. MSW replaces only the Host HTTP boundary.
-// The theme reveal test also fakes `document.startViewTransition` and `Element.animate`, which jsdom lacks.
-// Checked by breaking the code once: with the view transition path turned off, the reveal test failed; with the
-// theme painted only after the Host answers, the "before the Host answers" test failed.
+// Checks the settings dialog: provider writes, the model list, the Tavily key of public sources, credential handling,
+// stale recovery, the first screen without providers, and the close guard. The theme switch has its own test file.
+// Runs in Vitest and jsdom. MSW replaces only the Host HTTP boundary. jsdom has no modal dialog, so the showModal
+// fake only sets the open attribute.
 // Run: corepack pnpm@11.28.5 test:web
 // Expected values follow the existing settings HTTP contract and the Phase 3 requirements.
 import '@testing-library/jest-dom/vitest'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { HttpResponse, http } from 'msw'
 import { setupServer } from 'msw/node'
 import { MemoryRouter } from 'react-router'
 import { afterAll, afterEach, beforeAll, expect, it, vi } from 'vitest'
 import { configureApiClient } from '../src/api/client.ts'
-import { SettingsPage } from '../src/pages/settings/settings-page.tsx'
+import { SettingsDialog, settingsBackground } from '../src/pages/settings/settings-page.tsx'
 
 const origin = 'http://localhost:4321'
 
@@ -27,6 +26,17 @@ const settings = {
   runtime: { available: true },
 }
 
+const river = {
+  id: 'river',
+  displayName: 'River',
+  protocol: 'chat-completions',
+  baseUrl: 'https://example.com/v1',
+  models: ['old'],
+  hasKey: true,
+  keyAvailable: true,
+  builtIn: false,
+}
+
 const server = setupServer(
   http.get(`${origin}/api/settings`, () => HttpResponse.json(settings)),
   http.get(`${origin}/api/preferences`, () => HttpResponse.json({ theme: 'light', background: 'none', version: 2 })),
@@ -34,6 +44,9 @@ const server = setupServer(
 
 beforeAll(() => {
   server.listen({ onUnhandledRequest: 'error' })
+  HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
+    this.open = true
+  }
   Object.defineProperty(window, 'matchMedia', {
     writable: true,
     value: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }),
@@ -43,7 +56,6 @@ beforeAll(() => {
 afterEach(() => {
   cleanup()
   server.resetHandlers()
-  document.documentElement.classList.remove('dark')
 })
 
 afterAll(() => server.close())
@@ -53,10 +65,20 @@ function mount(state?: unknown) {
   return render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
       <MemoryRouter initialEntries={[{ pathname: '/settings', state }]}>
-        <SettingsPage />
+        <SettingsDialog />
       </MemoryRouter>
     </QueryClientProvider>,
   )
+}
+
+/** Chooses the custom API on the first screen, which the dialog shows when no provider is saved. */
+async function startCustom(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(await screen.findByRole('button', { name: 'Custom model API' }))
+  return screen.getByLabelText('Provider ID')
+}
+
+function dialog() {
+  return document.querySelector('dialog.settings-dialog') as HTMLDialogElement
 }
 
 it('creates a provider with a version and clears the credential after submission', async () => {
@@ -70,11 +92,12 @@ it('creates a provider with a version and clears the credential after submission
   )
   mount()
   const user = userEvent.setup()
-  await user.type(await screen.findByLabelText('Provider ID'), 'river')
+  await user.type(await startCustom(user), 'river')
   await user.type(screen.getByLabelText('Display name'), 'River')
   await user.type(screen.getByLabelText('Base URL'), 'https://example.com/v1')
   await user.type(screen.getByLabelText('API key'), 'private-test-key')
-  await user.type(screen.getByLabelText('Model ID'), 'deepseek\ndeepseek')
+  // Enter adds the model to the list; the second one stays typed, and Save keeps it once.
+  await user.type(screen.getByLabelText('Model ID'), 'deepseek{Enter}deepseek')
   await user.click(screen.getByRole('button', { name: 'Save provider' }))
   await waitFor(() =>
     expect(body).toEqual({
@@ -91,93 +114,82 @@ it('creates a provider with a version and clears the credential after submission
   await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('The configuration is saved'))
 })
 
+it('adds a model on Enter without saving, removes one, and saves the model ID that is still typed', async () => {
+  const bodies: unknown[] = []
+  server.use(
+    http.get(`${origin}/api/settings`, () => HttpResponse.json({ ...settings, providers: [river] })),
+    http.put(`${origin}/api/providers/river`, async ({ request }) => {
+      bodies.push(await request.json())
+      return HttpResponse.json({ saved: true })
+    }),
+  )
+  mount()
+  const user = userEvent.setup()
+  const field = await screen.findByLabelText('Model ID')
+  await user.type(field, 'alpha{Enter}')
+  expect(bodies).toHaveLength(0)
+  const list = screen.getByRole('list', { name: 'Model IDs of this provider' })
+  expect(
+    within(list)
+      .getAllByRole('listitem')
+      .map(item => item.textContent),
+  ).toEqual(['old', 'alpha'])
+  await user.click(screen.getByRole('button', { name: 'Remove old' }))
+  await user.type(field, 'beta')
+  await user.click(screen.getByRole('button', { name: 'Save provider' }))
+  await waitFor(() => expect(bodies).toHaveLength(1))
+  expect(bodies[0]).toMatchObject({ models: ['alpha', 'beta'] })
+})
+
 it('rejects malformed settings responses', async () => {
   server.use(http.get(`${origin}/api/settings`, () => HttpResponse.json({ ...settings, providersVersion: -1 })))
   mount()
   expect(await screen.findByRole('alert')).toHaveTextContent('The data from the Host cannot be read')
 })
 
-it('saves theme using the read version and applies the saved theme', async () => {
-  let saved = false
+it('shows the providers to add in a narrow dialog when no provider is saved', async () => {
   server.use(
-    http.put(`${origin}/api/preferences`, async ({ request }) => {
-      expect(await request.json()).toEqual({ theme: 'dark', expectedVersion: 2 })
-      saved = true
-      return HttpResponse.json({ theme: 'dark', background: 'none', version: 3 })
-    }),
-    http.get(`${origin}/api/preferences`, () =>
-      HttpResponse.json({ theme: saved ? 'dark' : 'light', background: 'none', version: saved ? 3 : 2 }),
+    http.get(`${origin}/api/settings`, () =>
+      HttpResponse.json({
+        ...settings,
+        builtIns: [
+          {
+            id: 'openai',
+            displayName: 'OpenAI',
+            protocol: 'chat-completions',
+            baseUrl: 'https://api.openai.com/v1',
+            needs: ['key'],
+          },
+        ],
+      }),
     ),
   )
   mount()
   const user = userEvent.setup()
-  await user.click(await screen.findByRole('button', { name: 'Dark' }))
-  await waitFor(() => expect(document.documentElement).toHaveClass('dark'))
+  expect(await screen.findByText('Add a provider and a model to send requests.')).toBeVisible()
+  expect(dialog()).toHaveAttribute('data-size', 'narrow')
+  expect(screen.queryByLabelText('Provider ID')).toBeNull()
+  await user.click(screen.getByRole('button', { name: /^OpenAI/ }))
+  expect(dialog()).not.toHaveAttribute('data-size')
+  expect(screen.getByRole('heading', { name: 'OpenAI' })).toBeVisible()
+  expect(screen.getByLabelText('Base URL')).toHaveValue('https://api.openai.com/v1')
+  expect(screen.getByRole('button', { name: 'Get model catalog' })).toBeDisabled()
 })
 
-it('shows the chosen theme before the Host answers the write', async () => {
-  let answer: () => void = () => {}
-  const answered = new Promise<void>(resolve => {
-    answer = resolve
-  })
-  server.use(
-    http.put(`${origin}/api/preferences`, async () => {
-      await answered
-      return HttpResponse.json({ theme: 'dark', background: 'none', version: 3 })
-    }),
-  )
+it('opens at the first saved provider, with its connection in a closed disclosure', async () => {
+  server.use(http.get(`${origin}/api/settings`, () => HttpResponse.json({ ...settings, providers: [river] })))
   mount()
-  const user = userEvent.setup()
-  await user.click(await screen.findByRole('button', { name: 'Dark' }))
-  await waitFor(() => expect(document.documentElement).toHaveClass('dark'))
-  expect(screen.getByRole('button', { name: 'Dark' })).toHaveAttribute('aria-pressed', 'true')
-  answer()
-})
-
-it('opens the new theme as a circle from the pressed point', async () => {
-  // jsdom has no view transitions. The fake runs the update at once, as a browser does after its snapshot.
-  const animate = vi.fn()
-  Object.defineProperty(document, 'startViewTransition', {
-    configurable: true,
-    value: (update: () => void) => {
-      update()
-      return { ready: Promise.resolve(), updateCallbackDone: Promise.resolve(), finished: Promise.resolve() }
-    },
-  })
-  Object.defineProperty(document.documentElement, 'animate', { configurable: true, value: animate })
-  server.use(
-    http.put(`${origin}/api/preferences`, () => HttpResponse.json({ theme: 'dark', background: 'none', version: 3 })),
-  )
-  try {
-    mount()
-    fireEvent.click(await screen.findByRole('button', { name: 'Dark' }), { clientX: 40, clientY: 30, detail: 1 })
-    await waitFor(() => expect(animate).toHaveBeenCalledTimes(1))
-    // jsdom's viewport is 1024 × 768, so the farthest corner from (40, 30) is 1230 px away.
-    expect(animate.mock.calls[0]?.[0]).toEqual({
-      clipPath: ['circle(0px at 40px 30px)', 'circle(1230px at 40px 30px)'],
-    })
-    expect(animate.mock.calls[0]?.[1]).toMatchObject({ pseudoElement: '::view-transition-new(root)' })
-    expect(document.documentElement).toHaveClass('dark')
-  } finally {
-    Reflect.deleteProperty(document, 'startViewTransition')
-    Reflect.deleteProperty(document.documentElement, 'animate')
-  }
+  expect(await screen.findByRole('heading', { name: 'River' })).toBeVisible()
+  expect(screen.getByRole('button', { name: /River/ })).toHaveAttribute('aria-pressed', 'true')
+  const connection = screen.getByText('Connection').closest('details')
+  expect(connection).not.toHaveAttribute('open')
+  expect(connection).toContainElement(screen.getByLabelText('Base URL'))
 })
 
 it('updates an existing provider without sending a blank key, then explicitly removes its key', async () => {
-  const provider = {
-    id: 'river',
-    displayName: 'River',
-    protocol: 'chat-completions',
-    baseUrl: 'https://example.com/v1',
-    models: ['old'],
-    hasKey: true,
-    keyAvailable: true,
-    builtIn: false,
-  }
   const bodies: unknown[] = []
   server.use(
-    http.get(`${origin}/api/settings`, () => HttpResponse.json({ ...settings, providers: [provider] })),
+    http.get(`${origin}/api/settings`, () => HttpResponse.json({ ...settings, providers: [river] })),
     http.put(`${origin}/api/providers/river`, async ({ request }) => {
       bodies.push(await request.json())
       return HttpResponse.json({ saved: true })
@@ -226,7 +238,7 @@ it('reads fresh settings after a stale write and never retries the write', async
   )
   mount()
   const user = userEvent.setup()
-  await user.type(await screen.findByLabelText('Provider ID'), 'river')
+  await user.type(await startCustom(user), 'river')
   await user.type(screen.getByLabelText('Display name'), 'River')
   await user.type(screen.getByLabelText('Base URL'), 'https://example.com/v1')
   await user.click(screen.getByRole('button', { name: 'Save provider' }))
@@ -237,16 +249,7 @@ it('reads fresh settings after a stale write and never retries the write', async
 })
 
 it('loads a catalog, adds a model, and deletes the selected provider with the read version', async () => {
-  const provider = {
-    id: 'river',
-    displayName: 'River',
-    protocol: 'chat-completions',
-    baseUrl: 'https://example.com/v1',
-    models: [],
-    hasKey: false,
-    keyAvailable: false,
-    builtIn: false,
-  }
+  const provider = { ...river, models: [], hasKey: false, keyAvailable: false }
   let deleted: unknown
   server.use(
     http.get(`${origin}/api/settings`, () => HttpResponse.json({ ...settings, providers: [provider] })),
@@ -261,7 +264,10 @@ it('loads a catalog, adds a model, and deletes the selected provider with the re
   await user.click(await screen.findByRole('button', { name: /River/ }))
   await user.click(screen.getByRole('button', { name: 'Get model catalog' }))
   await user.click(await screen.findByRole('button', { name: 'catalog-model' }))
-  expect(screen.getByLabelText('Model ID')).toHaveValue('catalog-model')
+  expect(
+    within(screen.getByRole('list', { name: 'Model IDs of this provider' })).getByRole('listitem'),
+  ).toHaveTextContent('catalog-model')
+  expect(screen.queryByRole('button', { name: 'catalog-model' })).toBeNull()
   const original = window.confirm
   window.confirm = () => true
   try {
@@ -272,21 +278,7 @@ it('loads a catalog, adds a model, and deletes the selected provider with the re
   }
 })
 
-it('keeps the saved theme when the Host refuses a preference write', async () => {
-  server.use(
-    http.put(`${origin}/api/preferences`, () =>
-      HttpResponse.json({ error: { code: 'PREFERENCES_STALE' } }, { status: 409 }),
-    ),
-  )
-  mount()
-  const user = userEvent.setup()
-  await user.click(await screen.findByRole('button', { name: 'Dark' }))
-  expect(await screen.findByRole('alert')).toHaveTextContent('The display settings changed')
-  expect(document.documentElement).not.toHaveClass('dark')
-  expect(screen.getByRole('button', { name: 'Light' })).toHaveAttribute('aria-pressed', 'true')
-})
-
-it('clears a rejected credential and shows only the stable error text', async () => {
+it('clears a rejected credential and shows the error under the key field', async () => {
   server.use(
     http.put(`${origin}/api/providers/river`, () =>
       HttpResponse.json(
@@ -299,66 +291,66 @@ it('clears a rejected credential and shows only the stable error text', async ()
   )
   mount()
   const user = userEvent.setup()
-  await user.type(await screen.findByLabelText('Provider ID'), 'river')
+  await user.type(await startCustom(user), 'river')
   await user.type(screen.getByLabelText('Display name'), 'River')
   await user.type(screen.getByLabelText('Base URL'), 'https://example.com/v1')
   await user.type(screen.getByLabelText('API key'), 'private-test-key')
   await user.click(screen.getByRole('button', { name: 'Save provider' }))
-  expect(await screen.findByRole('alert')).toHaveTextContent('The provider refused the key')
-  expect(screen.getByLabelText('API key')).toHaveValue('')
+  const alert = await screen.findByRole('alert')
+  expect(alert).toHaveTextContent('The provider refused the key. Check the key, then try again.')
+  const key = screen.getByLabelText('API key')
+  expect(key).toHaveValue('')
+  expect(key).toHaveAttribute('aria-invalid', 'true')
+  expect(key).toHaveAccessibleDescription(alert.textContent ?? '')
   expect(document.body).not.toHaveTextContent('private-test-key')
 })
 
-it('follows system theme changes and removes the listener when settings unmounts', async () => {
-  const original = window.matchMedia
-  let matches = false
-  const listeners = new Set<() => void>()
-  Object.defineProperty(window, 'matchMedia', {
-    configurable: true,
-    writable: true,
-    value: () => ({
-      get matches() {
-        return matches
-      },
-      addEventListener: (_name: string, listener: () => void) => listeners.add(listener),
-      removeEventListener: (_name: string, listener: () => void) => listeners.delete(listener),
-    }),
-  })
-  server.use(
-    http.get(`${origin}/api/preferences`, () => HttpResponse.json({ theme: 'system', background: 'none', version: 2 })),
-  )
-  try {
-    const rendered = mount()
-    await screen.findByRole('button', { name: 'System', pressed: true })
-    expect(document.documentElement).not.toHaveClass('dark')
-    matches = true
-    for (const listener of listeners) listener()
-    expect(document.documentElement).toHaveClass('dark')
-    rendered.unmount()
-    expect(listeners.size).toBe(0)
-  } finally {
-    window.matchMedia = original
-  }
-})
-
-it('keeps the draft guard when the selected provider is clicked again', async () => {
+it('keeps the draft guard when the selected provider is clicked again, and on Escape', async () => {
   mount()
   const user = userEvent.setup()
-  await user.type(await screen.findByLabelText('Provider ID'), 'river')
+  await user.type(await startCustom(user), 'river')
   const original = window.confirm
   let confirmations = 0
   window.confirm = () => {
     confirmations += 1
-    return true
+    return false
   }
   try {
     await user.click(screen.getByRole('button', { name: 'Custom model API' }))
     expect(confirmations).toBe(0)
     await user.click(screen.getByRole('button', { name: 'Back to chat' }))
     expect(confirmations).toBe(1)
+    const cancel = new Event('cancel', { cancelable: true })
+    fireEvent(dialog(), cancel)
+    expect(confirmations).toBe(2)
+    expect(cancel.defaultPrevented).toBe(true)
+    expect(dialog()).toBeInTheDocument()
+    expect(screen.getByLabelText('Provider ID')).toHaveValue('river')
   } finally {
     window.confirm = original
   }
+})
+
+it('closes on Escape without a question when nothing changed', async () => {
+  server.use(http.get(`${origin}/api/settings`, () => HttpResponse.json({ ...settings, providers: [river] })))
+  const confirm = vi.spyOn(window, 'confirm')
+  try {
+    mount()
+    await screen.findByRole('heading', { name: 'River' })
+    fireEvent(dialog(), new Event('cancel', { cancelable: true }))
+    await waitFor(() => expect(dialog()).toBeNull())
+    expect(confirm).not.toHaveBeenCalled()
+  } finally {
+    confirm.mockRestore()
+  }
+})
+
+it('keeps the screen behind the dialog only when it is the home screen or a chat', () => {
+  expect(settingsBackground({ background: '/chats/abc' })).toBe('/chats/abc')
+  expect(settingsBackground({ background: '/' })).toBe('/')
+  expect(settingsBackground({ background: '//evil.example' })).toBe('/')
+  expect(settingsBackground({ background: '/settings' })).toBe('/')
+  expect(settingsBackground(undefined)).toBe('/')
 })
 
 const research = (configured: boolean, environmentKey = false) => ({

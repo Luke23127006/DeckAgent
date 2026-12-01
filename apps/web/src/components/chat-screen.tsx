@@ -1,4 +1,4 @@
-import type { WebPreferences, WebSession } from '@deckagent/host-contracts'
+import type { WebSession } from '@deckagent/host-contracts'
 import type { CSSProperties } from 'react'
 import { useEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router'
@@ -8,10 +8,9 @@ import type { PanelBounds } from '../hooks/use-panel-resizer.ts'
 import { requestLimit, sendBlocked, useConversation } from '../hooks/use-conversation.ts'
 import { DeckScreens, useDeckScreens } from '../hooks/use-deck-screens.ts'
 import { useMotion } from '../hooks/use-motion.ts'
-import { revealOrigin, usePreferences, useThemeMutation } from '../hooks/use-preferences.ts'
 import { useWorkspaces } from '../hooks/use-workspaces.ts'
 import { BackgroundControl } from './background-control.tsx'
-import { conversationText, deckText, researchText, settingsText, workspacePageText } from '../text.ts'
+import { conversationText, deckText, researchText, workspacePageText } from '../text.ts'
 import { AttachmentDraft, AttachmentPicker, AttachmentPreviewDialog } from './attachment-draft.tsx'
 import { ConversationMessages } from './conversation-messages.tsx'
 import { ComposerMenu } from './composer-menu.tsx'
@@ -23,15 +22,10 @@ import { PublishedDeck } from './published-deck.tsx'
 import { ResearchDialog } from './research-controls.tsx'
 import type { ResearchDialogHandle } from './research-controls.tsx'
 import { SampleDeck } from './sample-deck.tsx'
+import { ThemeControl } from './theme-control.tsx'
 import { cn } from './ui/cn.ts'
 import { WorkspaceControls } from './workspace-controls.tsx'
 import { WorkspaceRecents, WorkspaceTitle } from './workspace-page.tsx'
-
-const themes: readonly (readonly [WebPreferences['theme'], string])[] = [
-  ['light', settingsText.light],
-  ['dark', settingsText.dark],
-  ['system', settingsText.system],
-]
 
 /** Opens the chat and reports a failure in the conversation. Resolves to true when the chat is open afterwards. */
 async function openChat(conversation: Conversation<DeckScreens>, chat: WebSession): Promise<boolean> {
@@ -95,30 +89,6 @@ function navigationBounds(): PanelBounds {
   )
   const room = Math.floor(innerWidth - deck - conversationMinimum)
   return { minimum: navigationMinimum, maximum: Math.max(navigationMinimum, Math.min(navigationMaximum, room)) }
-}
-
-function ThemeControl() {
-  const preferences = usePreferences()
-  const theme = useThemeMutation()
-  const current = theme.isPending ? theme.variables.theme : preferences.data?.theme
-  const title = theme.error ? conversationText.themeFailed : undefined
-  return (
-    <div className="theme-control" role="group" aria-label={conversationText.theme} title={title}>
-      {themes.map(([value, label]) => (
-        <button
-          key={value}
-          type="button"
-          aria-pressed={current === value ? 'true' : 'false'}
-          onClick={event => {
-            if (preferences.data)
-              theme.mutate({ theme: value, version: preferences.data.version, origin: revealOrigin(event) })
-          }}
-        >
-          {label}
-        </button>
-      ))}
-    </div>
-  )
 }
 
 /** The settings menu of the navigation. It closes on Escape and on a press outside it. */
@@ -357,6 +327,7 @@ function Composer(props: {
             chatId={current?.sessionId}
             onChoose={selection => conversation.run(conversation.chooseModel(selection))}
             onManage={() => conversation.run(conversation.openSettings())}
+            onAdd={() => conversation.run(conversation.openSettings('add'))}
           />
           <button
             type="submit"
@@ -390,7 +361,12 @@ function Composer(props: {
  */
 export function ChatScreen(props: { readonly initialSessionId?: string; readonly onMissingChat?: () => void }) {
   const navigate = useNavigate()
-  const { hash } = useLocation()
+  const location = useLocation()
+  // The conversation keeps the options of its first render; the settings read the place of this screen now.
+  const place = useRef(location)
+  useEffect(() => {
+    place.current = location
+  }, [location])
   const root = useRef<HTMLElement>(null)
   const research = useRef<ResearchDialogHandle>(null)
   const [collapsed, setCollapsed] = useState(readCollapsed)
@@ -406,10 +382,11 @@ export function ChatScreen(props: { readonly initialSessionId?: string; readonly
   })
   const conversation = useConversation<DeckScreens>(owner => new DeckScreens(() => owner.changed()), {
     ...(props.initialSessionId === undefined ? {} : { initialSessionId: props.initialSessionId }),
-    openSettings: (sessionId, section) =>
+    // The settings open as a dialog over this screen, which stays mounted behind it (see AppRoutes).
+    openSettings: (_sessionId, section) =>
       navigate(
-        { pathname: '/settings', hash },
-        { state: { returnTo: sessionId ? `/chats/${sessionId}` : '/', ...(section ? { section } : {}) } },
+        { pathname: '/settings', hash: place.current.hash },
+        { state: { background: place.current.pathname, ...(section ? { section } : {}) } },
       ),
     missingChat: () => props.onMissingChat?.(),
   })

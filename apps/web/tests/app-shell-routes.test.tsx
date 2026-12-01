@@ -1,10 +1,10 @@
 // What this file checks: AppRoutes renders the shell route tree and, for an unknown chat id, the home route shows the missing-chat notice.
 // Environment: Vitest with jsdom and Testing Library. MSW replaces the Host HTTP API; there is no real Host, no fake clock and no browser.
 // How to run: corepack pnpm@11.28.5 --filter @deckagent/local-web exec vitest run --configLoader native tests/app-shell-routes.test.tsx
-// Expected result: the one test passes. The notice text is the shell copy that appText owns in src/text.ts.
+// Expected result: both tests pass. The notice text is the shell copy that appText owns in src/text.ts.
 import '@testing-library/jest-dom/vitest'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, waitFor } from '@testing-library/react'
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import { HttpResponse, http } from 'msw'
 import { setupServer } from 'msw/node'
 import { MemoryRouter } from 'react-router'
@@ -69,6 +69,9 @@ const server = setupServer(
 
 beforeAll(() => {
   server.listen({ onUnhandledRequest: 'bypass' })
+  HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
+    this.open = true
+  }
   Object.defineProperty(window, 'matchMedia', {
     writable: true,
     value: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }),
@@ -80,7 +83,11 @@ beforeAll(() => {
   }
 })
 
-afterEach(() => server.resetHandlers())
+afterEach(() => {
+  cleanup()
+  server.resetHandlers()
+})
+
 afterAll(() => server.close())
 
 describe('AppRoutes', () => {
@@ -95,6 +102,25 @@ describe('AppRoutes', () => {
     )
     await waitFor(() => expect(screen.getByText(appText.missingChat)).toBeInTheDocument(), { timeout: 5000 })
     await waitFor(() => expect(document.querySelector('#app .chat-navigation')).not.toBeNull())
+    rendered.unmount()
+  })
+
+  it('shows the settings as a dialog over the screen that opened them, which stays mounted behind it', async () => {
+    configureApiClient({ origin: ORIGIN, token: 'route-token' })
+    const rendered = render(
+      <QueryClientProvider client={new QueryClient()}>
+        <MemoryRouter initialEntries={[{ pathname: '/settings', state: { background: '/' } }]}>
+          <AppRoutes />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
+    const page = rendered.container
+    await waitFor(() => expect(page.querySelector('dialog.settings-dialog[open]')).not.toBeNull())
+    await waitFor(() => expect(page.querySelector('#app .chat-navigation')).not.toBeNull())
+    const behind = page.querySelector('#app')
+    within(page).getByRole('button', { name: 'Back to chat' }).click()
+    await waitFor(() => expect(page.querySelector('dialog.settings-dialog')).toBeNull())
+    expect(page.querySelector('#app')).toBe(behind)
     rendered.unmount()
   })
 })

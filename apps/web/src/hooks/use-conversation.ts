@@ -75,8 +75,8 @@ export interface AttachmentPreview {
 
 export interface ConversationOptions {
   readonly initialSessionId?: string
-  /** Opens the settings; `research` opens them at the key of public sources. */
-  readonly openSettings: (sessionId?: string, section?: 'research') => void
+  /** Opens the settings; `research` opens them at the key of public sources, `add` at a new provider. */
+  readonly openSettings: (sessionId?: string, section?: 'research' | 'add') => void
   readonly missingChat: () => void
 }
 
@@ -520,7 +520,7 @@ export class Conversation<D extends ConversationDeck = ConversationDeck> {
     }
   }
 
-  async openSettings(section?: 'research'): Promise<void> {
+  async openSettings(section?: 'research' | 'add'): Promise<void> {
     const id = this.currentId
     if (id) {
       this.saveDraft()

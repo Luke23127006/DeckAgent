@@ -5,7 +5,7 @@ Notable changes to this repository. The newest changes are at the top.
 ## [Unreleased]
 
 ### Added
-- **Composer and deck interview:** the composer has a Chat or Deck mode chip and one + menu for files, public sources and the deck options. The deck interview asks one question at a time above the composer and sends the chosen answers as structured `answers` (FR-021.d, FR-021.e), and the Tavily key is set on the Settings page like a provider key.
+- **Composer and deck interview:** the composer has a Chat or Deck mode chip and one + menu for files, public sources and the deck options. The deck interview asks one question at a time above the composer and sends the chosen answers as structured `answers` (FR-021.d, FR-021.e), and the Tavily key is set in Model settings like a provider key.
 - **Workspace tree and page:** the sidebar lists each workspace with its chats under a thin line, and a press on a workspace name makes it the workspace in use and opens its page: the name, the folder, a composer for a new chat and the chats with their dates. The sidebar width can be dragged (200 to 480 pixels, double press resets). A removed workspace moves its chats to the default workspace, and opening a chat of another workspace makes that workspace the one in use. Every row has a menu that acts on its own workspace, a folder that cannot be read shows a mark and "Check folder" in the row and a note on the page, the rail keeps the icon of each workspace, and a long name ends in an ellipsis. FR-071.e changes and FR-071.g is new.
 - **Animated backgrounds:** the Settings menu of the Browser offers a background behind the glass window: Default (the static gradient), Koi pond, Night rain, Firefly forest, Starry sky and Cherry blossom. Each one has a light and a dark design, pauses when the tab is hidden, draws one still frame for reduced motion and runs at about 30 frames a second. The Host keeps the choice: `GET` and `PUT /api/preferences` carry `background` next to `theme`, a write may send one or both, and `/theme.js` sets `data-background` before the first paint. The drawing code comes from the `feat/b-01/ui` branch.
 - **Code layout:** add `scripts/format-layout.mjs` with `isLayoutTarget`, `formatLayout` and `listDenseBodies`, plus the command modes `--check`, `--write` and `--dense` that add the missing blank lines between imports, top-level declarations and class members and list the dense function bodies.
@@ -24,6 +24,7 @@ Notable changes to this repository. The newest changes are at the top.
 - **Local foundation:** add the workspace registry, chat persistence with search and drafts, provider keys stored with Windows DPAPI, and the rebuild decisions and plans under `docs/build/rebuild/`.
 
 ### Changed
+- **Model settings dialog:** `/settings` opens as a dialog over the chat, which stays mounted behind it. A list of saved providers, providers to add and Tavily with key marks and labels sits beside the form; model IDs are chips, the connection fields are in a Connection disclosure, a key error shows under the key field, and with no saved provider the dialog lists the providers to add. The theme switch is only in the Settings menu.
 - **English source:** write all Browser text, Host and deck messages and source comments in English (ASD-STE100), and block Vietnamese text in `apps/*/src` and `packages/**/src` with `check-source-language` in `pnpm lint` and the post-edit hook.
 - **Code layout:** format every source file with Biome, so `format:check` accepts all 312 files.
 - Rename the workspace store to `SqliteWorkspaceStore`, convert `WorkspaceService` to a class wired into the workspace routes, and enable `role-file-symbol` for `workspaces`.
@@ -37,7 +38,7 @@ Notable changes to this repository. The newest changes are at the top.
 - Move deck routes, deck workflows and image and rendering adapters into the Host deck module, and session activity and request reads into chats. Keep the deck package boundary and remove the old management contracts.
 
 ### Fixed
-- **Theme reveal:** a theme choice in the Settings menu and on the Settings page shows at once and opens as a circle from the pressed point, as before the move to React. The saved theme shows again when the Host refuses the write.
+- **Theme reveal:** a theme choice in the Settings menu shows at once and opens as a circle from the pressed point, as before the move to React. The saved theme shows again when the Host refuses the write.
 - Share one strict Brief schema between Host validation, Browser decoding and model tools; validate layout capacities before image search; report exact field errors and derived layout blockers.
 - Reuse request-scoped web images on layout retries, register concurrent identical image calls once, and explain that web images are already attached.
 - Write MCP responses with native Node HTTP framing so the pinned OpenCode client can read tool replies.

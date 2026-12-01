@@ -1130,7 +1130,9 @@ test('saving a Custom API model ID from the input makes it available without a s
   await evaluate(
     `document.querySelector('[aria-label="Select model"]').click();document.querySelector('[aria-label="Add provider"]').click(); true`,
   )
-  await eventually(() => evaluate(`location.pathname === '/settings' && !!document.querySelector('[aria-label="Provider ID"]')`), 'Settings route missing')
+  await eventually(() => evaluate(`location.pathname === '/settings' && !!document.querySelector('.settings-dialog[open] :is(.settings-start, .settings-form)')`), 'Settings dialog missing')
+  await evaluate(`document.querySelector('.settings-start') && [...document.querySelectorAll('.settings-choice')].find(button => button.textContent.startsWith('Custom model API')).click(); true`)
+  await eventually(() => evaluate(`!!document.querySelector('[aria-label="Provider ID"]')`), 'Provider form missing')
   const setField = async (label, value, textarea = false) => evaluate(`{
     const input = document.querySelector('[aria-label="' + ${JSON.stringify(label)} + '"]');
     Object.getOwnPropertyDescriptor(${textarea ? 'HTMLTextAreaElement' : 'HTMLInputElement'}.prototype, 'value').set.call(input, ${JSON.stringify(value)});
@@ -1142,20 +1144,20 @@ test('saving a Custom API model ID from the input makes it available without a s
   await setField('Provider ID', 'custom-fixture')
   await setField('Display name', 'Custom fixture')
   await setField('Base URL', endpoint.baseUrl)
-  await setField('Model ID', 'wizard-model', true)
-  await evaluate(`document.querySelector('main form').requestSubmit();true`)
+  await setField('Model ID', 'wizard-model')
+  await evaluate(`document.querySelector('.settings-dialog form').requestSubmit();true`)
   await eventually(() => evaluate(`document.querySelector('[role=status]')?.textContent.includes('is saved')`), 'Model save did not finish')
   await protocol.call('Page.reload')
-  await eventually(() => evaluate(`location.pathname === '/settings' && document.querySelector('main nav')?.textContent.includes('Custom fixture')`), 'Settings reload lost authentication or the saved provider', {
+  await eventually(() => evaluate(`location.pathname === '/settings' && document.querySelector('.settings-dialog nav')?.textContent.includes('Custom fixture')`), 'Settings reload lost authentication or the saved provider', {
     describe: () => evaluate(`({path:location.pathname,hasToken:location.hash.startsWith('#token='),text:document.body.innerText.slice(0,400)})`),
   })
   await protocol.call('Emulation.setDeviceMetricsOverride', { width: 390, height: 600, deviceScaleFactor: 1, mobile: false })
-  await eventually(() => evaluate(`!![...document.querySelectorAll('main button')].find(button => button.textContent === 'System')`), 'Theme controls missing')
-  await evaluate(`document.querySelector('main').scrollTop=document.querySelector('main').scrollHeight;true`)
-  assert.equal(await evaluate(`document.querySelector('main').scrollHeight > document.querySelector('main').clientHeight`), true, 'Mobile Settings must scroll inside the app frame')
-  assert.equal(await evaluate(`[...document.querySelectorAll('main button')].find(button => button.textContent === 'System').getBoundingClientRect().bottom <= innerHeight`), true, 'Mobile Settings must expose its final controls')
+  await eventually(() => evaluate(`document.querySelector('.settings-dialog').getBoundingClientRect().width === innerWidth`), 'Mobile Settings must fill the screen')
+  assert.equal(await evaluate(`getComputedStyle(document.querySelector('.settings-nav')).flexDirection`), 'row', 'Mobile Settings must show the providers as one strip')
+  assert.equal(await evaluate(`document.querySelector('.settings-scroll').scrollHeight > document.querySelector('.settings-scroll').clientHeight`), true, 'Mobile Settings must scroll inside the dialog')
+  assert.equal(await evaluate(`document.querySelector('.settings-footer [type=submit]').getBoundingClientRect().bottom <= innerHeight`), true, 'Mobile Settings must keep Save on the screen')
   await protocol.call('Emulation.setDeviceMetricsOverride', { width: 1600, height: 1000, deviceScaleFactor: 1, mobile: false })
-  await evaluate(`[...document.querySelectorAll('button')].find(button => button.textContent === 'Back to chat').click();true`)
+  await evaluate(`document.querySelector('[aria-label="Back to chat"]').click();true`)
   await eventually(() => evaluate(`document.querySelector('.composer select')?.textContent.includes('wizard-model')`), 'Saved model is missing')
   assert.equal(await evaluate(`document.querySelector('.composer select').value`), '',
     'Adding a model must not choose it for the Chat automatically')
@@ -1370,7 +1372,9 @@ test('interactive composer: model choice, Send, live reply and Stop survive a re
   await evaluate(
     `document.querySelector('[aria-label="Select model"]').click();document.querySelector('.model-manage').click();true`,
   )
-  await eventually(() => evaluate(`location.pathname === '/settings' && !!document.querySelector('[aria-label="Provider ID"]')`), 'Settings route missing')
+  await eventually(() => evaluate(`location.pathname === '/settings' && !!document.querySelector('.settings-dialog[open] :is(.settings-start, .settings-form)')`), 'Settings dialog missing')
+  await evaluate(`document.querySelector('.settings-start') && [...document.querySelectorAll('.settings-choice')].find(button => button.textContent.startsWith('Custom model API')).click(); true`)
+  await eventually(() => evaluate(`!!document.querySelector('[aria-label="Provider ID"]')`), 'Provider form missing')
   const setProviderField = async (label, value, textarea = false) => evaluate(`{
     const input = document.querySelector('[aria-label="' + ${JSON.stringify(label)} + '"]');
     Object.getOwnPropertyDescriptor(${textarea ? 'HTMLTextAreaElement' : 'HTMLInputElement'}.prototype, 'value').set.call(input, ${JSON.stringify(value)});
@@ -1382,22 +1386,24 @@ test('interactive composer: model choice, Send, live reply and Stop survive a re
     describe: () => evaluate(`({prompts:window.__discardPrompts,index:history.state.idx,expected:window.__settingsIndex,path:location.pathname})`),
   })
   assert.equal(await evaluate(`document.querySelector('[aria-label="Display name"]').value`), 'Unsaved', 'Rejected history navigation must keep the draft')
-  await evaluate(`window.confirm=()=>false;[...document.querySelectorAll('button')].find(button => button.textContent === 'Back to chat').click();true`)
+  await evaluate(`window.confirm=()=>false;document.querySelector('[aria-label="Back to chat"]').click();true`)
   assert.equal(await evaluate(`location.pathname`), '/settings', 'Declining discard must keep Settings open')
-  await evaluate(`window.confirm=()=>true;[...document.querySelectorAll('button')].find(button => button.textContent === 'Back to chat').click();true`)
+  await evaluate(`window.confirm=()=>true;document.querySelector('[aria-label="Back to chat"]').click();true`)
   await eventually(() => evaluate(`!!document.querySelector('.composer select')`), 'Settings did not return to chat')
   await evaluate(`document.querySelector('[aria-label="Select model"]').click();document.querySelector('[aria-label="Add provider"]').click();true`)
-  await eventually(() => evaluate(`location.pathname === '/settings' && !!document.querySelector('[aria-label="Provider ID"]')`), 'Provider form missing')
+  await eventually(() => evaluate(`location.pathname === '/settings' && !!document.querySelector('.settings-dialog[open] :is(.settings-start, .settings-form)')`), 'Settings dialog missing')
+  await evaluate(`document.querySelector('.settings-start') && [...document.querySelectorAll('.settings-choice')].find(button => button.textContent.startsWith('Custom model API')).click(); true`)
+  await eventually(() => evaluate(`!!document.querySelector('[aria-label="Provider ID"]:not(:disabled)')`), 'Provider form missing')
   await setProviderField('Provider ID', 'wizard-api')
   await setProviderField('Display name', 'Wizard API')
   await setProviderField('Base URL', 'http://127.0.0.1:1/v1')
-  await evaluate(`document.querySelector('main form').requestSubmit();true`)
+  await evaluate(`document.querySelector('.settings-dialog form').requestSubmit();true`)
   await eventually(() => evaluate(`document.querySelector('[role=alert]')?.textContent.includes('did not answer')`), 'A silent provider was not refused')
   await setProviderField('Base URL', endpoint.baseUrl)
-  await setProviderField('Model ID', 'wizard-model', true)
-  await evaluate(`document.querySelector('main form').requestSubmit();true`)
+  await setProviderField('Model ID', 'wizard-model')
+  await evaluate(`document.querySelector('.settings-dialog form').requestSubmit();true`)
   await eventually(() => evaluate(`document.querySelector('[role=status]')?.textContent.includes('is saved')`), 'Provider save did not finish')
-  await evaluate(`[...document.querySelectorAll('button')].find(button => button.textContent === 'Back to chat').click();true`)
+  await evaluate(`document.querySelector('[aria-label="Back to chat"]').click();true`)
   await eventually(() => evaluate(`document.querySelector('.composer select')?.textContent.includes('wizard-model')`), 'Saved model missing from chat')
   assert.equal(
     await evaluate(`document.querySelector('.composer select').value.includes('interactive')`),
@@ -2681,7 +2687,7 @@ test('A settings save after a change in another client gets PROVIDERS_STALE, rea
   const { evaluate, saveOther } = await openProviderChanges(t, 'provider-stale')
   await evaluate(`document.querySelector('[aria-label="Select model"]').click();document.querySelector('.model-manage').click();true`)
   await eventually(() => evaluate(`location.pathname === '/settings' && !!document.querySelector('[aria-label="Provider ID"]')`), 'Settings route missing')
-  await evaluate(`[...document.querySelectorAll('main nav button')].find(button => button.textContent.startsWith('fixture')).click();true`)
+  await evaluate(`[...document.querySelectorAll('.settings-dialog nav button')].find(button => button.textContent.startsWith('fixture')).click();true`)
   await eventually(() => evaluate(`document.querySelector('[aria-label="Display name"]').value === 'fixture'`), 'Saved provider missing')
   await evaluate(`{
     const input = document.querySelector('[aria-label="Display name"]');
@@ -2689,7 +2695,7 @@ test('A settings save after a change in another client gets PROVIDERS_STALE, rea
     input.dispatchEvent(new Event('input', {bubbles: true}));
   } true`)
   await saveOther()
-  await eventually(() => evaluate(`[...document.querySelectorAll('main nav button')].some(button => button.textContent.startsWith('Other'))`), 'Provider notice missing')
+  await eventually(() => evaluate(`[...document.querySelectorAll('.settings-dialog nav button')].some(button => button.textContent.startsWith('Other'))`), 'Provider notice missing')
   assert.equal(await evaluate(`document.querySelector('[aria-label="Display name"]').value`), 'Renamed', 'A notice must not replace the draft')
   await evaluate(`{
     const original = window.fetch;
@@ -2698,11 +2704,11 @@ test('A settings save after a change in another client gets PROVIDERS_STALE, rea
       if (String(url).endsWith('/api/providers/fixture') && init?.method === 'PUT') window.__providerWrites += 1;
       return original(url, init);
     };
-    document.querySelector('main form').requestSubmit();
+    document.querySelector('.settings-dialog form').requestSubmit();
   } true`)
   await eventually(() => evaluate(`document.querySelector('[role=status]')?.textContent.includes('The provider list changed')`), 'Stale notice missing')
   assert.equal(await evaluate(`document.querySelector('[aria-label="Display name"]').value`), 'fixture')
-  assert.equal(await evaluate(`[...document.querySelectorAll('main nav button')].some(button => button.textContent.startsWith('Other'))`), true)
+  assert.equal(await evaluate(`[...document.querySelectorAll('.settings-dialog nav button')].some(button => button.textContent.startsWith('Other'))`), true)
   assert.equal(await evaluate('window.__providerWrites'), 1, 'The Browser must not retry a stale write')
 })
 

@@ -132,6 +132,7 @@ export const settingsText = {
     gemini: 'Google Gemini',
   },
   title: 'Model settings',
+  /** The label of the close button of the settings dialog. */
   back: 'Back to chat',
   loading: 'Reading the settings…',
   retry: 'Try again',
@@ -151,6 +152,19 @@ export const settingsText = {
   save: 'Save provider',
   remove: 'Delete configuration',
   catalog: 'Get model catalog',
+  /** Why Get model catalog is off on a provider that is not saved. */
+  saveFirst: 'Save the provider first',
+  /** The label of the disclosure that holds Provider ID, API protocol and Base URL. */
+  connection: 'Connection',
+  /** Adds the typed model ID to the list. */
+  addModel: 'Add',
+  /** The name of the list of the model IDs of a provider, for screen readers. */
+  modelList: 'Model IDs of this provider',
+  removeModel: (model: string) => `Remove ${model}`,
+  /** The lead of the settings when no provider is saved. */
+  start: 'Add a provider and a model to send requests.',
+  /** After a key that the provider refused. */
+  keyRetry: 'Check the key, then try again.',
   saved: 'The configuration is saved. Select a model in the chat to use it.',
   keyHelp: 'Leave this empty to keep the saved key. DeckAgent does not show the key again after you save it.',
   keyAvailable: 'Key available',
@@ -159,7 +173,6 @@ export const settingsText = {
   noKeyStore: 'This computer has no protected key store. You can use providers that do not need a key.',
   discard: 'Discard the unsaved changes?',
   confirmRemove: 'Delete this provider? DeckAgent keeps the chat history.',
-  theme: 'Theme',
   light: 'Light',
   dark: 'Dark',
   system: 'System',

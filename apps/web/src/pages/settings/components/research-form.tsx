@@ -2,6 +2,7 @@ import type { WebSettings } from '@deckagent/host-contracts'
 import { useEffect, useLayoutEffect, useState } from 'react'
 import { researchErrorCode, useResearchActions } from '../../../hooks/use-research.ts'
 import { researchText } from '../../../text.ts'
+import { KeyMark } from './provider-form.tsx'
 
 /** The state of the Tavily key, as the list of the settings shows it. */
 export function researchStatus(research: WebSettings['research']): string {
@@ -65,10 +66,9 @@ export function ResearchForm({
     }
   }
 
-  const inputClass = 'block w-full rounded border border-input bg-background p-2'
   return (
     <form
-      className="research-settings space-y-4"
+      className="settings-form research-settings"
       aria-label={researchText.heading}
       onSubmit={event => {
         event.preventDefault()
@@ -78,41 +78,42 @@ export function ResearchForm({
         })
       }}
     >
-      <h2 className="font-semibold">{researchText.heading}</h2>
-      <p>{researchText.intro}</p>
-      <p data-research-status>{researchStatus(research)}</p>
-      <fieldset disabled={busy} className="space-y-4">
-        <label className="block">
-          {researchText.key}
-          <input
-            className={inputClass}
-            type="password"
-            autoComplete="new-password"
-            maxLength={4096}
-            required
-            value={key}
-            onChange={event => setKey(event.target.value)}
-          />
-        </label>
-        <p>{researchText.openNote}</p>
-        <div className="flex flex-wrap gap-4">
-          <button type="submit" className="rounded bg-primary px-4 py-2 text-primary-foreground">
-            {researchText.save}
-          </button>
-          <button
-            type="button"
-            onClick={() =>
-              void perform(async () => {
-                await actions.save({ useEnvironment: true }, baseline)
-                return researchText.environmentSaved
-              })
-            }
-          >
-            {researchText.environment}
-          </button>
+      <fieldset disabled={busy}>
+        <div className="settings-scroll">
+          <div className="settings-content">
+            <div className="settings-title">
+              <h3>{researchText.heading}</h3>
+              <p className="settings-state" data-research-status>
+                <KeyMark state={configured ? 'ok' : 'none'} />
+                {researchStatus(research)}
+              </p>
+            </div>
+            <p className="settings-note">{researchText.intro}</p>
+            <div className="settings-field">
+              <label className="settings-label" htmlFor="research-key">
+                {researchText.key}
+              </label>
+              <input
+                id="research-key"
+                type="password"
+                autoComplete="new-password"
+                maxLength={4096}
+                required
+                aria-describedby="research-key-help"
+                value={key}
+                onChange={event => setKey(event.target.value)}
+              />
+              <p className="settings-help" id="research-key-help">
+                {researchText.openNote}
+              </p>
+            </div>
+          </div>
+        </div>
+        <footer className="settings-footer">
           {configured && (
             <button
               type="button"
+              className="settings-button settings-danger"
               onClick={() => {
                 if (window.confirm(researchText.remove))
                   void perform(async () => {
@@ -124,9 +125,24 @@ export function ResearchForm({
               {researchText.remove}
             </button>
           )}
-        </div>
+          {status ? <p role={failed ? 'alert' : 'status'}>{status}</p> : <span className="settings-spacer" />}
+          <button
+            type="button"
+            className="settings-button"
+            onClick={() =>
+              void perform(async () => {
+                await actions.save({ useEnvironment: true }, baseline)
+                return researchText.environmentSaved
+              })
+            }
+          >
+            {researchText.environment}
+          </button>
+          <button type="submit" className="settings-button settings-primary">
+            {researchText.save}
+          </button>
+        </footer>
       </fieldset>
-      {status && <p role={failed ? 'alert' : 'status'}>{status}</p>}
     </form>
   )
 }
