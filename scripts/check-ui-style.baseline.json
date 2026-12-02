@@ -1,0 +1,23 @@
+{
+  "counts": {
+    "legacy-css-rules": 546,
+    "raw-button": 87,
+    "palette-color": 1
+  },
+  "known": {
+    "apps/web/src/components/chip.tsx": {
+      "ui-color-literal": 1,
+      "ui-backdrop-filter": 1
+    },
+    "apps/web/src/components/composer-menu.tsx": {
+      "ui-color-literal": 1,
+      "ui-backdrop-filter": 1
+    },
+    "apps/web/src/components/workspace-actions-menu.tsx": {
+      "ui-backdrop-filter": 1
+    },
+    "apps/web/src/components/workspace-controls.tsx": {
+      "ui-backdrop-filter": 1
+    }
+  }
+}
