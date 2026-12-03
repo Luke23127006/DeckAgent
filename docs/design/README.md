@@ -21,3 +21,13 @@ Code của prototype chia theo module, để kiểm từng màn mà không phả
 | `build.mjs` | Ghép 11 màn và ghi `html/` |
 
 Prototype không phải code production: Browser không import nó, và giá trị trong prototype chưa phải giá trị đã chốt. Khi làm màn thật, lấy hành vi từ use case và style từ `apps/web/DESIGN.md`.
+## Browser
+
+Thiết kế giao diện Browser nằm trong hai file tại `apps/web/`. Skill `impeccable` đọc hai file tại thư mục gốc của app. Bảng dưới đây trỏ tới hai file đó, không chép nội dung.
+
+| File | Nội dung | Dùng khi |
+| --- | --- | --- |
+| [apps/web/DESIGN.md](../../apps/web/DESIGN.md) | Design system: token màu, typography, bán kính, layout, motion, component, Named Rules (One Blur Rule, Mark Beside Color Rule, One Waiting Block Rule), Do's and Don'ts | Làm hoặc sửa giao diện; review một thay đổi giao diện |
+| [apps/web/PRODUCT.md](../../apps/web/PRODUCT.md) | Người dùng, mục đích sản phẩm, bối cảnh sử dụng, khả năng và ràng buộc, nguyên tắc sản phẩm, accessibility | Quyết định một màn hình mới cần gì và nói gì |
+
+Khi giao diện đổi, cập nhật `apps/web/DESIGN.md` trong cùng thay đổi. Quy tắc viết code giao diện nằm trong [Code](../conventions/code.md). Screenshot test đối chiếu giao diện với ảnh đã duyệt theo [Testware](../conventions/testware.md).

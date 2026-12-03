@@ -27,6 +27,7 @@ Mỗi loại quy tắc có một nơi sở hữu; mô hình các tầng nằm tr
 | --- | --- |
 | Planning or executing merge work, Direct Editing integration, or the V3 UI update | Read [Merge Workstream](docs/build/merge/README.md#owner-provided-context) first. The starting codebase is V2. Direct Editing uses a V1-based branch. Integrate Direct Editing, update to V3, fix defects, then run acceptance checks. Design System implementation is outside scope. |
 | Viết hoặc sửa code production | [Code](docs/conventions/code.md), [Project Structure](docs/conventions/project-structure.md). Ưu tiên convention của framework hoặc tool đang dùng; áp dụng convention của project khi framework không quy định |
+| Làm hoặc sửa giao diện của `apps/web/` | [Design](docs/design/README.md): `apps/web/DESIGN.md` và `apps/web/PRODUCT.md`, cùng mục Style của [Code](docs/conventions/code.md). Chạy `check:ui-style`. Sau `build`, chạy `test:ui-visual` |
 | Viết hoặc sửa test | [Testware](docs/conventions/testware.md) |
 | Viết hoặc sửa tài liệu trong `docs/` | [Documentation Conventions](docs/conventions/docs.md) và file convention của loại tài liệu đó |
 | Viết hoặc sửa use case (`docs/UCs/`) | [Use Case Documentation](docs/conventions/use-cases.md) |

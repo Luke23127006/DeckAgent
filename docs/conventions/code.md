@@ -163,10 +163,11 @@ Phần này áp dụng cho code React trong `apps/web/src/`. Folder và dependen
 
 - Component dùng utility class của Tailwind và không có file CSS riêng *(lint: `check-ui-style` rule `ui-css-file`; review)*.
 - `src/styles/legacy.css` là style cũ đang được thay dần. Ba con số không được tăng so với `scripts/check-ui-style.baseline.json`: số rule block của `legacy.css`, số phần tử `<button>` trần ngoài `components/ui/` và số màu palette của Tailwind (ví dụ `bg-black/30`) *(lint: `check-ui-style` rule `ui-ratchet`)*. Khi một con số giảm, chạy `node scripts/check-ui-style.mjs --update-baseline` để giữ mức mới.
-- Màu lấy từ theme variable của shadcn/ui trong `src/styles/`, không viết giá trị màu trong component *(lint: `check-ui-style` rule `ui-color-literal`)*. Dark mode dùng class `.dark` *(review)*.
+- Màu và bóng lấy từ token của `src/styles/app.css` qua utility của Tailwind: theme variable của shadcn/ui (ví dụ `bg-card`, `text-muted-foreground`, `border-border`) và token kính không có bản shadcn/ui (`border-edge`, `bg-scrim`, `shadow-lift`, `shadow-pop`). Không viết giá trị màu trong component *(lint: `check-ui-style` rule `ui-color-literal`)*. Dark mode dùng class `.dark` *(review)*.
+- Kích thước dùng thang của Tailwind, không dùng giá trị tự chế như `px-[10px]`. Giá trị spacing, cỡ chữ và bán kính nằm trong [Design System](../../apps/web/DESIGN.md) *(review)*.
 - Chỉ primitive trong `components/ui/` dùng backdrop filter, theo One Blur Rule của `apps/web/DESIGN.md` *(lint: `check-ui-style` rule `ui-backdrop-filter`)*.
 - Mục `known` của `scripts/check-ui-style.baseline.json` ghi các vi phạm `ui-color-literal` và `ui-backdrop-filter` mà code đã có khi rule bắt đầu áp dụng, theo từng file. Số vi phạm của một rule trong một file không được tăng *(lint: `check-ui-style`)*. Khi chuyển các file đó vào primitive, chạy `--update-baseline` để xóa mục tương ứng.
-- Primitive của shadcn/ui nằm trong `components/ui/`. Primitive là code của DeckAgent, nên sửa primitive cũng qua review. Alias `utils` của `components.json` trỏ tới `components/ui/cn` *(review)*.
+- Primitive của shadcn/ui nằm trong `components/ui/`. Primitive là code của DeckAgent, nên sửa primitive cũng qua review. Nút dùng primitive `Button` với variant `default` (kính), `primary`, `ghost`, `destructive`, `menu` hoặc `close`. Không override style của nút tại chỗ dùng. Alias `utils` của `components.json` trỏ tới `components/ui/cn` *(review)*.
 
 ### Văn bản và lỗi
 

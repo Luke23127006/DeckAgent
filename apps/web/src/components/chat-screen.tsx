@@ -1,4 +1,5 @@
 import type { MarkedSlideRegion, WebSession } from '@deckagent/host-contracts'
+import { Keyboard } from 'lucide-react'
 import type { CSSProperties } from 'react'
 import { useEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router'
@@ -10,11 +11,12 @@ import { DeckScreens, useDeckScreens } from '../hooks/use-deck-screens.ts'
 import { useMotion } from '../hooks/use-motion.ts'
 import { useWorkspaces } from '../hooks/use-workspaces.ts'
 import { BackgroundControl } from './background-control.tsx'
-import { conversationText, deckText, researchText, workspacePageText } from '../text.ts'
+import { conversationText, deckText, researchText, shortcutsText, workspacePageText } from '../text.ts'
 import { AttachmentDraft, AttachmentPicker, AttachmentPreviewDialog } from './attachment-draft.tsx'
 import { ConversationMessages } from './conversation-messages.tsx'
 import { ComposerMenu } from './composer-menu.tsx'
 import { DeckWorkflow, ModeChip } from './deck-workflow.tsx'
+import { KeyboardShortcutsDialog } from './keyboard-shortcuts-dialog.tsx'
 import { ModelPicker } from './model-picker.tsx'
 import { OutlineDock } from './outline-card.tsx'
 import type { OutlineActions } from './outline-card.tsx'
@@ -23,8 +25,8 @@ import { ResearchDialog } from './research-controls.tsx'
 import type { ResearchDialogHandle } from './research-controls.tsx'
 import { SampleDeck } from './sample-deck.tsx'
 import { ThemeControl } from './theme-control.tsx'
-import { cn } from './ui/cn.ts'
 import { Button } from './ui/button.tsx'
+import { cn } from './ui/cn.ts'
 import { WorkspaceControls } from './workspace-controls.tsx'
 import { WorkspaceRecents, WorkspaceTitle } from './workspace-page.tsx'
 
@@ -101,6 +103,7 @@ function AccountMenu(props: {
   const [open, setOpen] = useState(false)
   const [style, setStyle] = useState<CSSProperties>({})
   const [side, setSide] = useState('below')
+  const [shortcutsOpen, setShortcutsOpen] = useState(false)
   const trigger = useRef<HTMLButtonElement>(null)
   const menu = useRef<HTMLDivElement>(null)
 
@@ -142,6 +145,11 @@ function AccountMenu(props: {
   const choose = (action: () => void) => () => {
     setOpen(false)
     action()
+  }
+  // The menu item that opened the dialog is hidden now, so the focus goes back to the menu button.
+  const closeShortcuts = () => {
+    setShortcutsOpen(false)
+    trigger.current?.focus()
   }
   return (
     <>
@@ -188,10 +196,15 @@ function AccountMenu(props: {
         <button type="button" onClick={choose(props.onResearch)}>
           {researchText.settings}
         </button>
+        <Button type="button" variant="menu" onClick={choose(() => setShortcutsOpen(true))}>
+          <Keyboard size={18} strokeWidth={1.5} aria-hidden className="shrink-0" />
+          {shortcutsText.open}
+        </Button>
         <button type="button" id="reconnect" onClick={choose(props.onReconnect)}>
           {conversationText.reconnect}
         </button>
       </div>
+      <KeyboardShortcutsDialog open={shortcutsOpen} onClose={closeShortcuts} />
     </>
   )
 }
@@ -295,7 +308,7 @@ function Composer(props: {
                 <span>{region.label}</span>
                 <Button
                   variant="ghost"
-                  size="sm"
+                  size="icon"
                   type="button"
                   aria-label={deckText.editor.removeMarkedRegion}
                   onClick={() => props.onRemoveMarkedRegion(region)}
