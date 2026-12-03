@@ -1,0 +1,203 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>D</title><style>:root{
+  --sans:'Segoe UI Variable Text','Segoe UI',system-ui,sans-serif;
+  --mono:'Cascadia Mono',Consolas,ui-monospace,monospace;
+  --ink:#1d1d1f;--mut:#5f5f65;--accent:#0066cc;--accent-text:#005bb8;--accent-fill:#0066cc;--accent-soft:rgba(0,102,204,.12);
+  --ok:#17692f;--err:#c4001a;--warn:#8a5300;
+  --content:rgba(255,255,255,.5);--card:rgba(255,255,255,.74);--edge:rgba(255,255,255,.85);
+  --fill:rgba(60,60,67,.07);--line:rgba(60,60,67,.14);--line-strong:rgba(60,60,67,.3);
+  --hover:rgba(0,0,0,.05);--selected:rgba(60,60,67,.12);
+  --lift:0 1px 2px rgba(40,50,120,.12);--pop:0 16px 48px rgba(40,50,120,.22),0 0 0 .5px rgba(60,60,67,.2);
+  --vw-bg:rgba(243,244,251,.78);--vw-line:rgba(60,60,67,.16);
+}
+*{box-sizing:border-box}
+::selection{background:rgba(0,102,204,.22)}
+html,body{margin:0;width:1440px;height:900px;overflow:hidden}
+body{font:15px/1.5 var(--sans);color:var(--ink);background:#eef0f8;font-variant-numeric:tabular-nums}
+.canvas{position:fixed;inset:-80px;filter:blur(48px) saturate(1.9);z-index:-2;
+  background:radial-gradient(circle 16rem at 8% 14%,#ff9fbf 0 92%,transparent 100%),radial-gradient(circle 20rem at 92% 12%,#b9a2ff 0 92%,transparent 100%),radial-gradient(circle 14rem at 18% 88%,#7cc4ff 0 92%,transparent 100%),radial-gradient(circle 22rem at 84% 86%,#86e3c6 0 92%,transparent 100%),radial-gradient(circle 12rem at 50% 40%,#ffb585 0 92%,transparent 100%),radial-gradient(circle 10rem at 66% 62%,#ff8fa3 0 92%,transparent 100%),linear-gradient(135deg,#dfe7ff,#fbe7f2)}
+#app{position:relative;display:flex;width:1440px;height:900px;background:linear-gradient(135deg,rgba(255,255,255,.34),rgba(255,255,255,.1) 50%,rgba(255,255,255,.2))}
+#app::after{content:'';position:absolute;inset:0;box-shadow:inset 1.5px 1.5px 0 rgba(255,255,255,.9),inset -1px -1px 0 rgba(255,255,255,.4),inset 0 0 48px rgba(255,255,255,.28);pointer-events:none;z-index:9}
+svg.i{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round;flex:none}
+
+/* sidebar */
+.rail{width:236px;flex:none;display:flex;flex-direction:column;padding:14px 10px;border-right:1px solid var(--line);background:linear-gradient(180deg,rgba(255,255,255,.14),rgba(255,255,255,0)),rgba(246,247,252,.38)}
+.brand{display:flex;align-items:center;gap:10px;padding:2px 8px 0;height:32px}
+.brand .logo{width:26px;height:26px;border-radius:7px;background:linear-gradient(160deg,#4aa3ff,#0a6ede);display:grid;place-items:center;color:#fff}
+.brand b{font-size:15px;font-weight:600}
+.brand .tog{margin-left:auto;color:var(--mut)}
+.nav{margin-top:14px;display:flex;flex-direction:column;gap:2px}
+.row{display:flex;align-items:center;gap:9px;height:34px;padding:0 9px;border-radius:10px;font-size:13px;color:var(--ink);white-space:nowrap;overflow:hidden}
+.row .i{color:var(--mut)}
+.row.sel{background:var(--selected);font-weight:500}
+.row.hov{background:var(--hover)}
+.row.focus{box-shadow:0 0 0 2px rgba(0,102,204,.55)}
+.label{font-size:12px;color:var(--mut);font-weight:500;padding:14px 9px 4px}
+.chat{padding-left:34px;height:30px;font-size:13px}
+.chat span{overflow:hidden;text-overflow:ellipsis}
+.rail .grow{flex:1}
+.addws{color:var(--mut)}
+.account{display:flex;align-items:center;gap:10px;height:44px;padding:0 9px;border-radius:10px;font-size:15px;font-weight:500}
+.account .av{width:28px;height:28px;border-radius:50%;background:linear-gradient(160deg,#4aa3ff,#0a6ede);display:grid;place-items:center;color:#fff}
+.account .i:last-child{margin-left:auto;color:var(--mut)}
+.tip{position:absolute;left:244px;top:60px;z-index:20;background:rgba(255,255,255,.92);border:1px solid var(--edge);box-shadow:var(--pop);border-radius:8px;padding:6px 10px;font-size:12px;color:var(--ink);white-space:nowrap}
+
+/* main */
+.main{flex:1;min-width:0;display:flex;flex-direction:column;background:var(--content)}
+.head{height:52px;flex:none;display:flex;align-items:center;gap:10px;padding:0 20px;border-bottom:1px solid var(--line);font-size:13px;font-weight:600}
+.head .crumb{color:var(--mut);font-weight:500}
+.head .sp{flex:1}
+.body{flex:1;min-height:0;display:flex}
+.scroll{flex:1;min-width:0;overflow:hidden;position:relative}
+.col{width:960px;margin:0 auto;padding:24px 0 0}
+h1{margin:0;font-size:20px;line-height:28px;font-weight:600;text-wrap:balance}
+.sub{margin:4px 0 0;font-size:13px;color:var(--mut);max-width:70ch}
+h2{margin:0 0 8px;font-size:13px;font-weight:500;color:var(--mut)}
+.muted{color:var(--mut)}
+.small{font-size:12px}
+.mono{font-family:var(--mono);font-size:12px}
+
+/* controls */
+.btn{display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 14px;border-radius:8px;font:500 13px/1 var(--sans);color:var(--ink);background:var(--card);border:1px solid var(--edge);box-shadow:0 0 0 .5px var(--line),var(--lift);white-space:nowrap}
+.btn.primary{background:var(--accent-fill);color:#fff;border-color:transparent;box-shadow:var(--lift)}
+.btn.ghost{background:transparent;border-color:transparent;box-shadow:none}
+.btn.link{background:transparent;border:0;box-shadow:none;color:var(--accent-text);padding:0 4px}
+.btn.disabled{background:rgba(60,60,67,.08);color:rgba(60,60,67,.42);border-color:transparent;box-shadow:none}
+.btn.danger{color:var(--err)}
+.iconbtn{width:30px;height:30px;display:grid;place-items:center;border-radius:8px;color:var(--mut)}
+.iconbtn.on{background:var(--selected);color:var(--ink)}
+.field{border-radius:8px;background:rgba(255,255,255,.78);border:1px solid var(--line);padding:9px 12px;font-size:14px}
+.field.focus{border-color:var(--accent);box-shadow:0 0 0 3px rgba(0,102,204,.18)}
+.pill{display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 10px;border-radius:999px;font-size:12px;background:var(--fill);color:var(--ink);white-space:nowrap}
+.pill.blue{background:var(--accent-soft);color:var(--accent-text);font-weight:500}
+.glass{background:var(--card);border:1px solid var(--edge);box-shadow:0 0 0 .5px var(--line),var(--lift);border-radius:16px}
+.panel{background:rgba(255,255,255,.62);border:1px solid var(--edge);box-shadow:0 0 0 .5px var(--line);border-radius:16px}
+.hair{height:1px;background:var(--line)}
+.dot{width:8px;height:8px;border-radius:50%;flex:none}
+.mk-ok{width:8px;height:8px;border-radius:50%;background:var(--ok);flex:none}
+.mk-run{width:12px;height:12px;border-radius:50%;border:2px solid rgba(0,102,204,.25);border-top-color:var(--accent);flex:none}
+.mk-wait{width:12px;height:12px;border-radius:50%;border:1.5px solid var(--line-strong);flex:none}
+.mk-err{color:var(--err)}
+.sw{width:16px;height:16px;border-radius:5px;box-shadow:inset 0 0 0 1px rgba(0,0,0,.12);flex:none}
+.swatches{display:flex;gap:4px}
+
+/* stepper */
+.steps{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--mut)}
+.steps .s{display:flex;align-items:center;gap:6px;height:24px;padding:0 10px 0 4px;border-radius:999px}
+.steps .n{width:16px;height:16px;border-radius:50%;display:grid;place-items:center;font-size:10px;font-weight:600;border:1px solid var(--line-strong)}
+.steps .s.cur{background:var(--accent-soft);color:var(--accent-text);font-weight:500}
+.steps .s.cur .n{background:var(--accent-fill);border-color:transparent;color:#fff}
+.steps .s.done .n{background:var(--ink);border-color:transparent;color:#fff}
+.steps .bar{width:18px;height:1px;background:var(--line-strong)}
+
+/* footer bar */
+.foot{flex:none;height:60px;display:flex;align-items:center;gap:10px;padding:0 max(20px,calc((100% - 960px)/2));border-top:1px solid var(--line);background:rgba(255,255,255,.42)}
+.foot .note{font-size:12px;color:var(--mut)}
+.foot .sp{flex:1}
+
+/* conversation */
+.conv{width:760px;margin:0 auto;padding:28px 0 0;display:flex;flex-direction:column;gap:14px}
+.conv.narrow{width:auto;margin:0 28px}
+.msg-user{align-self:flex-end;max-width:78%;background:var(--accent-fill);color:#fff;border-radius:18px;padding:8px 14px;font-size:15px}
+.msg-ai{font-size:15px;max-width:92%}
+.rec{display:flex;align-items:center;gap:10px;height:34px;padding:0 12px;border-radius:10px;background:var(--fill);font-size:13px}
+.rec.wait{background:var(--accent-soft)}
+.rec .code{color:var(--mut)}
+.bars{display:flex;gap:2px;align-items:center}.bars i{width:2px;height:10px;border-radius:1px;background:var(--accent)}.bars i:nth-child(2){height:6px}
+.composer-wrap{flex:none;padding:0 0 18px}
+.composer{width:760px;margin:0 auto;padding:12px 14px 10px;border-radius:16px;background:var(--card);border:1px solid var(--edge);box-shadow:0 0 0 .5px var(--line),var(--lift)}
+.composer.narrow{width:auto;margin:0 28px}
+.composer .txt{font-size:15px;min-height:46px;color:var(--ink)}
+.composer .ph{color:var(--mut)}
+.composer .tools{display:flex;align-items:center;gap:8px;margin-top:6px}
+.composer .tools .sp{flex:1}
+.chip{display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 10px;border-radius:8px;border:1px solid var(--line);font-size:13px;color:var(--ink);background:rgba(255,255,255,.5)}
+.send{width:30px;height:30px;border-radius:50%;display:grid;place-items:center;background:var(--accent-fill);color:#fff}
+.send.off{background:rgba(60,60,67,.1);color:rgba(60,60,67,.4)}
+.att{display:inline-flex;align-items:center;gap:8px;height:34px;padding:0 10px;border-radius:10px;background:var(--fill);font-size:13px;margin-bottom:8px}
+
+/* deck panel */
+.deck{width:400px;flex:none;border-left:1px solid var(--line);display:flex;flex-direction:column;background:linear-gradient(180deg,rgba(255,255,255,.14),rgba(255,255,255,0)),rgba(246,247,252,.38)}
+.deck .dh{height:52px;display:flex;align-items:center;gap:8px;padding:0 16px;border-bottom:1px solid var(--line);font-size:13px}
+.deck .dh b{font-weight:600}
+.present{height:28px;padding:0 12px;border-radius:999px;background:var(--accent-fill);color:#fff;font-size:12px;font-weight:500;display:inline-flex;align-items:center;gap:6px;margin-left:auto}
+.viewer{flex:1;display:flex;flex-direction:column;background:var(--vw-bg);margin:12px;border-radius:12px;overflow:hidden}
+
+.vbar{display:flex;align-items:center;justify-content:center;gap:14px;font-size:12px;color:var(--ink);padding:4px 0 10px}
+.vbar .key{border:1px solid var(--vw-line);border-radius:4px;padding:0 4px;font-size:11px;color:var(--mut)}
+.strip{margin-top:auto;display:grid;grid-template-columns:repeat(3,1fr);gap:8px;padding:10px 12px 12px;border-top:1px solid var(--vw-line)}
+.tile{position:relative;border-radius:5px;overflow:hidden}
+.tile.cur{box-shadow:0 0 0 2px var(--ink)}
+.tile .num{position:absolute;left:5px;bottom:3px;font-size:10px;color:#fff;text-shadow:0 1px 2px rgba(0,0,0,.6);font-weight:600}
+
+/* slides */
+.slide{position:relative;overflow:hidden;border-radius:4px;box-shadow:0 0 0 .5px rgba(0,0,0,.12),0 1px 3px rgba(40,50,120,.12)}
+.slide>.inner{position:absolute;left:0;top:0;width:1280px;height:720px;transform-origin:0 0}
+.stage{flex:1;padding:16px 12px 8px;display:flex;align-items:center;justify-content:center}
+</style></head>
+<body><div class="canvas"></div><div id="app"><aside class="rail">
+  <div class="brand"><span class="logo"><svg class="i" viewBox="0 0 24 24" style="width:15px;height:15px" ><path d="M5 7h14M5 12h10M5 17h12"/></svg></span><b>DeckAgent</b><span class="tog"><svg class="i" viewBox="0 0 24 24" style="width:17px;height:17px" ><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18"/></svg></span></div>
+  <div class="nav">
+    <div class="row sel "><svg class="i" viewBox="0 0 24 24" style="width:16px;height:16px" ><circle cx="13.5" cy="6.5" r=".6" fill="currentColor"/><circle cx="17.5" cy="10.5" r=".6" fill="currentColor"/><circle cx="8.5" cy="7.5" r=".6" fill="currentColor"/><circle cx="6.5" cy="12.5" r=".6" fill="currentColor"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.93 0 1.65-.75 1.65-1.69 0-.44-.18-.84-.44-1.13-.29-.29-.44-.65-.44-1.13a1.64 1.64 0 0 1 1.67-1.67h2c3.05 0 5.55-2.5 5.55-5.55C21.97 6.01 17.46 2 12 2z"/></svg><span>Design systems</span></div>
+  </div>
+  <div class="label">Workspaces</div>
+  <div class="row"><svg class="i" viewBox="0 0 24 24" style="width:16px;height:16px" ><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg><span>Default workspace</span></div>
+  <div class="row chat "><span>Q4 business review</span></div>
+  <div class="row chat "><span>Recycling basics</span></div>
+  <div class="row"><svg class="i" viewBox="0 0 24 24" style="width:16px;height:16px" ><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg><span>Acme launch</span></div>
+  <div class="row chat "><span>Launch keynote</span></div>
+  <div class="row chat "><span>Partner briefing</span></div>
+  <div class="grow"></div>
+  <div class="row addws"><svg class="i" viewBox="0 0 24 24" style="width:16px;height:16px" ><path d="M5 12h14M12 5v14"/></svg><span>Add workspace</span></div>
+  <div class="account"><span class="av"><svg class="i" viewBox="0 0 24 24" style="width:15px;height:15px" ><path d="M21 4h-7M10 4H3M21 12h-9M8 12H3M21 20h-5M12 20H3"/><circle cx="12" cy="4" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="14" cy="20" r="2"/></svg></span>Settings<svg class="i" viewBox="0 0 24 24" style="width:14px;height:14px" ><path d="m18 15-6-6-6 6"/></svg></div>
+</aside>
+<main class="main"><div class="head"><span class="crumb">Design systems</span><svg class="i" viewBox="0 0 24 24" style="width:13px;height:13px" style="color:var(--mut)"><path d="m9 18 6-6-6-6"/></svg>New design system</div>
+<div class="body" style="flex-direction:column"><div class="scroll"><div class="col">
+  <div class="steps"><span class="s done"><span class="n">✓</span>Start from</span><span class="bar"></span><span class="s cur"><span class="n">2</span>Brand rules</span><span class="bar"></span><span class="s "><span class="n">3</span>Review</span><span class="bar"></span><span class="s "><span class="n">4</span>Save</span></div>
+  <div style="display:flex;align-items:flex-end;gap:12px;margin-top:20px"><div><h1>Tell DeckAgent about the brand</h1>
+  <p class="sub">Write the rules, add brand files, or both. DeckAgent proposes a design system and saves nothing until you save.</p></div>
+  <span class="pill" style="margin-left:auto">Starts from DeckAgent Neutral<span class="btn link" style="height:auto;font-size:12px">Change</span></span></div>
+  <div style="display:grid;grid-template-columns:1fr 300px;gap:24px;margin-top:20px">
+    <div style="display:flex;flex-direction:column;gap:18px">
+      <div><h2>Brand rules</h2>
+      <div class="field focus" style="min-height:178px;line-height:1.6">Our accent color is Acme Orange #F26B1D. Text is near-black #1E1B18 on white.<br>Headings use Bahnschrift SemiBold. Body text uses Segoe UI.<br>Put the logo in the bottom-right corner of every slide except the cover.<br>Keep slides light: one idea per slide, at most 4 bullets.<br>In charts, only the highlighted series uses the accent color.<span style="display:inline-block;width:1.5px;height:17px;background:var(--accent);vertical-align:-3px;margin-left:1px"></span></div></div>
+      <div><h2>Brand files</h2>
+      <div style="border:1.5px dashed var(--line-strong);border-radius:12px;padding:14px 16px;display:flex;align-items:center;gap:12px;background:rgba(255,255,255,.35)">
+        <span class="iconbtn on" style="width:36px;height:36px"><svg class="i" viewBox="0 0 24 24" style="width:18px;height:18px" ><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 8l-5-5-5 5M12 3v12"/></svg></span>
+        <div><div style="font-size:14px"><b style="font-weight:600">Drop files here</b> or <span style="color:var(--accent-text)">browse</span></div><div class="muted small">Brand guide, presentation, logo, font file, or the design system package of another product.</div></div></div>
+      <div style="display:flex;flex-direction:column;gap:6px;margin-top:10px">
+        <div style="display:flex;align-items:center;gap:10px;height:40px;padding:0 12px;border-radius:10px;background:var(--fill)">
+   <svg class="i" viewBox="0 0 24 24" style="width:16px;height:16px" style="color:var(--mut)"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4M16 13H8M16 17H8M10 9H8"/></svg><span style="font-size:13px">acme-brand-guide.pdf</span><span class="muted small">4.2 MB</span>
+   <span style="margin-left:auto;display:flex;align-items:center;gap:6px;font-size:12px;"><span class="mk-ok"></span>Ready</span>
+   <span class="iconbtn" style="width:24px;height:24px"><svg class="i" viewBox="0 0 24 24" style="width:14px;height:14px" ><path d="M18 6 6 18M6 6l12 12"/></svg></span></div>
+        <div style="display:flex;align-items:center;gap:10px;height:40px;padding:0 12px;border-radius:10px;background:var(--fill)">
+   <svg class="i" viewBox="0 0 24 24" style="width:16px;height:16px" style="color:var(--mut)"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4M16 13H8M16 17H8M10 9H8"/></svg><span style="font-size:13px">q3-board-review.pptx</span><span class="muted small">11.8 MB</span>
+   <span style="margin-left:auto;display:flex;align-items:center;gap:6px;font-size:12px;"><span class="mk-ok"></span>Ready</span>
+   <span class="iconbtn" style="width:24px;height:24px"><svg class="i" viewBox="0 0 24 24" style="width:14px;height:14px" ><path d="M18 6 6 18M6 6l12 12"/></svg></span></div>
+        <div style="display:flex;align-items:center;gap:10px;height:40px;padding:0 12px;border-radius:10px;background:var(--fill)">
+   <svg class="i" viewBox="0 0 24 24" style="width:16px;height:16px" style="color:var(--mut)"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.09-3.09a2 2 0 0 0-2.82 0L6 21"/></svg><span style="font-size:13px">acme-logo.svg</span><span class="muted small">18 KB</span>
+   <span style="margin-left:auto;display:flex;align-items:center;gap:6px;font-size:12px;"><span class="mk-ok"></span>Ready</span>
+   <span class="iconbtn" style="width:24px;height:24px"><svg class="i" viewBox="0 0 24 24" style="width:14px;height:14px" ><path d="M18 6 6 18M6 6l12 12"/></svg></span></div>
+        <div style="display:flex;align-items:center;gap:10px;height:40px;padding:0 12px;border-radius:10px;background:var(--fill)">
+   <svg class="i" viewBox="0 0 24 24" style="width:16px;height:16px" style="color:var(--mut)"><path d="M4 7V4h16v3M9 20h6M12 4v16"/></svg><span style="font-size:13px">Bahnschrift-SemiBold.ttf</span><span class="muted small">310 KB</span>
+   <span style="margin-left:auto;display:flex;align-items:center;gap:6px;font-size:12px;"><span class="mk-ok"></span>Ready</span>
+   <span class="iconbtn" style="width:24px;height:24px"><svg class="i" viewBox="0 0 24 24" style="width:14px;height:14px" ><path d="M18 6 6 18M6 6l12 12"/></svg></span></div>
+        <div style="display:flex;align-items:center;gap:10px;height:40px;padding:0 12px;border-radius:10px;background:var(--fill)">
+   <svg class="i" viewBox="0 0 24 24" style="width:16px;height:16px" style="color:var(--mut)"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4M16 13H8M16 17H8M10 9H8"/></svg><span style="font-size:13px">brand-film.mp4</span><span class="muted small">96 MB</span>
+   <span style="margin-left:auto;display:flex;align-items:center;gap:6px;font-size:12px;color:var(--err)"><svg class="i" viewBox="0 0 24 24" style="width:14px;height:14px" ><path d="M18 6 6 18M6 6l12 12"/></svg>Not a brand file type</span>
+   <span class="iconbtn" style="width:24px;height:24px"><svg class="i" viewBox="0 0 24 24" style="width:14px;height:14px" ><path d="M18 6 6 18M6 6l12 12"/></svg></span></div>
+      </div></div>
+    </div>
+    <div class="panel" style="padding:16px;align-self:start">
+      <h2 style="margin-bottom:6px">Read with</h2>
+      <div class="field" style="display:flex;align-items:center;gap:8px;font-size:13px"><span class="mono">deepseek-chat</span><span class="muted small">DeepSeek</span><span style="margin-left:auto" class="muted"><svg class="i" viewBox="0 0 24 24" style="width:14px;height:14px" ><path d="m6 9 6 6 6-6"/></svg></span></div>
+      <p class="muted small" style="margin:10px 0 0">DeckAgent sends your rules and files to the provider of this model, and to no other service.</p>
+      <div class="hair" style="margin:14px 0"></div>
+      <h2 style="margin-bottom:6px">DeckAgent reads</h2>
+      <div class="small" style="display:flex;flex-direction:column;gap:5px;color:var(--ink)">
+        <span>· 15 theme values: colors, fonts, type sizes, spacing</span><span>· Rules in words: density, titles, hierarchy, charts, images</span><span>· Logo and font files</span></div>
+      <p class="muted small" style="margin:10px 0 0">Layouts are not part of a design system. They come from the template.</p>
+    </div>
+  </div>
+</div></div>
+<div class="foot"><span class="btn ghost"><svg class="i" viewBox="0 0 24 24" style="width:14px;height:14px" ><path d="m15 18-6-6 6-6"/></svg>Back</span><span class="sp"></span><span class="note">Decks do not change.</span><span class="btn primary">Read brand rules</span></div>
+</div></main></div></body></html>
