@@ -724,6 +724,41 @@ export const conversationText = {
   noModel: 'This chat has no selected model. Select a model to send requests. DeckAgent keeps the draft.',
 } as const
 
+/**
+ * The keyboard shortcuts dialog of the settings menu. `keys` are the key caps that the dialog shows, `separator` joins
+ * them (`+` for keys that you press together, `/` for alternative keys), and `keyName` is what a screen reader reads.
+ */
+export const shortcutsText = {
+  open: 'Keyboard shortcuts',
+  title: 'Keyboard shortcuts',
+  close: 'Close',
+  shortcuts: [
+    { keys: ['Enter'], separator: '+', keyName: 'Enter', action: 'Send the request', place: 'Composer' },
+    {
+      keys: ['Shift', 'Enter'],
+      separator: '+',
+      keyName: 'Shift plus Enter',
+      action: 'Start a new line',
+      place: 'Composer',
+    },
+    { keys: ['R'], separator: '+', keyName: 'R', action: 'Go to the first slide', place: 'Deck panel' },
+    {
+      keys: ['←', '→'],
+      separator: '/',
+      keyName: 'Left arrow or Right arrow',
+      action: 'Go to the previous slide or the next slide',
+      place: 'Deck panel and present mode',
+    },
+    {
+      keys: ['Esc'],
+      separator: '+',
+      keyName: 'Escape',
+      action: 'Close a dialog or leave present mode',
+      place: 'Dialogs and present mode',
+    },
+  ],
+} as const
+
 export const modelPickerText = {
   choose: 'Select model',
   none: 'No model',

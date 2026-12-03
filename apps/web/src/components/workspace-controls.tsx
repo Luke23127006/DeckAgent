@@ -224,7 +224,7 @@ export function WorkspaceControls(props: { readonly busy: boolean; readonly chat
       </p>
       <dialog
         ref={dialogRef}
-        className="workspace-dialog m-auto box-border w-[min(440px,calc(100vw-32px))] rounded-[20px] border border-(--edge) bg-(--card) p-0 text-(--ink) shadow-(--pop) transition-[opacity,transform] duration-200 ease-(--ease-out) backdrop:bg-(--scrim) [-webkit-backdrop-filter:var(--blur)] [backdrop-filter:var(--blur)] starting:open:scale-95 starting:open:opacity-0 motion-reduce:transition-none"
+        className="workspace-dialog m-auto box-border w-[min(440px,calc(100vw-32px))] rounded-lg border border-(--edge) bg-(--card) p-0 text-(--ink) shadow-(--pop) transition-[opacity,transform] duration-200 ease-(--ease-out) backdrop:bg-(--scrim) [-webkit-backdrop-filter:var(--blur)] [backdrop-filter:var(--blur)] starting:open:scale-95 starting:open:opacity-0 motion-reduce:transition-none"
         onMouseDown={event => {
           // A press on the dimmed page around the card closes the dialog. A press that starts in the card does not.
           if (event.target === event.currentTarget) closeDialog()

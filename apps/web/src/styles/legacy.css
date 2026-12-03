@@ -210,7 +210,7 @@ details[open]:not(.request-record):not(.chat-more-actions):not(.activity-detail)
 .account-trigger::after{content:'';flex:none;width:7px;height:7px;border:solid currentColor;border-width:0 1.75px 1.75px 0;border-radius:1px;transform:rotate(-135deg);margin-left:auto;margin-right:4px;vertical-align:-1px}
 .account-trigger[aria-expanded=true]{background-color:var(--selected)}
 .account-menu{position:fixed;z-index:50;display:flex;flex-direction:column;gap:2px;max-height:80dvh;overflow:auto;padding:8px;background:var(--card);-webkit-backdrop-filter:var(--blur);backdrop-filter:var(--blur);border:1px solid var(--edge);border-radius:var(--r-lg);box-shadow:var(--pop);color:var(--ink);font-size:var(--t-md)}
-.account-menu button{display:flex;align-items:center;gap:12px;width:100%;min-height:38px;padding:8px 10px;text-align:left;font-size:var(--t-md);font-weight:500;border-color:transparent;border-radius:10px;background:transparent;box-shadow:none}
+.account-menu button{display:flex;align-items:center;gap:12px;width:100%;min-height:38px;padding:8px 10px;text-align:left;font-size:var(--t-md);font-weight:500;border-color:transparent;border-radius:10px;background-color:transparent;box-shadow:none}
 .menu-note{color:var(--mut);font-size:var(--t-xs);padding:4px 10px 8px}
 .menu-section{display:flex;flex-direction:column;gap:6px;padding:6px 10px 8px}
 .menu-section>span{color:var(--mut);font-size:var(--t-xs);font-weight:600}
