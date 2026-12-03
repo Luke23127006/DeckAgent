@@ -13,6 +13,19 @@
   }
 }
 
+/*
+ * legacy.css sets the root font to 15px, so 1rem is 15px and the rem scale of Tailwind is off by 15/16 (p-2.5 is
+ * 9.375px). The scale of apps/web/DESIGN.md is in px: one spacing step is 4px, and the text sizes are 12px (meta),
+ * 13px (chrome), 15px (content) and 20px (title).
+ */
+@theme {
+  --spacing: 4px;
+  --text-xs: 12px;
+  --text-sm: 13px;
+  --text-base: 15px;
+  --text-xl: 20px;
+}
+
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
@@ -38,6 +51,10 @@
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-accent: var(--sidebar-accent);
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-edge: var(--edge);
+  --color-scrim: var(--scrim);
+  --shadow-lift: var(--lift);
+  --shadow-pop: var(--pop);
   --radius-sm: var(--r-sm);
   --radius-md: var(--r);
   --radius-lg: var(--r-lg);
@@ -101,4 +118,30 @@
   --sidebar-accent: rgba(107, 182, 255, 0.18);
   --sidebar-accent-foreground: #6bb6ff;
   --legacy-accent: #6bb6ff;
+}
+
+/*
+ * The solid fallback of legacy.css (reduced transparency, or no backdrop-filter) must also replace the shadcn/ui
+ * tokens. They are not in a layer, so they win over the fallback in the base layer of legacy.css.
+ */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  :root,
+  .dark {
+    --background: var(--s-content);
+    --card: var(--s-card);
+    --popover: var(--s-card);
+    --secondary: var(--s-side);
+    --sidebar: var(--s-side);
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  :root,
+  .dark {
+    --background: var(--s-content);
+    --card: var(--s-card);
+    --popover: var(--s-card);
+    --secondary: var(--s-side);
+    --sidebar: var(--s-side);
+  }
 }
