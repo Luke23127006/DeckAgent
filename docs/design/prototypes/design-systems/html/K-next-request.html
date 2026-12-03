@@ -1,0 +1,198 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>K</title><style>:root{
+  --sans:'Segoe UI Variable Text','Segoe UI',system-ui,sans-serif;
+  --mono:'Cascadia Mono',Consolas,ui-monospace,monospace;
+  --ink:#1d1d1f;--mut:#5f5f65;--accent:#0066cc;--accent-text:#005bb8;--accent-fill:#0066cc;--accent-soft:rgba(0,102,204,.12);
+  --ok:#17692f;--err:#c4001a;--warn:#8a5300;
+  --content:rgba(255,255,255,.5);--card:rgba(255,255,255,.74);--edge:rgba(255,255,255,.85);
+  --fill:rgba(60,60,67,.07);--line:rgba(60,60,67,.14);--line-strong:rgba(60,60,67,.3);
+  --hover:rgba(0,0,0,.05);--selected:rgba(60,60,67,.12);
+  --lift:0 1px 2px rgba(40,50,120,.12);--pop:0 16px 48px rgba(40,50,120,.22),0 0 0 .5px rgba(60,60,67,.2);
+  --vw-bg:rgba(243,244,251,.78);--vw-line:rgba(60,60,67,.16);
+}
+*{box-sizing:border-box}
+::selection{background:rgba(0,102,204,.22)}
+html,body{margin:0;width:1440px;height:900px;overflow:hidden}
+body{font:15px/1.5 var(--sans);color:var(--ink);background:#eef0f8;font-variant-numeric:tabular-nums}
+.canvas{position:fixed;inset:-80px;filter:blur(48px) saturate(1.9);z-index:-2;
+  background:radial-gradient(circle 16rem at 8% 14%,#ff9fbf 0 92%,transparent 100%),radial-gradient(circle 20rem at 92% 12%,#b9a2ff 0 92%,transparent 100%),radial-gradient(circle 14rem at 18% 88%,#7cc4ff 0 92%,transparent 100%),radial-gradient(circle 22rem at 84% 86%,#86e3c6 0 92%,transparent 100%),radial-gradient(circle 12rem at 50% 40%,#ffb585 0 92%,transparent 100%),radial-gradient(circle 10rem at 66% 62%,#ff8fa3 0 92%,transparent 100%),linear-gradient(135deg,#dfe7ff,#fbe7f2)}
+#app{position:relative;display:flex;width:1440px;height:900px;background:linear-gradient(135deg,rgba(255,255,255,.34),rgba(255,255,255,.1) 50%,rgba(255,255,255,.2))}
+#app::after{content:'';position:absolute;inset:0;box-shadow:inset 1.5px 1.5px 0 rgba(255,255,255,.9),inset -1px -1px 0 rgba(255,255,255,.4),inset 0 0 48px rgba(255,255,255,.28);pointer-events:none;z-index:9}
+svg.i{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round;flex:none}
+
+/* sidebar */
+.rail{width:236px;flex:none;display:flex;flex-direction:column;padding:14px 10px;border-right:1px solid var(--line);background:linear-gradient(180deg,rgba(255,255,255,.14),rgba(255,255,255,0)),rgba(246,247,252,.38)}
+.brand{display:flex;align-items:center;gap:10px;padding:2px 8px 0;height:32px}
+.brand .logo{width:26px;height:26px;border-radius:7px;background:linear-gradient(160deg,#4aa3ff,#0a6ede);display:grid;place-items:center;color:#fff}
+.brand b{font-size:15px;font-weight:600}
+.brand .tog{margin-left:auto;color:var(--mut)}
+.nav{margin-top:14px;display:flex;flex-direction:column;gap:2px}
+.row{display:flex;align-items:center;gap:9px;height:34px;padding:0 9px;border-radius:10px;font-size:13px;color:var(--ink);white-space:nowrap;overflow:hidden}
+.row .i{color:var(--mut)}
+.row.sel{background:var(--selected);font-weight:500}
+.row.hov{background:var(--hover)}
+.row.focus{box-shadow:0 0 0 2px rgba(0,102,204,.55)}
+.label{font-size:12px;color:var(--mut);font-weight:500;padding:14px 9px 4px}
+.chat{padding-left:34px;height:30px;font-size:13px}
+.chat span{overflow:hidden;text-overflow:ellipsis}
+.rail .grow{flex:1}
+.addws{color:var(--mut)}
+.account{display:flex;align-items:center;gap:10px;height:44px;padding:0 9px;border-radius:10px;font-size:15px;font-weight:500}
+.account .av{width:28px;height:28px;border-radius:50%;background:linear-gradient(160deg,#4aa3ff,#0a6ede);display:grid;place-items:center;color:#fff}
+.account .i:last-child{margin-left:auto;color:var(--mut)}
+.tip{position:absolute;left:244px;top:60px;z-index:20;background:rgba(255,255,255,.92);border:1px solid var(--edge);box-shadow:var(--pop);border-radius:8px;padding:6px 10px;font-size:12px;color:var(--ink);white-space:nowrap}
+
+/* main */
+.main{flex:1;min-width:0;display:flex;flex-direction:column;background:var(--content)}
+.head{height:52px;flex:none;display:flex;align-items:center;gap:10px;padding:0 20px;border-bottom:1px solid var(--line);font-size:13px;font-weight:600}
+.head .crumb{color:var(--mut);font-weight:500}
+.head .sp{flex:1}
+.body{flex:1;min-height:0;display:flex}
+.scroll{flex:1;min-width:0;overflow:hidden;position:relative}
+.col{width:960px;margin:0 auto;padding:24px 0 0}
+h1{margin:0;font-size:20px;line-height:28px;font-weight:600;text-wrap:balance}
+.sub{margin:4px 0 0;font-size:13px;color:var(--mut);max-width:70ch}
+h2{margin:0 0 8px;font-size:13px;font-weight:500;color:var(--mut)}
+.muted{color:var(--mut)}
+.small{font-size:12px}
+.mono{font-family:var(--mono);font-size:12px}
+
+/* controls */
+.btn{display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 14px;border-radius:8px;font:500 13px/1 var(--sans);color:var(--ink);background:var(--card);border:1px solid var(--edge);box-shadow:0 0 0 .5px var(--line),var(--lift);white-space:nowrap}
+.btn.primary{background:var(--accent-fill);color:#fff;border-color:transparent;box-shadow:var(--lift)}
+.btn.ghost{background:transparent;border-color:transparent;box-shadow:none}
+.btn.link{background:transparent;border:0;box-shadow:none;color:var(--accent-text);padding:0 4px}
+.btn.disabled{background:rgba(60,60,67,.08);color:rgba(60,60,67,.42);border-color:transparent;box-shadow:none}
+.btn.danger{color:var(--err)}
+.iconbtn{width:30px;height:30px;display:grid;place-items:center;border-radius:8px;color:var(--mut)}
+.iconbtn.on{background:var(--selected);color:var(--ink)}
+.field{border-radius:8px;background:rgba(255,255,255,.78);border:1px solid var(--line);padding:9px 12px;font-size:14px}
+.field.focus{border-color:var(--accent);box-shadow:0 0 0 3px rgba(0,102,204,.18)}
+.pill{display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 10px;border-radius:999px;font-size:12px;background:var(--fill);color:var(--ink);white-space:nowrap}
+.pill.blue{background:var(--accent-soft);color:var(--accent-text);font-weight:500}
+.glass{background:var(--card);border:1px solid var(--edge);box-shadow:0 0 0 .5px var(--line),var(--lift);border-radius:16px}
+.panel{background:rgba(255,255,255,.62);border:1px solid var(--edge);box-shadow:0 0 0 .5px var(--line);border-radius:16px}
+.hair{height:1px;background:var(--line)}
+.dot{width:8px;height:8px;border-radius:50%;flex:none}
+.mk-ok{width:8px;height:8px;border-radius:50%;background:var(--ok);flex:none}
+.mk-run{width:12px;height:12px;border-radius:50%;border:2px solid rgba(0,102,204,.25);border-top-color:var(--accent);flex:none}
+.mk-wait{width:12px;height:12px;border-radius:50%;border:1.5px solid var(--line-strong);flex:none}
+.mk-err{color:var(--err)}
+.sw{width:16px;height:16px;border-radius:5px;box-shadow:inset 0 0 0 1px rgba(0,0,0,.12);flex:none}
+.swatches{display:flex;gap:4px}
+
+/* stepper */
+.steps{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--mut)}
+.steps .s{display:flex;align-items:center;gap:6px;height:24px;padding:0 10px 0 4px;border-radius:999px}
+.steps .n{width:16px;height:16px;border-radius:50%;display:grid;place-items:center;font-size:10px;font-weight:600;border:1px solid var(--line-strong)}
+.steps .s.cur{background:var(--accent-soft);color:var(--accent-text);font-weight:500}
+.steps .s.cur .n{background:var(--accent-fill);border-color:transparent;color:#fff}
+.steps .s.done .n{background:var(--ink);border-color:transparent;color:#fff}
+.steps .bar{width:18px;height:1px;background:var(--line-strong)}
+
+/* footer bar */
+.foot{flex:none;height:60px;display:flex;align-items:center;gap:10px;padding:0 max(20px,calc((100% - 960px)/2));border-top:1px solid var(--line);background:rgba(255,255,255,.42)}
+.foot .note{font-size:12px;color:var(--mut)}
+.foot .sp{flex:1}
+
+/* conversation */
+.conv{width:760px;margin:0 auto;padding:28px 0 0;display:flex;flex-direction:column;gap:14px}
+.conv.narrow{width:auto;margin:0 28px}
+.msg-user{align-self:flex-end;max-width:78%;background:var(--accent-fill);color:#fff;border-radius:18px;padding:8px 14px;font-size:15px}
+.msg-ai{font-size:15px;max-width:92%}
+.rec{display:flex;align-items:center;gap:10px;height:34px;padding:0 12px;border-radius:10px;background:var(--fill);font-size:13px}
+.rec.wait{background:var(--accent-soft)}
+.rec .code{color:var(--mut)}
+.bars{display:flex;gap:2px;align-items:center}.bars i{width:2px;height:10px;border-radius:1px;background:var(--accent)}.bars i:nth-child(2){height:6px}
+.composer-wrap{flex:none;padding:0 0 18px}
+.composer{width:760px;margin:0 auto;padding:12px 14px 10px;border-radius:16px;background:var(--card);border:1px solid var(--edge);box-shadow:0 0 0 .5px var(--line),var(--lift)}
+.composer.narrow{width:auto;margin:0 28px}
+.composer .txt{font-size:15px;min-height:46px;color:var(--ink)}
+.composer .ph{color:var(--mut)}
+.composer .tools{display:flex;align-items:center;gap:8px;margin-top:6px}
+.composer .tools .sp{flex:1}
+.chip{display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 10px;border-radius:8px;border:1px solid var(--line);font-size:13px;color:var(--ink);background:rgba(255,255,255,.5)}
+.send{width:30px;height:30px;border-radius:50%;display:grid;place-items:center;background:var(--accent-fill);color:#fff}
+.send.off{background:rgba(60,60,67,.1);color:rgba(60,60,67,.4)}
+.att{display:inline-flex;align-items:center;gap:8px;height:34px;padding:0 10px;border-radius:10px;background:var(--fill);font-size:13px;margin-bottom:8px}
+
+/* deck panel */
+.deck{width:400px;flex:none;border-left:1px solid var(--line);display:flex;flex-direction:column;background:linear-gradient(180deg,rgba(255,255,255,.14),rgba(255,255,255,0)),rgba(246,247,252,.38)}
+.deck .dh{height:52px;display:flex;align-items:center;gap:8px;padding:0 16px;border-bottom:1px solid var(--line);font-size:13px}
+.deck .dh b{font-weight:600}
+.present{height:28px;padding:0 12px;border-radius:999px;background:var(--accent-fill);color:#fff;font-size:12px;font-weight:500;display:inline-flex;align-items:center;gap:6px;margin-left:auto}
+.viewer{flex:1;display:flex;flex-direction:column;background:var(--vw-bg);margin:12px;border-radius:12px;overflow:hidden}
+
+.vbar{display:flex;align-items:center;justify-content:center;gap:14px;font-size:12px;color:var(--ink);padding:4px 0 10px}
+.vbar .key{border:1px solid var(--vw-line);border-radius:4px;padding:0 4px;font-size:11px;color:var(--mut)}
+.strip{margin-top:auto;display:grid;grid-template-columns:repeat(3,1fr);gap:8px;padding:10px 12px 12px;border-top:1px solid var(--vw-line)}
+.tile{position:relative;border-radius:5px;overflow:hidden}
+.tile.cur{box-shadow:0 0 0 2px var(--ink)}
+.tile .num{position:absolute;left:5px;bottom:3px;font-size:10px;color:#fff;text-shadow:0 1px 2px rgba(0,0,0,.6);font-weight:600}
+
+/* slides */
+.slide{position:relative;overflow:hidden;border-radius:4px;box-shadow:0 0 0 .5px rgba(0,0,0,.12),0 1px 3px rgba(40,50,120,.12)}
+.slide>.inner{position:absolute;left:0;top:0;width:1280px;height:720px;transform-origin:0 0}
+.stage{flex:1;padding:16px 12px 8px;display:flex;align-items:center;justify-content:center}
+</style></head>
+<body><div class="canvas"></div><div id="app"><aside class="rail">
+  <div class="brand"><span class="logo"><svg class="i" viewBox="0 0 24 24" style="width:15px;height:15px" ><path d="M5 7h14M5 12h10M5 17h12"/></svg></span><b>DeckAgent</b><span class="tog"><svg class="i" viewBox="0 0 24 24" style="width:17px;height:17px" ><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18"/></svg></span></div>
+  <div class="nav">
+    <div class="row  "><svg class="i" viewBox="0 0 24 24" style="width:16px;height:16px" ><circle cx="13.5" cy="6.5" r=".6" fill="currentColor"/><circle cx="17.5" cy="10.5" r=".6" fill="currentColor"/><circle cx="8.5" cy="7.5" r=".6" fill="currentColor"/><circle cx="6.5" cy="12.5" r=".6" fill="currentColor"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.93 0 1.65-.75 1.65-1.69 0-.44-.18-.84-.44-1.13-.29-.29-.44-.65-.44-1.13a1.64 1.64 0 0 1 1.67-1.67h2c3.05 0 5.55-2.5 5.55-5.55C21.97 6.01 17.46 2 12 2z"/></svg><span>Design systems</span></div>
+  </div>
+  <div class="label">Workspaces</div>
+  <div class="row"><svg class="i" viewBox="0 0 24 24" style="width:16px;height:16px" ><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg><span>Default workspace</span></div>
+  <div class="row chat sel"><span>Q4 business review</span></div>
+  <div class="row chat "><span>Recycling basics</span></div>
+  <div class="row"><svg class="i" viewBox="0 0 24 24" style="width:16px;height:16px" ><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg><span>Acme launch</span></div>
+  <div class="row chat "><span>Launch keynote</span></div>
+  <div class="row chat "><span>Partner briefing</span></div>
+  <div class="grow"></div>
+  <div class="row addws"><svg class="i" viewBox="0 0 24 24" style="width:16px;height:16px" ><path d="M5 12h14M12 5v14"/></svg><span>Add workspace</span></div>
+  <div class="account"><span class="av"><svg class="i" viewBox="0 0 24 24" style="width:15px;height:15px" ><path d="M21 4h-7M10 4H3M21 12h-9M8 12H3M21 20h-5M12 20H3"/><circle cx="12" cy="4" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="14" cy="20" r="2"/></svg></span>Settings<svg class="i" viewBox="0 0 24 24" style="width:14px;height:14px" ><path d="m18 15-6-6-6 6"/></svg></div>
+</aside>
+<main class="main"><div class="head">Q4 business review</div>
+<div class="body"><div class="scroll" style="display:flex;flex-direction:column">
+  <div class="conv narrow" style="flex:1;justify-content:flex-end;padding-bottom:16px">
+    <div class="rec"><span class="mk-ok"></span><span class="code">Request 3</span><span>Completed</span></div>
+    <div class="msg-user">Make the accent on slide 4 a deeper orange, #D9480F, for the whole deck.</div>
+    <div class="rec"><span class="mk-ok"></span><span class="code">Request 4</span><span>Completed</span></div>
+    <div class="msg-ai" style="font-size:14px">The theme had no #D9480F. You chose to put it in the deck theme as color.accent. Acme Brand did not change.</div>
+    <div class="msg-user">Use Garden Editorial for this deck.</div>
+    <div class="rec"><span class="mk-ok"></span><span class="code">Request 5</span><span>Completed</span></div>
+    <div class="glass" style="padding:14px 16px;font-size:14px">
+      <div style="font-weight:600">The deck now uses Garden Editorial.</div>
+      <div style="margin-top:6px">Content, slide order and the design changes on single slides stay as they were.</div>
+      <div style="margin-top:8px;display:flex;align-items:center;gap:8px;font-size:13px"><span class="muted">Replaced in the deck theme:</span><span class="mono">color.accent</span><span class="sw" style="background:#D9480F"></span>#D9480F <svg class="i" viewBox="0 0 24 24" style="width:13px;height:13px" ><path d="m9 18 6-6-6-6"/></svg> <span class="sw" style="background:#2F6F4F"></span>#2F6F4F</div>
+      <div style="margin-top:8px;display:flex;align-items:center;gap:8px;font-size:13px"><span class="mk-ok"></span>Checked all 6 slides again: all passed.</div>
+    </div>
+  </div>
+  <div class="composer-wrap"><div class="composer narrow">
+  
+  <div class="txt"><span class="ph">Describe the changes that you want for the slides…</span></div>
+  <div class="tools"><span class="iconbtn"><svg class="i" viewBox="0 0 24 24" style="width:18px;height:18px" ><path d="M5 12h14M12 5v14"/></svg></span><span class="chip"><svg class="i" viewBox="0 0 24 24" style="width:15px;height:15px" ><path d="M2 3h20M21 3v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V3M7 21l5-5 5 5"/></svg>Deck<svg class="i" viewBox="0 0 24 24" style="width:13px;height:13px" ><path d="m6 9 6 6 6-6"/></svg></span>
+  <span class="sp"></span><span class="muted" style="font-size:13px;display:inline-flex;align-items:center;gap:4px">deepseek-chat <svg class="i" viewBox="0 0 24 24" style="width:12px;height:12px" ><path d="m18 15-6-6-6 6"/></svg></span>
+  <span class="send off"><svg class="i" viewBox="0 0 24 24" style="width:15px;height:15px" ><path d="m5 12 7-7 7 7M12 19V5"/></svg></span></div></div></div>
+</div><aside class="deck">
+  <div class="dh"><b>Deck</b><span class="muted small">6/6 slides saved</span><span class="present">Present</span></div>
+  <div class="viewer">
+    <div class="stage"><div class="slide" style="width:352px;height:198px"><div class="inner" style="transform:scale(0.275)"><div style="position:absolute;inset:0;background:#F6F3EC"></div>
+      <div style="position:absolute;left:96px;top:0;width:12px;height:300px;background:#2F6F4F"></div>
+      <div style="position:absolute;left:96px;top:300px;right:120px"><div style="font-family:Georgia;font-weight:400;font-size:84px;line-height:1.1;color:#1F2A24;letter-spacing:-.01em">Q4 business review</div><div style="height:22px"></div><div style="font-family:'Segoe UI';font-size:30px;line-height:1.4;color:#5C665F">Results, risks and the Q1 budget decision</div></div>
+      <div style="position:absolute;left:96px;bottom:60px;font:22px 'Segoe UI';color:#5C665F">Leadership team · 15 minutes</div></div></div></div>
+    <div class="vbar"><span class="muted"><svg class="i" viewBox="0 0 24 24" style="width:14px;height:14px" ><path d="m15 18-6-6 6-6"/></svg></span><span>Previous</span><b style="font-weight:600">1 / 6</b><span>Next</span><span class="muted"><svg class="i" viewBox="0 0 24 24" style="width:14px;height:14px" ><path d="m9 18 6-6-6-6"/></svg></span><span class="muted">Back to start <span class="key">R</span></span></div>
+    <div class="strip"><div class="tile cur"><div class="slide" style="width:112px;height:63px"><div class="inner" style="transform:scale(0.0875)"><div style="position:absolute;inset:0;background:#F6F3EC"></div>
+      <div style="position:absolute;left:96px;top:0;width:12px;height:300px;background:#2F6F4F"></div>
+      <div style="position:absolute;left:96px;top:300px;right:120px"><div style="font-family:Georgia;font-weight:400;font-size:84px;line-height:1.1;color:#1F2A24;letter-spacing:-.01em">Q4 business review</div><div style="height:22px"></div><div style="font-family:'Segoe UI';font-size:30px;line-height:1.4;color:#5C665F">Results, risks and the Q1 budget decision</div></div>
+      <div style="position:absolute;left:96px;bottom:60px;font:22px 'Segoe UI';color:#5C665F">Leadership team · 15 minutes</div></div></div><span class="num">1</span></div><div class="tile "><div class="slide" style="width:112px;height:63px"><div class="inner" style="transform:scale(0.0875)"><div style="position:absolute;inset:0;background:#F6F3EC"></div>
+      <div style="position:absolute;left:96px;top:96px;right:96px"><div style="font-family:Georgia;font-weight:400;font-size:56px;line-height:1.1;color:#1F2A24;letter-spacing:-.01em">What happened in Q4</div>
+      <div style="margin-top:44px;display:flex;flex-direction:column;gap:26px"><div style="display:flex;gap:22px;align-items:baseline"><span style="width:14px;height:14px;border-radius:3px;background:#2F6F4F;flex:none;transform:translateY(-3px)"></span><div style="font-family:'Segoe UI';font-size:32px;line-height:1.4;color:#1F2A24">Revenue grew 12% over Q3</div></div><div style="display:flex;gap:22px;align-items:baseline"><span style="width:14px;height:14px;border-radius:3px;background:#2F6F4F;flex:none;transform:translateY(-3px)"></span><div style="font-family:'Segoe UI';font-size:32px;line-height:1.4;color:#1F2A24">Two enterprise renewals moved to Q1</div></div><div style="display:flex;gap:22px;align-items:baseline"><span style="width:14px;height:14px;border-radius:3px;background:#2F6F4F;flex:none;transform:translateY(-3px)"></span><div style="font-family:'Segoe UI';font-size:32px;line-height:1.4;color:#1F2A24">Support load fell after the self-serve launch</div></div><div style="display:flex;gap:22px;align-items:baseline"><span style="width:14px;height:14px;border-radius:3px;background:#2F6F4F;flex:none;transform:translateY(-3px)"></span><div style="font-family:'Segoe UI';font-size:32px;line-height:1.4;color:#1F2A24">Hiring stayed within plan</div></div></div></div><div style="position:absolute;left:96px;bottom:44px;font:20px 'Segoe UI';color:#5C665F">Q4 business review</div></div></div><span class="num">2</span></div><div class="tile "><div class="slide" style="width:112px;height:63px"><div class="inner" style="transform:scale(0.0875)"><div style="position:absolute;inset:0;background:#F6F3EC"></div>
+      <div style="position:absolute;left:96px;top:96px;right:96px"><div style="font-family:Georgia;font-weight:400;font-size:56px;line-height:1.1;color:#1F2A24;letter-spacing:-.01em">Q4 in three numbers</div>
+      <div style="margin-top:80px;display:grid;grid-template-columns:repeat(3,1fr);gap:32px"><div style="border-top:4px solid #2F6F4F;padding-top:24px"><div style="font-family:Georgia;font-weight:400;font-size:96px;line-height:1.1;color:#1F2A24;letter-spacing:-.01em">$4.8M</div><div style="height:10px"></div><div style="font-family:'Segoe UI';font-size:28px;line-height:1.4;color:#5C665F">Revenue</div></div><div style="border-top:4px solid #2F6F4F;padding-top:24px"><div style="font-family:Georgia;font-weight:400;font-size:96px;line-height:1.1;color:#1F2A24;letter-spacing:-.01em">+12%</div><div style="height:10px"></div><div style="font-family:'Segoe UI';font-size:28px;line-height:1.4;color:#5C665F">Over Q3</div></div><div style="border-top:4px solid #2F6F4F;padding-top:24px"><div style="font-family:Georgia;font-weight:400;font-size:96px;line-height:1.1;color:#1F2A24;letter-spacing:-.01em">93%</div><div style="height:10px"></div><div style="font-family:'Segoe UI';font-size:28px;line-height:1.4;color:#5C665F">Renewal rate</div></div></div></div><div style="position:absolute;left:96px;bottom:44px;font:20px 'Segoe UI';color:#5C665F">Q4 business review</div></div></div><span class="num">3</span></div><div class="tile "><div class="slide" style="width:112px;height:63px"><div class="inner" style="transform:scale(0.0875)"><div style="position:absolute;inset:0;background:#F6F3EC"></div>
+      <div style="position:absolute;left:96px;top:96px;right:96px"><div style="font-family:Georgia;font-weight:400;font-size:56px;line-height:1.1;color:#1F2A24;letter-spacing:-.01em">Revenue by quarter</div>
+      <div style="margin-top:56px;height:340px;display:flex;align-items:flex-end;gap:56px;border-bottom:2px solid #D8D1C0;padding:0 40px"><div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:12px"><div style="font-family:'Segoe UI';font-size:24px;line-height:1.4;color:#5C665F">$3.3M</div><div style="width:100%;height:208px;border-radius:6px 6px 0 0;background:#EAE5D8;box-shadow:inset 0 0 0 1px #D8D1C0"></div></div><div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:12px"><div style="font-family:'Segoe UI';font-size:24px;line-height:1.4;color:#5C665F">$3.8M</div><div style="width:100%;height:244px;border-radius:6px 6px 0 0;background:#EAE5D8;box-shadow:inset 0 0 0 1px #D8D1C0"></div></div><div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:12px"><div style="font-family:'Segoe UI';font-size:24px;line-height:1.4;color:#5C665F">$3.6M</div><div style="width:100%;height:232px;border-radius:6px 6px 0 0;background:#EAE5D8;box-shadow:inset 0 0 0 1px #D8D1C0"></div></div><div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:12px"><div style="font-family:'Segoe UI';font-size:24px;line-height:1.4;color:#1F2A24">$4.6M</div><div style="width:100%;height:296px;border-radius:6px 6px 0 0;background:#2F6F4F;box-shadow:inset 0 0 0 1px #D8D1C0"></div></div></div>
+      <div style="display:flex;gap:56px;padding:12px 40px 0"><div style="flex:1;text-align:center"><div style="font-family:'Segoe UI';font-size:22px;line-height:1.4;color:#5C665F">Q1</div></div><div style="flex:1;text-align:center"><div style="font-family:'Segoe UI';font-size:22px;line-height:1.4;color:#5C665F">Q2</div></div><div style="flex:1;text-align:center"><div style="font-family:'Segoe UI';font-size:22px;line-height:1.4;color:#5C665F">Q3</div></div><div style="flex:1;text-align:center"><div style="font-family:'Segoe UI';font-size:22px;line-height:1.4;color:#5C665F">Q4</div></div></div></div></div></div><span class="num">4</span></div><div class="tile "><div class="slide" style="width:112px;height:63px"><div class="inner" style="transform:scale(0.0875)"><div style="position:absolute;inset:0;background:#F6F3EC"></div>
+      <div style="position:absolute;left:96px;top:96px;right:96px"><div style="font-family:Georgia;font-weight:400;font-size:56px;line-height:1.1;color:#1F2A24;letter-spacing:-.01em">Risks and responses</div>
+      <div style="margin-top:48px;display:grid;grid-template-columns:1fr 1fr;gap:32px"><div style="background:#EAE5D8;border:1px solid #D8D1C0;border-radius:16px;padding:36px"><div style="font-family:Georgia;font-weight:400;font-size:36px;line-height:1.1;color:#1F2A24;letter-spacing:-.01em">Renewals slip</div><div style="height:16px"></div><div style="font-family:'Segoe UI';font-size:26px;line-height:1.4;color:#5C665F">Two deals moved to Q1. Account owners meet both customers in January.</div></div><div style="background:#EAE5D8;border:1px solid #D8D1C0;border-radius:16px;padding:36px"><div style="font-family:Georgia;font-weight:400;font-size:36px;line-height:1.1;color:#1F2A24;letter-spacing:-.01em">Support cost</div><div style="height:16px"></div><div style="font-family:'Segoe UI';font-size:26px;line-height:1.4;color:#5C665F">Self-serve cut tickets by a third. Keep the team size flat.</div></div></div></div><div style="position:absolute;left:96px;bottom:44px;font:20px 'Segoe UI';color:#5C665F">Q4 business review</div></div></div><span class="num">5</span></div><div class="tile "><div class="slide" style="width:112px;height:63px"><div class="inner" style="transform:scale(0.0875)"><div style="position:absolute;inset:0;background:#2F6F4F"></div>
+      <div style="position:absolute;left:96px;top:250px;right:96px"><div style="font-family:Georgia;font-weight:400;font-size:72px;line-height:1.1;color:#FFFFFF;letter-spacing:-.01em">Decision: approve the Q1 budget</div><div style="height:20px"></div><div style="font-family:'Segoe UI';font-size:30px;line-height:1.4;color:#FFFFFF">Proposal: hold spend flat, move two hires to Q2</div></div></div></div><span class="num">6</span></div></div>
+  </div>
+</aside></div></main></div></body></html>
