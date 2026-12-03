@@ -95,7 +95,7 @@ test('offline catalog resolves accepted defaults and retains an immutable effect
 
 test('layout candidates count actual Unicode content and allow fallback only when no built-in fits', async () => {
   const design = await import('../lib/index.js')
-  const plan = { title: 'Tiêu đề', blocks: [{ kind: 'bullets', items: ['😀'.repeat(140)] }] }
+  const plan = { title: 'Title', blocks: [{ kind: 'bullets', items: ['😀'.repeat(140)] }] }
   assert.deepEqual(
     design.findCompatibleLayouts(plan).candidates.map(x => x.id),
     ['title-body'],

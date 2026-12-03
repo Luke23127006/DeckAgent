@@ -16,35 +16,35 @@ export async function layoutFixtures({ imagePaths = [] } = {}) {
   const cases = [
     [
       'cover',
-      'Môi trường và cuộc sống',
-      [{ id: 'subtitle', kind: 'subtitle', text: 'Hiểu những điều gần gũi và bắt đầu từ hành động mỗi ngày' }],
+      'The environment and everyday life',
+      [{ id: 'subtitle', kind: 'subtitle', text: 'Understand your surroundings and start with everyday actions' }],
     ],
     [
       'section',
-      'Vì sao cần bảo vệ môi trường?',
+      'Why protect the environment?',
       [
-        { id: 'lead', kind: 'lead', text: 'Bảo vệ môi trường là bảo vệ cuộc sống.' },
+        { id: 'lead', kind: 'lead', text: 'Protecting the environment protects life.' },
         {
           id: 'body',
           kind: 'text',
-          text: 'Không khí, nước, đất và các hệ sinh thái gắn với sinh hoạt mỗi ngày. Mỗi người có thể góp phần giữ gìn môi trường bằng những việc làm cụ thể.',
+          text: 'Air, water, soil and ecosystems shape everyday life. Each person can help protect the environment through practical actions.',
         },
       ],
     ],
     [
       'title-body',
-      'Môi trường là gì?',
+      'What is the environment?',
       [
         bullets([
-          'Các yếu tố tự nhiên và nhân tạo bao quanh con người.',
-          'Không gian sống của con người và các loài sinh vật.',
-          'Những điều kiện gắn với sinh hoạt, học tập và phát triển.',
+          'The natural and human-made elements around us.',
+          'The living space of people and other organisms.',
+          'The conditions for living, learning and development.',
         ]),
       ],
     ],
     [
       'two-column',
-      'Hai góc nhìn về môi trường',
+      'Two views of the environment',
       [
         {
           id: 'columns',
@@ -52,14 +52,14 @@ export async function layoutFixtures({ imagePaths = [] } = {}) {
           columns: [
             {
               bullets: [
-                'Môi trường tự nhiên có đất, nước, không khí và sinh vật.',
-                'Các thành phần có mối quan hệ với nhau.',
+                'The natural environment includes soil, water, air and living organisms.',
+                'These elements connect to each other.',
               ],
             },
             {
               bullets: [
-                'Môi trường sống còn có nhà ở, trường học và đường sá.',
-                'Con người có thể gìn giữ hoặc làm thay đổi môi trường.',
+                'Our surroundings also include homes, schools and roads.',
+                'People can protect or change the environment.',
               ],
             },
           ],
@@ -68,39 +68,42 @@ export async function layoutFixtures({ imagePaths = [] } = {}) {
     ],
     [
       'key-figures',
-      'Ba nhóm hành động — ví dụ trình bày',
+      'Three action groups — presentation example',
       [
         {
           id: 'metrics',
           kind: 'metrics',
           items: [
-            { value: '01', label: 'Giảm rác thải' },
-            { value: '02', label: 'Tiết kiệm tài nguyên' },
-            { value: '03', label: 'Chăm sóc cây xanh' },
+            { value: '01', label: 'Reduce waste' },
+            { value: '02', label: 'Save resources' },
+            { value: '03', label: 'Care for trees' },
           ],
         },
         {
           id: 'note',
           kind: 'source-note',
-          text: 'Các số chỉ đánh thứ tự nhóm hành động, không phải số liệu thống kê.',
+          text: 'The numbers identify action groups. They are not statistics.',
         },
       ],
     ],
     [
       'image-text',
-      'Rừng',
+      'Forests',
       [
-        bullets(['Rừng giữ đất, giữ nước và điều hòa khí hậu.', 'Rừng là nơi sinh sống của nhiều loài sinh vật.']),
-        image('forest', 'asset-0', 'Rừng xanh và sự sống'),
+        bullets([
+          'Forests retain soil and water and regulate the climate.',
+          'Forests provide habitats for many species.',
+        ]),
+        image('forest', 'asset-0', 'Green forests and life'),
       ],
     ],
     [
       'image-pair',
-      'Rừng và đại dương',
+      'Forests and oceans',
       [
-        image('forest', 'asset-0', 'Rừng — hệ sinh thái trên cạn'),
-        image('ocean', 'asset-1', 'Đại dương — hệ sinh thái biển'),
-        bullets(['Mỗi hệ sinh thái có vai trò riêng trong môi trường sống.']),
+        image('forest', 'asset-0', 'Forests — terrestrial ecosystems'),
+        image('ocean', 'asset-1', 'Oceans — marine ecosystems'),
+        bullets(['Each ecosystem has its own role in the environment.']),
       ],
     ],
   ]

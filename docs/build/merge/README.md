@@ -50,7 +50,7 @@ Use investigation results to define code changes before writing implementation t
 | --- | --- |
 | Prototype | The owner reports that the prototype is complete. This does not establish that all behavior meets user needs. |
 | Common starting point | The owner identifies UI V1 as the starting point for both workstreams. |
-| Direct Editing | This workstream retains the V1 UI and adds editing controls. The local repository has `origin/feat/direct-edit`. Branch documents report Phase 1A and Phase 1B complete. Execution still needs to check that claim. |
+| Direct Editing | This workstream retains the V1 UI and adds editing controls. The local repository has `origin/feat/direct-edit` . Branch documents report Phase 1A and Phase 1B complete. Execution still needs to check that claim. |
 | UI V2 | The current codebase contains the teammate's icon, layout, and background changes. V2 is the initial Direct Editing integration target. |
 | UI V3 | The owner requires a further UI update after V2. The final integrated product must use V3. |
 | Design System | The owner reports that the Design System itself is not built. UI V2 exists independently of that implementation. |
@@ -82,8 +82,8 @@ UI V1, UI V2, and UI V3 identify application UI versions, not presentation theme
 Much of the editor implementation is new code on the feature branch.
 This inference does not establish that integration is conflict-free.
 
-The local branch comparison shows changes on both sides in `chat-screen.tsx`, `text.ts`, and `server.ts`.
-The feature branch also moves contracts from `packages/host/contracts/` to `packages/contracts/`.
+The local branch comparison shows changes on both sides in `chat-screen.tsx` , `text.ts` , and `server.ts` .
+The feature branch also moves contracts from `packages/host/contracts/` to `packages/contracts/` .
 Check changes to those contracts on the current branch during integration.
 These observations identify review points. They do not establish merge conflicts or runtime defects.
 Refresh branch information and record commit hashes when execution starts.
@@ -161,18 +161,18 @@ The current implementation can contain defects. A difference from the spec is no
 
 For each finding, record:
 
-- The revision, setup, reproduction steps, and observed result.
-- The expected result and its source.
-- The affected delivery flow and user impact.
-- The proposed change, alternatives, and their consequences when a product decision remains unresolved.
-- The owner's decision when the finding requires a product decision.
-- The check result after a fix and the remaining limitations.
+* The revision, setup, reproduction steps, and observed result.
+* The expected result and its source.
+* The affected delivery flow and user impact.
+* The proposed change, alternatives, and their consequences when a product decision remains unresolved.
+* The owner's decision when the finding requires a product decision.
+* The check result after a fix and the remaining limitations.
 
 Use independently written user scenarios to find gaps that the spec, code, and existing tests may share [[1]](#ref-1).
-Use the existing debugging guide to examine behavior, state, recovery, and data integrity [[2]](#ref-2).
-Use its behavior analysis alongside the V3 UI update. Do not add Design System implementation to this scope.
+Use the Phase 3 plan to examine behavior, state, recovery, data integrity, and the other aspects [[2]](#ref-2).
+Do not add Design System implementation to this scope.
 
-An execution report must distinguish `Passed`, `Failed`, `Not run`, and `Blocked` checks.
+An execution report must distinguish `Passed` , `Failed` , `Not run` , and `Blocked` checks.
 A passing build, a clean merge, or a task marked complete is insufficient evidence of product completion.
 The phase report must show the completion criteria and evidence for each criterion.
 Record existing defects found during Phases 1 and 2 for Phase 3.
@@ -234,11 +234,12 @@ The Phase 1 report records its initial failures and later smoke and visual test 
 | --- | --- |
 | Phase 1 migration task | [Task 1](phase-1/plan/task-01-integrate-direct-edit.md) |
 | Phase 1 migration result | [Task 1 report](phase-1/report/task-01-integrate-direct-edit.md) |
-| Phase 2 UI migration research and three batches | [Phase 2 UI Migration Research](phase-2-ui-research.md) |
-| Phase 2 instructions for the next session | [Phase 2 UI Migration Execution Guide](phase-2-ui-execution.md) |
+| Phase 2 UI migration research and three batches | [Phase 2 UI Migration Research](phase-2/phase-2-ui-research.md) |
+| Phase 2 instructions for the next session | [Phase 2 UI Migration Execution Guide](phase-2/phase-2-ui-execution.md) |
+| Phase 3 plan: two tracks, oracles, feature areas, and completion criteria | [Phase 3 Plan](phase-3-stabilize/plan/README.md) |
 
 ## References
 
 1. <a id="ref-1"></a>[Lessons Learned](../../../LESSONS.md)
-2. <a id="ref-2"></a>[Debugging Phase](../debugging/README.md)
+2. <a id="ref-2"></a>[Phase 3 Plan: Stabilize Product Behavior](phase-3-stabilize/plan/README.md)
 3. <a id="ref-3"></a>[Task 1 Report: Direct Editing Migration into V2](phase-1/report/task-01-integrate-direct-edit.md)

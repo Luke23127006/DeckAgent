@@ -188,8 +188,8 @@ test('composeAnswerInput puts the typed text first, then one line for each selec
     { topic: 'design-system', value: 'DeckAgent Neutral' },
   ]
   assert.equal(
-    composeAnswerInput(' Năng lượng mặt trời ', answers),
-    'Năng lượng mặt trời\n\nSelected answers:\n- Audience: Beginners\n- Design system: DeckAgent Neutral',
+    composeAnswerInput(' Solar energy ', answers),
+    'Solar energy\n\nSelected answers:\n- Audience: Beginners\n- Design system: DeckAgent Neutral',
   )
   assert.equal(
     composeAnswerInput('', answers),
@@ -572,7 +572,7 @@ test('decodeChatList keeps the listed chat fields and refuses a chat without a w
     selectable: true,
     workspaceId: 'default',
     readable: true,
-    title: 'Kế hoạch',
+    title: 'Plan',
     hasDraft: false,
     selection: { provider: 'river', model: 'deepseek' },
     removedSelection: 'old',
@@ -586,7 +586,7 @@ test('decodeChatList keeps the listed chat fields and refuses a chat without a w
       selectable: true,
       workspaceId: 'default',
       readable: true,
-      title: 'Kế hoạch',
+      title: 'Plan',
       selection: { provider: 'river', model: 'deepseek' },
     },
   ])
@@ -605,7 +605,7 @@ test('decodeWorkspaceList accepts the four folder states and refuses a negative 
   const list = {
     selectedId: 'default',
     version: 3,
-    workspaces: [{ id: 'default', name: 'Mặc định', folder: null, isDefault: true, folderStatus: 'none' }],
+    workspaces: [{ id: 'default', name: 'Default', folder: null, isDefault: true, folderStatus: 'none' }],
   }
   assert.deepEqual(decodeWorkspaceList(list), list)
   for (const bad of [
@@ -622,7 +622,7 @@ test('decodeRequestSnapshot keeps a pending approval of the same request and ref
     requestId: 'r1',
     operation: 'read-file',
     target: 'C:/notes.txt',
-    reason: 'Đọc ghi chú',
+    reason: 'Read notes',
     state: 'pending',
   }
   const snapshot = { requestId: 'r1', sessionId: 's1', status: 'active', text: 'Partial', sequence: 3 }
@@ -646,8 +646,8 @@ test('decodeRequestSnapshot keeps a pending approval of the same request and ref
 
 test('decodeHistory keeps the public message fields and refuses tool fields on a user message', () => {
   const history = [
-    { role: 'user', content: 'Xin chào' },
-    { role: 'assistant', content: 'Phần đầu', interrupted: true },
+    { role: 'user', content: 'Hello' },
+    { role: 'assistant', content: 'First part', interrupted: true },
     { role: 'tool', content: 'ok', toolCallId: 'call-1', name: 'read_source', isError: false },
   ]
   assert.deepEqual(decodeHistory(history), history)
@@ -682,7 +682,7 @@ test('decodeStoredRequests and decodeStoredActivities keep the saved records and
 })
 
 test('decodeChatDraft accepts a legacy text draft and refuses attachment ids that do not match the attachments', () => {
-  assert.deepEqual(decodeChatDraft({ sessionId: 's1', text: 'Nháp' }, 's1'), { sessionId: 's1', text: 'Nháp' })
+  assert.deepEqual(decodeChatDraft({ sessionId: 's1', text: 'Draft' }, 's1'), { sessionId: 's1', text: 'Draft' })
   const draft = { sessionId: 's1', text: '', revision: 2, attachmentIds: [], attachments: [] }
   assert.deepEqual(decodeChatDraft(draft, 's1'), draft)
   for (const [bad, id] of [
@@ -695,7 +695,7 @@ test('decodeChatDraft accepts a legacy text draft and refuses attachment ids tha
 
 test('decodeResearchSources keeps http and https excerpts and refuses another scheme', () => {
   const source = {
-    title: 'Báo cáo',
+    title: 'Report',
     url: 'https://example.org/report',
     content: '<script>x</script>',
     sourceId: 'research-1',
@@ -782,13 +782,13 @@ test('decodeOutlineSnapshot keeps the proposals in version order and refuses a c
 
 test('decodeInterview keeps the questions and refuses a ready interview that still asks a question', () => {
   const brief = { sessionId, version: 0, current: null, locked: false, sourceStates: [] }
-  const question = { topic: 'audience', prompt: 'Ai nghe?', suggestions: ['Sinh viên'], required: true }
+  const question = { topic: 'audience', prompt: 'Who is the audience?', suggestions: ['Students'], required: true }
   const state = {
     questions: [question],
     blockers: [],
     readyForOutline: false,
     skipAllowed: true,
-    notice: 'Cần trả lời',
+    notice: 'Answer required',
   }
   const decoded = decodeInterview({ brief, state }, sessionId)
   assert.deepEqual(decoded.state, state)

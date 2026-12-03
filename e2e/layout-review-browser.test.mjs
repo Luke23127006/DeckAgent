@@ -34,8 +34,8 @@ test('a saved v3 Outline with all three images prepared blocks confirmation with
   const sessions = openSessionStore(join(dataDir, 'db', 'sessions.sqlite'))
   await sessions.bind(id, { provider: 'fixture', model: 'workflow' })
   await sessions.append(id, [
-    { role: 'user', content: 'Giới thiệu môi trường' },
-    { role: 'assistant', content: 'Outline đã lưu' },
+    { role: 'user', content: 'Introduce the environment' },
+    { role: 'assistant', content: 'Outline saved' },
   ])
   sessions.close()
   const bytes = await readFile(new URL('../apps/host/tests/fixtures/attachments/sample.png', import.meta.url))
@@ -76,29 +76,29 @@ test('a saved v3 Outline with all three images prepared blocks confirmation with
     answers: [{ topic: 'images', value: 'Required images' }],
   }
   const long =
-    'Rừng và đại dương đều là những môi trường tự nhiên quan trọng, nuôi dưỡng sự sống và giữ cân bằng cho Trái Đất.'
+    'Forests and oceans are vital natural environments that sustain life and help maintain balance across our planet'
   const outline = {
-    overview: 'Môi trường',
+    overview: 'Environment',
     revisionSuggestions: [],
     slides: [
       ...Array.from({ length: 4 }, (_, i) => ({
-        title: `Phần ${i + 1}`,
-        content: 'Giữ nguyên',
-        blocks: [{ kind: 'bullets', items: ['Giữ nguyên'] }],
+        title: `Part ${i + 1}`,
+        content: 'Keep unchanged',
+        blocks: [{ kind: 'bullets', items: ['Keep unchanged'] }],
         sources: [],
       })),
       {
-        title: 'Rừng',
-        content: 'Cây xanh',
+        title: 'Forests',
+        content: 'Trees',
         sources: [],
         blocks: [
           { kind: 'web-image', query: 'forest', required: true },
-          { kind: 'bullets', items: ['Cây xanh'] },
+          { kind: 'bullets', items: ['Trees'] },
         ],
       },
       {
-        title: 'Rừng và đại dương',
-        content: 'Hai hệ sinh thái',
+        title: 'Forests and oceans',
+        content: 'Two ecosystems',
         sources: [],
         blocks: [
           { kind: 'web-image', query: 'forest-pair', required: true },
@@ -162,8 +162,8 @@ test('a saved v3 Outline with all three images prepared blocks confirmation with
   const updated = new DeckStore(join(dataDir, 'db', 'decks.sqlite'), options)
   const history = openSessionStore(join(dataDir, 'db', 'sessions.sqlite'))
   await history.append(id, [
-    { role: 'user', content: 'Sửa nội dung cho vừa bố cục' },
-    { role: 'assistant', content: 'Outline đã sửa' },
+    { role: 'user', content: 'Revise the content to fit the layout' },
+    { role: 'assistant', content: 'Outline revised' },
   ])
   history.close()
   const revised = {
@@ -175,7 +175,7 @@ test('a saved v3 Outline with all three images prepared blocks confirmation with
     outline: structuredClone(outline),
   }
   revised.outline.slides[5].blocks[2].items[0] =
-    'Rừng và đại dương nuôi dưỡng sự sống, góp phần giữ cân bằng môi trường.'
+    'Forests and oceans sustain life and help maintain environmental balance.'
   const assets = await updated.prepareOutlineImages(id, revised, new AbortController().signal)
   updated.commitBriefProposal(id, revised, assets)
   assert.equal(updated.outlineSnapshot(id).proposals[0].slides[5].blocks[2].items[0], long)

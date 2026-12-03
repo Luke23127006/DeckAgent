@@ -31,7 +31,7 @@ test('provider display names cannot become invalid management URL identities', a
 test('History summaries derive titles and timestamps from saved sessions without starting work', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'deckagent-history-summary-'))
   const store = openSessionStore(join(dir, 'db', 'sessions.sqlite'))
-  const input = `  Tái chế\n${'nội dung '.repeat(12)}`
+  const input = `  Recycling\n${'content '.repeat(12)}`
   await store.open('saved')
   await store.append('saved', [{ role: 'user', content: input }])
   const saved = await store.getInfo('saved')

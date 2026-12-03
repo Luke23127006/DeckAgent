@@ -70,6 +70,8 @@ Biome quyết định indent, độ dài dòng và dấu câu *(format: Biome)*.
 ## Ngôn ngữ
 
 - Code production trong `apps/*/src` và `packages/**/src` chỉ dùng tiếng Anh. Quy tắc này áp dụng cho văn bản người dùng thấy, error message, status message, text gửi cho model và comment *(lint, hook post-edit: `check-source-language` rule `source-language`)*.
+- Mock trong `apps/*/mocks/` và prototype trong `docs/design/prototypes/` chỉ dùng tiếng Anh. File JSON trong `config/` và ví dụ slide trong `scripts/lib/layout-fixtures.mjs` cũng theo quy tắc này *(lint, hook post-edit: `source-language`)*.
+- Model trả lời theo ngôn ngữ của user. Quy tắc tiếng Anh không áp dụng cho nội dung user nhập hoặc nội dung model tạo *(review)*.
 - Message mà người dùng hoặc agent đọc theo ASD-STE100. Dùng skill `asd-ste100` khi viết hoặc sửa message *(review)*.
 - Ngoại lệ: test và script được dùng dữ liệu mẫu tiếng Việt, ví dụ để kiểm deck tiếng Việt hiển thị đúng.
 

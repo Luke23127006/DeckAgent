@@ -8,6 +8,9 @@ Notable changes to this repository. The newest changes are at the top.
 
 - **Browser UI V3:** align navigation, composer, attachments, conversation cards, deck and editor controls with the shared prototype. Preserve Direct Editing and the horizontal filmstrip.
 
+- **Source language rule:** require English in development mocks, design prototypes, `config/` JSON and layout display examples. Test fixtures use English names.
+- **Phase 3 plan:** replace the debugging guide with a Phase 3 plan that separates defects from change requests and names an oracle for each aspect.
+
 ### Fixed
 
 - **Deck previews:** keep thumbnails at their intended width and prevent the mobile slide stage from covering editor controls.

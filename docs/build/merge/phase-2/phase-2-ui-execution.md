@@ -32,14 +32,14 @@ Do not label unresolved checks as passed.
 
 ## Read first and establish the baseline
 
-1. Read the repository [AGENTS.md](../../../AGENTS.md) and the applicable lessons in [Lessons Learned](../../../LESSONS.md).
+1. Read the repository [AGENTS.md](../../../../AGENTS.md) and the applicable lessons in [Lessons Learned](../../../../LESSONS.md).
 2. Read the migration findings and adaptations in [Phase 2 UI Migration Research](phase-2-ui-research.md).
-3. Read the owner context and Phase 2 criteria in [Merge Workstream](README.md).
-4. Read the Browser sections of [Code](../../conventions/code.md) and [Project Structure](../../conventions/project-structure.md).
-5. Read [Testware](../../conventions/testware.md) and [Documentation Conventions](../../conventions/docs.md).
-6. Read the application [Design System](../../../apps/web/DESIGN.md) and [Product](../../../apps/web/PRODUCT.md).
-7. Inspect the prototype [shell](../../design/prototypes/design-systems/src/shell.mjs), [stylesheet](../../design/prototypes/design-systems/src/shell.css), and [icons](../../design/prototypes/design-systems/src/icons.mjs).
-8. Inspect the generated HTML and PNGs described by [Design](../../design/README.md).
+3. Read the owner context and Phase 2 criteria in [Merge Workstream](../README.md).
+4. Read the Browser sections of [Code](../../../conventions/code.md) and [Project Structure](../../../conventions/project-structure.md).
+5. Read [Testware](../../../conventions/testware.md) and [Documentation Conventions](../../../conventions/docs.md).
+6. Read the application [Design System](../../../../apps/web/DESIGN.md) and [Product](../../../../apps/web/PRODUCT.md).
+7. Inspect the prototype [shell](../../../design/prototypes/design-systems/src/shell.mjs), [stylesheet](../../../design/prototypes/design-systems/src/shell.css), and [icons](../../../design/prototypes/design-systems/src/icons.mjs).
+8. Inspect the generated HTML and PNGs described by [Design](../../../design/README.md).
 9. Read `.agents/skills/test-design/SKILL.md` before selecting regression cases.
 10. Read `.agents/skills/review-change/SKILL.md` before the final review.
 11. Apply `.agents/skills/asd-ste100/SKILL.md` to text for agents, errors, logs, and status messages.
@@ -275,6 +275,6 @@ State the Git status and whether any commit or push occurred.
 ## References
 
 1. <a id="ref-1"></a>[Phase 2 UI Migration Research](phase-2-ui-research.md)
-2. <a id="ref-2"></a>[Merge Workstream](README.md)
-3. <a id="ref-3"></a>[UI visual test matrix](../../../e2e/ui-visual.test.mjs)
-4. <a id="ref-4"></a>[Pinned visual browser](../../../scripts/lib/visual-browser.mjs)
+2. <a id="ref-2"></a>[Merge Workstream](../README.md)
+3. <a id="ref-3"></a>[UI visual test matrix](../../../../e2e/ui-visual.test.mjs)
+4. <a id="ref-4"></a>[Pinned visual browser](../../../../scripts/lib/visual-browser.mjs)
