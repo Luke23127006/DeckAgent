@@ -1,4 +1,5 @@
 import { DeckError } from '@deckagent/deck'
+import { FormatError } from '@deckagent/presentation-document'
 import type { HttpFailureResponse } from '../../http/route-helpers.ts'
 
 export type OutlineNotFoundReason = 'current-outline-required' | 'restore-outline-missing'
@@ -49,6 +50,12 @@ export type DeckWorkflowErrorCode =
   | 'DECK_PLAN_CONFLICT'
   | 'DECK_STORAGE'
   | 'DECK_INVALID_ID'
+  | 'EDIT_INVALID'
+  | 'DECK_STALE'
+  | 'DECK_CONFLICT'
+  | 'DECK_PUBLICATION_CONFLICT'
+  | 'DECK_SLIDE_NOT_FOUND'
+  | 'DECK_NOT_CONFIRMED'
 
 export class DeckWorkflowError extends Error {
   constructor(
@@ -107,6 +114,12 @@ const deckWorkflowStatus: Readonly<Record<DeckWorkflowErrorCode, number>> = {
   DECK_PLAN_CONFLICT: 500,
   DECK_STORAGE: 500,
   DECK_INVALID_ID: 500,
+  EDIT_INVALID: 400,
+  DECK_STALE: 409,
+  DECK_CONFLICT: 409,
+  DECK_PUBLICATION_CONFLICT: 409,
+  DECK_SLIDE_NOT_FOUND: 404,
+  DECK_NOT_CONFIRMED: 409,
 }
 
 export function deckWorkflowErrorCode(value: unknown): DeckWorkflowErrorCode | undefined {
@@ -116,14 +129,25 @@ export function deckWorkflowErrorCode(value: unknown): DeckWorkflowErrorCode | u
 
 export function mapDeckError(error: unknown): HttpFailureResponse | undefined {
   if (error instanceof DeckError) {
+    if (error.code === 'EDIT_INVALID') return { status: 400, code: error.code }
+    if (error.code === 'DECK_CONTENT_NOT_FOUND' || error.code === 'DECK_SLIDE_NOT_FOUND')
+      return { status: 404, code: error.code }
     if (
       error.code === 'OUTLINE_STALE' ||
       error.code === 'OUTLINE_ALREADY_CONFIRMED' ||
       error.code === 'OUTLINE_READ_ONLY' ||
-      error.code === 'OUTLINE_LIMIT'
+      error.code === 'OUTLINE_LIMIT' ||
+      error.code === 'DECK_STALE' ||
+      error.code === 'DECK_CONFLICT' ||
+      error.code === 'DECK_PUBLICATION_CONFLICT' ||
+      error.code === 'DECK_NOT_CONFIRMED'
     )
       return { status: 409, code: error.code }
-    if (error.code === 'DECK_CONTENT_NOT_FOUND') return { status: 404, code: error.code }
+  }
+  if (error instanceof FormatError) {
+    if (error.code === 'DESIGN_LAYOUT_INCOMPATIBLE' || error.code === 'ARTIFACT_LAYOUT_CAPACITY')
+      return { status: 400, code: 'DESIGN_LAYOUT_INCOMPATIBLE' }
+    if (error.code === 'SLIDE_DOCUMENT_INVALID') return { status: 400, code: 'EDIT_INVALID' }
   }
   if (error instanceof DeckWorkflowError) {
     const status =

@@ -1,0 +1,20 @@
+# Direct Editing Reports
+
+Read this file to find the execution report of each task in the Direct Editing plan.
+
+| Task | Report |
+| --- | --- |
+| 1 | [Generalize format and document edit contracts](task-01-generalize-format-and-document-edit-contracts.md) |
+| 2 | [Add host contracts direct edit decoders](task-02-add-host-contracts-direct-edit-decoders.md) |
+| 3 | [Implement HTML adapter patch and capabilities](task-03-implement-html-adapter-patch-and-capabilities.md) |
+| 4 | [Extract editable regions and user overflow warnings](task-04-extract-editable-regions-and-user-overflow-warnings.md) |
+| 5 | [Implement shared revision pipeline in DeckStore](task-05-implement-shared-revision-pipeline-in-deck-store.md) |
+| 6 | [Expose direct edit Host routes and session lock](task-06-expose-direct-edit-host-routes-and-session-lock.md) |
+| 7 | [Build Browser editor core and commit queue](task-07-build-browser-editor-core-and-commit-queue.md) |
+| 8 | [Wire Browser API, hooks, and Overlay UI](task-08-wire-browser-api-hooks-and-overlay-ui.md) |
+| 9 | [Phase 1A exit check and performance verification](task-09-phase-1a-exit-check-and-performance-verification.md) |
+| 10 | [Add typed node style override contracts](task-10-add-typed-node-style-override-contracts.md) |
+| 11 | [Enable HTML user style overrides and policy exemption](task-11-enable-html-user-style-overrides-and-policy-exemption.md) |
+| 12 | [Support style overrides in Browser editor core](task-12-support-style-overrides-in-browser-editor-core.md) |
+| 13 | [Build capability-gated format bar and live style preview](task-13-build-capability-gated-format-bar-and-live-style-preview.md) |
+| 14 | [Phase 1B exit check and theme switch verification](task-14-phase-1b-exit-check-and-theme-switch-verification.md) |

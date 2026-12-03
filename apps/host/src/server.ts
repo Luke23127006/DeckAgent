@@ -373,6 +373,7 @@ function createHostOptions(
   attachments: AttachmentFileStore,
   assets: NonNullable<HostOptions['assets']>,
   changeFeed: ChangeFeed,
+  renderer: ArtifactRenderer,
 ): StartHostOptions {
   if (!contractSync) throw new Error('Contract sync failed')
   const { sessions, decks, registry } = storage
@@ -420,6 +421,7 @@ function createHostOptions(
     runs: sessions.runs,
     runStarter: runs,
     imageResearch: runtime.images,
+    renderer,
     sourceTools: {
       prepare: async (sessionId, sourceKinds, publicResearch) =>
         prepareSourceTools({
@@ -542,7 +544,9 @@ export async function startLocalWeb(options: LocalWebOptions = {}) {
     const assets = await loadWebDistAssets(fileURLToPath(new URL('../../web/dist', import.meta.url)), () =>
       storage.settingsStore.preferences(),
     )
-    host = await startHost(createHostOptions(layout, options, storage, runtime, attachments, assets, changeFeed))
+    host = await startHost(
+      createHostOptions(layout, options, storage, runtime, attachments, assets, changeFeed, renderer),
+    )
     return {
       origin: host.origin,
       token: host.token,

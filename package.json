@@ -33,17 +33,18 @@
     "check:boundaries:report": "node scripts/check-boundaries.mjs --report",
     "scan:module-design": "node scripts/scan-module-design.mjs",
     "test:session-persistence": "node --test apps/host/tests/session-persistence.test.mjs",
-    "test:tools-browser": "node --test packages/host/contracts/tests/validation.test.mjs apps/host/tests/http-server.test.mjs apps/host/tests/change-feed.test.mjs e2e/browser-runtime.test.mjs e2e/local-web.test.mjs",
+    "test:tools-browser": "node --test packages/contracts/tests/validation.test.mjs apps/host/tests/http-server.test.mjs apps/host/tests/change-feed.test.mjs e2e/browser-runtime.test.mjs e2e/local-web.test.mjs",
     "web": "node --env-file-if-exists=.env --use-system-ca apps/host/lib/cli.js",
     "start:local": "npm exec --yes --package=node@22.19.0 -- node --env-file-if-exists=.env --use-system-ca apps/host/lib/cli.js",
     "package:opencode": "node scripts/package-opencode.mjs",
     "test:opencode-resources": "node --test apps/host/tests/opencode-resources.test.mjs",
     "test:browser-smoke": "node --test --test-concurrency=1 e2e/browser-smoke.test.mjs e2e/layout-review-browser.test.mjs",
-    "test:ui-visual": "node --test --test-concurrency=1 tests/png.test.mjs e2e/ui-visual.test.mjs",
+    "test:ui-visual": "node scripts/setup-visual-browser.mjs && node --test --test-concurrency=1 tests/png.test.mjs e2e/ui-visual.test.mjs",
     "test:env-startup": "node --test e2e/env-startup.test.mjs",
     "test:http-edge": "node --test e2e/http-edge.test.mjs",
     "test:local-web": "node --test apps/host/tests/settings-and-error-handler.test.mjs apps/host/tests/web-session.test.mjs apps/host/tests/web-management.test.mjs",
     "test:web": "corepack pnpm@11.28.5 --filter @deckagent/local-web exec vitest run --configLoader native",
+    "test:direct-edit": "node --test --test-concurrency=1 apps/host/tests/direct-edit-http.test.mjs apps/host/tests/direct-edit-renderer.test.mjs apps/host/tests/direct-edit-performance.test.mjs packages/contracts/tests/direct-edit-validation.test.mjs packages/presentation/document/tests/slide-edit.test.mjs packages/presentation/html/tests/html-patch.test.mjs packages/presentation/deck/tests/deck-editing.test.mjs e2e/direct-edit-browser.test.mjs",
     "test:layouts": "node --test packages/presentation/html/tests/html-template-v3.test.mjs packages/presentation/html/tests/layout-quality.test.mjs e2e/layout-review.test.mjs e2e/layout-review-http.test.mjs",
     "gallery:layouts": "node scripts/layout-gallery.mjs"
   },
@@ -66,6 +67,7 @@
   },
   "packageManager": "pnpm@11.28.5",
   "workspaces": [
+    "packages/contracts",
     "packages/*/*",
     "apps/*"
   ]

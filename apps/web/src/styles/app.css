@@ -47,6 +47,8 @@
 
 :root {
   color-scheme: light;
+  --slide-editor-surface: #ffffff;
+  --slide-editor-foreground: #0f172a;
   --background: rgba(255, 255, 255, 0.6);
   --foreground: #1d1d1f;
   --card: rgba(255, 255, 255, 0.74);

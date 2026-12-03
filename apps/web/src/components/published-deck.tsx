@@ -1,15 +1,22 @@
-import type { DeckSnapshot } from '@deckagent/host-contracts'
+import type { DeckSnapshot, MarkedSlideRegion } from '@deckagent/host-contracts'
+import { Check, Plus, Redo2, RotateCcw, StickyNote, Trash2, Undo2 } from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
+import { useDeckEditor, useSlideContent } from '../hooks/use-deck-editor.ts'
 import type { DeckModel, DeckViewState } from '../hooks/use-deck-model.ts'
 import { useDeckModel } from '../hooks/use-deck-model.ts'
 import { usePanelResizer } from '../hooks/use-panel-resizer.ts'
 import { usePresentation } from '../hooks/use-presentation.ts'
 import { useSlidePreviews } from '../hooks/use-slide-previews.ts'
 import type { SlidePreview } from '../hooks/use-slide-previews.ts'
-import { deckText } from '../text.ts'
+import { deckText, errorText } from '../text.ts'
+import { Button } from './ui/button.tsx'
+import { SlideFormatBar } from './slide-format-bar.tsx'
 import { SlideFrame } from './slide-frame.tsx'
+import { SlideOverlay } from './slide-overlay.tsx'
 
 const text = deckText.canvas
+const editorText = deckText.editor
 /** Published HTML lays out at this viewport. Each view scales the same canvas without a new layout. */
 const slideWidth = 1280
 const slideHeight = 720
@@ -43,8 +50,16 @@ function SlideButton(props: {
   readonly slide: DeckSnapshot['slides'][number]
   readonly selected: boolean
   readonly preview: SlidePreview | undefined
+  readonly draggable?: boolean
+  readonly dragging?: boolean
+  readonly dropTarget?: boolean
   readonly register: (slideId: string, node: HTMLElement | null) => void
   readonly onSelect: (slideId: string) => void
+  readonly onDragStart?: (slideId: string) => void
+  readonly onDragOver?: (slideId: string) => void
+  readonly onDragLeave?: (slideId: string) => void
+  readonly onDrop?: (targetSlideId: string) => void
+  readonly onDragEnd?: () => void
 }) {
   const { slide, preview, register } = props
   const slideId = slide.slideId
@@ -54,7 +69,8 @@ function SlideButton(props: {
   const label = text.slideLabel(slide.order + 1, slide.title, text.slideState(pending, slide.revision))
 
   return (
-    <button
+    <Button
+      variant="ghost"
       ref={ref}
       type="button"
       title={label}
@@ -63,7 +79,36 @@ function SlideButton(props: {
       data-slide-id={slideId}
       data-status={slide.status}
       data-preview={preview?.key}
+      draggable={props.draggable}
+      className={
+        props.draggable
+          ? `cursor-grab active:cursor-grabbing ${props.dragging ? 'opacity-45' : ''} ${props.dropTarget ? 'rounded-md ring-2 ring-primary ring-offset-2 ring-offset-background' : ''}`
+          : undefined
+      }
       onClick={() => props.onSelect(slideId)}
+      onDragStart={event => {
+        if (!props.draggable) return
+        event.dataTransfer.effectAllowed = 'move'
+        event.dataTransfer.setData('text/plain', slideId)
+        props.onDragStart?.(slideId)
+      }}
+      onDragOver={event => {
+        if (!props.draggable) return
+        event.preventDefault()
+        event.dataTransfer.dropEffect = 'move'
+        props.onDragOver?.(slideId)
+      }}
+      onDragLeave={() => {
+        if (props.draggable) props.onDragLeave?.(slideId)
+      }}
+      onDrop={event => {
+        if (!props.draggable) return
+        event.preventDefault()
+        props.onDrop?.(slideId)
+      }}
+      onDragEnd={() => {
+        if (props.draggable) props.onDragEnd?.()
+      }}
     >
       <span className="thumbnail-index" aria-hidden="true">
         {slide.order + 1}
@@ -74,7 +119,313 @@ function SlideButton(props: {
         {preview && <SlideFrame html={preview.html} decorative />}
       </span>
       <span className="thumbnail-label">{text.slideShort(slide.order + 1, pending)}</span>
-    </button>
+    </Button>
+  )
+}
+
+function errorMessageForCode(code: string | undefined): string | undefined {
+  if (!code) return undefined
+  if (Object.hasOwn(errorText, code)) return errorText[code as keyof typeof errorText]
+  return code
+}
+
+function PublishedDeckEditor(props: {
+  readonly editor: ReturnType<typeof useDeckEditor>
+  readonly toolbarHost: HTMLElement | null
+  readonly overlayHost: HTMLElement | null
+  readonly slides: DeckSnapshot['slides']
+  readonly selected: DeckSnapshot['slides'][number]
+  readonly selectedIndex: number
+  readonly markedRegions?: readonly MarkedSlideRegion[]
+  readonly onToggleMark?: (region: MarkedSlideRegion) => void
+  readonly onRegisterReorder: (handler: ((slideIds: readonly string[]) => void) | undefined) => void
+}) {
+  const [notesOpen, setNotesOpen] = useState(false)
+  const [selectedNode, setSelectedNode] = useState<{ readonly slideId: string; readonly nodeId: string } | undefined>(
+    undefined,
+  )
+  const { editor } = props
+
+  const selectedNodeId = selectedNode?.slideId === props.selected.slideId ? selectedNode.nodeId : undefined
+
+  // Save the queued edits of the selected slide with Ctrl+S or Cmd+S.
+  const flushEditor = editor.flush
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
+        event.preventDefault()
+        void flushEditor()
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [flushEditor])
+
+  const applyDeckEdit = editor.applyDeckEdit
+  const registerReorder = props.onRegisterReorder
+  useEffect(() => {
+    registerReorder(slideIds => {
+      void applyDeckEdit([{ kind: 'reorder-slides', slideIds }])
+    })
+    return () => registerReorder(undefined)
+  }, [applyDeckEdit, registerReorder])
+
+  const activeMarked = props.markedRegions ?? editor.state.markedRegions
+  const handleToggleMark = (region: MarkedSlideRegion) => {
+    editor.toggleMark(region)
+    props.onToggleMark?.(region)
+  }
+
+  const selectedOverrides =
+    selectedNodeId === '__title'
+      ? editor.state.draft?.titleStyleOverrides
+      : selectedNodeId
+        ? editor.state.draft?.nodes.find(node => node.id === selectedNodeId)?.styleOverrides
+        : undefined
+  const selectedRegionStyle = selectedNodeId
+    ? (editor.state.regions.find(region => region.nodeId === selectedNodeId && !region.subPath)?.style ??
+      editor.state.regions.find(region => region.nodeId === selectedNodeId)?.style)
+    : undefined
+
+  const errorBanner = errorMessageForCode(editor.state.lastErrorCode)
+  const overlay = (
+    <SlideOverlay
+      slideId={props.selected.slideId}
+      active
+      draft={editor.state.draft}
+      savedDraft={editor.savedDraft}
+      regions={editor.state.regions}
+      warnings={editor.state.warnings}
+      markedRegions={activeMarked}
+      autoFlushOnBlur={false}
+      onSelectNode={nodeId => setSelectedNode(nodeId ? { slideId: props.selected.slideId, nodeId } : undefined)}
+      onApplyEdit={op => editor.apply(op)}
+      onFlush={() => void editor.flush()}
+      onToggleMark={handleToggleMark}
+    />
+  )
+
+  const iconBtnClass =
+    'inline-flex h-8 items-center justify-center gap-1.5 rounded-md border border-transparent px-2 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted disabled:opacity-40 disabled:hover:bg-transparent'
+
+  const topToolbar = (
+    <div className="flex flex-col border-b border-border bg-card text-foreground">
+      <div className="flex flex-wrap items-center gap-1 px-2.5 py-1.5" role="toolbar" aria-label={editorText.editMode}>
+        <Button
+          variant="ghost"
+          type="button"
+          className={iconBtnClass}
+          title={editorText.undo}
+          aria-label={editorText.undo}
+          disabled={!editor.canUndo}
+          onClick={() => editor.undo()}
+        >
+          <Undo2 className="h-3.5 w-3.5" aria-hidden="true" />
+        </Button>
+        <Button
+          variant="ghost"
+          type="button"
+          className={iconBtnClass}
+          title={editorText.redo}
+          aria-label={editorText.redo}
+          disabled={!editor.canRedo}
+          onClick={() => editor.redo()}
+        >
+          <Redo2 className="h-3.5 w-3.5" aria-hidden="true" />
+        </Button>
+
+        <span className="mx-1 h-4 w-px bg-muted" aria-hidden="true" />
+
+        <Button
+          variant="ghost"
+          type="button"
+          className={iconBtnClass}
+          title={editorText.addSlide}
+          aria-label={editorText.addSlide}
+          onClick={() =>
+            void editor.applyDeckEdit([
+              {
+                kind: 'insert-slide',
+                slideId: `slide-${Date.now().toString(36)}`,
+                title: editorText.newSlideTitle,
+                layoutIntent: 'title-body',
+                index: props.selectedIndex + 1,
+              },
+            ])
+          }
+        >
+          <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+          <span>{editorText.addSlide}</span>
+        </Button>
+        <Button
+          variant="ghost"
+          type="button"
+          className={`${iconBtnClass} hover:text-destructive`}
+          title={editorText.deleteSlide}
+          aria-label={editorText.deleteSlide}
+          disabled={props.slides.length <= 1}
+          onClick={() => void editor.applyDeckEdit([{ kind: 'delete-slide', slideId: props.selected.slideId }])}
+        >
+          <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+        </Button>
+
+        <span className="mx-1 h-4 w-px bg-muted" aria-hidden="true" />
+
+        <Button
+          variant="ghost"
+          type="button"
+          className={`${iconBtnClass} ${notesOpen ? 'bg-muted text-foreground' : ''}`}
+          aria-pressed={notesOpen ? 'true' : 'false'}
+          title={editorText.notesLabel}
+          onClick={() => setNotesOpen(open => !open)}
+        >
+          <StickyNote className="h-3.5 w-3.5" aria-hidden="true" />
+          <span>{editorText.notesToggle}</span>
+        </Button>
+
+        <div className="ml-auto flex items-center gap-1.5">
+          <span className="px-1.5 text-[11px] text-muted-foreground" role="status">
+            {editor.isSaving ? editorText.saving : editor.isDirty ? editorText.unsaved : editorText.saved}
+          </span>
+          {editor.isDirty && (
+            <Button
+              variant="ghost"
+              type="button"
+              className={iconBtnClass}
+              disabled={editor.isSaving}
+              title={editorText.discard}
+              onClick={() => editor.discard()}
+            >
+              <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>{editorText.discard}</span>
+            </Button>
+          )}
+          <Button
+            variant="ghost"
+            type="button"
+            className="inline-flex h-8 items-center gap-1.5 rounded-md bg-primary px-3 text-xs font-semibold text-foreground shadow-sm transition-colors hover:bg-primary disabled:bg-muted disabled:text-muted-foreground"
+            title={editorText.saveTitle}
+            disabled={!editor.isDirty || editor.isSaving}
+            onClick={() => void editor.flush()}
+          >
+            <Check className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>{editorText.save}</span>
+          </Button>
+        </div>
+      </div>
+
+      <SlideFormatBar
+        enabled={editor.state.capabilities?.nodeStyleOverrides === true}
+        targetNodeId={selectedNodeId}
+        overrides={selectedOverrides}
+        computedStyle={selectedRegionStyle}
+        onChangeStyle={(nodeId, next) =>
+          editor.apply(
+            next ? { kind: 'update-node-style', nodeId, styleOverrides: next } : { kind: 'update-node-style', nodeId },
+          )
+        }
+      />
+
+      {errorBanner && (
+        <div
+          className="flex items-center justify-between gap-2 border-t border-destructive/30 bg-destructive/70 px-3 py-1.5 text-xs text-destructive"
+          role="alert"
+        >
+          <span>{errorBanner}</span>
+          <Button
+            variant="ghost"
+            type="button"
+            className="rounded border border-destructive/40 px-2 py-0.5 text-xs font-medium hover:bg-destructive/20"
+            onClick={() => void editor.retry()}
+          >
+            {editorText.retry}
+          </Button>
+        </div>
+      )}
+
+      {editor.state.warnings.length > 0 && (
+        <div
+          className="border-t border-destructive/30 bg-destructive/60 px-3 py-1.5 text-xs text-destructive"
+          role="status"
+        >
+          {editorText.overflowWarning}
+        </div>
+      )}
+    </div>
+  )
+
+  return (
+    <>
+      {props.toolbarHost ? createPortal(topToolbar, props.toolbarHost) : topToolbar}
+      {props.overlayHost ? createPortal(overlay, props.overlayHost) : overlay}
+      {editor.state.draft && editor.state.regions.length === 0 && (
+        <div className="flex flex-col gap-2 border-t border-border bg-card px-3 py-2 text-xs text-foreground">
+          <label className="flex flex-col gap-1">
+            <span className="text-muted-foreground">{editorText.titleLabel}</span>
+            <input
+              type="text"
+              className="w-full rounded border border-border bg-muted px-2 py-1 text-xs text-foreground outline-none focus:border-primary"
+              value={editor.state.draft.title}
+              onChange={event => editor.apply({ kind: 'update-title', title: event.target.value })}
+            />
+          </label>
+          {editor.state.draft.nodes.map(node => {
+            if (
+              node.kind === 'subtitle' ||
+              node.kind === 'lead' ||
+              node.kind === 'text' ||
+              node.kind === 'source-note'
+            ) {
+              return (
+                <textarea
+                  key={node.id}
+                  rows={2}
+                  className="w-full rounded border border-border bg-muted p-1.5 text-xs text-foreground outline-none focus:border-primary"
+                  value={node.text}
+                  onChange={event =>
+                    editor.apply({ kind: 'update-node-text', nodeId: node.id, text: event.target.value })
+                  }
+                />
+              )
+            }
+            if (node.kind === 'bullets') {
+              return (
+                <textarea
+                  key={node.id}
+                  rows={Math.max(2, node.items.length)}
+                  className="w-full rounded border border-border bg-muted p-1.5 text-xs text-foreground outline-none focus:border-primary"
+                  value={node.items.join('\n')}
+                  onChange={event => {
+                    const items = event.target.value
+                      .split('\n')
+                      .map(line => line.trim())
+                      .filter(Boolean)
+                    if (items.length > 0) editor.apply({ kind: 'update-bullets', nodeId: node.id, items })
+                  }}
+                />
+              )
+            }
+            return null
+          })}
+        </div>
+      )}
+      {notesOpen && (
+        <label className="flex flex-col gap-1 border-t border-border bg-card px-3 py-2 text-xs text-foreground">
+          <span className="text-muted-foreground">{editorText.notesLabel}</span>
+          <textarea
+            rows={2}
+            className="w-full rounded border border-border bg-muted p-1.5 text-xs text-foreground outline-none focus:border-primary"
+            placeholder={editorText.notesPlaceholder}
+            value={editor.state.draft?.notes ?? ''}
+            disabled={!editor.state.draft}
+            onChange={event => {
+              const value = event.target.value
+              editor.apply(value.trim() ? { kind: 'update-notes', notes: value } : { kind: 'update-notes' })
+            }}
+          />
+        </label>
+      )}
+    </>
   )
 }
 
@@ -86,15 +437,35 @@ export function PublishedDeck(props: {
   readonly model: DeckModel
   readonly open: boolean
   readonly onClose: () => void
+  readonly markedRegions?: readonly MarkedSlideRegion[]
+  readonly onToggleMark?: (region: MarkedSlideRegion) => void
 }) {
   const { model } = props
   const state = useDeckModel(model)
   const snapshot = state.snapshot
   const slides = snapshot?.slides ?? []
+  const sessionId = snapshot?.sessionId
+  const selectedIndex = slides.findIndex(slide => slide.slideId === state.selectedId)
+  const selected = slides[selectedIndex]
+  const { data: slideContent } = useSlideContent(sessionId, selected?.slideId, selected?.revision ?? 0)
+  const editor = useDeckEditor(sessionId, snapshot?.version ?? 0, slideContent, {
+    autoCommit: false,
+    onSlideCommitted: result => model.applyCommittedSlide(result.version, result.slide),
+    onDeckCommitted: result => model.applyCommittedDeck(result.deck),
+  })
   const panel = useRef<HTMLElement>(null)
   const stage = useRef<HTMLDivElement>(null)
   const list = useRef<HTMLElement>(null)
   const [initialWidth] = useState(savedWidth)
+  const [editMode, setEditMode] = useState(false)
+  const [toolbarHost, setToolbarHost] = useState<HTMLDivElement | null>(null)
+  const [overlayHost, setOverlayHost] = useState<HTMLDivElement | null>(null)
+  const [draggedSlideId, setDraggedSlideId] = useState<string | undefined>(undefined)
+  const [dropTargetId, setDropTargetId] = useState<string | undefined>(undefined)
+  const reorderRef = useRef<((slideIds: readonly string[]) => void) | undefined>(undefined)
+  const registerReorder = useCallback((handler: ((slideIds: readonly string[]) => void) | undefined) => {
+    reorderRef.current = handler
+  }, [])
   const [failure, setFailure] = useState<{ readonly state: DeckViewState; readonly text: string }>()
   const { previews, register } = useSlidePreviews(list, snapshot)
 
@@ -132,7 +503,6 @@ export function PublishedDeck(props: {
   useLayoutEffect(rescale)
 
   // A new chat starts the filmstrip at its start.
-  const sessionId = snapshot?.sessionId
   useLayoutEffect(() => {
     const node = list.current
     if (!node || sessionId === undefined) return
@@ -152,8 +522,6 @@ export function PublishedDeck(props: {
       ?.scrollIntoView?.({ block: 'nearest', inline: 'nearest', behavior: reduce ? 'auto' : 'smooth' })
   }, [selection])
 
-  const selectedIndex = slides.findIndex(slide => slide.slideId === selectedId)
-  const selected = slides[selectedIndex]
   const published = slides.filter(slide => slide.status === 'published').length
   const generation = snapshot?.generation
   const html = snapshot ? state.html : undefined
@@ -198,12 +566,28 @@ export function PublishedDeck(props: {
             </small>
           </div>
           <div className="deck-actions">
-            <button type="button" className="deck-present" disabled={!slides.length} onClick={() => void present()}>
+            <Button
+              variant="ghost"
+              type="button"
+              className="deck-edit-toggle"
+              disabled={!selected || selected.status !== 'published'}
+              aria-pressed={editMode ? 'true' : 'false'}
+              onClick={() => setEditMode(value => !value)}
+            >
+              {editMode ? editorText.viewMode : editorText.editMode}
+            </Button>
+            <Button
+              variant="ghost"
+              type="button"
+              className="deck-present"
+              disabled={!slides.length}
+              onClick={() => void present()}
+            >
               {text.present}
-            </button>
-            <button type="button" onClick={props.onClose}>
+            </Button>
+            <Button variant="ghost" type="button" onClick={props.onClose}>
               {text.close}
-            </button>
+            </Button>
           </div>
         </header>
         <p
@@ -215,34 +599,52 @@ export function PublishedDeck(props: {
         </p>
         <div className="deck-workspace">
           <div className="deck-viewer">
+            <div ref={setToolbarHost} className="flex-none" />
             <div ref={stage} className="deck-stage">
-              <SlideFrame title={text.frame} html={html} hidden={html === undefined} />
+              <SlideFrame title={text.frame} html={html} hidden={html === undefined} interactive={!editMode} />
               <div className="deck-placeholder" role="status" hidden={html !== undefined}>
                 {placeholderText(state, selected?.status === 'pending')}
               </div>
+              <div ref={setOverlayHost} className="pointer-events-none absolute inset-0 z-10" />
             </div>
+            {editMode && sessionId && snapshot && selected && selected.status === 'published' && (
+              <PublishedDeckEditor
+                editor={editor}
+                toolbarHost={toolbarHost}
+                overlayHost={overlayHost}
+                slides={slides}
+                selected={selected}
+                selectedIndex={selectedIndex}
+                {...(props.markedRegions ? { markedRegions: props.markedRegions } : {})}
+                {...(props.onToggleMark ? { onToggleMark: props.onToggleMark } : {})}
+                onRegisterReorder={registerReorder}
+              />
+            )}
             <nav className="deck-controls" aria-label={text.navigation}>
-              <button
+              <Button
+                variant="ghost"
                 type="button"
                 className="deck-prev"
                 disabled={selectedIndex <= 0}
                 onClick={() => model.navigate(-1)}
               >
                 {text.previous}
-              </button>
+              </Button>
               <span className="deck-counter" aria-hidden="true">
                 {text.position(selectedIndex + 1, slides.length)}
               </span>
-              <button
+              <Button
+                variant="ghost"
                 type="button"
                 className="deck-next"
                 disabled={selectedIndex < 0 || selectedIndex >= slides.length - 1}
                 onClick={() => model.navigate(1)}
               >
                 {text.next}
-              </button>
+              </Button>
               <span className="deck-divider" aria-hidden="true" />
-              <button
+              <Button
+                variant="ghost"
                 type="button"
                 className="deck-restart"
                 title={text.restartTitle}
@@ -251,8 +653,9 @@ export function PublishedDeck(props: {
               >
                 {text.restart}
                 <kbd aria-hidden="true">{text.restartKey}</kbd>
-              </button>
-              <button
+              </Button>
+              <Button
+                variant="ghost"
                 type="button"
                 className="deck-exit"
                 hidden={!presentation.presenting}
@@ -261,7 +664,7 @@ export function PublishedDeck(props: {
                 }}
               >
                 {text.exit}
-              </button>
+              </Button>
               <p className="slide-caption" aria-live="polite">
                 {caption}
               </p>
@@ -274,8 +677,36 @@ export function PublishedDeck(props: {
                 slide={slide}
                 selected={slide.slideId === selectedId}
                 preview={previews.get(slide.slideId)}
+                draggable={editMode && slides.length > 1}
+                dragging={draggedSlideId === slide.slideId}
+                dropTarget={dropTargetId === slide.slideId && draggedSlideId !== slide.slideId}
                 register={register}
                 onSelect={slideId => model.select(slideId)}
+                onDragStart={slideId => setDraggedSlideId(slideId)}
+                onDragOver={slideId => {
+                  if (draggedSlideId && draggedSlideId !== slideId) setDropTargetId(slideId)
+                }}
+                onDragLeave={slideId => {
+                  if (dropTargetId === slideId) setDropTargetId(undefined)
+                }}
+                onDrop={targetSlideId => {
+                  const sourceSlideId = draggedSlideId
+                  setDraggedSlideId(undefined)
+                  setDropTargetId(undefined)
+                  if (!sourceSlideId || sourceSlideId === targetSlideId) return
+                  const ids = slides.map(item => item.slideId)
+                  const from = ids.indexOf(sourceSlideId)
+                  const to = ids.indexOf(targetSlideId)
+                  if (from === -1 || to === -1) return
+                  const [moved] = ids.splice(from, 1)
+                  if (!moved) return
+                  ids.splice(to, 0, moved)
+                  reorderRef.current?.(ids)
+                }}
+                onDragEnd={() => {
+                  setDraggedSlideId(undefined)
+                  setDropTargetId(undefined)
+                }}
               />
             ))}
           </nav>

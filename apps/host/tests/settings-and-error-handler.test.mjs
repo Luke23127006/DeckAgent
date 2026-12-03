@@ -75,13 +75,13 @@ test('SettingsService persists preferences, maps stale writes to 409, and filter
     runtimeAvailability: async () => ({ available: true }),
   })
 
-  assert.deepEqual(service.preferences(), { theme: 'system', version: 0 })
-  assert.deepEqual(service.savePreferences('dark', 0), { theme: 'dark', version: 1 })
+  assert.deepEqual(service.preferences(), { theme: 'system', background: 'none', version: 0 })
+  assert.deepEqual(service.savePreferences({ theme: 'dark' }, 0), { theme: 'dark', background: 'none', version: 1 })
   assert.deepEqual(notices, [1])
 
   let staleError
   try {
-    service.savePreferences('light', 0)
+    service.savePreferences({ theme: 'light' }, 0)
   } catch (error) {
     staleError = error
   }

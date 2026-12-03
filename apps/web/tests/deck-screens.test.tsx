@@ -4,6 +4,7 @@
 // Expected values follow UC-004 (Brief and Outline), the deck routes of the Host and the preview security rule of
 // docs/build/refactor/web-react/web-rules.md (empty sandbox, slide CSP in srcdoc).
 import '@testing-library/jest-dom/vitest'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type {
   BriefRecord,
   BriefView,
@@ -700,7 +701,12 @@ it('renders the saved slide in a sandboxed frame with the slide CSP and shows a 
       await new Promise(resolve => signal.addEventListener('abort', resolve, { once: true }))
     },
   })
-  const { container } = render(<PublishedDeck model={model} open onClose={() => {}} />)
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const { container } = render(
+    <QueryClientProvider client={client}>
+      <PublishedDeck model={model} open onClose={() => {}} />
+    </QueryClientProvider>,
+  )
   act(() => model.open(chatId))
   const stageFrame = () => container.querySelector('.deck-stage iframe') as HTMLIFrameElement
   await waitFor(() => expect(stageFrame().getAttribute('srcdoc')).toBe(`${slideCsp}<h1>intro published</h1>`))

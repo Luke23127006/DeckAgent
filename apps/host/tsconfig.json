@@ -21,7 +21,7 @@
       "path": "../../packages/presentation/html"
     },
     {
-      "path": "../../packages/host/contracts"
+      "path": "../../packages/contracts"
     },
     {
       "path": "../web"

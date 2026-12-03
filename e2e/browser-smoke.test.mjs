@@ -1146,7 +1146,7 @@ test('saving a Custom API model ID from the input makes it available without a s
   await setField('Base URL', endpoint.baseUrl)
   await setField('Model ID', 'wizard-model')
   await evaluate(`document.querySelector('.settings-dialog form').requestSubmit();true`)
-  await eventually(() => evaluate(`document.querySelector('[role=status]')?.textContent.includes('is saved')`), 'Model save did not finish')
+  await eventually(() => evaluate(`document.querySelector('.settings-dialog[open] [role=status]')?.textContent.includes('is saved')`), 'Model save did not finish')
   await protocol.call('Page.reload')
   await eventually(() => evaluate(`location.pathname === '/settings' && document.querySelector('.settings-dialog nav')?.textContent.includes('Custom fixture')`), 'Settings reload lost authentication or the saved provider', {
     describe: () => evaluate(`({path:location.pathname,hasToken:location.hash.startsWith('#token='),text:document.body.innerText.slice(0,400)})`),
@@ -1398,11 +1398,11 @@ test('interactive composer: model choice, Send, live reply and Stop survive a re
   await setProviderField('Display name', 'Wizard API')
   await setProviderField('Base URL', 'http://127.0.0.1:1/v1')
   await evaluate(`document.querySelector('.settings-dialog form').requestSubmit();true`)
-  await eventually(() => evaluate(`document.querySelector('[role=alert]')?.textContent.includes('did not answer')`), 'A silent provider was not refused')
+  await eventually(() => evaluate(`document.querySelector('.settings-dialog[open] [role=alert]')?.textContent.includes('did not answer')`), 'A silent provider was not refused')
   await setProviderField('Base URL', endpoint.baseUrl)
   await setProviderField('Model ID', 'wizard-model')
   await evaluate(`document.querySelector('.settings-dialog form').requestSubmit();true`)
-  await eventually(() => evaluate(`document.querySelector('[role=status]')?.textContent.includes('is saved')`), 'Provider save did not finish')
+  await eventually(() => evaluate(`document.querySelector('.settings-dialog[open] [role=status]')?.textContent.includes('is saved')`), 'Provider save did not finish')
   await evaluate(`document.querySelector('[aria-label="Back to chat"]').click();true`)
   await eventually(() => evaluate(`document.querySelector('.composer select')?.textContent.includes('wizard-model')`), 'Saved model missing from chat')
   assert.equal(
@@ -2706,7 +2706,7 @@ test('A settings save after a change in another client gets PROVIDERS_STALE, rea
     };
     document.querySelector('.settings-dialog form').requestSubmit();
   } true`)
-  await eventually(() => evaluate(`document.querySelector('[role=status]')?.textContent.includes('The provider list changed')`), 'Stale notice missing')
+  await eventually(() => evaluate(`document.querySelector('.settings-dialog[open] [role=status]')?.textContent.includes('The provider list changed')`), 'Stale notice missing')
   assert.equal(await evaluate(`document.querySelector('[aria-label="Display name"]').value`), 'fixture')
   assert.equal(await evaluate(`[...document.querySelectorAll('.settings-dialog nav button')].some(button => button.textContent.startsWith('Other'))`), true)
   assert.equal(await evaluate('window.__providerWrites'), 1, 'The Browser must not retry a stale write')

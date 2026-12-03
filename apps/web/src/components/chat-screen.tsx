@@ -1,4 +1,4 @@
-import type { WebSession } from '@deckagent/host-contracts'
+import type { MarkedSlideRegion, WebSession } from '@deckagent/host-contracts'
 import type { CSSProperties } from 'react'
 import { useEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router'
@@ -24,6 +24,7 @@ import type { ResearchDialogHandle } from './research-controls.tsx'
 import { SampleDeck } from './sample-deck.tsx'
 import { ThemeControl } from './theme-control.tsx'
 import { cn } from './ui/cn.ts'
+import { Button } from './ui/button.tsx'
 import { WorkspaceControls } from './workspace-controls.tsx'
 import { WorkspaceRecents, WorkspaceTitle } from './workspace-page.tsx'
 
@@ -199,6 +200,9 @@ function AccountMenu(props: {
 function Composer(props: {
   readonly conversation: Conversation<DeckScreens>
   readonly deck: DeckScreens
+  readonly markedRegions: readonly MarkedSlideRegion[]
+  readonly onRemoveMarkedRegion: (region: MarkedSlideRegion) => void
+  readonly onClearMarkedRegions: () => void
   readonly onResearchInfo: () => void
   readonly onResearchSources: () => void
   /** The workspace of the page that shows this composer. A new chat says in its placeholder where it starts. */
@@ -266,12 +270,43 @@ function Composer(props: {
       data-slot="request"
       onSubmit={event => {
         event.preventDefault()
-        conversation.run(conversation.submit(conversation.text))
+        const prefix = props.markedRegions.length
+          ? `${props.markedRegions.map(r => `[${r.slideId}/${r.label}]`).join(' ')}\n`
+          : ''
+        props.onClearMarkedRegions()
+        conversation.run(conversation.submit(`${prefix}${conversation.text}`))
       }}
     >
       <p className="requests-unavailable" role="note" hidden={!blocked || !!activeId}>
         {blocked ?? ''}
       </p>
+      {props.markedRegions.length > 0 && (
+        <div
+          className="flex flex-wrap items-center gap-1.5 px-2 pt-2 text-xs"
+          aria-label={deckText.editor.markedRegionsLabel}
+        >
+          {props.markedRegions.map(region => {
+            const key = `${region.slideId}:${region.nodeId}:${region.subPath ?? ''}`
+            return (
+              <span
+                key={key}
+                className="inline-flex items-center gap-1 rounded-full bg-accent px-2 py-0.5 text-accent-foreground"
+              >
+                <span>{region.label}</span>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  type="button"
+                  aria-label={deckText.editor.removeMarkedRegion}
+                  onClick={() => props.onRemoveMarkedRegion(region)}
+                >
+                  ×
+                </Button>
+              </span>
+            )
+          })}
+        </div>
+      )}
       <AttachmentDraft
         draft={draft}
         busy={conversation.attachmentsBusy()}
@@ -380,6 +415,21 @@ export function ChatScreen(props: { readonly initialSessionId?: string; readonly
     bounds: navigationBounds,
     disabled: collapsed,
   })
+  const [markedRegions, setMarkedRegions] = useState<readonly MarkedSlideRegion[]>([])
+
+  const toggleMarkedRegion = (region: MarkedSlideRegion) => {
+    setMarkedRegions(prev => {
+      const exists = prev.some(
+        item => item.slideId === region.slideId && item.nodeId === region.nodeId && item.subPath === region.subPath,
+      )
+      return exists
+        ? prev.filter(
+            item =>
+              !(item.slideId === region.slideId && item.nodeId === region.nodeId && item.subPath === region.subPath),
+          )
+        : [...prev, region]
+    })
+  }
   const conversation = useConversation<DeckScreens>(owner => new DeckScreens(() => owner.changed()), {
     ...(props.initialSessionId === undefined ? {} : { initialSessionId: props.initialSessionId }),
     // The settings open as a dialog over this screen, which stays mounted behind it (see AppRoutes).
@@ -550,6 +600,9 @@ export function ChatScreen(props: { readonly initialSessionId?: string; readonly
             conversation={conversation}
             deck={deck}
             onResearchInfo={() => conversation.run(conversation.openSettings('research'))}
+            markedRegions={markedRegions}
+            onRemoveMarkedRegion={toggleMarkedRegion}
+            onClearMarkedRegions={() => setMarkedRegions([])}
             onResearchSources={() => research.current?.openSources()}
             workspaceName={onPage ? workspace?.name : undefined}
           />
@@ -565,7 +618,13 @@ export function ChatScreen(props: { readonly initialSessionId?: string; readonly
         )}
       </section>
       <SampleDeck open={deck.sampleOpen} onOpenChange={open => deck.setSampleOpen(open)} />
-      <PublishedDeck model={deck.model} open={deck.publishedOpen} onClose={() => deck.setPublishedOpen(false)} />
+      <PublishedDeck
+        model={deck.model}
+        open={deck.publishedOpen}
+        onClose={() => deck.setPublishedOpen(false)}
+        markedRegions={markedRegions}
+        onToggleMark={toggleMarkedRegion}
+      />
       <ResearchDialog ref={research} chatId={conversation.currentId} />
       {conversation.preview && (
         <AttachmentPreviewDialog

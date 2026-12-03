@@ -1,12 +1,29 @@
 import PptxGenJS from 'pptxgenjs'
 import JSZip from 'jszip'
+import type { DesignSnapshot } from '@deckagent/design'
 import { decodeSlideDocument, FormatError } from '@deckagent/presentation-document'
-import type { BuiltArtifact, FormatAdapter, FormatContext, SlideNode } from '@deckagent/presentation-document'
+import type {
+  BuiltArtifact,
+  FormatAdapter,
+  FormatContext,
+  FormatEditCapabilities,
+  SlideNode,
+} from '@deckagent/presentation-document'
 
 /** A native capability proof. Font substitution must be an explicit caller decision. */
 export class PptxFormatAdapter implements FormatAdapter {
   readonly id = 'pptx'
   constructor(private readonly fonts: Readonly<Record<string, string>>) {}
+
+  capabilities(_design: DesignSnapshot): FormatEditCapabilities {
+    return {
+      text: true,
+      notes: true,
+      layoutSwitch: true,
+      nodeStyleOverrides: false,
+      freeformGeometry: false,
+    }
+  }
 
   context(input: FormatContext) {
     return {

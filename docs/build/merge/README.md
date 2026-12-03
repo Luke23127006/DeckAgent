@@ -213,7 +213,19 @@ Write implementation tasks after evidence resolves the choices that those tasks 
 Create execution reports after task execution.
 Do not create reports that imply execution before the work occurs.
 
+## Execution records
+
+The working tree contains V2 with Direct Editing and the three editor recovery fixes [[3]](#ref-3).
+V3 implementation has not started. The Phase 1 migration checks now pass.
+The report records the initial failures and the later smoke and visual test fixes.
+
+| Record | File |
+| --- | --- |
+| Phase 1 migration task | [Task 1](phase-1/plan/task-01-integrate-direct-edit.md) |
+| Phase 1 migration result | [Task 1 report](phase-1/report/task-01-integrate-direct-edit.md) |
+
 ## References
 
 1. <a id="ref-1"></a>[Lessons Learned](../../../LESSONS.md)
 2. <a id="ref-2"></a>[Debugging Phase](../debugging/README.md)
+3. <a id="ref-3"></a>[Task 1 Report: Direct Editing Migration into V2](phase-1/report/task-01-integrate-direct-edit.md)

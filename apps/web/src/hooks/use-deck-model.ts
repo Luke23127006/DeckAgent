@@ -71,8 +71,10 @@ export class DeckModel {
     const selectedId = snapshot.slides.find(s => s.slideId === selection)?.slideId ?? snapshot.slides[0]?.slideId
     const before = this.current.snapshot?.slides.find(s => s.slideId === this.current.selectedId)
     const after = snapshot.slides.find(s => s.slideId === selectedId)
-    const html =
-      before?.slideId === after?.slideId && before?.revision === after?.revision ? this.current.html : undefined
+    const sameSlide = before?.slideId === after?.slideId
+    const sameRevision = sameSlide && before?.revision === after?.revision
+    // Keep the previous HTML visible while fetching a newer revision of the same slide to avoid black-placeholder flicker.
+    const html = sameSlide ? this.current.html : undefined
 
     this.set({
       snapshot,
@@ -81,7 +83,55 @@ export class DeckModel {
       connection: this.current.connection,
     })
 
-    await this.readSelected(sessionId, signal)
+    await this.readSelected(sessionId, signal, !sameRevision)
+  }
+
+  /** Applies a committed direct slide edit immediately from HTTP response, skipping redundant fetches and SSE echoes. */
+  applyCommittedSlide(version: number, slide: SlideContent): void {
+    const snapshot = this.current.snapshot
+    if (!snapshot || snapshot.sessionId !== slide.sessionId || version < snapshot.version) return
+
+    const nextSlides = snapshot.slides.map(item =>
+      item.slideId === slide.slideId
+        ? {
+            ...item,
+            revision: slide.revision,
+            status: 'published' as const,
+            title: slide.document?.title ?? item.title,
+          }
+        : item,
+    )
+    const isSelected = this.current.selectedId === slide.slideId
+    this.set({
+      ...this.current,
+      snapshot: { ...snapshot, version, slides: nextSlides },
+      ...(isSelected ? { html: slide.html } : {}),
+    })
+  }
+
+  /** Applies a committed deck structure edit immediately from HTTP response, skipping redundant SSE refetches. */
+  applyCommittedDeck(deck: DeckSnapshot): void {
+    const current = this.current.snapshot
+    if (current && (current.sessionId !== deck.sessionId || deck.version < current.version)) return
+
+    const selectedId = deck.slides.find(s => s.slideId === this.current.selectedId)?.slideId ?? deck.slides[0]?.slideId
+    const before = current?.slides.find(s => s.slideId === this.current.selectedId)
+    const after = deck.slides.find(s => s.slideId === selectedId)
+    const sameRevision = before?.slideId === after?.slideId && before?.revision === after?.revision
+    const html = sameRevision ? this.current.html : undefined
+
+    this.set({
+      snapshot: deck,
+      ...(selectedId ? { selectedId } : {}),
+      ...(html !== undefined ? { html } : {}),
+      connection: this.current.connection,
+    })
+
+    if (!sameRevision && this.sessionId && this.control && !this.control.signal.aborted) {
+      this.readSelected(this.sessionId, this.control.signal, true).catch(() => {
+        if (this.control && !this.control.signal.aborted) this.set({ ...this.current, connection: 'error' })
+      })
+    }
   }
 
   select(slideId: string): void {
@@ -124,10 +174,10 @@ export class DeckModel {
     for (const listener of this.listeners) listener()
   }
 
-  private async readSelected(sessionId: string, signal: AbortSignal): Promise<void> {
+  private async readSelected(sessionId: string, signal: AbortSignal, force = false): Promise<void> {
     const selected = this.current.snapshot?.slides.find(s => s.slideId === this.current.selectedId)
     const load = ++this.load
-    if (!selected?.revision || this.current.html !== undefined) return
+    if (!selected?.revision || (!force && this.current.html !== undefined)) return
     const content = await this.api.content(sessionId, selected.slideId, selected.revision, signal)
     if (signal.aborted || this.sessionId !== sessionId || load !== this.load) return
     this.set({ ...this.current, html: content.html })
