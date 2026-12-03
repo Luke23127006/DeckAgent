@@ -5,9 +5,10 @@
 // test:ui-visual.
 // How to run: corepack pnpm@11.28.5 test:web
 // Expected result: the two tests pass. The class literals come from apps/web/DESIGN.md (Components, Buttons: light
-// glass with a hairline and 1px lift, primary is solid blue, ghost has no edge) and the theme tokens of
-// apps/web/src/styles/app.css.
-// Break-once: with bg-card of the default variant changed to bg-primary, the second test failed.
+// glass with a hairline and 1px lift, primary is solid blue, ghost has no edge; Sidebar behaviour, the rows of the
+// glass Settings menu; Settings popup, the round close mark) and the theme tokens of apps/web/src/styles/app.css.
+// Break-once: with bg-card of the default variant changed to bg-primary, the second test failed; with text-base of the
+// menu variant removed, it failed too.
 import '@testing-library/jest-dom/vitest'
 import { render, screen } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
@@ -19,13 +20,15 @@ describe('Button and cn', () => {
     expect(cn('px-2', 'px-4')).toBe('px-4')
   })
 
-  it('renders the glass, primary, ghost and destructive buttons of the design system', () => {
+  it('renders the glass, primary, ghost, destructive, menu and close buttons of the design system', () => {
     render(
       <>
         <Button>Close</Button>
         <Button variant="primary">Save</Button>
         <Button variant="ghost">More</Button>
         <Button variant="destructive">Delete</Button>
+        <Button variant="menu">Keyboard shortcuts</Button>
+        <Button variant="close" size="icon" aria-label="Close the dialog" />
       </>,
     )
     const glass = screen.getByRole('button', { name: 'Close' }).className
@@ -43,5 +46,14 @@ describe('Button and cn', () => {
     expect(ghost).toContain('border-transparent')
     expect(ghost).toContain('shadow-none')
     expect(screen.getByRole('button', { name: 'Delete' }).className).toContain('text-destructive')
+    const menuRow = screen.getByRole('button', { name: 'Keyboard shortcuts' }).className
+    expect(menuRow).toContain('justify-start')
+    expect(menuRow).toContain('text-base')
+    expect(menuRow).toContain('rounded-md')
+    expect(menuRow).not.toContain('min-h-7.5')
+    const close = screen.getByRole('button', { name: 'Close the dialog' }).className
+    expect(close).toContain('rounded-full')
+    expect(close).toContain('text-muted-foreground')
+    expect(close).toContain('size-8')
   })
 })
