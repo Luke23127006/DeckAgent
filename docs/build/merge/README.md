@@ -223,6 +223,8 @@ The report records the initial failures and the later smoke and visual test fixe
 | --- | --- |
 | Phase 1 migration task | [Task 1](phase-1/plan/task-01-integrate-direct-edit.md) |
 | Phase 1 migration result | [Task 1 report](phase-1/report/task-01-integrate-direct-edit.md) |
+| Phase 2 UI migration research and three batches | [Phase 2 UI Migration Research](phase-2-ui-research.md) |
+| Phase 2 instructions for the next session | [Phase 2 UI Migration Execution Guide](phase-2-ui-execution.md) |
 
 ## References
 

@@ -5,6 +5,7 @@ Notable changes to this repository. The newest changes are at the top.
 ## [Unreleased]
 
 ### Added
+- **UI migration guide:** document the Phase 2 scope, three implementation batches, and checks for the next session.
 - **Keyboard shortcuts:** add a Settings dialog that lists existing shortcuts and returns focus to Settings when closed.
 - **Composer and deck interview:** the composer has a Chat or Deck mode chip and one + menu for files, public sources and the deck options. The deck interview asks one question at a time above the composer, with the choices as radio rows, the answered questions as pills, a Skip link and the next topics beside Next, and sends the chosen answers as structured `answers` (FR-021.d, FR-021.e), and the Tavily key is set in Model settings like a provider key.
 - **Workspace tree and page:** the sidebar lists each workspace with its chats under a thin line, and a press on a workspace name makes it the workspace in use and opens its page: the name, the folder, a composer for a new chat and the chats with their dates. The sidebar width can be dragged (200 to 480 pixels, double press resets). A removed workspace moves its chats to the default workspace, and opening a chat of another workspace makes that workspace the one in use. Every row has a menu that acts on its own workspace, a folder that cannot be read shows a mark and "Check folder" in the row and a note on the page, the rail keeps the icon of each workspace, and a long name ends in an ellipsis. FR-071.e changes and FR-071.g is new.
