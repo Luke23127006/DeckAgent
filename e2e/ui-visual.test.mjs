@@ -9,9 +9,10 @@
  * Run: corepack pnpm@11.28.5 build, then corepack pnpm@11.28.5 test:ui-visual. The Host serves apps/web/dist, so a
  * stale build gives stale screenshots.
  * Expected values source: the PNG files in e2e/fixtures/ui-visual/<platform>/. A person approved each file by looking at
- * it. environment.json in the same folder records the browser and the OS that made them. Fonts and the blur render
- * differently in other browsers and OS versions, so the test stops with a clear message when the browser or the OS is
- * not the recorded one.
+ * it. environment.json in the same folder records the browser with its major version, and the OS, that made them.
+ * Fonts and the blur render differently in other browsers and OS versions, so the test stops with a clear message when
+ * the browser, its major version or the OS is not the recorded one. A patch update of the browser (for example Chrome
+ * 158.0.8127.37 to 158.0.8127.107) does not stop the test: when it changes the rendering, the pixel comparison shows it.
  * Change the look on purpose: run with UPDATE_UI_BASELINE=1, look at each new PNG, and commit the PNG files with the
  * change. On a failure the test writes the actual screenshot and a diff image (different pixels in red) to a temporary
  * folder and prints the folder. When a screen does not become ready or does not stop changing, the test keeps the
@@ -61,8 +62,12 @@ async function eventually(operation, message) {
   throw new Error(message)
 }
 
+// Agent proposal, waiting for approval: only the major version is recorded, because Chrome updates itself and a
+// patch update must not stop the test. "Chrome/158.0.8127.107" is recorded as "Chrome/158".
+const majorVersion = product => product.replace(/^([^/]+\/\d+).*$/, '$1')
+
 const environmentOf = async browser => ({
-  browser: (await browser.call('Browser.getVersion')).product,
+  browser: majorVersion((await browser.call('Browser.getVersion')).product),
   os: `${process.platform} ${release()}`,
 })
 
@@ -126,7 +131,7 @@ test('the web UI looks the same as the approved screenshots', { timeout: 120000 
     assert.deepEqual(
       environment,
       recorded,
-      'The browser or the OS is not the one that made the approved screenshots. Make them again with UPDATE_UI_BASELINE=1 on this machine, look at each PNG, and commit them.',
+      'The browser, its major version or the OS is not the one that made the approved screenshots. Make them again with UPDATE_UI_BASELINE=1 on this machine, look at each PNG, and commit them.',
     )
   }
 
