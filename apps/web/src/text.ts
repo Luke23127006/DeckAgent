@@ -778,6 +778,12 @@ export const modelPickerText = {
 } as const
 
 export const attachmentText = {
+  size: (bytes: number) =>
+    bytes < 1024
+      ? `${bytes} B`
+      : bytes < 1048576
+        ? `${(bytes / 1024).toFixed(1)} KiB`
+        : `${(bytes / 1048576).toFixed(1)} MiB`,
   reasons: {
     ATTACHMENT_UNREADABLE: 'The file cannot be read. Check the file, or give a version with text.',
     ATTACHMENT_TYPE_UNSUPPORTED: 'This file format is not supported.',
@@ -1012,6 +1018,7 @@ export const deckText = {
   outline: {
     label: 'Proposed Outline',
     heading: 'Outline proposal',
+    slideOverview: 'Slide overview',
     content: 'Planned content',
     expand: 'Show details',
     collapse: 'Collapse',

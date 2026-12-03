@@ -3,6 +3,7 @@
 // Run: corepack pnpm@11.28.5 test:web
 // Expected values follow UC-004 (Brief and Outline), the deck routes of the Host and the preview security rule of
 // docs/build/refactor/web-react/web-rules.md (empty sandbox, slide CSP in srcdoc).
+// Phase 2 mutations: remove the confirmed overview and Brief assumptions. The affected assertions fail.
 import '@testing-library/jest-dom/vitest'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type {
@@ -248,7 +249,8 @@ it('takes the source choices of a saved Brief and asks about the current Outline
   await openMenu()
   expect(screen.getByRole('menuitemcheckbox', { name: 'Model knowledge' })).toBeChecked()
   expect(root.querySelector('details summary')).toHaveTextContent('Current Brief - v1 and assumptions')
-  expect(root.querySelector('details')).toHaveTextContent('Assumption: Người nghe là sinh viên')
+  expect(screen.getByText('Assumptions', { selector: 'dt' })).toBeInTheDocument()
+  expect(root.querySelector('details')).toHaveTextContent('Người nghe là sinh viên')
   expect(screen.getByRole('menuitem', { name: 'Outline request type: Revise' })).toBeVisible()
   const skip = [...root.querySelectorAll('button')].find(
     button => button.textContent === 'Skip the remaining questions',
@@ -686,6 +688,23 @@ function deckSnapshot(): DeckSnapshot {
     ],
   }
 }
+
+it('shows confirmed slide titles and Brief rows while keeping slide content available', () => {
+  render(<OutlineCard proposal={boundProposal({ status: 'confirmed', imageReview: [] })} actions={actions()} />)
+  const overview = screen.getByRole('list', { name: 'Slide overview' })
+  expect(
+    within(overview)
+      .getAllByRole('listitem')
+      .map(item => item.textContent),
+  ).toEqual(['Giới thiệu', 'Kết luận'])
+  expect(screen.getByText('Outline v2 - 2 slides - Brief v1')).toBeVisible()
+  fireEvent.click(screen.getByText('Brief of proposal v1'))
+  expect(screen.getByText('Topic', { selector: 'dt' })).toBeVisible()
+  expect(screen.getByText('Năng lượng mặt trời', { selector: 'dd' })).toBeVisible()
+  expect(screen.getByText('Người nghe là sinh viên', { selector: 'dd' })).toBeVisible()
+  fireEvent.click(screen.getByRole('button', { name: 'Show details' }))
+  expect(screen.getByText('Tóm tắt')).toBeVisible()
+})
 
 it('renders the saved slide in a sandboxed frame with the slide CSP and shows a pending slide as a placeholder', async () => {
   server.use(

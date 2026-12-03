@@ -25,16 +25,24 @@ const buttonVariants = cva(
       variant: {
         default: 'border-border bg-card text-foreground shadow-lift',
         primary:
-          'border-transparent bg-primary text-primary-foreground shadow-lift [--hover:var(--hover-p)] [--press:var(--press-p)]',
-        ghost: 'border-transparent bg-transparent text-foreground shadow-none',
+          'border-transparent bg-primary text-primary-foreground shadow-lift disabled:border-border disabled:bg-muted [--hover:var(--hover-p)] [--press:var(--press-p)]',
+        ghost:
+          'border-transparent bg-transparent text-foreground shadow-none aria-pressed:bg-accent aria-pressed:text-accent-foreground',
         destructive: 'border-transparent bg-transparent text-destructive shadow-none',
         menu: 'min-h-9.5 w-full justify-start gap-3 rounded-md border-transparent bg-transparent px-2.5 py-2 text-left text-base text-foreground shadow-none',
         close:
           'rounded-full border-transparent bg-transparent text-muted-foreground shadow-none hover:not-disabled:text-foreground',
+        link: 'border-transparent bg-transparent text-accent-foreground shadow-none',
+        chip: 'border-border bg-card text-foreground font-normal shadow-none',
+        chipActive: 'border-transparent bg-accent text-accent-foreground font-normal shadow-none',
+        thumbnail: 'block min-h-0 rounded-md border-0 bg-transparent p-0 font-normal shadow-none narrow:min-h-0',
       },
       size: {
         default: '',
         icon: 'size-8 p-0 narrow:size-11',
+        compact: 'min-h-6 px-2 py-0 text-xs',
+        chip: 'min-h-[30px] px-2.5 py-0',
+        toolbar: 'size-8 p-0 text-muted-foreground narrow:size-11',
       },
     },
     defaultVariants: {

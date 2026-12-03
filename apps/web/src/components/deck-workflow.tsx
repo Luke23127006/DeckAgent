@@ -1,12 +1,13 @@
 import { answerTopics } from '@deckagent/host-contracts'
 import type { AnswerTopic, InterviewView, OutlineProposal } from '@deckagent/host-contracts'
-import { Check, ChevronLeft, ChevronRight, MessageSquare, Presentation } from 'lucide-react'
+import { Check, ChevronLeft, ChevronRight, MessageSquare, Presentation, TriangleAlert } from 'lucide-react'
 import { useId, useState } from 'react'
 import type { DeckScreens } from '../hooks/use-deck-screens.ts'
 import { deckText } from '../text.ts'
 import { BriefRows } from './brief-details.tsx'
 import { ChipMenu } from './chip.tsx'
 import type { ChipOption } from './chip.tsx'
+import { Button } from './ui/button.tsx'
 
 const text = deckText.workflow
 
@@ -171,9 +172,9 @@ export function DeckWorkflow(props: {
               {text.progress(at + 1, questions.length)}
             </span>
           </p>
-          <button type="button" className="interview-skip" disabled={disabled} onClick={props.onSkip}>
+          <Button variant="link" type="button" className="interview-skip" disabled={disabled} onClick={props.onSkip}>
             {text.skip}
-          </button>
+          </Button>
         </div>
         {answered.length > 0 && (
           <div className="interview-answers">
@@ -185,7 +186,7 @@ export function DeckWorkflow(props: {
                 className="interview-answer"
                 onClick={() => show(index)}
               >
-                <Check size={14} strokeWidth={1.5} aria-hidden className="shrink-0" />
+                <Check size={14} strokeWidth={1.75} aria-hidden className="shrink-0" />
                 {text.answered(text.topics[question.topic] ?? question.topic, answer)}
               </button>
             ))}
@@ -226,7 +227,7 @@ export function DeckWorkflow(props: {
                       }}
                     >
                       <span className="interview-mark" data-kind={multiple ? 'check' : 'radio'} aria-hidden>
-                        {multiple && choice.checked && <Check size={12} strokeWidth={2.5} />}
+                        {multiple && choice.checked && <Check size={12} strokeWidth={1.75} />}
                       </span>
                       {choice.label}
                     </button>
@@ -249,6 +250,7 @@ export function DeckWorkflow(props: {
               )}
               {noteOf(question.topic) && (
                 <p data-question-note className="interview-hint">
+                  <TriangleAlert size={14} strokeWidth={1.75} aria-hidden className="mr-1.5 inline align-text-bottom" />
                   {noteOf(question.topic)}
                 </p>
               )}
@@ -258,7 +260,7 @@ export function DeckWorkflow(props: {
         {deck.hasAnswers() && <p className="interview-hint">{text.sendAnswers}</p>}
         <div className="interview-foot">
           <button type="button" className="interview-step" disabled={at === 0} onClick={() => show(at - 1)}>
-            <ChevronLeft size={16} strokeWidth={1.5} aria-hidden />
+            <ChevronLeft size={16} strokeWidth={1.75} aria-hidden />
             {text.back}
           </button>
           <button
@@ -269,7 +271,7 @@ export function DeckWorkflow(props: {
             onClick={() => show(at + 1)}
           >
             {text.next}
-            <ChevronRight size={16} strokeWidth={1.5} aria-hidden />
+            <ChevronRight size={16} strokeWidth={1.75} aria-hidden />
           </button>
           {later.length > 0 && <p className="interview-later">{text.later(later)}</p>}
         </div>
@@ -277,6 +279,7 @@ export function DeckWorkflow(props: {
       <div aria-label={text.blockers} hidden={!looseBlockers.length} className="grid gap-1">
         {looseBlockers.map(blocker => (
           <p key={`${blocker.code}:${blocker.message}`} className="m-0! text-xs/4 text-(--mut)">
+            <TriangleAlert size={14} strokeWidth={1.75} aria-hidden className="mr-1.5 inline align-text-bottom" />
             {blocker.message}
           </p>
         ))}

@@ -1,3 +1,7 @@
+// Checks Browser workflows with a real Local Host, headless Chrome, and local provider fixtures.
+// Run: corepack pnpm@11.28.5 test:browser-smoke after build.
+// Phase 2 control names follow docs/build/merge/phase-2-ui-execution.md.
+// Removing the Previous accessible name makes the Deck Canvas test fail before navigation.
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { access, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
@@ -1542,7 +1546,7 @@ test('Deck Canvas renders saved revisions, keeps selection and restores content 
   assert.equal(await evaluate(`document.querySelector('.published-deck-sidebar .deck-placeholder').hidden`), true)
   assert.equal(
     await evaluate(
-      `[...document.querySelectorAll('.published-deck-sidebar button')].find(button=>button.textContent==='Previous').disabled`,
+      `[...document.querySelectorAll('.published-deck-sidebar button')].find(button=>button.getAttribute('aria-label')==='Previous').disabled`,
     ),
     true,
     'Previous must be disabled at the first slide',
@@ -1569,7 +1573,7 @@ test('Deck Canvas renders saved revisions, keeps selection and restores content 
     '1. Introduction - Version 1',
   )
   await evaluate(
-    `[...document.querySelectorAll('.published-deck-sidebar button')].find(b=>b.textContent==='Next').click(); true`,
+    `[...document.querySelectorAll('.published-deck-sidebar button')].find(b=>b.getAttribute('aria-label')==='Next').click(); true`,
   )
   await eventually(
     () =>
@@ -1589,7 +1593,7 @@ test('Deck Canvas renders saved revisions, keeps selection and restores content 
     'Selecting pending must show a placeholder without old HTML',
   )
   await evaluate(
-    `[...document.querySelectorAll('.published-deck-sidebar button')].find(button=>button.textContent==='Previous').click(); true`,
+    `[...document.querySelectorAll('.published-deck-sidebar button')].find(button=>button.getAttribute('aria-label')==='Previous').click(); true`,
   )
   await eventually(
     () =>

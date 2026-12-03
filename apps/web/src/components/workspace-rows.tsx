@@ -91,7 +91,7 @@ function Row(props: {
     >
       <div
         className={cn(
-          'flex min-h-9 min-w-0 items-center rounded-[10px] pr-1.5 rail:min-h-11 rail:w-11 rail:pr-0',
+          'flex min-h-[34px] min-w-0 items-center rounded-[10px] pr-1.5 rail:min-h-11 rail:w-11 rail:pr-0',
           props.onPage && 'bg-(--selected)',
         )}
       >
@@ -103,7 +103,7 @@ function Row(props: {
           className="grid size-7 shrink-0 place-items-center rounded-lg! border-transparent! bg-transparent! p-0! text-(--mut)! shadow-none! hover:text-(--ink)! rail:hidden"
           onClick={props.onToggle}
         >
-          <Chevron size={14} strokeWidth={1.5} aria-hidden />
+          <Chevron size={14} strokeWidth={1.75} aria-hidden />
         </button>
         <button
           type="button"
@@ -115,14 +115,14 @@ function Row(props: {
           className="relative flex min-h-[inherit]! min-w-0 flex-1 items-center gap-2 rounded-[10px]! border-transparent! bg-transparent! py-1! pr-2! pl-0.5! text-left font-normal! shadow-none! rail:size-11 rail:flex-none rail:justify-center rail:p-0!"
           onClick={props.onPick}
         >
-          <Icon size={16} strokeWidth={1.5} aria-hidden className="shrink-0 text-(--ink)" />
+          <Icon size={16} strokeWidth={1.75} aria-hidden className="shrink-0 text-muted-foreground" />
           <span data-part="name" className="min-w-0 flex-[0_1_auto] truncate text-sm text-(--ink) rail:hidden">
             {item.name}
           </span>
           {/* A missing folder shows a drawn mark and a word, never color alone. */}
           {attention && (
             <span className="ml-auto flex shrink-0 items-center gap-1 text-xs text-(--err) rail:absolute rail:top-1 rail:right-1 rail:ml-0">
-              <TriangleAlert size={14} strokeWidth={1.5} aria-hidden />
+              <TriangleAlert size={14} strokeWidth={1.75} aria-hidden />
               {/* The row in use keeps its room for the name: its page and the notice say what to check. */}
               {!inUse && <span className="rail:hidden">{workspaceText.checkShort}</span>}
             </span>
@@ -157,7 +157,7 @@ function Row(props: {
               !inUse && !(props.menuOpen && menu.open) && 'hidden! group-focus-within/row:grid! group-hover/row:grid!',
             )}
           >
-            <Ellipsis size={16} strokeWidth={1.5} aria-hidden />
+            <Ellipsis size={16} strokeWidth={1.75} aria-hidden />
           </button>
         </span>
       </div>
@@ -231,7 +231,7 @@ export function WorkspaceRows(props: WorkspaceViewProps) {
         className="mt-1 flex min-h-9! w-full shrink-0 items-center gap-2.5 rounded-[10px]! border-transparent! bg-transparent! py-1! pr-2! pl-2.5! text-left font-normal! text-(--mut)! shadow-none! hover:text-(--ink)! disabled:text-(--disabled-fg)! rail:min-h-11! rail:w-11 rail:justify-center rail:p-0!"
         onClick={props.onAdd}
       >
-        <Plus size={16} strokeWidth={1.5} aria-hidden className="shrink-0" />
+        <Plus size={16} strokeWidth={1.75} aria-hidden className="shrink-0" />
         <span className="text-sm rail:hidden">{workspaceText.add}</span>
       </button>
       <p className="m-0 px-2.5 pt-0.5 text-xs leading-normal text-(--mut) rail:hidden" hidden={!firstRun}>

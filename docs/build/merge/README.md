@@ -215,9 +215,20 @@ Do not create reports that imply execution before the work occurs.
 
 ## Execution records
 
-The working tree contains V2 with Direct Editing and the three editor recovery fixes [[3]](#ref-3).
-V3 implementation has not started. The Phase 1 migration checks now pass.
-The report records the initial failures and the later smoke and visual test fixes.
+The working tree contains V3 with Direct Editing and the three editor recovery fixes [[3]](#ref-3).
+Phase 2 implements all three batches: navigation and composition, conversation cards, and deck and editor presentation.
+The implementation keeps the horizontal filmstrip and existing editing operations.
+It adds no Design System management or backend contract.
+
+The required build, lint, format, documentation, web, deck-review, Direct Editing, browser smoke, and visual checks pass.
+Chrome inspection covers light and dark layouts at 1440, 1280, 900, and 390px, plus reduced transparency and reduced motion.
+The implementation addresses the independent review findings.
+
+The baseline and migration runs had intermittent notes-only performance failures.
+Isolated retries and later full Direct Editing runs passed with unchanged thresholds.
+Phase 3 still needs to investigate this baseline instability.
+The baseline workspace-selection smoke failure passed on retry and in later full suites.
+The Phase 1 report records its initial failures and later smoke and visual test fixes.
 
 | Record | File |
 | --- | --- |

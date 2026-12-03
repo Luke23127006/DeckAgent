@@ -1,5 +1,16 @@
 import type { MarkedSlideRegion, WebSession } from '@deckagent/host-contracts'
-import { Keyboard } from 'lucide-react'
+import {
+  AlignLeft,
+  ArrowUp,
+  ChevronUp,
+  History,
+  Keyboard,
+  PanelLeft,
+  SlidersHorizontal,
+  Square,
+  TriangleAlert,
+  X,
+} from 'lucide-react'
 import type { CSSProperties } from 'react'
 import { useEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router'
@@ -156,15 +167,23 @@ function AccountMenu(props: {
       <button
         ref={trigger}
         type="button"
-        className="account-trigger"
+        className="account-trigger group"
         title={conversationText.settings}
         aria-haspopup="menu"
         aria-controls="account-menu"
         aria-expanded={open ? 'true' : 'false'}
         onClick={() => (open ? setOpen(false) : show())}
       >
-        <span className="account-avatar" />
+        <span className="account-avatar">
+          <SlidersHorizontal size={15} strokeWidth={1.75} aria-hidden />
+        </span>
         <span className="account-label">{conversationText.settings}</span>
+        <ChevronUp
+          size={14}
+          strokeWidth={1.75}
+          aria-hidden
+          className="account-chevron ml-auto shrink-0 text-muted-foreground transition-transform group-aria-expanded:rotate-180"
+        />
       </button>
       <div
         ref={menu}
@@ -183,6 +202,7 @@ function AccountMenu(props: {
           title={conversationText.modelSettings}
           onClick={choose(props.onModelSettings)}
         >
+          <SlidersHorizontal size={18} strokeWidth={1.75} aria-hidden />
           {conversationText.modelSettings}
         </button>
         <div className="menu-section">
@@ -197,10 +217,11 @@ function AccountMenu(props: {
           {researchText.settings}
         </button>
         <Button type="button" variant="menu" onClick={choose(() => setShortcutsOpen(true))}>
-          <Keyboard size={18} strokeWidth={1.5} aria-hidden className="shrink-0" />
+          <Keyboard size={18} strokeWidth={1.75} aria-hidden className="shrink-0" />
           {shortcutsText.open}
         </Button>
         <button type="button" id="reconnect" onClick={choose(props.onReconnect)}>
+          <History size={18} strokeWidth={1.75} aria-hidden />
           {conversationText.reconnect}
         </button>
       </div>
@@ -291,6 +312,7 @@ function Composer(props: {
       }}
     >
       <p className="requests-unavailable" role="note" hidden={!blocked || !!activeId}>
+        <TriangleAlert size={16} strokeWidth={1.75} aria-hidden className="inline shrink-0 align-text-bottom mr-1.5" />
         {blocked ?? ''}
       </p>
       {props.markedRegions.length > 0 && (
@@ -313,7 +335,7 @@ function Composer(props: {
                   aria-label={deckText.editor.removeMarkedRegion}
                   onClick={() => props.onRemoveMarkedRegion(region)}
                 >
-                  ×
+                  <X size={14} strokeWidth={1.75} aria-hidden />
                 </Button>
               </span>
             )
@@ -385,7 +407,9 @@ function Composer(props: {
             disabled={disabled}
             aria-disabled={ariaDisabled ? 'true' : 'false'}
             hidden={!!activeId}
-          />
+          >
+            <ArrowUp size={15} strokeWidth={1.75} aria-hidden />
+          </button>
           <button
             type="button"
             className="stop-action"
@@ -395,6 +419,7 @@ function Composer(props: {
             disabled={!!activeId && conversation.stopping.has(activeId)}
             onClick={() => conversation.stop()}
           >
+            <Square size={14} strokeWidth={1.75} aria-hidden />
             {conversationText.stop}
           </button>
         </div>
@@ -521,7 +546,15 @@ export function ChatScreen(props: { readonly initialSessionId?: string; readonly
     <main id="app" ref={root} data-nav={collapsed ? 'collapsed' : undefined}>
       <aside ref={navigation} className="chat-navigation">
         <div className="nav-top">
-          <div className="wordmark">{conversationText.wordmark}</div>
+          <div className="wordmark">
+            <span
+              aria-hidden
+              className="grid size-[26px] shrink-0 place-items-center rounded-[7px] bg-primary text-primary-foreground shadow-lift"
+            >
+              <AlignLeft size={15} strokeWidth={1.75} />
+            </span>
+            {conversationText.wordmark}
+          </div>
           <button
             type="button"
             className="nav-toggle"
@@ -529,7 +562,9 @@ export function ChatScreen(props: { readonly initialSessionId?: string; readonly
             aria-label={label}
             title={label}
             onClick={() => setNavigation(!collapsed)}
-          />
+          >
+            <PanelLeft size={17} strokeWidth={1.75} aria-hidden />
+          </button>
         </div>
         <WorkspaceControls
           busy={conversation.busy}

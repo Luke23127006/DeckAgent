@@ -10,7 +10,9 @@ import type {
 } from '@deckagent/host-contracts'
 import type { ReactNode } from 'react'
 import { useLayoutEffect, useRef } from 'react'
-import { conversationText } from '../text.ts'
+import { FileText } from 'lucide-react'
+import { attachmentText, conversationText } from '../text.ts'
+import { Button } from './ui/button.tsx'
 import { MessageContent } from './message-content.tsx'
 import { OutlineCard } from './outline-card.tsx'
 import type { OutlineActions } from './outline-card.tsx'
@@ -50,7 +52,7 @@ function Message(props: {
     )
   return (
     <article
-      className={`message ${value.role}`}
+      className={`message ${value.role}${props.outline ? ' self-stretch max-w-none' : ''}`}
       aria-label={value.role === 'assistant' ? conversationText.assistant : conversationText.user}
       data-interrupted={value.interrupted ? 'true' : undefined}
     >
@@ -58,9 +60,11 @@ function Message(props: {
       {value.role === 'user' && !!value.attachments?.length && (
         <div className="message-attachments">
           {value.attachments.map(attachment => (
-            <button key={attachment.attachmentId} type="button" onClick={() => props.preview(attachment)}>
+            <Button key={attachment.attachmentId} type="button" onClick={() => props.preview(attachment)}>
+              <FileText size={16} strokeWidth={1.75} aria-hidden className="shrink-0" />
               {attachment.name}
-            </button>
+              <small className="text-xs text-muted-foreground">{attachmentText.size(attachment.byteSize)}</small>
+            </Button>
           ))}
         </div>
       )}

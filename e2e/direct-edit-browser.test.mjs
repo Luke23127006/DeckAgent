@@ -4,6 +4,10 @@
  * User saves use the real Host renderer. No provider runs.
  * Run: node --test e2e/direct-edit-browser.test.mjs after build.
  * Expected behavior follows docs/build/merge/README.md and the owner's three defect fixes.
+ * Phase 2 faults: an inline-flex filmstrip button shrinks its preview. A zero-height stage lets the iframe cover the toolbar at 390px.
+ * The geometry assertions fail on these faults before the CSS fixes.
+ * The Notes color assertion fails when pressed-state styling applies only to the toolbar size.
+ * Its expected color is the light accent-soft token in apps/web/DESIGN.md.
  */
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
@@ -78,13 +82,22 @@ test('edits a V2 deck and preserves saved content and order after reload', { tim
   const [firstId, secondId] = await seed(dataDir)
   app = await startLocalWeb({ dataDir })
   browser = await browserSession()
+  await browser.call('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'light' }] })
   await browser.call('Network.setBlockedURLs', { urls: ['https://*'] })
   await browser.call('Page.navigate', { url: `${app.origin}/chats/editing-chat#token=${app.token}` })
   const evaluate = browser.evaluate
   const click = label => evaluate(`(() => { const button = [...document.querySelectorAll('.published-deck-sidebar button')].find(b => (b.getAttribute('aria-label') ?? b.textContent.trim()) === ${JSON.stringify(label)}); button.click(); return true })()`)
   await eventually(() => evaluate(`!!document.querySelector('.deck-edit-toggle:not(:disabled)')`), 'The deck did not open')
+  assert.equal(await evaluate(`Math.round(document.querySelector('.thumbnail').getBoundingClientRect().width)`), 124)
   await click('Edit slide')
   await eventually(() => evaluate(`!!document.querySelector('[data-region-key="__title"]')`), 'The editor did not open')
+  await click('Notes')
+  await eventually(() => evaluate(`!!document.querySelector('textarea[placeholder^="Add speaker notes"]')`), 'The notes field did not open')
+  assert.equal(await evaluate(`getComputedStyle([...document.querySelectorAll('.published-deck-sidebar button')].find(b=>b.textContent.trim()==='Notes')).backgroundColor`), 'rgba(0, 102, 204, 0.12)')
+  await click('Notes')
+  await browser.resize(390, 900)
+  await eventually(() => evaluate(`(() => { const stage = document.querySelector('.deck-stage').getBoundingClientRect(); const frame = document.querySelector('.deck-stage iframe').getBoundingClientRect(); return stage.height > 0 && frame.top >= stage.top - 1 && frame.bottom <= stage.bottom + 1 })()`), 'The slide covers the editor toolbar at 390px')
+  await browser.resize(1280, 720)
   await evaluate(`document.querySelector('[data-region-key="__title"]').dispatchEvent(new MouseEvent('dblclick', { bubbles: true })); true`)
   await eventually(() => evaluate(`!!document.querySelector('[aria-label="Edit slide text"]')`), 'The text editor did not open')
   await evaluate(`(() => { const input = document.querySelector('[aria-label="Edit slide text"]'); input.focus(); input.select(); return true })()`)

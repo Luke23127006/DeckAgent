@@ -73,11 +73,6 @@ export function SlideFormatBar(props: SlideFormatBarProps) {
     props.onChangeStyle(targetNodeId, Object.keys(rest).length > 0 ? rest : undefined)
   }
 
-  const btnClass =
-    'inline-flex h-7 w-7 items-center justify-center rounded-md border-0! bg-transparent! p-0! min-h-0! shadow-none! text-muted-foreground transition-colors hover:bg-muted! hover:text-foreground disabled:opacity-35 disabled:hover:bg-transparent! disabled:hover:text-muted-foreground'
-  const activeBtnClass =
-    'bg-primary/20! text-primary! ring-1 ring-inset ring-primary/40 hover:bg-primary/25! hover:text-primary'
-
   return (
     <div
       className="flex flex-wrap items-center gap-1.5 border-t border-border bg-card px-2.5 py-1.5 text-xs text-foreground"
@@ -119,7 +114,7 @@ export function SlideFormatBar(props: SlideFormatBarProps) {
           disabled={disabled || activeSize <= 12}
           onClick={() => update({ fontSizePx: Math.max(12, activeSize - 2) })}
         >
-          <Minus className="h-3.5 w-3.5 shrink-0" strokeWidth={2} aria-hidden="true" />
+          <Minus className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} aria-hidden="true" />
         </Button>
         <span className="min-w-9 border-x border-border px-1.5 text-center text-[11px] font-medium tabular-nums text-muted-foreground">
           {activeSize}
@@ -133,7 +128,7 @@ export function SlideFormatBar(props: SlideFormatBarProps) {
           disabled={disabled || activeSize >= 144}
           onClick={() => update({ fontSizePx: Math.min(144, activeSize + 2) })}
         >
-          <Plus className="h-3.5 w-3.5 shrink-0" strokeWidth={2} aria-hidden="true" />
+          <Plus className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} aria-hidden="true" />
         </Button>
       </div>
 
@@ -143,26 +138,26 @@ export function SlideFormatBar(props: SlideFormatBarProps) {
         <Button
           variant="ghost"
           type="button"
-          className={`${btnClass} ${activeBold ? activeBtnClass : ''}`}
+          size="toolbar"
           aria-label={editorText.bold}
           aria-pressed={activeBold ? 'true' : 'false'}
           title={editorText.bold}
           disabled={disabled}
           onClick={() => update({ fontWeight: activeBold ? 'normal' : 'bold' })}
         >
-          <Bold className="h-3.5 w-3.5 shrink-0" strokeWidth={2.25} aria-hidden="true" />
+          <Bold className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} aria-hidden="true" />
         </Button>
         <Button
           variant="ghost"
           type="button"
-          className={`${btnClass} ${activeItalic ? activeBtnClass : ''}`}
+          size="toolbar"
           aria-label={editorText.italic}
           aria-pressed={activeItalic ? 'true' : 'false'}
           title={editorText.italic}
           disabled={disabled}
           onClick={() => update({ fontStyle: activeItalic ? 'normal' : 'italic' })}
         >
-          <Italic className="h-3.5 w-3.5 shrink-0" strokeWidth={2} aria-hidden="true" />
+          <Italic className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} aria-hidden="true" />
         </Button>
 
         <label
@@ -196,51 +191,45 @@ export function SlideFormatBar(props: SlideFormatBarProps) {
         <Button
           variant="ghost"
           type="button"
-          className={`inline-flex h-6 w-6 items-center justify-center rounded border-0! bg-transparent! p-0! min-h-0! shadow-none! text-muted-foreground transition-colors hover:bg-muted! hover:text-foreground disabled:opacity-35 ${
-            activeAlign === 'left' ? activeBtnClass : ''
-          }`}
+          size="toolbar"
           aria-label={editorText.alignLeft}
           aria-pressed={activeAlign === 'left' ? 'true' : 'false'}
           title={editorText.alignLeft}
           disabled={disabled}
           onClick={() => update({ textAlign: 'left' })}
         >
-          <AlignLeft className="h-3.5 w-3.5 shrink-0" strokeWidth={1.85} aria-hidden="true" />
+          <AlignLeft className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} aria-hidden="true" />
         </Button>
         <Button
           variant="ghost"
           type="button"
-          className={`inline-flex h-6 w-6 items-center justify-center rounded border-0! bg-transparent! p-0! min-h-0! shadow-none! text-muted-foreground transition-colors hover:bg-muted! hover:text-foreground disabled:opacity-35 ${
-            activeAlign === 'center' ? activeBtnClass : ''
-          }`}
+          size="toolbar"
           aria-label={editorText.alignCenter}
           aria-pressed={activeAlign === 'center' ? 'true' : 'false'}
           title={editorText.alignCenter}
           disabled={disabled}
           onClick={() => update({ textAlign: 'center' })}
         >
-          <AlignCenter className="h-3.5 w-3.5 shrink-0" strokeWidth={1.85} aria-hidden="true" />
+          <AlignCenter className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} aria-hidden="true" />
         </Button>
         <Button
           variant="ghost"
           type="button"
-          className={`inline-flex h-6 w-6 items-center justify-center rounded border-0! bg-transparent! p-0! min-h-0! shadow-none! text-muted-foreground transition-colors hover:bg-muted! hover:text-foreground disabled:opacity-35 ${
-            activeAlign === 'right' ? activeBtnClass : ''
-          }`}
+          size="toolbar"
           aria-label={editorText.alignRight}
           aria-pressed={activeAlign === 'right' ? 'true' : 'false'}
           title={editorText.alignRight}
           disabled={disabled}
           onClick={() => update({ textAlign: 'right' })}
         >
-          <AlignRight className="h-3.5 w-3.5 shrink-0" strokeWidth={1.85} aria-hidden="true" />
+          <AlignRight className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} aria-hidden="true" />
         </Button>
       </div>
 
       <Button
         variant="ghost"
         type="button"
-        className={`${btnClass} ml-0.5 hover:text-destructive`}
+        size="toolbar"
         aria-label={editorText.resetFormatting}
         title={editorText.resetFormatting}
         disabled={disabled || Object.keys(current).length === 0}
@@ -248,7 +237,7 @@ export function SlideFormatBar(props: SlideFormatBarProps) {
           if (targetNodeId) props.onChangeStyle(targetNodeId, undefined)
         }}
       >
-        <Eraser className="h-3.5 w-3.5 shrink-0" strokeWidth={1.85} aria-hidden="true" />
+        <Eraser className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} aria-hidden="true" />
       </Button>
     </div>
   )

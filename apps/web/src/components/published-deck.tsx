@@ -1,5 +1,17 @@
 import type { DeckSnapshot, MarkedSlideRegion } from '@deckagent/host-contracts'
-import { Check, Plus, Redo2, RotateCcw, StickyNote, Trash2, Undo2 } from 'lucide-react'
+import {
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  Minimize,
+  Plus,
+  Redo2,
+  RotateCcw,
+  StickyNote,
+  Trash2,
+  TriangleAlert,
+  Undo2,
+} from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useDeckEditor, useSlideContent } from '../hooks/use-deck-editor.ts'
@@ -70,7 +82,7 @@ function SlideButton(props: {
 
   return (
     <Button
-      variant="ghost"
+      variant="thumbnail"
       ref={ref}
       type="button"
       title={label}
@@ -205,33 +217,30 @@ function PublishedDeckEditor(props: {
     />
   )
 
-  const iconBtnClass =
-    'inline-flex h-8 items-center justify-center gap-1.5 rounded-md border border-transparent px-2 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted disabled:opacity-40 disabled:hover:bg-transparent'
-
   const topToolbar = (
     <div className="flex flex-col border-b border-border bg-card text-foreground">
       <div className="flex flex-wrap items-center gap-1 px-2.5 py-1.5" role="toolbar" aria-label={editorText.editMode}>
         <Button
           variant="ghost"
           type="button"
-          className={iconBtnClass}
+          size="compact"
           title={editorText.undo}
           aria-label={editorText.undo}
           disabled={!editor.canUndo}
           onClick={() => editor.undo()}
         >
-          <Undo2 className="h-3.5 w-3.5" aria-hidden="true" />
+          <Undo2 strokeWidth={1.75} className="h-3.5 w-3.5" aria-hidden="true" />
         </Button>
         <Button
           variant="ghost"
           type="button"
-          className={iconBtnClass}
+          size="compact"
           title={editorText.redo}
           aria-label={editorText.redo}
           disabled={!editor.canRedo}
           onClick={() => editor.redo()}
         >
-          <Redo2 className="h-3.5 w-3.5" aria-hidden="true" />
+          <Redo2 strokeWidth={1.75} className="h-3.5 w-3.5" aria-hidden="true" />
         </Button>
 
         <span className="mx-1 h-4 w-px bg-muted" aria-hidden="true" />
@@ -239,7 +248,7 @@ function PublishedDeckEditor(props: {
         <Button
           variant="ghost"
           type="button"
-          className={iconBtnClass}
+          size="compact"
           title={editorText.addSlide}
           aria-label={editorText.addSlide}
           onClick={() =>
@@ -254,19 +263,19 @@ function PublishedDeckEditor(props: {
             ])
           }
         >
-          <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+          <Plus strokeWidth={1.75} className="h-3.5 w-3.5" aria-hidden="true" />
           <span>{editorText.addSlide}</span>
         </Button>
         <Button
           variant="ghost"
           type="button"
-          className={`${iconBtnClass} hover:text-destructive`}
+          size="compact"
           title={editorText.deleteSlide}
           aria-label={editorText.deleteSlide}
           disabled={props.slides.length <= 1}
           onClick={() => void editor.applyDeckEdit([{ kind: 'delete-slide', slideId: props.selected.slideId }])}
         >
-          <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+          <Trash2 strokeWidth={1.75} className="h-3.5 w-3.5" aria-hidden="true" />
         </Button>
 
         <span className="mx-1 h-4 w-px bg-muted" aria-hidden="true" />
@@ -274,12 +283,12 @@ function PublishedDeckEditor(props: {
         <Button
           variant="ghost"
           type="button"
-          className={`${iconBtnClass} ${notesOpen ? 'bg-muted text-foreground' : ''}`}
+          size="compact"
           aria-pressed={notesOpen ? 'true' : 'false'}
           title={editorText.notesLabel}
           onClick={() => setNotesOpen(open => !open)}
         >
-          <StickyNote className="h-3.5 w-3.5" aria-hidden="true" />
+          <StickyNote strokeWidth={1.75} className="h-3.5 w-3.5" aria-hidden="true" />
           <span>{editorText.notesToggle}</span>
         </Button>
 
@@ -291,24 +300,23 @@ function PublishedDeckEditor(props: {
             <Button
               variant="ghost"
               type="button"
-              className={iconBtnClass}
+              size="compact"
               disabled={editor.isSaving}
               title={editorText.discard}
               onClick={() => editor.discard()}
             >
-              <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+              <RotateCcw strokeWidth={1.75} className="h-3.5 w-3.5" aria-hidden="true" />
               <span>{editorText.discard}</span>
             </Button>
           )}
           <Button
-            variant="ghost"
+            variant="primary"
             type="button"
-            className="inline-flex h-8 items-center gap-1.5 rounded-md bg-primary px-3 text-xs font-semibold text-foreground shadow-sm transition-colors hover:bg-primary disabled:bg-muted disabled:text-muted-foreground"
             title={editorText.saveTitle}
             disabled={!editor.isDirty || editor.isSaving}
             onClick={() => void editor.flush()}
           >
-            <Check className="h-3.5 w-3.5" aria-hidden="true" />
+            <Check strokeWidth={1.75} className="h-3.5 w-3.5" aria-hidden="true" />
             <span>{editorText.save}</span>
           </Button>
         </div>
@@ -328,26 +336,22 @@ function PublishedDeckEditor(props: {
 
       {errorBanner && (
         <div
-          className="flex items-center justify-between gap-2 border-t border-destructive/30 bg-destructive/70 px-3 py-1.5 text-xs text-destructive"
+          className="flex flex-wrap items-center justify-between gap-2 border-t border-border bg-muted px-3 py-2 text-xs text-destructive"
           role="alert"
         >
-          <span>{errorBanner}</span>
-          <Button
-            variant="ghost"
-            type="button"
-            className="rounded border border-destructive/40 px-2 py-0.5 text-xs font-medium hover:bg-destructive/20"
-            onClick={() => void editor.retry()}
-          >
+          <span>
+            <TriangleAlert size={14} strokeWidth={1.75} aria-hidden className="mr-1.5 inline align-text-bottom" />
+            {errorBanner}
+          </span>
+          <Button variant="ghost" type="button" size="compact" onClick={() => void editor.retry()}>
             {editorText.retry}
           </Button>
         </div>
       )}
 
       {editor.state.warnings.length > 0 && (
-        <div
-          className="border-t border-destructive/30 bg-destructive/60 px-3 py-1.5 text-xs text-destructive"
-          role="status"
-        >
+        <div className="border-t border-border bg-muted px-3 py-2 text-xs text-destructive" role="status">
+          <TriangleAlert size={14} strokeWidth={1.75} aria-hidden className="mr-1.5 inline align-text-bottom" />
           {editorText.overflowWarning}
         </div>
       )}
@@ -577,7 +581,7 @@ export function PublishedDeck(props: {
               {editMode ? editorText.viewMode : editorText.editMode}
             </Button>
             <Button
-              variant="ghost"
+              variant="primary"
               type="button"
               className="deck-present"
               disabled={!slides.length}
@@ -625,10 +629,12 @@ export function PublishedDeck(props: {
                 variant="ghost"
                 type="button"
                 className="deck-prev"
+                size="icon"
+                aria-label={text.previous}
                 disabled={selectedIndex <= 0}
                 onClick={() => model.navigate(-1)}
               >
-                {text.previous}
+                <ChevronLeft size={14} strokeWidth={1.75} aria-hidden className="shrink-0" />
               </Button>
               <span className="deck-counter" aria-hidden="true">
                 {text.position(selectedIndex + 1, slides.length)}
@@ -637,10 +643,12 @@ export function PublishedDeck(props: {
                 variant="ghost"
                 type="button"
                 className="deck-next"
+                size="icon"
+                aria-label={text.next}
                 disabled={selectedIndex < 0 || selectedIndex >= slides.length - 1}
                 onClick={() => model.navigate(1)}
               >
-                {text.next}
+                <ChevronRight size={14} strokeWidth={1.75} aria-hidden className="shrink-0" />
               </Button>
               <span className="deck-divider" aria-hidden="true" />
               <Button
@@ -651,6 +659,7 @@ export function PublishedDeck(props: {
                 disabled={selectedIndex <= 0}
                 onClick={() => model.go(0)}
               >
+                <RotateCcw size={14} strokeWidth={1.75} aria-hidden />
                 {text.restart}
                 <kbd aria-hidden="true">{text.restartKey}</kbd>
               </Button>
@@ -663,6 +672,7 @@ export function PublishedDeck(props: {
                   document.exitFullscreen().catch(() => {})
                 }}
               >
+                <Minimize size={14} strokeWidth={1.75} aria-hidden />
                 {text.exit}
               </Button>
               <p className="slide-caption" aria-live="polite">

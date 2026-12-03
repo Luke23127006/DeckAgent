@@ -192,7 +192,7 @@ export function WorkspaceControls(props: { readonly busy: boolean; readonly chat
         role="status"
         hidden={!notice}
       >
-        <TriangleAlert size={16} strokeWidth={1.5} aria-hidden className="mt-0.5 shrink-0 text-(--err)" />
+        <TriangleAlert size={16} strokeWidth={1.75} aria-hidden className="mt-0.5 shrink-0 text-(--err)" />
         <div className="grid min-w-0 gap-2">
           <p className="m-0">{notice}</p>
           <button
@@ -239,7 +239,7 @@ export function WorkspaceControls(props: { readonly busy: boolean; readonly chat
               className="grid size-7 shrink-0 place-items-center rounded-lg! border-transparent! bg-transparent! p-0! text-(--mut)! shadow-none! hover:text-(--ink)!"
               onClick={closeDialog}
             >
-              <X size={16} strokeWidth={1.5} aria-hidden />
+              <X size={16} strokeWidth={1.75} aria-hidden />
             </button>
           </header>
           {removing ? (
