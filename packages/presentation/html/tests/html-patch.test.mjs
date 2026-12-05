@@ -28,6 +28,7 @@ test('patches v3 controlled and v2 custom HTML without losing styles', () => {
   assert.deepEqual(adapter.capabilities(v3Design), {
     ...expectedCapabilities,
     nodeStyleOverrides: true,
+    freeformGeometry: true,
   })
   assert.deepEqual(pptx.capabilities(v3Design), expectedCapabilities)
 
@@ -252,4 +253,73 @@ test('FR-093.c: user style overrides persist when the deck design theme changes'
   const built = adapter.build(adapter.patch('', ctx), ctx)
   assert.ok(built.preview?.includes('--color-background:#0f172a'))
   assert.ok(built.preview?.includes('color:#2563eb'))
+})
+
+test('applies user box overrides on v3 and v2, blocks Agent position fixed, and preserves overrides across theme switch', () => {
+  const adapter = new HtmlFormatAdapter()
+  const v3Design = resolveDesign({ template: { id: 'html-basic', version: 3 } })
+  const v2Design = resolveDesign({ template: { id: 'html-basic', version: 2 } })
+  const doc = {
+    schemaVersion: 1,
+    slideId: 's1',
+    title: 'Positioned Title',
+    titleBoxOverride: { x: 80, y: 40, width: 640, height: 88 },
+    layoutIntent: 'title-body',
+    nodes: [
+      {
+        id: 'n1',
+        kind: 'bullets',
+        items: ['Placed bullet'],
+        boxOverride: { x: 100, y: 200, width: 520, height: 220 },
+      },
+    ],
+    provenance: [],
+  }
+
+  assert.equal(adapter.capabilities(v3Design).freeformGeometry, true)
+
+  const userV3 = {
+    design: v3Design,
+    layoutId: 'title-body',
+    assets: [],
+    document: doc,
+    allowUserStyleOverrides: true,
+    allowUserBoxOverrides: true,
+  }
+  const patchedV3 = adapter.patch('', userV3)
+  const builtV3 = adapter.build(patchedV3, userV3)
+  assert.ok(builtV3.preview?.includes('position:fixed;left:80px;top:40px;width:640px;height:88px'))
+  assert.ok(builtV3.preview?.includes('position:fixed;left:100px;top:200px;width:520px;height:220px'))
+
+  const agentV3 = { design: v3Design, layoutId: 'title-body', assets: [], document: doc }
+  assert.throws(
+    () => adapter.build(patchedV3, agentV3),
+    error => error?.code === 'ARTIFACT_UNSAFE_CSS',
+  )
+
+  const customV2 =
+    '<style>.card{padding:16px}</style><section class="card"><h1 data-node-id="__title" style="padding:4px">Old</h1><ul data-node-id="n1" style="padding:6px"><li>Old</li></ul></section>'
+  const userV2 = { ...userV3, design: v2Design }
+  const patchedV2 = adapter.patch(customV2, userV2)
+  const builtV2 = adapter.build(patchedV2, userV2)
+  assert.ok(builtV2.preview?.includes('position:fixed;left:80px;top:40px;width:640px;height:88px'))
+  assert.ok(builtV2.preview?.includes('padding:4px'))
+
+  const clearedDoc = {
+    ...doc,
+    titleBoxOverride: undefined,
+    nodes: [{ id: 'n1', kind: 'bullets', items: ['Placed bullet'] }],
+  }
+  const clearedV2 = adapter.patch(patchedV2, { ...userV2, document: clearedDoc })
+  assert.equal(clearedV2.includes('position:fixed'), false)
+  assert.ok(clearedV2.includes('padding:4px'))
+
+  const darkDesign = {
+    ...v3Design,
+    theme: { ...v3Design.theme, 'color.text': '#f8fafc', 'color.background': '#0f172a' },
+  }
+  const themeCtx = { ...userV3, design: darkDesign }
+  const themeBuilt = adapter.build(adapter.patch('', themeCtx), themeCtx)
+  assert.ok(themeBuilt.preview?.includes('--color-background:#0f172a'))
+  assert.ok(themeBuilt.preview?.includes('position:fixed;left:80px;top:40px;width:640px;height:88px'))
 })

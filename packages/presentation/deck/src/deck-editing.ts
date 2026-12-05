@@ -469,6 +469,7 @@ export class DeckEditing {
       assets,
       document: nextDoc,
       allowUserStyleOverrides: true,
+      allowUserBoxOverrides: true,
     }
 
     const previousSource =

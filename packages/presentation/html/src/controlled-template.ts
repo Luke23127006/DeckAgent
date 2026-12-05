@@ -3,8 +3,9 @@ import type { DefaultTreeAdapterMap } from 'parse5'
 import { parse as parseCss, generate } from 'css-tree'
 import { findCompatibleLayouts } from '@deckagent/design'
 import { decodeSlideDocument, FormatError } from '@deckagent/presentation-document'
-import type { FormatContext, SlideNode } from '@deckagent/presentation-document'
-import { renderStyleAttr } from './style-overrides.ts'
+import type { FormatContext, NodeBoxOverride, NodeStyleOverrides, SlideNode } from '@deckagent/presentation-document'
+import { renderBoxDeclarations } from './box-overrides.ts'
+import { renderStyleDeclarations } from './style-overrides.ts'
 
 const escapeHtml = (text: string) =>
   text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;')
@@ -40,8 +41,23 @@ const style = `
 .da3-image-pair .da3-words ul{gap:8px}
 `
 
-function node(n: SlideNode): string {
-  const key = `data-node-id="${escapeHtml(n.id)}"${renderStyleAttr(n.styleOverrides)}`
+const escapeAttr = (value: string): string =>
+  value.replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
+
+function renderNodeStyleAttr(
+  styleOverrides: NodeStyleOverrides | undefined,
+  boxOverride: NodeBoxOverride | undefined,
+  allowBoxOverrides: boolean,
+): string {
+  const parts = [
+    renderStyleDeclarations(styleOverrides),
+    allowBoxOverrides ? renderBoxDeclarations(boxOverride) : '',
+  ].filter(Boolean)
+  return parts.length > 0 ? ` style="${escapeAttr(parts.join(';'))}"` : ''
+}
+
+function node(n: SlideNode, allowBoxOverrides: boolean): string {
+  const key = `data-node-id="${escapeHtml(n.id)}"${renderNodeStyleAttr(n.styleOverrides, n.boxOverride, allowBoxOverrides)}`
   switch (n.kind) {
     case 'image':
       return `<figure class="da3-media" ${key}><img src="asset:${escapeHtml(n.assetId)}" alt="${escapeHtml(n.caption ?? 'Illustration')}">${n.caption ? `<figcaption>${escapeHtml(n.caption)}</figcaption>` : ''}</figure>`
@@ -98,13 +114,14 @@ export function controlledStarter(input: FormatContext, validate = false): strin
       },
     ])
 
+  const allowBoxOverrides = input.allowUserBoxOverrides === true
   const words = d.nodes
     .filter(n => n.kind !== 'image')
-    .map(node)
+    .map(n => node(n, allowBoxOverrides))
     .join('')
   const images = d.nodes
     .filter(n => n.kind === 'image')
-    .map(node)
+    .map(n => node(n, allowBoxOverrides))
     .join('')
   let content: string
 
@@ -129,7 +146,7 @@ export function controlledStarter(input: FormatContext, validate = false): strin
       content = `<div class="da3-composition"><div class="da3-pair">${images}</div><div class="da3-words">${words}</div></div>`
   }
 
-  return `<style>${style}</style><section class="da3-slide da3-${visualLayout} da3-plan-${input.layoutId}"><h1 data-node-id="__title"${renderStyleAttr(d.titleStyleOverrides)}>${escapeHtml(d.title)}</h1>${content}</section>`
+  return `<style>${style}</style><section class="da3-slide da3-${visualLayout} da3-plan-${input.layoutId}"><h1 data-node-id="__title"${renderNodeStyleAttr(d.titleStyleOverrides, d.titleBoxOverride, allowBoxOverrides)}>${escapeHtml(d.title)}</h1>${content}</section>`
 }
 
 /** Ignore source formatting, but keep the exact template structure and geometry owned by this adapter. */

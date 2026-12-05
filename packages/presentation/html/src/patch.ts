@@ -1,7 +1,8 @@
 import { parseFragment, serialize } from 'parse5'
 import type { DefaultTreeAdapterMap } from 'parse5'
 import { decodeSlideDocument } from '@deckagent/presentation-document'
-import type { FormatContext, NodeStyleOverrides, SlideNode } from '@deckagent/presentation-document'
+import type { FormatContext, NodeBoxOverride, NodeStyleOverrides, SlideNode } from '@deckagent/presentation-document'
+import { mergeInlineBoxOverrides } from './box-overrides.ts'
 import { mergeInlineStyleOverrides } from './style-overrides.ts'
 
 type HtmlNode = DefaultTreeAdapterMap['node']
@@ -48,8 +49,16 @@ function removeAttr(element: HtmlElement, name: string): void {
   if (index !== -1) element.attrs.splice(index, 1)
 }
 
-function applyElementStyleOverrides(element: HtmlElement, overrides: NodeStyleOverrides | undefined): void {
-  const nextStyle = mergeInlineStyleOverrides(getAttr(element, 'style'), overrides)
+function applyElementOverrides(
+  element: HtmlElement,
+  styleOverrides: NodeStyleOverrides | undefined,
+  boxOverride: NodeBoxOverride | undefined,
+  allowBoxOverrides: boolean,
+): void {
+  let nextStyle = mergeInlineStyleOverrides(getAttr(element, 'style'), styleOverrides)
+  if (allowBoxOverrides) {
+    nextStyle = mergeInlineBoxOverrides(nextStyle, boxOverride)
+  }
   if (nextStyle === undefined) {
     removeAttr(element, 'style')
     return
@@ -171,15 +180,21 @@ export function patchHtmlSource(
     }
   }
 
+  const allowBoxOverrides = input.allowUserBoxOverrides === true
   const titleBinding = bindings.get('__title')
   if (!titleBinding) return fallbackStarter(input)
   replaceChildrenWithMarkup(titleBinding.element, escapeHtml(document.title))
-  applyElementStyleOverrides(titleBinding.element, document.titleStyleOverrides)
+  applyElementOverrides(
+    titleBinding.element,
+    document.titleStyleOverrides,
+    document.titleBoxOverride,
+    allowBoxOverrides,
+  )
 
   for (const node of document.nodes) {
     const binding = bindings.get(node.id)
     if (!binding) return fallbackStarter(input)
-    applyElementStyleOverrides(binding.element, node.styleOverrides)
+    applyElementOverrides(binding.element, node.styleOverrides, node.boxOverride, allowBoxOverrides)
     if (node.kind === 'image' && binding.element.tagName === 'img') {
       if (node.caption) return fallbackStarter(input)
       setAttr(binding.element, 'src', `asset:${node.assetId}`)
