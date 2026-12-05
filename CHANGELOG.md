@@ -4,6 +4,10 @@ Notable changes to this repository. The newest changes are at the top.
 
 ## [Unreleased]
 
+### Added
+
+- **Direct Editing Phase 2A plan:** split Phase 2 into 2A (freeform geometry on HTML) and 2B (non-HTML adapters) and add Revision 3 tasks.
+
 ### Changed
 
 - **Browser UI V3:** align navigation, composer, attachments, conversation cards, deck and editor controls with the shared prototype. Preserve Direct Editing and the horizontal filmstrip.

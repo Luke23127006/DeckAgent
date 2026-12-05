@@ -1,12 +1,12 @@
 # Direct Editing Implementation Plan
 
-Read this file to learn the goal, decisions, global constraints, and task order for Direct Editing Revisions 1 and 2.
+Read this file to learn the goal, decisions, global constraints, and task order for Direct Editing Revisions 1, 2, and 3.
 
 > **For executors:** Do one task at a time, in the order of the [Tasks](#tasks) table. Read Global Constraints in this file and your task file only. Do every step in order. When you complete a step, change its `- [ ]` to `- [x]` in the task file. After all checks of a task pass, mark the task `Done` in this file and write the task report file in `../reports/`. When a STOP condition occurs, stop and send the report. Do not start the next task until a person approves the report.
 
-**Goal:** Revision 2 (Phase 1B) adds typed local style overrides (`NodeStyleOverrides`), `FR-092.b` and `FR-093.c` HTML policy support, and a capability-gated formatting bar with live preview.
+**Goal:** Revision 3 (Phase 2A) adds freeform box geometry (`NodeBoxOverride`), pointer drag and resize grips, and position reset on HTML slides.
 
-**Approach:** Extend the four seams from Phase 1A without breaking Agent strict theme checks [[1]](#ref-1) [[2]](#ref-2). Tasks 10 to 13 add typed style contracts, HTML policy exemptions, editor core undo/coalescing, and the capability-gated `SlideFormatBar`. Task 14 runs the full Phase 1B exit gate [[3]](#ref-3).
+**Approach:** Extend the four seams from Phases 1A and 1B without weakening Agent layout checks [[1]](#ref-1) [[2]](#ref-2). Tasks 15 to 18 add box override contracts, HTML rendering with a `position:fixed` policy guard, pure Browser geometry helpers, and capability-gated overlay drag and resize controls. Task 19 runs the full Phase 2A exit gate [[3]](#ref-3).
 
 **Tech stack:** Node.js 22.19.0, pnpm 11.28.5 (`corepack pnpm@11.28.5`), TypeScript 6.0.3, Zod 4.6.7, `node:sqlite`, Express 5.2.1, React 19.3.1, and Vite 8.4.0. Also uses TanStack Query 5.108.4, Tailwind CSS 4.3.5, Vitest 5.1.2, MSW 3.0.8, `node:test`, oxlint 1.94.0, and Biome 2.5.15.
 
@@ -16,18 +16,11 @@ Read this file to learn the goal, decisions, global constraints, and task order 
 
 | Topic | Decision |
 | --- | --- |
-| Concurrency lock | Reject manual deck writes with `409 SESSION_BUSY` when the chat has an active or waiting_approval run. Keep `expectedVersion` (`409 DECK_STALE`) and `expectedRevision` (`409 DECK_CONFLICT`) in every write path for future slide-level concurrency. |
-| Overflow validation | Split `ArtifactRenderer.render` into `mode: 'strict' | 'user-edit'`. Agent generation uses `'strict'` and rejects overflow (`FR-092`). User direct edit uses `'user-edit'`, preserves all HTML/CSS security checks, allows save, and returns `layoutWarnings: readonly LayoutWarning[]`. |
-| Format generalization | Replace literal `'html'` with `DeckFormat = 'html' | 'pptx'` in `@deckagent/design`, `@deckagent/deck`, and `@deckagent/host-contracts`. Keep `SlideContent.html` backward compatible while adding `preview`, `regions`, `layoutWarnings`, and `capabilities`. |
-| HTML patching | Controlled `html-layout-v3` rebuilds via `controlledStarter`. Custom `html-document-v2` patches `[data-node-id]` subtrees via `parse5` while preserving custom CSS and wrappers. |
-| Provenance on user edits | Add `'user'` to `ContentOrigin['origin']`. Unchanged nodes keep their existing provenance (`FR-138`). User-modified text records `origin: 'user'`. |
-| Metadata-only fast path | `update-notes`, `reorder-slides`, and `delete-slide` skip CDP rendering and reuse existing artifact bytes and regions. |
-| Local-First and Batched Commit | `apps/web/src/editor/` updates Local Draft State immediately, coalesces rapid edits per `(slideId, nodeId, subPath)`, and runs one commit in flight. Text edits debounce at `500 ms`, keep draft on error, and skip stale SSE notices. |
-| Marked regions (`FR-131`) | Selecting regions in the Overlay stores `MarkedSlideRegion[]` in the editor state and passes them to the chat composer on request send. |
-| Phased scope | Phase 1A ships content, notes, images, add/delete/reorder slides, `FR-131` marked regions, and Undo/Redo. Phase 1B adds local color, font, size, weight, style, and alignment overrides. Phase 2 adds freeform drag/resize and non-HTML previews. |
-| Style override model (Phase 1B) | `NodeStyleOverrides` supports `color` (`#RRGGBB`), `backgroundColor` (`#RRGGBB` or `transparent`), `fontFamily` (5 curated `STYLE_FONT_FAMILIES`), `fontSizePx` (`12..144`), `fontWeight` (`normal` / `medium` / `semibold` / `bold`), `fontStyle` (`normal` / `italic`), and `textAlign` (`left` / `center` / `right`). Apply uniformly to `__title` (`SlideDocument.titleStyleOverrides`) and any node (`SlideNode.styleOverrides`) via `update-node-style`. |
-| Theme policy exemption (`FR-092.b`, `FR-093.c`) | `compileArtifact` allows recorded `NodeStyleOverrides` only on inline `style` of matching `[data-node-id]` elements when `FormatContext.allowUserStyleOverrides === true`. Agent generation leaves `allowUserStyleOverrides` false and keeps strict `ARTIFACT_THEME_MISMATCH` checks. Recorded overrides survive design theme changes. |
-| Format bar placement (Phase 1B) | Render `SlideFormatBar` as a compact capability-gated row in the top editor toolbar (at 1x UI scale, never clipped on the slide stage). Preview local style changes immediately in `SlideOverlay` before Save (`Ctrl+S`). |
+| Box override model (Phase 2A) | `NodeBoxOverride` holds integer coordinates `x`, `y`, `width`, and `height` inside the `1280x720` slide stage. Minimum size is `48` px width and `24` px height (owner-approved agent proposal). Enforce `0 <= x`, `0 <= y`, `x + width <= 1280`, and `y + height <= 720`. Apply uniformly to `__title` (`SlideDocument.titleBoxOverride`) and every `SlideNode` (`SlideNode.boxOverride`) via `update-node-box`. |
+| HTML scope and policy guard (Phase 2A) | Enable `capabilities.freeformGeometry = true` in `HtmlFormatAdapter` for both `html-layout-v3` and `html-document-v2`. Serialize recorded box overrides as inline `position:fixed;left:<x>px;top:<y>px;width:<w>px;height:<h>px;margin:0;box-sizing:border-box` on matching `[data-node-id]` elements only when `FormatContext.allowUserBoxOverrides === true`. Reject `position:fixed` in `compileArtifact` unless it matches an allowed user override. Keep `PptxFormatAdapter.capabilities().freeformGeometry` as `false`. |
+| Lifecycle on theme and layout changes (Phase 2A) | Preserve `titleBoxOverride` and every `node.boxOverride` when the deck design theme changes (theme change rule `FR-093.c`). Clear `titleBoxOverride` and every `node.boxOverride` on `change-layout` while keeping `titleStyleOverrides` and `styleOverrides`. |
+| Overlay interaction and reset (Phase 2A) | Render pointer drag, 8 corner and edge resize grips, and a Reset position button on `SlideOverlay` only when `capabilities.freeformGeometry` is `true`. Show those controls only when the user selects a top-level node region (`subPath === undefined`). Commit one `update-node-box` operation on pointer release only when coordinates changed. |
+| Agent and user validation split | Agent generation leaves `allowUserBoxOverrides` unset and keeps strict `verifyControlledLayout` and overflow rejection (`FR-092`). User direct edit sets `allowUserBoxOverrides: true` and uses `'user-edit'` mode to return structured `layoutWarnings`. |
 
 ## Global Constraints
 
@@ -39,7 +32,8 @@ Read this file to learn the goal, decisions, global constraints, and task order 
 - Production code, comments, error messages, and `apps/web/src/text.ts` use English (`check-source-language`).
 - Do not use `any`, `enum`, `const enum`, `dangerouslySetInnerHTML`, lint-disable directives, or `@ts-expect-error`.
 - Keep `<iframe sandbox="">` empty with `slideCsp` in `SlideFrame` and keep it mounted across mode switches.
-- Do not run live suites (`test:research-live`, `test:opencode-live`). Run only task-related tests in Tasks 10 to 13. Run all non-live suites in Task 14.
+- Any change to `apps/web/src/` UI must pass `corepack pnpm@11.28.5 check:ui-style`. Reuse the `Button` primitive and semantic theme tokens.
+- Do not run live suites (`test:research-live`, `test:opencode-live`). Run only task-related tests in Tasks 15 to 18. Run all non-live exit suites in Task 19.
 
 ### Task protocol
 
@@ -77,14 +71,11 @@ Each task obeys this protocol. A task file adds only its special conditions and 
 
 ## Review Focus
 
-- `applySlideEditOperations` drops provenance of unchanged nodes or allows invalid `SlideDocument` output. Test: `applies slide edits and preserves unchanged provenance` in [Task 1](task-01-generalize-format-and-document-edit-contracts.md).
-- `HtmlFormatAdapter.patch` breaks custom Agent CSS in `html-document-v2` or fails `verifyControlledLayout` in `html-layout-v3`. Test: `patches v3 controlled and v2 custom HTML without losing styles` in [Task 3](task-03-implement-html-adapter-patch-and-capabilities.md).
-- `'user-edit'` mode accidentally weakens Agent `'strict'` overflow rejection or skips HTML/CSS sanitization. Test: `user-edit returns overflow warnings while strict mode rejects overflow` in [Task 4](task-04-extract-editable-regions-and-user-overflow-warnings.md).
-- Manual edit commits while an Agent run is active, or duplicate `editId` creates a second revision. Test: `rejects edits during active run and enforces idempotency and optimistic locks` in [Task 6](task-06-expose-direct-edit-host-routes-and-session-lock.md).
-- Rapid typing fires multiple overlapping HTTP requests, loses draft text on `409 SESSION_BUSY`, or reloads `SlideFrame` twice on HTTP + SSE. Test: `coalesces edits, preserves draft on failure, and deduplicates SSE notices` in [Task 7](task-07-build-browser-editor-core-and-commit-queue.md) and [Task 8](task-08-wire-browser-api-hooks-and-overlay-ui.md).
-- Style override injection bypasses HTML/CSS sanitization or allows raw Agent colors without `allowUserStyleOverrides`. Test: `FR-092.b: HtmlFormatAdapter permits recorded user style overrides on v3 and v2 while blocking Agent raw colors` in [Task 11](task-11-enable-html-user-style-overrides-and-policy-exemption.md).
-- Theme switch drops local user color or font overrides. Test: `FR-093.c: user style overrides persist when the deck design theme changes` in [Task 11](task-11-enable-html-user-style-overrides-and-policy-exemption.md).
-- Formatting controls appear on formats where `capabilities.nodeStyleOverrides` is `false`. Test: `renders nothing when nodeStyleOverrides capability is false` in [Task 13](task-13-build-capability-gated-format-bar-and-live-style-preview.md).
+- `update-node-box` accepts boxes smaller than `48x24` or outside `1280x720`, or `change-layout` forgets to clear `boxOverride`. Test: `applies, clears, and validates update-node-box while clearing boxes on change-layout` in [Task 15](task-15-add-freeform-box-override-contracts.md).
+- `HtmlFormatAdapter` permits unrecorded `position:fixed` in Agent generation, strips custom v2 inline styles on reset, or drops `boxOverride` on theme switch. Test: `applies user box overrides on v3 and v2, blocks Agent position fixed, and preserves overrides across theme switch` in [Task 16](task-16-enable-html-box-overrides-and-policy-guard.md).
+- Pure geometry helpers let a resize grip flip negative dimensions or leave the `1280x720` stage, or undo drops the prior box. Test: `clamps, moves, resizes, undoes, redoes, and coalesces update-node-box edits` in [Task 17](task-17-build-browser-editor-box-geometry-and-commands.md).
+- Drag or resize controls appear when `capabilities.freeformGeometry` is `false`, or a plain click emits a spurious `update-node-box`. Test: `gates drag, resize grips, and reset position by freeformGeometry capability` in [Task 18](task-18-add-capability-gated-drag-resize-and-reset-to-overlay.md).
+- Host route accepts out-of-bounds box coordinates or loses `titleBoxOverride` on revision reread. Test: `persists update-node-box overrides and rejects out-of-bounds boxes` in [Task 19](task-19-phase-2a-exit-check-and-host-persistence-verification.md).
 
 ## Tasks
 
@@ -104,10 +95,15 @@ Each task obeys this protocol. A task file adds only its special conditions and 
 | 12 | Done | [Support style overrides in Browser editor core](task-12-support-style-overrides-in-browser-editor-core.md) ([report](../reports/task-12-support-style-overrides-in-browser-editor-core.md)) |
 | 13 | Done | [Build capability-gated format bar and live style preview](task-13-build-capability-gated-format-bar-and-live-style-preview.md) ([report](../reports/task-13-build-capability-gated-format-bar-and-live-style-preview.md)) |
 | 14 | Done | [Phase 1B exit check and theme switch verification](task-14-phase-1b-exit-check-and-theme-switch-verification.md) ([report](../reports/task-14-phase-1b-exit-check-and-theme-switch-verification.md)) |
+| 15 | Pending | [Add freeform box override contracts](task-15-add-freeform-box-override-contracts.md) |
+| 16 | Pending | [Enable HTML box overrides and policy guard](task-16-enable-html-box-overrides-and-policy-guard.md) |
+| 17 | Pending | [Build Browser editor box geometry and commands](task-17-build-browser-editor-box-geometry-and-commands.md) |
+| 18 | Pending | [Add capability-gated drag, resize, and reset to Overlay](task-18-add-capability-gated-drag-resize-and-reset-to-overlay.md) |
+| 19 | Pending | [Phase 2A exit check and Host persistence verification](task-19-phase-2a-exit-check-and-host-persistence-verification.md) |
 
 ## Next revision
 
-- Revision 3 (Phase 2): Freeform drag and resize (`NodeBoxOverride`, pointer handles, `capabilities.freeformGeometry`) and non-HTML preview/region extraction in `PptxFormatAdapter`. Starts after Task 14 passes.
+- Revision 4 (Phase 2B): Non-HTML adapter preview and `EditableRegion[]` extraction in `PptxFormatAdapter` via a shared layout solver without external binaries, or native PPTX export reuse. Starts after Task 19 passes and the team approves Phase 2B scope.
 
 ## References
 
