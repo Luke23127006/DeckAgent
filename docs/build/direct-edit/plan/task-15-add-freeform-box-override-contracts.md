@@ -39,7 +39,7 @@ Read this file to learn the steps of Task 15, which adds `titleBoxOverride`, `al
 **Forbidden:**
 - Do not add the `48x24` minimum check to `decodeEditableRegions`. Keep `EditableRegion.bounds` validation as finite coordinates with positive width and height.
 
-- [ ] **Step 1: Add failing tests for `update-node-box`, bounds validation, and `change-layout` box clearing**
+- [x] **Step 1: Add failing tests for `update-node-box`, bounds validation, and `change-layout` box clearing**
 
 Append this test to `packages/presentation/document/tests/slide-edit.test.mjs`:
 
@@ -127,12 +127,12 @@ test('decodes valid update-node-box requests and rejects out-of-bounds boxes', (
 })
 ```
 
-- [ ] **Step 2: Run the tests and check that they fail**
+- [x] **Step 2: Run the tests and check that they fail**
 
 Run: `corepack pnpm@11.28.5 build && node --test packages/presentation/document/tests/slide-edit.test.mjs packages/contracts/tests/direct-edit-validation.test.mjs`
 Expected: FAIL. The new assertions fail because `update-node-box` and `titleBoxOverride` do not exist yet.
 
-- [ ] **Step 3: Implement `NodeBoxOverride` constraints and `update-node-box`**
+- [x] **Step 3: Implement `NodeBoxOverride` constraints and `update-node-box`**
 
 1. In `packages/presentation/document/src/contracts.ts`, add `readonly titleBoxOverride?: NodeBoxOverride` to `SlideDocument`. Add `readonly allowUserBoxOverrides?: boolean` to `FormatContext`. Add `{ readonly kind: 'update-node-box'; readonly nodeId: string; readonly boxOverride?: NodeBoxOverride }` to `SlideEditOperation`.
 2. In `packages/presentation/document/src/index.ts`, export `BOX_STAGE_WIDTH = 1280`, `BOX_STAGE_HEIGHT = 720`, `BOX_MIN_WIDTH = 48`, and `BOX_MIN_HEIGHT = 24`. Add `isNodeBoxOverride(value)` that checks `isBoxOverride(value)`, safe integers for `x`, `y`, `width`, and `height`, `x >= 0`, `y >= 0`, `width >= 48`, `height >= 24`, `x + width <= 1280`, and `y + height <= 720`. Keep `isBoxOverride` unchanged for `decodeEditableRegions`. Update `decodeSlideDocument` to allow `titleBoxOverride` and check `titleBoxOverride` and every `node.boxOverride` with `isNodeBoxOverride`.
@@ -140,7 +140,7 @@ Expected: FAIL. The new assertions fail because `update-node-box` and `titleBoxO
 4. In `packages/contracts/src/direct-edit-validation.ts`, restrict `nodeBoxOverrideSchema` to safe integers with `x >= 0`, `y >= 0`, `width >= 48`, `height >= 24`, `x + width <= 1280`, and `y + height <= 720`. Add `update-node-box` to `slideEditOperationSchema` and `buildSlideEditOperation`.
 5. In `packages/contracts/src/index.ts`, re-export `BOX_STAGE_WIDTH`, `BOX_STAGE_HEIGHT`, `BOX_MIN_WIDTH`, and `BOX_MIN_HEIGHT`.
 
-- [ ] **Step 4: Run build, tests, and checks**
+- [x] **Step 4: Run build, tests, and checks**
 
 Run: `corepack pnpm@11.28.5 build && node --test packages/presentation/document/tests/slide-edit.test.mjs packages/contracts/tests/direct-edit-validation.test.mjs`
 Expected: PASS. Both suites contain `# fail 0`.
@@ -148,6 +148,6 @@ Expected: PASS. Both suites contain `# fail 0`.
 Run: `corepack pnpm@11.28.5 lint && corepack pnpm@11.28.5 format:check && corepack pnpm@11.28.5 check:boundaries`
 Expected: PASS. Exit code 0.
 
-- [ ] **Step 5: Write the report file and stop**
+- [x] **Step 5: Write the report file and stop**
 
 Do the step `Write the report file and stop` of the Task protocol.

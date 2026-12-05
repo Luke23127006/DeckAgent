@@ -53,7 +53,14 @@ function normalizeStyleOverrides(overrides: NodeStyleOverrides | undefined): Nod
 function applySingleOperation(doc: SlideDocument, op: SlideEditOperation): SlideDocument {
   if (op.kind === 'update-title') return { ...doc, title: op.title }
 
-  if (op.kind === 'change-layout') return { ...doc, layoutIntent: op.layoutIntent }
+  if (op.kind === 'change-layout') {
+    const { titleBoxOverride: _previousBox, ...restDoc } = doc
+    const nodes = doc.nodes.map(node => {
+      const { boxOverride: _nodeBox, ...restNode } = node
+      return restNode
+    })
+    return { ...restDoc, layoutIntent: op.layoutIntent, nodes }
+  }
 
   if (op.kind === 'update-notes') {
     const { notes: _previous, ...rest } = doc
@@ -71,6 +78,19 @@ function applySingleOperation(doc: SlideDocument, op: SlideEditOperation): Slide
     if (!target) failEdit(`nodes.${op.nodeId}`, 'An existing node ID on the slide')
     const { styleOverrides: _previous, ...rest } = target
     const nextNode: SlideNode = normalized === undefined ? rest : { ...rest, styleOverrides: normalized }
+    return { ...doc, nodes: replaceNodeAt(doc.nodes, index, nextNode) }
+  }
+
+  if (op.kind === 'update-node-box') {
+    if (op.nodeId === '__title') {
+      const { titleBoxOverride: _previous, ...rest } = doc
+      return op.boxOverride === undefined ? rest : { ...rest, titleBoxOverride: { ...op.boxOverride } }
+    }
+    const index = findNodeIndex(doc.nodes, op.nodeId)
+    const target = doc.nodes[index]
+    if (!target) failEdit(`nodes.${op.nodeId}`, 'An existing node ID on the slide')
+    const { boxOverride: _previous, ...rest } = target
+    const nextNode: SlideNode = op.boxOverride === undefined ? rest : { ...rest, boxOverride: { ...op.boxOverride } }
     return { ...doc, nodes: replaceNodeAt(doc.nodes, index, nextNode) }
   }
 

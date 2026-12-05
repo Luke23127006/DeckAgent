@@ -57,6 +57,7 @@ export interface SlideDocument {
   readonly slideId: string
   readonly title: string
   readonly titleStyleOverrides?: NodeStyleOverrides
+  readonly titleBoxOverride?: NodeBoxOverride
   readonly layoutIntent: string
   readonly nodes: readonly SlideNode[]
   readonly provenance: readonly ContentOrigin[]
@@ -101,6 +102,7 @@ export interface FormatContext {
   readonly assets: readonly FormatAsset[]
   readonly document?: SlideDocument
   readonly allowUserStyleOverrides?: boolean
+  readonly allowUserBoxOverrides?: boolean
 }
 
 export interface BuiltArtifact {
@@ -179,6 +181,11 @@ export type SlideEditOperation =
       readonly kind: 'update-node-style'
       readonly nodeId: string
       readonly styleOverrides?: NodeStyleOverrides
+    }
+  | {
+      readonly kind: 'update-node-box'
+      readonly nodeId: string
+      readonly boxOverride?: NodeBoxOverride
     }
 
 export type DeckEditOperation =

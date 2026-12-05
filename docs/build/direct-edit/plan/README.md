@@ -95,7 +95,7 @@ Each task obeys this protocol. A task file adds only its special conditions and 
 | 12 | Done | [Support style overrides in Browser editor core](task-12-support-style-overrides-in-browser-editor-core.md) ([report](../reports/task-12-support-style-overrides-in-browser-editor-core.md)) |
 | 13 | Done | [Build capability-gated format bar and live style preview](task-13-build-capability-gated-format-bar-and-live-style-preview.md) ([report](../reports/task-13-build-capability-gated-format-bar-and-live-style-preview.md)) |
 | 14 | Done | [Phase 1B exit check and theme switch verification](task-14-phase-1b-exit-check-and-theme-switch-verification.md) ([report](../reports/task-14-phase-1b-exit-check-and-theme-switch-verification.md)) |
-| 15 | Pending | [Add freeform box override contracts](task-15-add-freeform-box-override-contracts.md) |
+| 15 | Done | [Add freeform box override contracts](task-15-add-freeform-box-override-contracts.md) ([report](../reports/task-15-add-freeform-box-override-contracts.md)) |
 | 16 | Pending | [Enable HTML box overrides and policy guard](task-16-enable-html-box-overrides-and-policy-guard.md) |
 | 17 | Pending | [Build Browser editor box geometry and commands](task-17-build-browser-editor-box-geometry-and-commands.md) |
 | 18 | Pending | [Add capability-gated drag, resize, and reset to Overlay](task-18-add-capability-gated-drag-resize-and-reset-to-overlay.md) |

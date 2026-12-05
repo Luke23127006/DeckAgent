@@ -18,3 +18,4 @@ Read this file to find the execution report of each task in the Direct Editing p
 | 12 | [Support style overrides in Browser editor core](task-12-support-style-overrides-in-browser-editor-core.md) |
 | 13 | [Build capability-gated format bar and live style preview](task-13-build-capability-gated-format-bar-and-live-style-preview.md) |
 | 14 | [Phase 1B exit check and theme switch verification](task-14-phase-1b-exit-check-and-theme-switch-verification.md) |
+| 15 | [Add freeform box override contracts](task-15-add-freeform-box-override-contracts.md) |

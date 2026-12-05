@@ -23,7 +23,13 @@ export type {
   SlideEditResult,
 } from './deck.ts'
 
-export { STYLE_FONT_FAMILIES } from '@deckagent/presentation-document'
+export {
+  BOX_MIN_HEIGHT,
+  BOX_MIN_WIDTH,
+  BOX_STAGE_HEIGHT,
+  BOX_STAGE_WIDTH,
+  STYLE_FONT_FAMILIES,
+} from '@deckagent/presentation-document'
 
 export type {
   DeckEditOperation,
