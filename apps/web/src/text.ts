@@ -35,10 +35,14 @@ export const errorText: Readonly<Record<ClientErrorCode, string>> = {
   CONTEXT_SUMMARY_FAILED: 'The conversation summary failed',
   CREDENTIAL_NOT_SAVED: 'The key was not saved',
   CREDENTIAL_STORE_UNAVAILABLE: 'The key store did not open',
+  DECK_CONFLICT: 'This slide changed on the Host. Reload before editing again',
+  DECK_PUBLICATION_CONFLICT: 'This edit conflicts with a previously saved edit',
+  DECK_STALE: 'The deck changed on the Host. Reload before editing again',
   DESIGN_LAYOUT_INCOMPATIBLE: 'The content does not fit the layout',
   DRAFT_CONFLICT: 'The draft changed',
   DRAFT_NOT_SAVED: 'The draft was not saved',
   DRAFT_TOO_LARGE: 'The draft is too long',
+  EDIT_INVALID: 'The edit is not valid for this slide',
   GENERATION_FAILED: 'Deck generation failed',
   GENERATION_INCOMPLETE: 'The deck is not complete',
   HOST_BUSY: 'DeckAgent is running too many requests',
@@ -724,6 +728,41 @@ export const conversationText = {
   noModel: 'This chat has no selected model. Select a model to send requests. DeckAgent keeps the draft.',
 } as const
 
+/**
+ * The keyboard shortcuts dialog of the settings menu. `keys` are the key caps that the dialog shows, `separator` joins
+ * them (`+` for keys that you press together, `/` for alternative keys), and `keyName` is what a screen reader reads.
+ */
+export const shortcutsText = {
+  open: 'Keyboard shortcuts',
+  title: 'Keyboard shortcuts',
+  close: 'Close',
+  shortcuts: [
+    { keys: ['Enter'], separator: '+', keyName: 'Enter', action: 'Send the request', place: 'Composer' },
+    {
+      keys: ['Shift', 'Enter'],
+      separator: '+',
+      keyName: 'Shift plus Enter',
+      action: 'Start a new line',
+      place: 'Composer',
+    },
+    { keys: ['R'], separator: '+', keyName: 'R', action: 'Go to the first slide', place: 'Deck panel' },
+    {
+      keys: ['←', '→'],
+      separator: '/',
+      keyName: 'Left arrow or Right arrow',
+      action: 'Go to the previous slide or the next slide',
+      place: 'Deck panel and present mode',
+    },
+    {
+      keys: ['Esc'],
+      separator: '+',
+      keyName: 'Escape',
+      action: 'Close a dialog or leave present mode',
+      place: 'Dialogs and present mode',
+    },
+  ],
+} as const
+
 export const modelPickerText = {
   choose: 'Select model',
   none: 'No model',
@@ -739,6 +778,12 @@ export const modelPickerText = {
 } as const
 
 export const attachmentText = {
+  size: (bytes: number) =>
+    bytes < 1024
+      ? `${bytes} B`
+      : bytes < 1048576
+        ? `${(bytes / 1024).toFixed(1)} KiB`
+        : `${(bytes / 1048576).toFixed(1)} MiB`,
   reasons: {
     ATTACHMENT_UNREADABLE: 'The file cannot be read. Check the file, or give a version with text.',
     ATTACHMENT_TYPE_UNSUPPORTED: 'This file format is not supported.',
@@ -973,6 +1018,7 @@ export const deckText = {
   outline: {
     label: 'Proposed Outline',
     heading: 'Outline proposal',
+    slideOverview: 'Slide overview',
     content: 'Planned content',
     expand: 'Show details',
     collapse: 'Collapse',
@@ -1111,5 +1157,56 @@ export const deckText = {
     label: 'Resize the slide deck',
     title: 'Drag to resize presentation; use Left and Right arrow keys',
     value: (width: number) => `${width} pixels`,
+  },
+  editor: {
+    editMode: 'Edit slide',
+    viewMode: 'View mode',
+    undo: 'Undo',
+    redo: 'Redo',
+    save: 'Save',
+    saveTitle: 'Save changes (Ctrl+S)',
+    discard: 'Discard',
+    retry: 'Retry save',
+    saving: 'Saving…',
+    saved: 'Saved',
+    unsaved: 'Unsaved',
+    notesLabel: 'Speaker notes',
+    notesToggle: 'Notes',
+    notesPlaceholder: 'Add speaker notes for this slide…',
+    titleLabel: 'Slide title',
+    layoutLabel: 'Layout',
+    addSlide: 'Add slide',
+    deleteSlide: 'Delete slide',
+    moveUp: 'Move earlier',
+    moveDown: 'Move later',
+    newSlideTitle: 'New slide',
+    markRegion: 'Mark for Agent',
+    unmarkRegion: 'Unmark region',
+    markedRegionsLabel: 'Marked regions for Agent',
+    removeMarkedRegion: 'Remove marked region',
+    overflowWarning: 'Content overflows the 1280x720 slide bounds',
+    overlayLabel: 'Interactive slide overlay',
+    inlineEditorLabel: 'Edit slide text',
+    formatBarLabel: 'Text formatting',
+    fontFamily: 'Font family',
+    themeFont: 'Theme font',
+    fontSizeDecrease: 'Decrease font size',
+    fontSizeIncrease: 'Increase font size',
+    bold: 'Bold',
+    italic: 'Italic',
+    alignLeft: 'Align left',
+    alignCenter: 'Align center',
+    alignRight: 'Align right',
+    textColor: 'Text color',
+    resetFormatting: 'Reset formatting',
+    layouts: {
+      cover: 'Cover',
+      section: 'Section',
+      'title-body': 'Title & Body',
+      'two-column': 'Two Columns',
+      'key-figures': 'Key Figures',
+      'image-text': 'Image & Text',
+      'image-pair': 'Image Pair',
+    } as Readonly<Record<string, string>>,
   },
 } as const

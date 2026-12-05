@@ -76,7 +76,7 @@ export interface RunPlan {
 }
 ```
 
-`ModelSelection` và `TerminalStatus` giữ nguyên định nghĩa hiện tại trong `packages/host/contracts/src/requests.ts`. Module chats tạo `RunPlan` với `owner = { kind: 'chat', id: sessionId }`. Module deck tạo `RunPlan` cho lệnh deck và cho generation, với `sourceKinds` lấy từ nguồn của Brief.
+`ModelSelection` và `TerminalStatus` giữ nguyên định nghĩa hiện tại trong `packages/contracts/src/requests.ts`. Module chats tạo `RunPlan` với `owner = { kind: 'chat', id: sessionId }`. Module deck tạo `RunPlan` cho lệnh deck và cho generation, với `sourceKinds` lấy từ nguồn của Brief.
 
 ### Contribution
 
@@ -217,7 +217,7 @@ export interface ProviderResolver {
 }
 ```
 
-`RequestEventBody` giữ nguyên định nghĩa trong `packages/host/contracts/src/requests.ts`. `RunEvent` có ba loại `activity`, `text` và `notice`. `ProviderRunSettings` nằm trong `apps/host/src/runs/ports.ts` và cung cấp các trường mà `providerConfiguration` đọc trong `apps/host/src/runtimes/opencode/provider.ts`. Module providers implement `ProviderResolver`. `commit` chỉ chạy sau khi `apps/host/src/runs/lifecycle/run-controller.ts` đã lưu status `completed`.
+`RequestEventBody` giữ nguyên định nghĩa trong `packages/contracts/src/requests.ts`. `RunEvent` có ba loại `activity`, `text` và `notice`. `ProviderRunSettings` nằm trong `apps/host/src/runs/ports.ts` và cung cấp các trường mà `providerConfiguration` đọc trong `apps/host/src/runtimes/opencode/provider.ts`. Module providers implement `ProviderResolver`. `commit` chỉ chạy sau khi `apps/host/src/runs/lifecycle/run-controller.ts` đã lưu status `completed`.
 
 Port `RunStore` trong `apps/host/src/runs/ports.ts` do `SqliteRunStore` trong `apps/host/src/db/run-store.ts` hiện thực trên `sessions.sqlite` (schema v9). Store khoá rule mỗi owner một run đang chạy bằng unique index trên `(owner_kind, owner_id)` với status `active` và `waiting_approval`, và trả `RUN_OWNER_BUSY` khi vi phạm. Thao tác admit ghi `requests`, `messages` và `attachments` trong cùng một transaction của `SessionDatabase` qua `RunStoreHooks` nối tại `apps/host/src/server.ts`.
 

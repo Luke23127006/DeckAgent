@@ -1,7 +1,20 @@
 import { existsSync, lstatSync, unlinkSync } from 'node:fs'
 import type { DatabaseSync } from 'node:sqlite'
-import { decodeArtifactDescriptor, decodeSlideDocument } from '@deckagent/presentation-document'
-import type { ArtifactDescriptor, FormatAdapter, SlideDocument } from '@deckagent/presentation-document'
+import type { DesignSnapshot } from '@deckagent/design'
+import {
+  decodeArtifactDescriptor,
+  decodeEditableRegions,
+  decodeLayoutWarnings,
+  decodeSlideDocument,
+} from '@deckagent/presentation-document'
+import type {
+  ArtifactDescriptor,
+  EditableRegion,
+  FormatAdapter,
+  FormatEditCapabilities,
+  LayoutWarning,
+  SlideDocument,
+} from '@deckagent/presentation-document'
 import { DeckError, isRecord, validId } from './errors.ts'
 import type { ContentProvenance, ImageCredit } from './generation-contracts.ts'
 import {
@@ -77,6 +90,35 @@ export class ArtifactReadback {
     )
       throw new DeckError('ARTIFACT_CORRUPT')
     return { ...(document ? { document } : {}), ...(artifact ? { artifact } : {}) }
+  }
+
+  editMetadata(row: Record<string, unknown>): {
+    regions?: readonly EditableRegion[]
+    layoutWarnings?: readonly LayoutWarning[]
+    capabilities?: FormatEditCapabilities
+  } {
+    const manifest = parseJsonObject(row.manifest)
+    let regions: readonly EditableRegion[] | undefined
+    let layoutWarnings: readonly LayoutWarning[] | undefined
+    try {
+      if (manifest.regions !== undefined) regions = decodeEditableRegions(manifest.regions)
+      if (manifest.layoutWarnings !== undefined) layoutWarnings = decodeLayoutWarnings(manifest.layoutWarnings)
+    } catch {
+      throw new DeckError('ARTIFACT_CORRUPT')
+    }
+
+    const descriptor = this.metadata(row).artifact
+    const format = this.formats.get(descriptor?.format ?? 'html')
+    const capabilities =
+      format?.capabilities && isRecord(manifest.design)
+        ? format.capabilities(manifest.design as unknown as DesignSnapshot)
+        : undefined
+
+    return {
+      ...(regions ? { regions } : {}),
+      ...(layoutWarnings ? { layoutWarnings } : {}),
+      ...(capabilities ? { capabilities } : {}),
+    }
   }
 
   content(row: Record<string, unknown>): string {

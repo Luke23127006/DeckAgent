@@ -15,7 +15,7 @@ test('seven controlled layouts keep real text and images legible in their own re
       new URL('../../../../apps/host/tests/fixtures/attachments/sample.jpg', import.meta.url),
     ],
   })
-  const phrase = length => 'Bảo vệ môi trường bằng hành động thiết thực mỗi ngày. '.repeat(12).slice(0, length)
+  const phrase = length => 'Protect the environment with practical actions every day. '.repeat(12).slice(0, length)
   const capacities = listTemplates('html').find(t => t.version === 3).layouts
   const boundary = fixtures.map(f => {
     const capacity = capacities.find(c => c.id === f.layoutId).capacity
@@ -42,7 +42,7 @@ test('seven controlled layouts keep real text and images legible in their own re
   const unevenPair = structuredClone(fixtures.find(f => f.layoutId === 'image-pair'))
   unevenPair.name = 'image-pair-uneven-captions'
   unevenPair.document.nodes[0].caption = phrase(100)
-  unevenPair.document.nodes[1].caption = 'Biển'
+  unevenPair.document.nodes[1].caption = 'Sea'
   const portraitData = await browser.evaluate(
     `(()=>{const c=document.createElement('canvas');c.width=600;c.height=1000;const x=c.getContext('2d');x.fillStyle='#256c78';x.fillRect(0,0,c.width,c.height);return c.toDataURL('image/png').split(',')[1]})()`,
   )

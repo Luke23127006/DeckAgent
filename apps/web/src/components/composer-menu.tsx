@@ -11,6 +11,7 @@ import {
   Lightbulb,
   Paperclip,
   Pencil,
+  Plus,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { useId, useState } from 'react'
@@ -114,10 +115,10 @@ function Item(props: {
         props.onSelect(event.currentTarget)
       }}
     >
-      <Icon size={16} strokeWidth={1.5} aria-hidden className="shrink-0 text-(--mut)" />
+      <Icon size={16} strokeWidth={1.75} aria-hidden className="shrink-0 text-(--mut)" />
       <span className="min-w-0 flex-1 truncate">{props.label}</span>
       {props.value !== undefined && <span className="shrink-0 truncate text-xs/4 text-(--mut)">{props.value}</span>}
-      {opens && <ChevronRight size={16} strokeWidth={1.5} aria-hidden className="shrink-0 text-(--mut)" />}
+      {opens && <ChevronRight size={16} strokeWidth={1.75} aria-hidden className="shrink-0 text-(--mut)" />}
     </button>
   )
 }
@@ -175,7 +176,7 @@ function ToggleRow(props: {
           event.currentTarget.click()
         }}
       />
-      <Icon size={16} strokeWidth={1.5} aria-hidden className="shrink-0 text-(--mut)" />
+      <Icon size={16} strokeWidth={1.75} aria-hidden className="shrink-0 text-(--mut)" />
       <span className="min-w-0 flex-1 text-sm/5! font-normal!">
         <span id={nameId} className="block">
           {props.label}
@@ -372,7 +373,7 @@ export function ComposerMenu(props: {
           menu.triggerProps.onKeyDown(event)
         }}
       >
-        +
+        <Plus size={18} strokeWidth={1.75} aria-hidden />
       </button>
       {props.children}
       {pills.length > 0 && (
@@ -389,7 +390,7 @@ export function ComposerMenu(props: {
                 className="grid min-h-[32px]! min-w-[32px]! place-items-center rounded-[10px]! border-transparent! bg-(--accent-soft)! p-0! text-(--accent-text)! shadow-none! hover:brightness-95 narrow:min-h-[44px]! narrow:min-w-[44px]!"
                 onClick={pill.onPress}
               >
-                <Icon size={16} strokeWidth={1.5} aria-hidden />
+                <Icon size={16} strokeWidth={1.75} aria-hidden />
               </button>
             )
           })}
@@ -553,7 +554,7 @@ export function ComposerMenu(props: {
                     }}
                   >
                     <span className="min-w-0 flex-1">{label}</span>
-                    {checked && <Check size={16} strokeWidth={1.5} aria-hidden className="shrink-0" />}
+                    {checked && <Check size={16} strokeWidth={1.75} aria-hidden className="shrink-0" />}
                   </button>
                 )
               })}

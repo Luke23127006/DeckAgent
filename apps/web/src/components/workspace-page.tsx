@@ -40,7 +40,7 @@ export function WorkspaceTitle(props: { readonly workspace: WorkspaceView }) {
       </p>
       {needsAttention(workspace) && (
         <p role="note" className="m-0 mt-2 flex items-center gap-1.5 text-xs text-(--err)">
-          <TriangleAlert size={14} strokeWidth={1.5} aria-hidden className="shrink-0" />
+          <TriangleAlert size={14} strokeWidth={1.75} aria-hidden className="shrink-0" />
           {workspacePageText.missingFolder}
         </p>
       )}

@@ -22,7 +22,7 @@ import { checkBoundaries, extractImports, formatReport } from '../scripts/check-
 const baseWorkspaces = [
   { dir: 'apps/web', name: '@deckagent/web', exports: { '.': './lib/index.js' } },
   { dir: 'apps/host', name: '@deckagent/host', exports: { '.': './lib/server.js' } },
-  { dir: 'packages/host/contracts', name: '@deckagent/host-contracts', exports: { '.': './lib/index.js' } },
+  { dir: 'packages/contracts', name: '@deckagent/host-contracts', exports: { '.': './lib/index.js' } },
   {
     dir: 'packages/presentation/deck',
     name: '@deckagent/deck',
@@ -163,13 +163,11 @@ test('checkBoundaries rejects node builtin, workspace packages other than contra
   ])
 })
 
-test('checkBoundaries rejects runtime imports in host contracts', () => {
-  const files = [
-    { path: 'packages/host/contracts/src/index.ts', content: "import { startHost } from '@deckagent/host'\n" },
-  ]
+test('checkBoundaries rejects runtime imports in contracts', () => {
+  const files = [{ path: 'packages/contracts/src/index.ts', content: "import { startHost } from '@deckagent/host'\n" }]
   assert.deepEqual(findings(files), [
-    { path: 'packages/host/contracts/src/index.ts', line: 1, rule: 'contracts-runtime-import' },
-    { path: 'packages/host/contracts/src/index.ts', line: 1, rule: 'package-app-dependency' },
+    { path: 'packages/contracts/src/index.ts', line: 1, rule: 'contracts-runtime-import' },
+    { path: 'packages/contracts/src/index.ts', line: 1, rule: 'package-app-dependency' },
   ])
 })
 

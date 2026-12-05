@@ -56,7 +56,7 @@ export function WorkspaceStrip(props: WorkspaceViewProps) {
                 >
                   <Icon
                     size={16}
-                    strokeWidth={1.5}
+                    strokeWidth={1.75}
                     aria-hidden
                     className={cn('shrink-0', inUse ? 'text-(--accent-text)' : 'text-(--mut)')}
                   />
@@ -67,7 +67,7 @@ export function WorkspaceStrip(props: WorkspaceViewProps) {
                     {item.name}
                   </span>
                   {needsAttention(item) && (
-                    <TriangleAlert size={14} strokeWidth={1.5} aria-hidden className="shrink-0 text-(--err)" />
+                    <TriangleAlert size={14} strokeWidth={1.75} aria-hidden className="shrink-0 text-(--err)" />
                   )}
                 </button>
                 {inUse && (
@@ -80,7 +80,7 @@ export function WorkspaceStrip(props: WorkspaceViewProps) {
                     {...menu.triggerProps}
                     className="mr-1 grid size-9 shrink-0 place-items-center rounded-lg! border-transparent! bg-transparent! p-0! text-(--mut)! shadow-none! disabled:text-(--disabled-fg)!"
                   >
-                    <Ellipsis size={16} strokeWidth={1.5} aria-hidden />
+                    <Ellipsis size={16} strokeWidth={1.75} aria-hidden />
                   </button>
                 )}
               </div>
@@ -96,7 +96,7 @@ export function WorkspaceStrip(props: WorkspaceViewProps) {
           className="grid size-11 shrink-0 place-items-center rounded-xl! border! border-(--line)! bg-transparent! p-0! text-(--mut)! shadow-none! disabled:text-(--disabled-fg)!"
           onClick={props.onAdd}
         >
-          <Plus size={16} strokeWidth={1.5} aria-hidden />
+          <Plus size={16} strokeWidth={1.75} aria-hidden />
         </button>
       </div>
       <div className={cn(scroll, 'w-full')}>

@@ -1,13 +1,21 @@
 import {
   decodeConfirmationResult,
   decodeDeckChange,
+  decodeDeckEditResult,
   decodeDeckSnapshot,
   decodeInterview,
   decodeOutlineSnapshot,
   decodeSlideContent,
+  decodeSlideEditResult,
 } from '@deckagent/host-contracts'
-import type { ConfirmationTarget, DeckChange } from '@deckagent/host-contracts'
+import type { ConfirmationTarget, DeckChange, DeckEditRequest, SlideEditRequest } from '@deckagent/host-contracts'
 import { ApiClientError, apiFetch, apiJson, readApiError, readSseFrames } from './client.ts'
+
+export const deckKeys = {
+  deck: (sessionId: string) => ['chats', sessionId, 'deck'] as const,
+  slide: (sessionId: string, slideId: string, revision: number) =>
+    ['chats', sessionId, 'deck', 'slides', slideId, revision] as const,
+} as const
 
 const timeoutMs = 15000
 
@@ -100,4 +108,28 @@ export async function readOutlineImage(sessionId: string, outlineId: string, nee
   const blob = await response.blob()
   if (blob.size > 256 * 1024) throw new ApiClientError('INVALID_RESPONSE', response.status)
   return blob
+}
+
+/** Applies a coalesced batch of direct edits to one published slide. */
+export function editSlide(sessionId: string, slideId: string, body: SlideEditRequest, signal?: AbortSignal) {
+  return apiJson(
+    chatPath(sessionId, `deck/slides/${encodeURIComponent(slideId)}`),
+    value => decodeSlideEditResult(value, sessionId, slideId),
+    {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+      signal: withTimeout(signal),
+    },
+  )
+}
+
+/** Applies deck-structure edits (reorder, delete, or insert slide). */
+export function editDeck(sessionId: string, body: DeckEditRequest, signal?: AbortSignal) {
+  return apiJson(chatPath(sessionId, 'deck'), value => decodeDeckEditResult(value, sessionId), {
+    method: 'PATCH',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+    signal: withTimeout(signal),
+  })
 }

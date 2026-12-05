@@ -33,7 +33,7 @@ function chat(sessionId: string, fields: Partial<WebSession> = {}): WebSession {
 
 const project: WorkspaceView = {
   id: 'w1',
-  name: 'Báo cáo Q3',
+  name: 'Q3 report',
   folder: 'D:\\Work\\Documents\\Truong\\HCMUS\\NamBon\\HocKyMot\\2026\\BaoCaoQuy3-ChoKhachHang',
   isDefault: false,
   folderStatus: 'available',
@@ -41,19 +41,19 @@ const project: WorkspaceView = {
 
 const defaultWorkspace: WorkspaceView = {
   id: 'default',
-  name: 'Mặc định',
+  name: 'Default',
   folder: null,
   isDefault: true,
   folderStatus: 'none',
 }
 
 const chats = [
-  chat('budget', { title: 'Ngân sách quý ba', updatedAt: '2026-11-03T12:00:00.000Z' }),
-  chat('plan', { title: 'Kế hoạch', updatedAt: '2026-11-20T12:00:00.000Z' }),
-  chat('old', { title: 'Từ năm trước', updatedAt: '2025-06-15T12:00:00.000Z' }),
+  chat('budget', { title: 'Third-quarter budget', updatedAt: '2026-11-03T12:00:00.000Z' }),
+  chat('plan', { title: 'Plan', updatedAt: '2026-11-20T12:00:00.000Z' }),
+  chat('old', { title: 'From last year', updatedAt: '2025-06-15T12:00:00.000Z' }),
   chat('draft', { messageCount: 0, title: undefined, updatedAt: '2026-11-29T12:00:00.000Z' }),
   chat('damaged', { readable: false, updatedAt: '2026-11-10T12:00:00.000Z' }),
-  chat('elsewhere', { workspaceId: 'default', title: 'Chat khác' }),
+  chat('elsewhere', { workspaceId: 'default', title: 'Another chat' }),
 ]
 
 const server = setupServer(http.get(`${origin}/api/sessions`, () => HttpResponse.json(chats)))
@@ -90,7 +90,7 @@ const recentIds = () =>
 
 it('shows the name of the workspace, and its folder in a short form with the full path as the tooltip', () => {
   render(<WorkspaceTitle workspace={project} />)
-  expect(screen.getByRole('heading', { level: 1, name: 'Báo cáo Q3' })).toBeInTheDocument()
+  expect(screen.getByRole('heading', { level: 1, name: 'Q3 report' })).toBeInTheDocument()
   const folder = screen.getByText('D:\\…\\BaoCaoQuy3-ChoKhachHang')
   expect(folder.parentElement).toHaveAttribute(
     'title',
@@ -105,7 +105,7 @@ it('shows a short folder in full', () => {
 
 it('says that the default workspace has no project folder', () => {
   render(<WorkspaceTitle workspace={defaultWorkspace} />)
-  expect(screen.getByRole('heading', { level: 1, name: 'Mặc định' })).toBeInTheDocument()
+  expect(screen.getByRole('heading', { level: 1, name: 'Default' })).toBeInTheDocument()
   expect(screen.getByText('No project folder')).toBeInTheDocument()
 })
 

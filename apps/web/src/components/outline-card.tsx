@@ -1,5 +1,6 @@
 import type { BriefRecord, OutlineProposal } from '@deckagent/host-contracts'
 import { Fragment, useState } from 'react'
+import { Check, CircleDashed, TriangleAlert } from 'lucide-react'
 import { useOutlineImage } from '../hooks/use-outline-image.ts'
 import { deckText } from '../text.ts'
 import { BriefDetails, briefFieldLabel, SourceReferences } from './brief-details.tsx'
@@ -264,20 +265,49 @@ export function OutlineCard(props: { readonly proposal: OutlineProposal; readonl
   const setAll = (value: boolean) => setOpen(value ? new Set(proposal.slides.map((_, index) => index)) : new Set())
   return (
     <section
-      className="outline-proposal"
+      className="outline-proposal rounded-lg border border-edge bg-card px-4 py-3.5 shadow-lift"
       id={`outline-${proposal.outlineId}`}
       data-outline-id={proposal.outlineId}
       data-status={proposal.status}
       aria-label={text.label}
     >
-      <h3>{text.heading}</h3>
-      <p className="outline-status">{statusLabel(proposal)}</p>
+      <header className="flex flex-wrap items-center gap-2 text-sm">
+        <h3>{text.heading}</h3>
+        <p className="outline-status inline-flex items-center gap-1.5 rounded-full bg-muted px-2.5 py-1 text-xs">
+          {proposal.status === 'confirmed' ? (
+            <Check size={12} strokeWidth={1.75} aria-hidden />
+          ) : confirmationBlocked(proposal) ? (
+            <TriangleAlert size={14} strokeWidth={1.75} aria-hidden />
+          ) : (
+            <CircleDashed size={14} strokeWidth={1.75} aria-hidden />
+          )}
+          {statusLabel(proposal)}
+        </p>
+        <span className="ml-auto text-xs text-muted-foreground">
+          {text.target(proposal.version, proposal.slides.length, proposal.brief?.version)}
+        </span>
+      </header>
       <div className="outline-layout-blockers" role="status" hidden={!issues.length}>
         {issues.map((issue, index) => (
-          <p key={index}>{layoutIssueText(issue)}</p>
+          <p key={index}>
+            <TriangleAlert size={14} strokeWidth={1.75} aria-hidden className="mr-1.5 inline align-text-bottom" />
+            {layoutIssueText(issue)}
+          </p>
         ))}
       </div>
       <p className="outline-overview">{proposal.overview}</p>
+      {proposal.status === 'confirmed' && (
+        <ol
+          aria-label={text.slideOverview}
+          className="my-2 grid list-inside list-decimal gap-x-6 gap-y-1 text-sm grid-cols-2 narrow:grid-cols-1"
+        >
+          {proposal.slides.map(slide => (
+            <li key={slide.slideId} className="wrap-anywhere">
+              {slide.title}
+            </li>
+          ))}
+        </ol>
+      )}
       <div className="outline-viewing">
         <button type="button" onClick={() => setAll(true)}>
           {text.expand}

@@ -4,6 +4,7 @@ import { parse as parseCss, generate } from 'css-tree'
 import { findCompatibleLayouts } from '@deckagent/design'
 import { decodeSlideDocument, FormatError } from '@deckagent/presentation-document'
 import type { FormatContext, SlideNode } from '@deckagent/presentation-document'
+import { renderStyleAttr } from './style-overrides.ts'
 
 const escapeHtml = (text: string) =>
   text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;')
@@ -40,7 +41,7 @@ const style = `
 `
 
 function node(n: SlideNode): string {
-  const key = `data-node-id="${escapeHtml(n.id)}"`
+  const key = `data-node-id="${escapeHtml(n.id)}"${renderStyleAttr(n.styleOverrides)}`
   switch (n.kind) {
     case 'image':
       return `<figure class="da3-media" ${key}><img src="asset:${escapeHtml(n.assetId)}" alt="${escapeHtml(n.caption ?? 'Illustration')}">${n.caption ? `<figcaption>${escapeHtml(n.caption)}</figcaption>` : ''}</figure>`
@@ -70,7 +71,7 @@ export function controlledStarter(input: FormatContext, validate = false): strin
           attachmentId: 'att-00000000-0000-4000-8000-000000000000',
           ...(n.caption ? { caption: n.caption } : {}),
         }
-      const { id: _id, ...block } = n
+      const { id: _id, styleOverrides: _style, boxOverride: _box, ...block } = n
       return block
     }),
   }
@@ -128,7 +129,7 @@ export function controlledStarter(input: FormatContext, validate = false): strin
       content = `<div class="da3-composition"><div class="da3-pair">${images}</div><div class="da3-words">${words}</div></div>`
   }
 
-  return `<style>${style}</style><section class="da3-slide da3-${visualLayout} da3-plan-${input.layoutId}"><h1 data-node-id="__title">${escapeHtml(d.title)}</h1>${content}</section>`
+  return `<style>${style}</style><section class="da3-slide da3-${visualLayout} da3-plan-${input.layoutId}"><h1 data-node-id="__title"${renderStyleAttr(d.titleStyleOverrides)}>${escapeHtml(d.title)}</h1>${content}</section>`
 }
 
 /** Ignore source formatting, but keep the exact template structure and geometry owned by this adapter. */

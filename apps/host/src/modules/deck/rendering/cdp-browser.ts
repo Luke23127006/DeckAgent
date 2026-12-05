@@ -226,6 +226,7 @@ export async function launchManagedBrowser(
     )
       throw new DeckError('ARTIFACT_RENDERER_FAILED')
     cdp = await connectBrowser(target.webSocketDebuggerUrl, onExit)
+    signal.removeEventListener('abort', abort)
     child.once('exit', onExit)
     return { child, folder, cdp }
   } catch (error) {

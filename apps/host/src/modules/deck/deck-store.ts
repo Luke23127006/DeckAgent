@@ -26,7 +26,7 @@ export function createDeckStore(deps: DeckStoreDependencies): DeckStore {
     legacyHtmlPolicy: validateLegacySlideHtml,
     researchImage: (_id, query, signal) => deps.commonsImages.find(query, signal),
     artifactRoot: deps.artifactRoot,
-    renderCheck: (html, requiredText, signal) => deps.renderer.render(html, requiredText, signal),
+    renderCheck: (html, requiredText, signal, mode) => deps.renderer.render(html, requiredText, signal, mode),
     preparedImage: (id, attachmentId, signal) => deps.preparedImage(id, attachmentId, signal),
     activeRequest: (id, requestId) => deps.activeRequest(id, requestId),
   })

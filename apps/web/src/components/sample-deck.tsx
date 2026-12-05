@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { ChevronLeft, ChevronRight, Maximize } from 'lucide-react'
 import { usePanelResizer } from '../hooks/use-panel-resizer.ts'
 import { readSampleLayout, saveSampleLayout } from '../hooks/use-deck-screens.ts'
 import { deckText } from '../text.ts'
@@ -48,11 +49,21 @@ export function SampleDeck(props: { readonly open: boolean; readonly onOpenChang
           {failed ? text.noFullscreen : text.caption(current + 1)}
         </p>
         <nav className="deck-controls" aria-label={deckText.canvas.navigation}>
-          <button type="button" className="deck-prev" onClick={() => go((current + sampleCount - 1) % sampleCount)}>
-            {deckText.canvas.previous}
+          <button
+            type="button"
+            className="deck-prev"
+            aria-label={deckText.canvas.previous}
+            onClick={() => go((current + sampleCount - 1) % sampleCount)}
+          >
+            <ChevronLeft size={14} strokeWidth={1.75} aria-hidden />
           </button>
-          <button type="button" className="deck-next" onClick={() => go((current + 1) % sampleCount)}>
-            {deckText.canvas.next}
+          <button
+            type="button"
+            className="deck-next"
+            aria-label={deckText.canvas.next}
+            onClick={() => go((current + 1) % sampleCount)}
+          >
+            <ChevronRight size={14} strokeWidth={1.75} aria-hidden />
           </button>
           <button
             type="button"
@@ -63,6 +74,7 @@ export function SampleDeck(props: { readonly open: boolean; readonly onOpenChang
               work.catch(() => setFailed(true))
             }}
           >
+            <Maximize size={14} strokeWidth={1.75} aria-hidden />
             {text.fullscreen}
           </button>
         </nav>

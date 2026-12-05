@@ -1,7 +1,17 @@
 import type { BriefRecord, BriefSourceRef } from '@deckagent/host-contracts'
+import type { ReactNode } from 'react'
 import { deckText } from '../text.ts'
 
 const text = deckText.brief
+
+function BriefField(props: { readonly label: string; readonly children: ReactNode }) {
+  return (
+    <div className="grid grid-cols-[minmax(0,130px)_minmax(0,1fr)] gap-x-3 gap-y-1 py-0.5 narrow:grid-cols-1">
+      <dt className="text-muted-foreground">{props.label}</dt>
+      <dd className="m-0 whitespace-pre-wrap wrap-anywhere">{props.children}</dd>
+    </div>
+  )
+}
 
 export function briefFieldLabel(field: string): string {
   return text.fields[field] ?? field
@@ -40,18 +50,28 @@ export function BriefRows(props: { readonly brief: BriefRecord }) {
   return (
     <>
       {draft.presenterNotes && <p>{text.presenterNotes}</p>}
-      {values.map(([key, value]) => (
-        <p key={`field:${key}`}>{text.field(briefFieldLabel(key), value)}</p>
-      ))}
-      {draft.requirements.map((requirement, index) => (
-        <p key={`requirement:${index}`}>{text.requirement(requirement)}</p>
-      ))}
-      {draft.assumptions.map((assumption, index) => (
-        <p key={`assumption:${index}`}>{text.assumption(assumption)}</p>
-      ))}
-      {draft.answers.map((answer, index) => (
-        <p key={`answer:${index}`}>{text.field(briefFieldLabel(answer.topic), answer.value)}</p>
-      ))}
+      <dl className="my-2 text-sm">
+        {values.map(([key, value]) => (
+          <BriefField key={`field:${key}`} label={briefFieldLabel(key)}>
+            {value}
+          </BriefField>
+        ))}
+        {draft.requirements.map((requirement, index) => (
+          <BriefField key={`requirement:${index}`} label={briefFieldLabel('requirements')}>
+            {requirement}
+          </BriefField>
+        ))}
+        {draft.assumptions.map((assumption, index) => (
+          <BriefField key={`assumption:${index}`} label={briefFieldLabel('assumptions')}>
+            {assumption}
+          </BriefField>
+        ))}
+        {draft.answers.map((answer, index) => (
+          <BriefField key={`answer:${index}`} label={briefFieldLabel(answer.topic)}>
+            {answer.value}
+          </BriefField>
+        ))}
+      </dl>
       <p>{text.allowedSources(selectedSources.join(', '))}</p>
       <p>{text.images(imageText(draft.images))}</p>
       {!!draft.sources.refs.length && <SourceReferences refs={draft.sources.refs} />}

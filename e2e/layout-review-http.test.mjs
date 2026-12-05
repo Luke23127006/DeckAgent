@@ -8,8 +8,8 @@ import { startApp, finished } from '../apps/host/tests/fixtures/b02-helpers.mjs'
 import { brief } from '../packages/presentation/deck/tests/fixtures/brief.mjs'
 
 const longBullet =
-  'Rừng và đại dương đều là những môi trường tự nhiên quan trọng, nuôi dưỡng sự sống và giữ cân bằng cho Trái Đất.'
-const shortBullet = 'Rừng và đại dương nuôi dưỡng sự sống, góp phần giữ cân bằng môi trường.'
+  'Forests and oceans are vital natural environments that sustain life and help maintain balance across our planet'
+const shortBullet = 'Forests and oceans sustain life and help maintain environmental balance.'
 async function fixture(t) {
   const dir = await mkdtemp(join(tmpdir(), 'layout-review-http-'))
   let searches = 0
@@ -52,12 +52,12 @@ async function fixture(t) {
     revisionSuggestions: [],
     slides: [
       {
-        title: 'Rừng và đại dương',
-        content: 'Hai hệ sinh thái',
+        title: 'Forests and oceans',
+        content: 'Two ecosystems',
         sources: [],
         blocks: [
-          { kind: 'web-image', query: 'forest', caption: 'Rừng', required: false },
-          { kind: 'web-image', query: 'ocean', caption: 'Đại dương', required: false },
+          { kind: 'web-image', query: 'forest', caption: 'Forests', required: false },
+          { kind: 'web-image', query: 'ocean', caption: 'Oceans', required: false },
           { kind: 'bullets', items: [longBullet] },
         ],
       },
@@ -75,7 +75,7 @@ async function fixture(t) {
     send: () =>
       f.call('requests', 'POST', {
         sessionId: id,
-        input: 'Tạo bài trình bày [workflow]',
+        input: 'Create a presentation [workflow]',
         deck: {
           action: 'collect',
           expectedBriefVersion: 0,

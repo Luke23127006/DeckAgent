@@ -192,7 +192,7 @@ export function WorkspaceControls(props: { readonly busy: boolean; readonly chat
         role="status"
         hidden={!notice}
       >
-        <TriangleAlert size={16} strokeWidth={1.5} aria-hidden className="mt-0.5 shrink-0 text-(--err)" />
+        <TriangleAlert size={16} strokeWidth={1.75} aria-hidden className="mt-0.5 shrink-0 text-(--err)" />
         <div className="grid min-w-0 gap-2">
           <p className="m-0">{notice}</p>
           <button
@@ -224,7 +224,7 @@ export function WorkspaceControls(props: { readonly busy: boolean; readonly chat
       </p>
       <dialog
         ref={dialogRef}
-        className="workspace-dialog m-auto box-border w-[min(440px,calc(100vw-32px))] rounded-[20px] border border-(--edge) bg-(--card) p-0 text-(--ink) shadow-(--pop) transition-[opacity,transform] duration-200 ease-(--ease-out) backdrop:bg-(--scrim) [-webkit-backdrop-filter:var(--blur)] [backdrop-filter:var(--blur)] starting:open:scale-95 starting:open:opacity-0 motion-reduce:transition-none"
+        className="workspace-dialog m-auto box-border w-[min(440px,calc(100vw-32px))] rounded-lg border border-(--edge) bg-(--card) p-0 text-(--ink) shadow-(--pop) transition-[opacity,transform] duration-200 ease-(--ease-out) backdrop:bg-(--scrim) [-webkit-backdrop-filter:var(--blur)] [backdrop-filter:var(--blur)] starting:open:scale-95 starting:open:opacity-0 motion-reduce:transition-none"
         onMouseDown={event => {
           // A press on the dimmed page around the card closes the dialog. A press that starts in the card does not.
           if (event.target === event.currentTarget) closeDialog()
@@ -239,7 +239,7 @@ export function WorkspaceControls(props: { readonly busy: boolean; readonly chat
               className="grid size-7 shrink-0 place-items-center rounded-lg! border-transparent! bg-transparent! p-0! text-(--mut)! shadow-none! hover:text-(--ink)!"
               onClick={closeDialog}
             >
-              <X size={16} strokeWidth={1.5} aria-hidden />
+              <X size={16} strokeWidth={1.75} aria-hidden />
             </button>
           </header>
           {removing ? (

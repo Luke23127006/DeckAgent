@@ -29,7 +29,7 @@ export const htmlCapabilities = Object.freeze({
 const roleVar = (value: string, roles: readonly string[]) =>
   roles.some(r => value === `var(--${r.replaceAll('.', '-')})`)
 
-function css(source: string, inline: boolean, design: DesignSnapshot) {
+function css(source: string, inline: boolean, design: DesignSnapshot, allowedForNode?: ReadonlyMap<string, string>) {
   try {
     const ast = parseCss(source, {
       context: inline ? 'declarationList' : 'stylesheet',
@@ -48,6 +48,7 @@ function css(source: string, inline: boolean, design: DesignSnapshot) {
         const property = node.property.toLowerCase(),
           value = generate(node.value)
         if (node.important || property.startsWith('--')) throw new DeckError('ARTIFACT_UNSAFE_CSS')
+        const isAllowedUserOverride = inline && allowedForNode?.get(property) === value
         if (
           [
             'color',
@@ -60,6 +61,7 @@ function css(source: string, inline: boolean, design: DesignSnapshot) {
           ].includes(property)
         ) {
           if (
+            !isAllowedUserOverride &&
             !roleVar(
               value,
               Object.keys(design.theme).filter(k => k.startsWith('color.')),
@@ -68,9 +70,10 @@ function css(source: string, inline: boolean, design: DesignSnapshot) {
           )
             throw new DeckError('ARTIFACT_THEME_MISMATCH')
         } else if (property === 'font-family') {
-          if (!roleVar(value, ['font.heading', 'font.body'])) throw new DeckError('ARTIFACT_THEME_MISMATCH')
+          if (!isAllowedUserOverride && !roleVar(value, ['font.heading', 'font.body']))
+            throw new DeckError('ARTIFACT_THEME_MISMATCH')
         } else if (property === 'font-size') {
-          if (!roleVar(value, ['type.display', 'type.heading', 'type.body', 'type.caption']))
+          if (!isAllowedUserOverride && !roleVar(value, ['type.display', 'type.heading', 'type.body', 'type.caption']))
             throw new DeckError('ARTIFACT_THEME_MISMATCH')
         } else if (property === 'line-height') {
           if (!roleVar(value, ['type.lineHeight'])) throw new DeckError('ARTIFACT_THEME_MISMATCH')
@@ -117,7 +120,12 @@ function visit(node: Node, operation: (node: Node) => void): void {
   if ('childNodes' in node) for (const child of node.childNodes) visit(child, operation)
 }
 
-export function compileArtifact(source: string, design: DesignSnapshot, assets: readonly ArtifactAsset[]): string {
+export function compileArtifact(
+  source: string,
+  design: DesignSnapshot,
+  assets: readonly ArtifactAsset[],
+  allowedOverrides?: ReadonlyMap<string, ReadonlyMap<string, string>>,
+): string {
   try {
     if (!source.trim() || !source.isWellFormed() || source.includes('\0') || Buffer.byteLength(source) > 256 * 1024)
       throw new DeckError('ARTIFACT_SOURCE_INVALID')
@@ -133,6 +141,7 @@ export function compileArtifact(source: string, design: DesignSnapshot, assets: 
       if (node.namespaceURI !== 'http://www.w3.org/1999/xhtml' || !tags.has(node.tagName))
         throw new DeckError('ARTIFACT_UNSAFE_HTML')
 
+      const nodeId = node.attrs.find(a => a.name === 'data-node-id')?.value
       for (const a of node.attrs) {
         if (a.namespace || !htmlCapabilities.attributes.includes(a.name))
           throw new DeckError('ARTIFACT_UNSAFE_HTML', [
@@ -143,7 +152,7 @@ export function compileArtifact(source: string, design: DesignSnapshot, assets: 
               expected: htmlCapabilities.attributes.join(', '),
             },
           ])
-        if (a.name === 'style') css(a.value, true, design)
+        if (a.name === 'style') css(a.value, true, design, nodeId ? allowedOverrides?.get(nodeId) : undefined)
         if (a.name === 'src' && (node.tagName !== 'img' || !assets.some(asset => a.value === `asset:${asset.assetId}`)))
           throw new DeckError('ARTIFACT_ASSET_INVALID')
       }

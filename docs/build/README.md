@@ -4,6 +4,7 @@
 
 | File | Nội dung |
 | --- | --- |
+| [merge/README.md](merge/README.md) | Current codebase: V2. Integrate V1-based Direct Editing, update to V3, fix behavior defects, and check the product. Design System implementation is outside scope. |
 | [refactor/rules/plan/README.md](refactor/rules/plan/README.md) | Refactor 01: check tài liệu, hook khi sửa file, quét comment, đo oxlint |
 | [refactor/UCs/plan/README.md](refactor/UCs/plan/README.md) | Refactor: chuyển spec cũ trong `docs/00-old/spec/` sang use case trong `docs/UCs/` |
 | [refactor/boundaries/plan/README.md](refactor/boundaries/plan/README.md) | Boundary refactor: contracts, ownership, application structure, tests, and dependency checks |
@@ -16,5 +17,6 @@
 | [refactor/web-react/README.md](refactor/web-react/README.md) | Browser in React: abstract phase plan, reference products (open-design, crypto-force), problems and Browser rules for Phase 5 of the target structure refactor |
 | [refactor/web-react/plan/README.md](refactor/web-react/plan/README.md) | Browser in React implementation plan (Revision 1: Phase 1 Browser folder rules, conventions and exit check. Revision 2: Phase 2 React shell, Vite build, Host SPA serving, theme variables, API client, change feed hook and legacy mount) |
 | [refactor/code-layout/README.md](refactor/code-layout/README.md) | Code layout refactor: problems of blank lines and statement order, scope and phases |
-| [debugging/README.md](debugging/README.md) | Debugging phase: feature areas with a UI pass first, nine aspects with their baselines, the method for each finding and the order of the areas |
 | [refactor/code-layout/plan/README.md](refactor/code-layout/plan/README.md) | Code layout implementation plan (Revision 1: layout script, Biome and layout passes, format and post-edit enforcement, `code.md` rules, steps in dense function bodies, blame ignore and exit checks) |
+| [direct-edit/README.md](direct-edit/README.md) | Direct Editing: abstract phase plan (Phases 1A, 1B, 2A, 2B), multi-format architecture, and latency performance budget |
+| [direct-edit/plan/README.md](direct-edit/plan/README.md) | Direct Editing implementation plan (Revision 1: Phase 1A core direct editing. Revision 2: Phase 1B local styling overrides. Revision 3: Phase 2A freeform geometry on HTML) |
