@@ -8,6 +8,7 @@ import type {
   StyleFontWeight,
   StyleTextAlign,
 } from '@deckagent/host-contracts'
+import { clampBoxOverride } from './box-geometry.ts'
 import type { EditorHistoryEntry, EditorState } from './editor-state.ts'
 
 const MAX_UNDO_HISTORY = 100
@@ -39,7 +40,14 @@ function normalizeOverrides(overrides: NodeStyleOverrides | undefined): NodeStyl
 
 export function applyOperationToDocument(doc: SlideDocument, op: SlideEditOperation): SlideDocument {
   if (op.kind === 'update-title') return { ...doc, title: op.title }
-  if (op.kind === 'change-layout') return { ...doc, layoutIntent: op.layoutIntent }
+  if (op.kind === 'change-layout') {
+    const { titleBoxOverride: _previousBox, ...restDoc } = doc
+    const nodes = doc.nodes.map(node => {
+      const { boxOverride: _nodeBox, ...restNode } = node
+      return restNode
+    })
+    return { ...restDoc, layoutIntent: op.layoutIntent, nodes }
+  }
   if (op.kind === 'update-notes') {
     const { notes: _previous, ...rest } = doc
     return op.notes === undefined ? rest : { ...rest, notes: op.notes }
@@ -55,6 +63,19 @@ export function applyOperationToDocument(doc: SlideDocument, op: SlideEditOperat
     if (!target) return doc
     const { styleOverrides: _previous, ...rest } = target
     const nextNode: SlideNode = normalized === undefined ? rest : { ...rest, styleOverrides: normalized }
+    return { ...doc, nodes: replaceNodeAt(doc.nodes, index, nextNode) }
+  }
+  if (op.kind === 'update-node-box') {
+    const nextBox = op.boxOverride === undefined ? undefined : clampBoxOverride(op.boxOverride)
+    if (op.nodeId === '__title') {
+      const { titleBoxOverride: _previous, ...rest } = doc
+      return nextBox === undefined ? rest : { ...rest, titleBoxOverride: nextBox }
+    }
+    const index = doc.nodes.findIndex(node => node.id === op.nodeId)
+    const target = index === -1 ? undefined : doc.nodes[index]
+    if (!target) return doc
+    const { boxOverride: _previous, ...rest } = target
+    const nextNode: SlideNode = nextBox === undefined ? rest : { ...rest, boxOverride: nextBox }
     return { ...doc, nodes: replaceNodeAt(doc.nodes, index, nextNode) }
   }
   if (op.kind === 'insert-node') {
@@ -122,6 +143,13 @@ function buildInverseOperation(before: SlideDocument, op: SlideEditOperation): S
     return previous
       ? { kind: 'update-node-style', nodeId: op.nodeId, styleOverrides: previous }
       : { kind: 'update-node-style', nodeId: op.nodeId }
+  }
+  if (op.kind === 'update-node-box') {
+    const previous =
+      op.nodeId === '__title' ? before.titleBoxOverride : before.nodes.find(node => node.id === op.nodeId)?.boxOverride
+    return previous
+      ? { kind: 'update-node-box', nodeId: op.nodeId, boxOverride: previous }
+      : { kind: 'update-node-box', nodeId: op.nodeId }
   }
   if (op.kind === 'insert-node') return { kind: 'remove-node', nodeId: op.node.id }
   if (op.kind === 'remove-node') {

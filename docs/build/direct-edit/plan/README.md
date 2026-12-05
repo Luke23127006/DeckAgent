@@ -97,7 +97,7 @@ Each task obeys this protocol. A task file adds only its special conditions and 
 | 14 | Done | [Phase 1B exit check and theme switch verification](task-14-phase-1b-exit-check-and-theme-switch-verification.md) ([report](../reports/task-14-phase-1b-exit-check-and-theme-switch-verification.md)) |
 | 15 | Done | [Add freeform box override contracts](task-15-add-freeform-box-override-contracts.md) ([report](../reports/task-15-add-freeform-box-override-contracts.md)) |
 | 16 | Done | [Enable HTML box overrides and policy guard](task-16-enable-html-box-overrides-and-policy-guard.md) ([report](../reports/task-16-enable-html-box-overrides-and-policy-guard.md)) |
-| 17 | Pending | [Build Browser editor box geometry and commands](task-17-build-browser-editor-box-geometry-and-commands.md) |
+| 17 | Done | [Build Browser editor box geometry and commands](task-17-build-browser-editor-box-geometry-and-commands.md) ([report](../reports/task-17-build-browser-editor-box-geometry-and-commands.md)) |
 | 18 | Pending | [Add capability-gated drag, resize, and reset to Overlay](task-18-add-capability-gated-drag-resize-and-reset-to-overlay.md) |
 | 19 | Pending | [Phase 2A exit check and Host persistence verification](task-19-phase-2a-exit-check-and-host-persistence-verification.md) |
 

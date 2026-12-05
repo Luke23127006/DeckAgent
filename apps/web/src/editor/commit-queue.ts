@@ -18,6 +18,7 @@ function coalesceKey(op: SlideEditOperation): string | undefined {
     case 'update-metrics':
     case 'update-image-caption':
     case 'update-node-style':
+    case 'update-node-box':
       return `${op.kind}:${op.nodeId}`
     case 'insert-node':
     case 'remove-node':
