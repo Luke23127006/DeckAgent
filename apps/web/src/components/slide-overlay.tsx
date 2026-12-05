@@ -2,13 +2,15 @@ import type {
   EditableRegion,
   LayoutWarning,
   MarkedSlideRegion,
+  NodeBoxOverride,
   NodeStyleOverrides,
   SlideDocument,
   SlideEditOperation,
 } from '@deckagent/host-contracts'
-import type { MouseEvent } from 'react'
-import { useState } from 'react'
-import { hitTestRegion } from '../editor/index.ts'
+import type { MouseEvent, PointerEvent as ReactPointerEvent } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { hitTestRegion, moveBoxOverride, resizeBoxOverride } from '../editor/index.ts'
+import type { ResizeGrip } from '../editor/index.ts'
 import { deckText } from '../text.ts'
 import { Button } from './ui/button.tsx'
 
@@ -89,6 +91,7 @@ function toSlidePoint(event: MouseEvent<HTMLDivElement>): { readonly x: number; 
 export interface SlideOverlayProps {
   readonly slideId: string
   readonly active: boolean
+  readonly freeformEnabled?: boolean
   readonly draft: SlideDocument | undefined
   readonly savedDraft?: SlideDocument | undefined
   readonly regions: readonly EditableRegion[]
@@ -102,6 +105,38 @@ export interface SlideOverlayProps {
 }
 
 const WEIGHT_MAP = { normal: '400', medium: '500', semibold: '600', bold: '700' } as const
+
+const RESIZE_GRIPS: readonly { readonly grip: ResizeGrip; readonly className: string }[] = [
+  { grip: 'nw', className: '-left-1 -top-1 cursor-nwse-resize' },
+  { grip: 'n', className: 'left-1/2 -top-1 -translate-x-1/2 cursor-ns-resize' },
+  { grip: 'ne', className: '-right-1 -top-1 cursor-nesw-resize' },
+  { grip: 'e', className: '-right-1 top-1/2 -translate-y-1/2 cursor-ew-resize' },
+  { grip: 'se', className: '-bottom-1 -right-1 cursor-nwse-resize' },
+  { grip: 's', className: '-bottom-1 left-1/2 -translate-x-1/2 cursor-ns-resize' },
+  { grip: 'sw', className: '-bottom-1 -left-1 cursor-nesw-resize' },
+  { grip: 'w', className: '-left-1 top-1/2 -translate-y-1/2 cursor-ew-resize' },
+]
+
+interface ActiveDrag {
+  readonly nodeId: string
+  readonly regionKey: string
+  readonly mode: 'move' | ResizeGrip
+  readonly startBox: NodeBoxOverride
+  readonly startClientX: number
+  readonly startClientY: number
+  readonly scaleX: number
+  readonly scaleY: number
+}
+
+function readNodeBoxOverride(doc: SlideDocument | undefined, nodeId: string): NodeBoxOverride | undefined {
+  if (!doc) return undefined
+  if (nodeId === '__title') return doc.titleBoxOverride
+  return doc.nodes.find(item => item.id === nodeId)?.boxOverride
+}
+
+function sameBoxOverride(left: NodeBoxOverride | undefined, right: NodeBoxOverride | undefined): boolean {
+  return left?.x === right?.x && left?.y === right?.y && left?.width === right?.width && left?.height === right?.height
+}
 
 function readNodeStyleOverrides(doc: SlideDocument | undefined, nodeId: string): NodeStyleOverrides | undefined {
   if (!doc) return undefined
@@ -124,8 +159,54 @@ function opaquePreviewBg(color: string | undefined): string {
  * Renders selection outlines, overflow warning badges, FR-131 markers, and inline text editing.
  */
 export function SlideOverlay(props: SlideOverlayProps) {
+  const { onApplyEdit } = props
   const [selectedKey, setSelectedKey] = useState<string | undefined>(undefined)
   const [editingKey, setEditingKey] = useState<string | undefined>(undefined)
+  const [dragState, setDragState] = useState<ActiveDrag | undefined>(undefined)
+  const [liveBox, setLiveBox] = useState<{ readonly regionKey: string; readonly box: NodeBoxOverride } | undefined>(
+    undefined,
+  )
+  const stageRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    if (!dragState) return
+
+    const computeNextBox = (clientX: number, clientY: number): NodeBoxOverride => {
+      const deltaX = (clientX - dragState.startClientX) / dragState.scaleX
+      const deltaY = (clientY - dragState.startClientY) / dragState.scaleY
+      return dragState.mode === 'move'
+        ? moveBoxOverride(dragState.startBox, deltaX, deltaY)
+        : resizeBoxOverride(dragState.startBox, dragState.mode, deltaX, deltaY)
+    }
+
+    const onPointerMove = (event: PointerEvent) => {
+      const nextBox = computeNextBox(event.clientX, event.clientY)
+      setLiveBox({ regionKey: dragState.regionKey, box: nextBox })
+    }
+
+    const onPointerUp = (event: PointerEvent) => {
+      const nextBox = computeNextBox(event.clientX, event.clientY)
+      setDragState(undefined)
+      setLiveBox(undefined)
+      if (!sameBoxOverride(nextBox, dragState.startBox)) {
+        onApplyEdit({ kind: 'update-node-box', nodeId: dragState.nodeId, boxOverride: nextBox })
+      }
+    }
+
+    const onPointerCancel = () => {
+      setDragState(undefined)
+      setLiveBox(undefined)
+    }
+
+    window.addEventListener('pointermove', onPointerMove)
+    window.addEventListener('pointerup', onPointerUp)
+    window.addEventListener('pointercancel', onPointerCancel)
+    return () => {
+      window.removeEventListener('pointermove', onPointerMove)
+      window.removeEventListener('pointerup', onPointerUp)
+      window.removeEventListener('pointercancel', onPointerCancel)
+    }
+  }, [dragState, onApplyEdit])
 
   if (!props.active) return null
 
@@ -142,6 +223,31 @@ export function SlideOverlay(props: SlideOverlayProps) {
   const selectRegion = (region: EditableRegion | undefined) => {
     setSelectedKey(region ? regionKey(region) : undefined)
     props.onSelectNode?.(region?.nodeId)
+  }
+
+  const startDrag = (
+    event: ReactPointerEvent<HTMLElement>,
+    region: EditableRegion,
+    startBox: NodeBoxOverride,
+    mode: 'move' | ResizeGrip,
+  ) => {
+    if (event.button !== 0 || props.freeformEnabled !== true || region.subPath !== undefined) return
+    event.stopPropagation()
+    selectRegion(region)
+    const rect = stageRef.current?.getBoundingClientRect()
+    const scaleX = rect && rect.width > 0 ? rect.width / SLIDE_WIDTH : 1
+    const scaleY = rect && rect.height > 0 ? rect.height / SLIDE_HEIGHT : 1
+    setLiveBox({ regionKey: regionKey(region), box: startBox })
+    setDragState({
+      nodeId: region.nodeId,
+      regionKey: regionKey(region),
+      mode,
+      startBox,
+      startClientX: event.clientX,
+      startClientY: event.clientY,
+      scaleX,
+      scaleY,
+    })
   }
 
   const handleStageClick = (event: MouseEvent<HTMLDivElement>) => {
@@ -165,6 +271,7 @@ export function SlideOverlay(props: SlideOverlayProps) {
 
   return (
     <div
+      ref={stageRef}
       className="pointer-events-auto absolute left-1/2 top-1/2 origin-center"
       style={{
         width: `${SLIDE_WIDTH}px`,
@@ -187,13 +294,20 @@ export function SlideOverlay(props: SlideOverlayProps) {
         const draftStyle = readNodeStyleOverrides(props.draft, region.nodeId)
         const savedStyle = readNodeStyleOverrides(props.savedDraft, region.nodeId)
         const isStyleDirty = !sameStyleOverrides(draftStyle, savedStyle)
+        const isTopLevel = region.subPath === undefined
+        const draftBox = isTopLevel ? readNodeBoxOverride(props.draft, region.nodeId) : undefined
+        const savedBox = isTopLevel ? readNodeBoxOverride(props.savedDraft, region.nodeId) : undefined
+        const isBoxDirty = isTopLevel && !sameBoxOverride(draftBox, savedBox)
+        const liveDragBox = liveBox?.regionKey === key ? liveBox.box : undefined
+        const activeBounds = isTopLevel ? (liveDragBox ?? draftBox ?? region.bounds) : region.bounds
+        const canFreeform = props.freeformEnabled === true && isSelected && !isEditing && isTopLevel
         const isLeaf =
           region.subPath !== undefined || !props.regions.some(other => other.nodeId === region.nodeId && other.subPath)
         const isLeafDirty =
           !isEditing &&
           draftValue !== undefined &&
           isLeaf &&
-          ((savedValue !== undefined && draftValue !== savedValue) || isStyleDirty)
+          ((savedValue !== undefined && draftValue !== savedValue) || isStyleDirty || isBoxDirty)
 
         return (
           <div
@@ -214,10 +328,15 @@ export function SlideOverlay(props: SlideOverlayProps) {
                       : 'border border-transparent hover:border-primary/70'
             }`}
             style={{
-              left: `${region.bounds.x}px`,
-              top: `${region.bounds.y}px`,
-              width: `${region.bounds.width}px`,
-              height: `${region.bounds.height}px`,
+              left: `${activeBounds.x}px`,
+              top: `${activeBounds.y}px`,
+              width: `${activeBounds.width}px`,
+              height: `${activeBounds.height}px`,
+            }}
+            onPointerDown={event => {
+              if (!isEditing && isTopLevel && props.freeformEnabled === true) {
+                startDrag(event, region, draftBox ?? region.bounds, 'move')
+              }
             }}
             onClick={event => {
               event.stopPropagation()
@@ -261,23 +380,48 @@ export function SlideOverlay(props: SlideOverlayProps) {
               </span>
             )}
             {isSelected && !isEditing && (
-              <Button
-                variant="ghost"
-                type="button"
-                className="absolute -top-7 left-0 rounded bg-card px-2 py-0.5 text-xs text-foreground shadow"
-                onClick={event => {
-                  event.stopPropagation()
-                  props.onToggleMark({
-                    slideId: props.slideId,
-                    nodeId: region.nodeId,
-                    ...(region.subPath ? { subPath: region.subPath } : {}),
-                    label: region.nodeId === '__title' ? 'Title' : (region.subPath ?? region.nodeId),
-                  })
-                }}
-              >
-                {isMarked ? text.unmarkRegion : text.markRegion}
-              </Button>
+              <div className="absolute -top-7 left-0 flex items-center gap-1">
+                <Button
+                  variant="ghost"
+                  type="button"
+                  className="rounded bg-card px-2 py-0.5 text-xs text-foreground shadow"
+                  onClick={event => {
+                    event.stopPropagation()
+                    props.onToggleMark({
+                      slideId: props.slideId,
+                      nodeId: region.nodeId,
+                      ...(region.subPath ? { subPath: region.subPath } : {}),
+                      label: region.nodeId === '__title' ? 'Title' : (region.subPath ?? region.nodeId),
+                    })
+                  }}
+                >
+                  {isMarked ? text.unmarkRegion : text.markRegion}
+                </Button>
+                {canFreeform && draftBox !== undefined && (
+                  <Button
+                    variant="ghost"
+                    type="button"
+                    className="rounded bg-card px-2 py-0.5 text-xs text-foreground shadow"
+                    onClick={event => {
+                      event.stopPropagation()
+                      props.onApplyEdit({ kind: 'update-node-box', nodeId: region.nodeId })
+                    }}
+                  >
+                    {text.resetPosition}
+                  </Button>
+                )}
+              </div>
             )}
+            {canFreeform &&
+              RESIZE_GRIPS.map(({ grip, className }) => (
+                <div
+                  key={grip}
+                  data-resize-grip={grip}
+                  aria-label={text.resizeGrip(grip)}
+                  className={`absolute h-2.5 w-2.5 rounded-sm border border-primary bg-card ${className}`}
+                  onPointerDown={event => startDrag(event, region, draftBox ?? region.bounds, grip)}
+                />
+              ))}
           </div>
         )
       })}

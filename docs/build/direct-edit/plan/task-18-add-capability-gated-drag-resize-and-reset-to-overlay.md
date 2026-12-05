@@ -29,7 +29,7 @@ Read this file to learn the steps of Task 18, which adds freeform drag, resize g
 - Never put Vietnamese text inside `apps/web/src/`. All labels in `apps/web/src/text.ts` must be English.
 - Never unmount `<iframe sandbox="">` in `SlideFrame`.
 
-- [ ] **Step 1: Write failing component tests for capability gating, drag, resize, and reset**
+- [x] **Step 1: Write failing component tests for capability gating, drag, resize, and reset**
 
 Create `apps/web/tests/slide-overlay-geometry.test.tsx`:
 
@@ -140,12 +140,12 @@ describe('SlideOverlay freeform geometry', () => {
 })
 ```
 
-- [ ] **Step 2: Run the test and check that it fails**
+- [x] **Step 2: Run the test and check that it fails**
 
 Run: `corepack pnpm@11.28.5 --filter @deckagent/local-web exec vitest run --configLoader native tests/slide-overlay-geometry.test.tsx`
 Expected: FAIL. `SlideOverlay` does not render resize grips or a Reset position button yet.
 
-- [ ] **Step 3: Implement pointer drag, 8 resize grips, and Reset position**
+- [x] **Step 3: Implement pointer drag, 8 resize grips, and Reset position**
 
 1. In `apps/web/src/text.ts`, add English labels to `deckText.editor`: `resetPosition: 'Reset position'` and `resizeGrip: (grip: string) => \`Resize \${grip}\``.
 2. In `apps/web/src/components/slide-overlay.tsx`:
@@ -158,7 +158,7 @@ Expected: FAIL. `SlideOverlay` does not render resize grips or a Reset position 
      - When `draftBox !== undefined`, render a `<Button variant="ghost" type="button">` labeled `{text.resetPosition}` next to the Mark/Unmark button that calls `props.onApplyEdit({ kind: 'update-node-box', nodeId: region.nodeId })`.
 3. In `apps/web/src/components/published-deck.tsx`, pass `freeformEnabled={editor.state.capabilities?.freeformGeometry === true}` to `<SlideOverlay>` inside `PublishedDeckEditor`.
 
-- [ ] **Step 4: Run build, tests, and checks**
+- [x] **Step 4: Run build, tests, and checks**
 
 Run: `corepack pnpm@11.28.5 build && corepack pnpm@11.28.5 test:web`
 Expected: PASS. All web test files pass with 0 failures.
@@ -166,6 +166,6 @@ Expected: PASS. All web test files pass with 0 failures.
 Run: `corepack pnpm@11.28.5 lint && corepack pnpm@11.28.5 format:check && corepack pnpm@11.28.5 check:boundaries && corepack pnpm@11.28.5 check:ui-style`
 Expected: PASS. Exit code 0.
 
-- [ ] **Step 5: Write the report file and stop**
+- [x] **Step 5: Write the report file and stop**
 
 Do the step `Write the report file and stop` of the Task protocol.

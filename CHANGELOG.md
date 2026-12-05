@@ -6,6 +6,7 @@ Notable changes to this repository. The newest changes are at the top.
 
 ### Added
 
+- **Overlay drag, resize, and reset:** add capability-gated pointer drag, 8 resize grips, and position reset to `SlideOverlay`.
 - **Browser editor box geometry:** add pure `1280x720` box clamping, move, resize, Undo/Redo, and coalescing helpers for `update-node-box`.
 - **HTML freeform box overrides:** render recorded `NodeBoxOverride` geometry in `HtmlFormatAdapter`, guard `position:fixed` in `compileArtifact`, and enable `freeformGeometry`.
 - **Freeform box override contracts:** add `update-node-box`, `titleBoxOverride`, `allowUserBoxOverrides`, and 1280x720 / 48x24 bounds validation to document and host contracts.
