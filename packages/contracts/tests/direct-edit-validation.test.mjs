@@ -161,3 +161,32 @@ test('decodes update-node-style in SlideEditRequest and rejects unsafe style val
     { code: 'INVALID_REQUEST' },
   )
 })
+
+test('decodes valid update-node-box requests and rejects out-of-bounds boxes', () => {
+  const valid = decodeSlideEditRequest({
+    editId: 'edit-box-1',
+    expectedVersion: 2,
+    expectedRevision: 1,
+    operations: [
+      { kind: 'update-node-box', nodeId: '__title', boxOverride: { x: 64, y: 48, width: 500, height: 72 } },
+      { kind: 'update-node-box', nodeId: 'n1' },
+    ],
+  })
+  assert.deepEqual(valid.operations[0], {
+    kind: 'update-node-box',
+    nodeId: '__title',
+    boxOverride: { x: 64, y: 48, width: 500, height: 72 },
+  })
+  assert.deepEqual(valid.operations[1], { kind: 'update-node-box', nodeId: 'n1' })
+
+  assert.throws(
+    () =>
+      decodeSlideEditRequest({
+        editId: 'edit-box-bad',
+        expectedVersion: 2,
+        expectedRevision: 1,
+        operations: [{ kind: 'update-node-box', nodeId: 'n1', boxOverride: { x: 1200, y: 0, width: 200, height: 80 } }],
+      }),
+    error => error?.code === 'INVALID_REQUEST',
+  )
+})

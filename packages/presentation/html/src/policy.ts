@@ -77,6 +77,8 @@ function css(source: string, inline: boolean, design: DesignSnapshot, allowedFor
             throw new DeckError('ARTIFACT_THEME_MISMATCH')
         } else if (property === 'line-height') {
           if (!roleVar(value, ['type.lineHeight'])) throw new DeckError('ARTIFACT_THEME_MISMATCH')
+        } else if (property === 'position' && value === 'fixed') {
+          if (!(inline && allowedForNode?.get('position') === 'fixed')) throw new DeckError('ARTIFACT_UNSAFE_CSS')
         } else if (!geometry.has(property))
           throw new DeckError('ARTIFACT_UNSAFE_CSS', [
             {

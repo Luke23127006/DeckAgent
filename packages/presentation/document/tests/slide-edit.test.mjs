@@ -178,3 +178,50 @@ test('applies and clears update-node-style on title and nodes while preserving p
     error => error?.code === 'SLIDE_DOCUMENT_INVALID',
   )
 })
+
+test('applies, clears, and validates update-node-box while clearing boxes on change-layout', () => {
+  const base = decodeSlideDocument({
+    schemaVersion: 1,
+    slideId: 's1',
+    title: 'Deck Title',
+    titleStyleOverrides: { color: '#1d4ed8' },
+    layoutIntent: 'title-body',
+    nodes: [{ id: 'n1', kind: 'text', text: 'Key fact 42%', styleOverrides: { fontWeight: 'bold' } }],
+    provenance: [{ text: 'Key fact 42%', kind: 'wording', origin: 'user' }],
+  })
+
+  const positioned = applySlideEditOperations(base, [
+    { kind: 'update-node-box', nodeId: '__title', boxOverride: { x: 80, y: 40, width: 600, height: 80 } },
+    { kind: 'update-node-box', nodeId: 'n1', boxOverride: { x: 100, y: 180, width: 500, height: 240 } },
+  ])
+  assert.deepEqual(positioned.titleBoxOverride, { x: 80, y: 40, width: 600, height: 80 })
+  assert.deepEqual(positioned.nodes[0]?.boxOverride, { x: 100, y: 180, width: 500, height: 240 })
+
+  const relayout = applySlideEditOperations(positioned, [{ kind: 'change-layout', layoutIntent: 'two-column' }])
+  assert.equal(relayout.titleBoxOverride, undefined)
+  assert.equal(relayout.nodes[0]?.boxOverride, undefined)
+  assert.deepEqual(relayout.titleStyleOverrides, { color: '#1d4ed8' })
+  assert.deepEqual(relayout.nodes[0]?.styleOverrides, { fontWeight: 'bold' })
+
+  const reset = applySlideEditOperations(positioned, [
+    { kind: 'update-node-box', nodeId: '__title' },
+    { kind: 'update-node-box', nodeId: 'n1' },
+  ])
+  assert.equal(reset.titleBoxOverride, undefined)
+  assert.equal(reset.nodes[0]?.boxOverride, undefined)
+
+  assert.throws(
+    () =>
+      applySlideEditOperations(base, [
+        { kind: 'update-node-box', nodeId: 'n1', boxOverride: { x: 1200, y: 100, width: 200, height: 80 } },
+      ]),
+    error => error?.code === 'SLIDE_DOCUMENT_INVALID',
+  )
+  assert.throws(
+    () =>
+      applySlideEditOperations(base, [
+        { kind: 'update-node-box', nodeId: 'n1', boxOverride: { x: 40, y: 40, width: 32, height: 20 } },
+      ]),
+    error => error?.code === 'SLIDE_DOCUMENT_INVALID',
+  )
+})

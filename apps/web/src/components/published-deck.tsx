@@ -204,6 +204,7 @@ function PublishedDeckEditor(props: {
     <SlideOverlay
       slideId={props.selected.slideId}
       active
+      freeformEnabled={editor.state.capabilities?.freeformGeometry === true}
       draft={editor.state.draft}
       savedDraft={editor.savedDraft}
       regions={editor.state.regions}

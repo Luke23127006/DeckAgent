@@ -16,6 +16,11 @@ import type {
 export { FormatError } from './contracts.ts'
 export { applySlideEditOperations } from './edit.ts'
 
+export const BOX_STAGE_WIDTH = 1280
+export const BOX_STAGE_HEIGHT = 720
+export const BOX_MIN_WIDTH = 48
+export const BOX_MIN_HEIGHT = 24
+
 export const STYLE_FONT_FAMILIES = [
   'Inter, system-ui, sans-serif',
   'Georgia, serif',
@@ -81,6 +86,22 @@ function isBoxOverride(value: unknown): value is NodeBoxOverride {
     finiteNumber(value.height) &&
     value.width > 0 &&
     value.height > 0
+  )
+}
+
+function isNodeBoxOverride(value: unknown): value is NodeBoxOverride {
+  return (
+    isBoxOverride(value) &&
+    Number.isSafeInteger(value.x) &&
+    Number.isSafeInteger(value.y) &&
+    Number.isSafeInteger(value.width) &&
+    Number.isSafeInteger(value.height) &&
+    value.x >= 0 &&
+    value.y >= 0 &&
+    value.width >= BOX_MIN_WIDTH &&
+    value.height >= BOX_MIN_HEIGHT &&
+    value.x + value.width <= BOX_STAGE_WIDTH &&
+    value.y + value.height <= BOX_STAGE_HEIGHT
   )
 }
 
@@ -190,6 +211,7 @@ export function decodeSlideDocument(value: unknown): SlideDocument {
       'slideId',
       'title',
       'titleStyleOverrides',
+      'titleBoxOverride',
       'layoutIntent',
       'nodes',
       'provenance',
@@ -199,6 +221,7 @@ export function decodeSlideDocument(value: unknown): SlideDocument {
     !id(value.slideId) ||
     !text(value.title, 1000) ||
     (value.titleStyleOverrides !== undefined && !isStyleOverrides(value.titleStyleOverrides)) ||
+    (value.titleBoxOverride !== undefined && !isNodeBoxOverride(value.titleBoxOverride)) ||
     !id(value.layoutIntent) ||
     !Array.isArray(value.nodes) ||
     value.nodes.length > 100 ||
@@ -216,8 +239,8 @@ export function decodeSlideDocument(value: unknown): SlideDocument {
       return fail(`${path}.id`, 'A unique non-reserved node ID')
     if (node.styleOverrides !== undefined && !isStyleOverrides(node.styleOverrides))
       return fail(`${path}.styleOverrides`, 'A bounded map of string or finite number style overrides')
-    if (node.boxOverride !== undefined && !isBoxOverride(node.boxOverride))
-      return fail(`${path}.boxOverride`, 'A box with finite coordinates and positive width and height')
+    if (node.boxOverride !== undefined && !isNodeBoxOverride(node.boxOverride))
+      return fail(`${path}.boxOverride`, 'An integer box within the 1280x720 slide stage (minimum 48x24)')
     seen.add(node.id)
     const kind = node.kind
     if (
@@ -260,11 +283,13 @@ export function decodeSlideDocument(value: unknown): SlideDocument {
     value.titleStyleOverrides !== undefined && Object.keys(value.titleStyleOverrides).length > 0
       ? structuredClone(value.titleStyleOverrides)
       : undefined
+  const titleBoxOverride = value.titleBoxOverride !== undefined ? structuredClone(value.titleBoxOverride) : undefined
   return {
     schemaVersion: 1,
     slideId: value.slideId,
     title: value.title,
     ...(titleStyleOverrides ? { titleStyleOverrides } : {}),
+    ...(titleBoxOverride ? { titleBoxOverride } : {}),
     layoutIntent: value.layoutIntent,
     nodes: structuredClone(value.nodes) as SlideNode[],
     provenance,

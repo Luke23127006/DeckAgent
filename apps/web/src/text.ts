@@ -1199,6 +1199,8 @@ export const deckText = {
     alignRight: 'Align right',
     textColor: 'Text color',
     resetFormatting: 'Reset formatting',
+    resetPosition: 'Reset position',
+    resizeGrip: (grip: string) => `Resize ${grip}`,
     layouts: {
       cover: 'Cover',
       section: 'Section',

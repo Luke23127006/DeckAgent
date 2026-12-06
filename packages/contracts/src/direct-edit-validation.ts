@@ -1,5 +1,11 @@
 import { z } from 'zod'
-import { STYLE_FONT_FAMILIES } from '@deckagent/presentation-document'
+import {
+  BOX_MIN_HEIGHT,
+  BOX_MIN_WIDTH,
+  BOX_STAGE_HEIGHT,
+  BOX_STAGE_WIDTH,
+  STYLE_FONT_FAMILIES,
+} from '@deckagent/presentation-document'
 import type {
   DeckEditOperation,
   FormatEditCapabilities,
@@ -16,14 +22,14 @@ import { decodeDeckSnapshot, decodeSlideContent } from './deck-validation.ts'
 import { RequestValidationError } from './request-validation.ts'
 import { entityId, invalidResponse, nonEmptyText, nonNegativeInt, positiveInt } from './validation-primitives.ts'
 
-const finiteNumber = z.number().finite()
-
-const nodeBoxOverrideSchema = z.strictObject({
-  x: finiteNumber,
-  y: finiteNumber,
-  width: finiteNumber.positive(),
-  height: finiteNumber.positive(),
-})
+const nodeBoxOverrideSchema = z
+  .strictObject({
+    x: z.number().int().min(0),
+    y: z.number().int().min(0),
+    width: z.number().int().min(BOX_MIN_WIDTH).max(BOX_STAGE_WIDTH),
+    height: z.number().int().min(BOX_MIN_HEIGHT).max(BOX_STAGE_HEIGHT),
+  })
+  .refine(box => box.x + box.width <= BOX_STAGE_WIDTH && box.y + box.height <= BOX_STAGE_HEIGHT)
 
 const hexColor = z.string().regex(/^#[0-9a-fA-F]{6}$/)
 
@@ -116,6 +122,11 @@ const slideEditOperationSchema = z.discriminatedUnion('kind', [
     kind: z.literal('update-node-style'),
     nodeId: entityId,
     styleOverrides: styleOverridesSchema.optional(),
+  }),
+  z.strictObject({
+    kind: z.literal('update-node-box'),
+    nodeId: entityId,
+    boxOverride: nodeBoxOverrideSchema.optional(),
   }),
 ])
 
@@ -241,6 +252,14 @@ function buildSlideEditOperation(op: z.infer<typeof slideEditOperationSchema>): 
       kind: 'update-node-style',
       nodeId: op.nodeId,
       ...(styleOverrides !== undefined ? { styleOverrides } : {}),
+    }
+  }
+
+  if (op.kind === 'update-node-box') {
+    return {
+      kind: 'update-node-box',
+      nodeId: op.nodeId,
+      ...(op.boxOverride !== undefined ? { boxOverride: op.boxOverride } : {}),
     }
   }
 

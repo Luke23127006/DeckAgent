@@ -32,7 +32,7 @@ Read this file to learn the steps of Task 17, which adds pure box geometry helpe
 
 **Forbidden:** Task protocol only.
 
-- [ ] **Step 1: Add failing tests for box clamping, move, resize, Undo/Redo, and coalescing**
+- [x] **Step 1: Add failing tests for box clamping, move, resize, Undo/Redo, and coalescing**
 
 Import `clampBoxOverride`, `moveBoxOverride`, and `resizeBoxOverride` from `../src/editor/index.ts` in `apps/web/tests/editor-core.test.ts` and append this test:
 
@@ -100,12 +100,12 @@ it('clamps, moves, resizes, undoes, redoes, and coalesces update-node-box edits'
 })
 ```
 
-- [ ] **Step 2: Run the test and check that it fails**
+- [x] **Step 2: Run the test and check that it fails**
 
 Run: `corepack pnpm@11.28.5 --filter @deckagent/local-web exec vitest run --configLoader native tests/editor-core.test.ts`
 Expected: FAIL. `box-geometry.ts` does not exist yet.
 
-- [ ] **Step 3: Implement box geometry helpers and editor commands**
+- [x] **Step 3: Implement box geometry helpers and editor commands**
 
 1. Create `apps/web/src/editor/box-geometry.ts`:
    - `clampBoxOverride(box)`: round `width` and `height`, clamp `width` to `[BOX_MIN_WIDTH, BOX_STAGE_WIDTH]` and `height` to `[BOX_MIN_HEIGHT, BOX_STAGE_HEIGHT]`, round `x` and `y`, then clamp `x` to `[0, BOX_STAGE_WIDTH - width]` and `y` to `[0, BOX_STAGE_HEIGHT - height]`.
@@ -118,7 +118,7 @@ Expected: FAIL. `box-geometry.ts` does not exist yet.
 3. In `apps/web/src/editor/commit-queue.ts`, add `case 'update-node-box':` in `coalesceKey` returning `` `${op.kind}:${op.nodeId}` ``.
 4. In `apps/web/src/editor/index.ts`, export `ResizeGrip`, `clampBoxOverride`, `moveBoxOverride`, and `resizeBoxOverride`.
 
-- [ ] **Step 4: Run tests and checks**
+- [x] **Step 4: Run tests and checks**
 
 Run: `corepack pnpm@11.28.5 --filter @deckagent/local-web exec vitest run --configLoader native tests/editor-core.test.ts tests/editor-performance.test.ts`
 Expected: PASS. All tests pass with 0 failures.
@@ -126,6 +126,6 @@ Expected: PASS. All tests pass with 0 failures.
 Run: `corepack pnpm@11.28.5 lint && corepack pnpm@11.28.5 format:check && corepack pnpm@11.28.5 check:boundaries`
 Expected: PASS. Exit code 0.
 
-- [ ] **Step 5: Write the report file and stop**
+- [x] **Step 5: Write the report file and stop**
 
 Do the step `Write the report file and stop` of the Task protocol.

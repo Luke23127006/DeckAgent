@@ -36,7 +36,7 @@ Read this file to learn the steps of Task 16, which renders recorded `NodeBoxOve
 - Never permit `position:fixed` in `<style>` blocks or when `FormatContext.allowUserBoxOverrides !== true`.
 - Never strip custom inline geometry properties (such as `width:50%` or `padding:4px`) on `html-document-v2` elements when `boxOverride` is `undefined` and no prior `position:fixed` exists.
 
-- [ ] **Step 1: Add failing tests for HTML box overrides, policy guard, and theme switch**
+- [x] **Step 1: Add failing tests for HTML box overrides, policy guard, and theme switch**
 
 In `packages/presentation/html/tests/html-patch.test.mjs`, update the existing `adapter.capabilities(v3Design)` assertion in `patches v3 controlled and v2 custom HTML without losing styles` to expect `freeformGeometry: true` while `pptx.capabilities(v3Design).freeformGeometry` remains `false`.
 
@@ -109,12 +109,12 @@ test('applies user box overrides on v3 and v2, blocks Agent position fixed, and 
 })
 ```
 
-- [ ] **Step 2: Run the test and check that it fails**
+- [x] **Step 2: Run the test and check that it fails**
 
 Run: `corepack pnpm@11.28.5 build && node --test packages/presentation/html/tests/html-patch.test.mjs`
 Expected: FAIL. `freeformGeometry` is `false` and `position:fixed` is missing from rendered HTML.
 
-- [ ] **Step 3: Implement HTML box overrides, policy guard, and DeckEditing wiring**
+- [x] **Step 3: Implement HTML box overrides, policy guard, and DeckEditing wiring**
 
 1. Create `packages/presentation/html/src/box-overrides.ts`:
    - `renderBoxDeclarations(box)` returns `position:fixed;left:${box.x}px;top:${box.y}px;width:${box.width}px;height:${box.height}px;margin:0;box-sizing:border-box` or `''`.
@@ -126,7 +126,7 @@ Expected: FAIL. `freeformGeometry` is `false` and `position:fixed` is missing fr
 5. In `packages/presentation/html/src/index.ts`, set `freeformGeometry: true` in `HtmlFormatAdapter.capabilities`. In `HtmlFormatAdapter.build`, merge `collectAllowedStyleOverrides(input.document)` (when `input.allowUserStyleOverrides`) and `collectAllowedBoxOverrides(input.document)` (when `input.allowUserBoxOverrides`) into `allowedOverrides` passed to `compileArtifact`.
 6. In `packages/presentation/deck/src/deck-editing.ts`, set `allowUserBoxOverrides: true` alongside `allowUserStyleOverrides: true` in `prepareRebuiltArtifact`.
 
-- [ ] **Step 4: Run build, tests, and checks**
+- [x] **Step 4: Run build, tests, and checks**
 
 Run: `corepack pnpm@11.28.5 build && node --test packages/presentation/html/tests/html-patch.test.mjs packages/presentation/html/tests/html-template-v3.test.mjs`
 Expected: PASS. Both suites contain `# fail 0`.
@@ -134,6 +134,6 @@ Expected: PASS. Both suites contain `# fail 0`.
 Run: `corepack pnpm@11.28.5 lint && corepack pnpm@11.28.5 format:check && corepack pnpm@11.28.5 check:boundaries`
 Expected: PASS. Exit code 0.
 
-- [ ] **Step 5: Write the report file and stop**
+- [x] **Step 5: Write the report file and stop**
 
 Do the step `Write the report file and stop` of the Task protocol.

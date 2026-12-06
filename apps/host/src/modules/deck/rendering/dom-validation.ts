@@ -47,6 +47,7 @@ export function buildValidationExpression(requiredText: readonly string[], mode:
           });
         };
         const round2=n=>Math.round(n*100)/100;
+        const ceil2=n=>Math.ceil(n*100)/100;
         const extractRegions=()=>{
           const regions=[];
           const readStyle=(el)=>{
@@ -72,7 +73,7 @@ export function buildValidationExpression(requiredText: readonly string[], mode:
             const entry={
               nodeId,
               ...(subPath?{subPath}:{}),
-              bounds:{x:round2(rect.left),y:round2(rect.top),width:round2(rect.width),height:round2(rect.height)},
+              bounds:{x:round2(rect.left),y:round2(rect.top),width:ceil2(rect.width),height:ceil2(rect.height)},
               ...(style?{style}:{}),
             };
             regions.push(entry);
