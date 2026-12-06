@@ -163,3 +163,12 @@ export {
   type ResearchSaveBody,
   type PreferencesSaveBody,
 } from './preferences-validation.ts'
+
+export type {
+  DesignSystemDeleteBody,
+  DesignSystemList,
+  DesignSystemOrigin,
+  DesignSystemView,
+} from './design-systems.ts'
+
+export { decodeDesignSystemDeleteBody, decodeDesignSystemList } from './design-system-validation.ts'

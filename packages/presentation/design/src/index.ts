@@ -3,6 +3,7 @@ import { DesignError } from './contracts.ts'
 import type {
   CatalogRef,
   ContentBlock,
+  DesignCatalog,
   DesignSnapshot,
   DesignSystem,
   SlideContentPlan,
@@ -18,6 +19,7 @@ export type {
   CatalogRef,
   ContentBlock,
   DeckFormat,
+  DesignCatalog,
   DesignSnapshot,
   DesignSystem,
   Layout,
@@ -132,8 +134,58 @@ function selectedTemplate(value: unknown): Template {
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   !!value && typeof value === 'object' && !Array.isArray(value)
 
-export function listDesignSystems(): readonly DesignSystem[] {
-  return [system]
+export const builtInDesignCatalog: DesignCatalog = immutable({ designSystems: [system] })
+
+export function createDesignCatalog(custom: readonly unknown[]): DesignCatalog {
+  const ids = new Set(builtInDesignCatalog.designSystems.map(item => item.id))
+  const items = custom.map(item => {
+    const valid = validDesignSystem(item)
+    if (ids.has(valid.id)) throw new DesignError('DESIGN_CATALOG_INVALID')
+    ids.add(valid.id)
+    return valid
+  })
+  return immutable({ designSystems: [...builtInDesignCatalog.designSystems, ...items] })
+}
+
+function validDesignSystem(value: unknown): DesignSystem {
+  const invalid = (): never => {
+    throw new DesignError('DESIGN_CATALOG_INVALID')
+  }
+  if (
+    !isRecord(value) ||
+    !only(value, ['id', 'version', 'name', 'theme', 'rules', 'brandAssets']) ||
+    typeof value.id !== 'string' ||
+    !/^[a-z0-9-]{1,100}$/.test(value.id) ||
+    !Number.isSafeInteger(value.version) ||
+    Number(value.version) < 1 ||
+    typeof value.name !== 'string' ||
+    !value.name.trim() ||
+    !Array.isArray(value.rules) ||
+    !value.rules.every(text) ||
+    !Array.isArray(value.brandAssets) ||
+    value.brandAssets.length !== 0
+  )
+    return invalid()
+
+  let theme: ThemeValues
+  try {
+    theme = validateTheme(value.theme)
+  } catch (error) {
+    if (error instanceof DesignError) return invalid()
+    throw error
+  }
+  return {
+    id: value.id,
+    version: Number(value.version),
+    name: value.name,
+    theme,
+    rules: value.rules.map(String),
+    brandAssets: [],
+  }
+}
+
+export function listDesignSystems(catalog: DesignCatalog = builtInDesignCatalog): readonly DesignSystem[] {
+  return catalog.designSystems
 }
 
 export function listTemplates(format: string): readonly Template[] {
@@ -141,15 +193,14 @@ export function listTemplates(format: string): readonly Template[] {
   return [templateV3, templateV2, template]
 }
 
-function reference(value: unknown, expected: CatalogRef, code: string): void {
-  if (
-    value !== undefined &&
-    (!isRecord(value) ||
-      Object.keys(value).some(k => !['id', 'version'].includes(k)) ||
-      value.id !== expected.id ||
-      value.version !== expected.version)
-  )
-    throw new DesignError(code)
+function selectedDesignSystem(value: unknown, catalog: DesignCatalog): DesignSystem {
+  if (value === undefined) return system
+  const found =
+    isRecord(value) && only(value, ['id', 'version'])
+      ? catalog.designSystems.find(item => item.id === value.id && item.version === value.version)
+      : undefined
+  if (!found) throw new DesignError('DESIGN_SYSTEM_NOT_FOUND')
+  return found
 }
 
 export function validateTheme(value: unknown): ThemeValues {
@@ -170,7 +221,7 @@ export function validateTheme(value: unknown): ThemeValues {
   return immutable(result)
 }
 
-export function resolveDesign(value: unknown = {}): DesignSnapshot {
+export function resolveDesign(value: unknown = {}, catalog: DesignCatalog = builtInDesignCatalog): DesignSnapshot {
   if (
     !isRecord(value) ||
     Object.keys(value).some(k => !['format', 'designSystem', 'template', 'overrides'].includes(k))
@@ -178,7 +229,7 @@ export function resolveDesign(value: unknown = {}): DesignSnapshot {
     throw new DesignError('DESIGN_SELECTION_INVALID')
   if (value.format !== undefined && value.format !== 'html') throw new DesignError('DESIGN_FORMAT_UNAVAILABLE')
 
-  reference(value.designSystem, system, 'DESIGN_SYSTEM_NOT_FOUND')
+  const chosenSystem = selectedDesignSystem(value.designSystem, catalog)
   const chosenTemplate = selectedTemplate(value.template)
   if (
     value.overrides !== undefined &&
@@ -186,13 +237,13 @@ export function resolveDesign(value: unknown = {}): DesignSnapshot {
   )
     throw new DesignError('DESIGN_THEME_INVALID')
 
-  const theme = validateTheme({ ...system.theme, ...(isRecord(value.overrides) ? value.overrides : {}) })
+  const theme = validateTheme({ ...chosenSystem.theme, ...(isRecord(value.overrides) ? value.overrides : {}) })
   const snapshot = {
     format: 'html' as const,
-    designSystem: { id: system.id, version: system.version },
+    designSystem: { id: chosenSystem.id, version: chosenSystem.version },
     template: { id: chosenTemplate.id, version: chosenTemplate.version },
     theme,
-    rules: [...system.rules],
+    rules: [...chosenSystem.rules],
     brandAssets: [],
     viewport: { width: 1280 as const, height: 720 as const },
   }

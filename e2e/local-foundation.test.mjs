@@ -511,6 +511,7 @@ test('provider writes increase the providers version and send the providers noti
   const nextNotice = await changeNotices(app, t)
   assert.deepEqual(await nextNotice('providers'), { topic: 'providers', key: 'host', version: 0 })
   assert.deepEqual(await nextNotice('preferences'), { topic: 'preferences', key: 'host', version: 0 })
+  assert.deepEqual(await nextNotice('design-systems'), { topic: 'design-systems', key: 'host', version: 0 })
   assert.equal((await call('settings')).data.providersVersion, 0)
 
   assert.equal(
@@ -579,7 +580,7 @@ test('web.sqlite schema 1 upgrades to schema 3 in place and keeps providers and 
   assert.equal(settings.providersVersion, 0)
   assert.deepEqual((await api(second)('preferences')).data, { theme: 'dark', background: 'none', version: 0 })
   const check = new DatabaseSync(path, { readOnly: true })
-  assert.equal(check.prepare('PRAGMA user_version').get().user_version, 3)
+  assert.equal(check.prepare('PRAGMA user_version').get().user_version, 4)
   assert.deepEqual(
     check
       .prepare('SELECT topic, key, version FROM change_versions')
@@ -588,13 +589,14 @@ test('web.sqlite schema 1 upgrades to schema 3 in place and keeps providers and 
     [
       { topic: 'providers', key: 'host', version: 0 },
       { topic: 'preferences', key: 'host', version: 0 },
+      { topic: 'design-systems', key: 'host', version: 0 },
     ],
   )
   check.close()
   await second.close()
 
   const future = new DatabaseSync(path)
-  future.exec('PRAGMA user_version=4')
+  future.exec('PRAGMA user_version=5')
   future.close()
   await assert.rejects(
     start({ providerAccess }),
@@ -761,7 +763,7 @@ test('web.sqlite schema 2 upgrades to schema 3 in place and keeps providers, pro
   assert.equal(settings.preferencesVersion, 0)
   assert.deepEqual((await api(second)('preferences')).data, { theme: 'dark', background: 'none', version: 0 })
   const check = new DatabaseSync(path, { readOnly: true })
-  assert.equal(check.prepare('PRAGMA user_version').get().user_version, 3)
+  assert.equal(check.prepare('PRAGMA user_version').get().user_version, 4)
   check.close()
 })
 

@@ -44,6 +44,8 @@ export function queryKeyPrefixesForNotice(notice: ChangeNotice): readonly (reado
       return [['providers'], ['settings']]
     case 'preferences':
       return [['preferences'], ['settings']]
+    case 'design-systems':
+      return [['design-systems']]
     case 'draft':
     case 'brief':
     case 'outline':

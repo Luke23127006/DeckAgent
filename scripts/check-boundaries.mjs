@@ -38,7 +38,16 @@ const RUNTIME_PACKAGES = new Set(['@deckagent/host', '@deckagent/browser-runtime
 
 const LIFECYCLE_DIRECTORIES = ['apps/host/src/runs']
 
-const ROLE_FILE_MODULES = ['chats', 'attachments', 'workspaces', 'providers', 'research', 'deck', 'settings']
+const ROLE_FILE_MODULES = [
+  'chats',
+  'attachments',
+  'workspaces',
+  'providers',
+  'research',
+  'deck',
+  'settings',
+  'design-systems',
+]
 
 const ROLE_FILE_EXPORTS = {
   service: [

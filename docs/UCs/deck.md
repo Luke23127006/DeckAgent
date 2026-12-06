@@ -54,6 +54,7 @@ Các rule sau áp dụng cho bản nháp đầu tiên (UC-001), request tiếp t
 | FR-093.b | Khi người dùng không chọn design system nào, slide dùng design system mặc định (BR-003) | — | — | Product owner | Confirmed |
 | FR-093.c | Chọn design system khác cho deck đã có slide thay đổi theme của cả deck, giữ nội dung, giữ thay đổi thiết kế của từng slide, và giữ mỗi màu hoặc font người dùng đã chọn cho một phần của slide | — | — | Product owner | Confirmed |
 | FR-093.d | Khi chọn design system khác, giá trị theme của design system mới thay cho các giá trị người dùng đã đặt vào theme, hệ thống nêu tên từng giá trị bị thay, và kiểm tra lại từng slide | — | — | Product owner | Confirmed |
+| FR-093.e | Khi một request chọn design system mà deck đang dùng và design system đó có version mới hơn version trong theme của deck, hệ thống áp version mới như khi chọn design system khác (FR-093.c, FR-093.d) | — | — | Product owner | Confirmed |
 | FR-116 | Định dạng tạo deck của một deck bị khoá khi việc dựng slide bắt đầu, kể cả khi chưa có slide nào xong | — | — | Product owner | Confirmed |
 | FR-116.b | Định dạng tạo deck giữ nguyên sau khi dừng, sau lỗi, sau request về sau hoặc sau khi xuất, và hệ thống không tự chuyển đổi gì | — | — | Product owner | Confirmed |
 | FR-116.c | Hệ thống hiển thị định dạng tạo deck mà deck đang dùng | — | — | Product owner | Confirmed |
@@ -289,7 +290,7 @@ Màu hoặc font người dùng yêu cầu không bao giờ bị từ chối: h�
 | UC-002.A18 | Tại bước 3. Request đi kèm một hoặc nhiều phần được đánh dấu. Tiếp tục tại bước 3 | Hệ thống lấy các phần được đánh dấu làm phạm vi của thay đổi, và không thay đổi gì khác trên các slide đó trừ khi request yêu cầu | Product owner | Confirmed |
 | UC-002.A19 | Tại bước 3. Request yêu cầu một màu hoặc một font mà theme của deck không có. Tiếp tục tại bước 3 | Hệ thống làm phần còn lại của thay đổi và nói theme không có màu hoặc font đó. Hệ thống hỏi dùng nó chỉ ở chỗ request nêu, hay đặt nó vào theme của deck thay cho giá trị theme có vai trò hợp nhất với nó, nêu tên vai trò đó, với cả hai cách làm câu trả lời gợi ý. Câu hỏi kết thúc request | Product owner | Confirmed |
 | UC-002.A20 | Tại bước 3. Thay đổi cần nội dung thuộc loại cần nguồn (BR-015), và không nguồn nào của brief hay của request cho nội dung đó. Tiếp tục tại bước 3 | Hệ thống viết placeholder thay thế, và nêu placeholder đó trong thông báo kết thúc | Product owner | Confirmed |
-| UC-002.A21 | Tại bước 3. Request yêu cầu dùng design system khác cho deck. Tiếp tục tại bước 3 | Hệ thống thay đổi theme của cả deck, giữ nội dung, thay đổi thiết kế của từng slide và mỗi màu hoặc font người dùng đã chọn cho một phần của slide. Hệ thống nêu tên mỗi màu hoặc font người dùng đã đặt vào theme mà design system mới thay thế, và kiểm tra lại từng slide | Product owner | Confirmed |
+| UC-002.A21 | Tại bước 3. Request yêu cầu dùng design system khác cho deck, hoặc version mới hơn của design system mà deck đang dùng. Tiếp tục tại bước 3 | Hệ thống thay đổi theme của cả deck, giữ nội dung, thay đổi thiết kế của từng slide và mỗi màu hoặc font người dùng đã chọn cho một phần của slide. Hệ thống nêu tên mỗi màu hoặc font người dùng đã đặt vào theme mà design system mới thay thế, và kiểm tra lại từng slide | Product owner | Confirmed |
 
 | ID | Rule | Giá trị | Đo tại | Nguồn | Trạng thái |
 | --- | --- | --- | --- | --- | --- |

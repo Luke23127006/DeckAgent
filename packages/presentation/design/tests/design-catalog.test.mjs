@@ -1,6 +1,21 @@
+/**
+ * Tests: the design catalog of `@deckagent/design` (layouts, theme validation, snapshots, and the catalog of
+ * built-in and custom design systems).
+ * Environment: the built package in `lib/`. No fake. The package has no I/O.
+ * Run: corepack pnpm@11.28.5 build && node --test packages/presentation/design/tests/design-catalog.test.mjs
+ * Expected values source: docs/UCs/deck.md (BR-003.V1, BR-018), docs/UCs/design-systems.md (BR-017, FR-106),
+ * and the Decisions of docs/build/feature/design-systems/plan/README.md.
+ */
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { decodeDesignSnapshot, findCompatibleLayouts, resolveDesign } from '../lib/index.js'
+import {
+  builtInDesignCatalog,
+  createDesignCatalog,
+  decodeDesignSnapshot,
+  findCompatibleLayouts,
+  listDesignSystems,
+  resolveDesign,
+} from '../lib/index.js'
 
 test('each catalog layout admits its content at capacity and refuses excess or duplicate blocks', () => {
   const image = { kind: 'image', attachmentId: 'att-00000000-0000-0000-0000-000000000001', caption: 'c'.repeat(160) }
@@ -119,4 +134,96 @@ test('layout candidates count actual Unicode content and allow fallback only whe
   assert.throws(() => design.resolveDesign({ overrides: { 'color.extra': '#123456' } }), {
     code: 'DESIGN_THEME_INVALID',
   })
+})
+
+const acmeTheme = {
+  'color.background': '#FFFFFF',
+  'color.surface': '#FFF4EC',
+  'color.text': '#1E1B18',
+  'color.muted': '#6B625A',
+  'color.accent': '#F26B1D',
+  'color.onAccent': '#FFFFFF',
+  'color.border': '#E8DDD3',
+  'font.heading': 'system-ui, sans-serif',
+  'font.body': 'system-ui, sans-serif',
+  'type.display': 52,
+  'type.heading': 36,
+  'type.body': 22,
+  'type.caption': 14,
+  'space.unit': 8,
+  'type.lineHeight': 1.4,
+}
+
+const acme = {
+  id: 'custom-0f8fad5b-d9cb-469f-a165-70867728950e',
+  version: 2,
+  name: 'Acme',
+  theme: acmeTheme,
+  rules: ['Put the logo in the bottom-right corner.'],
+  brandAssets: [],
+}
+
+test('A custom design system resolves into a snapshot with its own theme and rules', () => {
+  const snapshot = resolveDesign({ designSystem: { id: acme.id, version: 2 } }, createDesignCatalog([acme]))
+  assert.deepEqual(snapshot.designSystem, { id: 'custom-0f8fad5b-d9cb-469f-a165-70867728950e', version: 2 })
+  assert.equal(snapshot.theme['color.accent'], '#F26B1D')
+  assert.deepEqual(snapshot.rules, ['Put the logo in the bottom-right corner.'])
+})
+
+test('A snapshot of a custom design system decodes after the design system leaves the catalog', () => {
+  const snapshot = resolveDesign({ designSystem: { id: acme.id, version: 2 } }, createDesignCatalog([acme]))
+  const decoded = decodeDesignSnapshot(JSON.parse(JSON.stringify(snapshot)))
+  assert.equal(decoded.theme['color.accent'], '#F26B1D')
+  assert.deepEqual(decoded.rules, ['Put the logo in the bottom-right corner.'])
+})
+
+test('A version that the catalog does not contain is not found', () => {
+  assert.throws(() => resolveDesign({ designSystem: { id: acme.id, version: 1 } }, createDesignCatalog([acme])), {
+    code: 'DESIGN_SYSTEM_NOT_FOUND',
+  })
+})
+
+test('The built-in catalog contains only DeckAgent Neutral', () => {
+  assert.throws(() => resolveDesign({ designSystem: { id: acme.id, version: 2 } }), {
+    code: 'DESIGN_SYSTEM_NOT_FOUND',
+  })
+  assert.deepEqual(
+    listDesignSystems().map(item => item.id),
+    ['deckagent-neutral'],
+  )
+  assert.deepEqual(
+    builtInDesignCatalog.designSystems.map(item => item.id),
+    ['deckagent-neutral'],
+  )
+})
+
+test('The catalog lists the built-in design system first, then the custom ones in input order', () => {
+  const beta = { ...acme, id: 'custom-beta', name: 'Beta' }
+  assert.deepEqual(
+    listDesignSystems(createDesignCatalog([beta, acme])).map(item => item.id),
+    ['deckagent-neutral', 'custom-beta', 'custom-0f8fad5b-d9cb-469f-a165-70867728950e'],
+  )
+})
+
+test('Without a selection, a catalog with custom design systems still uses DeckAgent Neutral', () => {
+  const snapshot = resolveDesign({}, createDesignCatalog([acme]))
+  assert.deepEqual(snapshot.designSystem, { id: 'deckagent-neutral', version: 1 })
+  assert.equal(snapshot.theme['color.accent'], '#2563EB')
+})
+
+test('The catalog rejects a custom design system that breaks a rule', () => {
+  const cases = [
+    [{ ...acme, id: 'deckagent-neutral' }],
+    [acme, { ...acme, name: 'Acme copy' }],
+    [{ ...acme, id: 'Custom_Upper' }],
+    [{ ...acme, version: 0 }],
+    [{ ...acme, version: 1.5 }],
+    [{ ...acme, name: '   ' }],
+    [{ ...acme, theme: { ...acmeTheme, 'color.accent': 'orange' } }],
+    [{ ...acme, theme: { ...acmeTheme, 'font.body': 'Segoe UI' } }],
+    [{ ...acme, rules: [''] }],
+    [{ ...acme, brandAssets: ['logo.svg'] }],
+  ]
+  for (const custom of cases)
+    assert.throws(() => createDesignCatalog(custom), { code: 'DESIGN_CATALOG_INVALID' }, JSON.stringify(custom.at(-1)))
 })

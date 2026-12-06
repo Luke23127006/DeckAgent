@@ -68,6 +68,9 @@ describe('api/client, api/changes and text', () => {
       ['preferences'],
       ['settings'],
     ])
+    expect(queryKeyPrefixesForNotice({ topic: 'design-systems', key: 'host', version: 1 })).toEqual([
+      ['design-systems'],
+    ])
     expect(queryKeyPrefixesForNotice({ topic: 'outline', key: 'chat-1', version: 5 })).toEqual([
       ['chats', 'chat-1', 'outline'],
     ])

@@ -6,6 +6,7 @@ Notable changes to this repository. The newest changes are at the top.
 
 ### Added
 
+- **Design systems (foundation):** `@deckagent/design` resolves a deck theme from a catalog of built-in and custom design systems, `web.sqlite` schema 4 adds the `design_systems` table, and the Host serves `GET` and `DELETE /api/design-systems` with the `design-systems` change notice. No route creates a custom design system yet (UC-010, R1 of `docs/build/feature/design-systems/`).
 - **Host PPTX registration and Phase 2B exit gate:** register `PptxFormatAdapter` in Host `createDeckStore`, wire PPTX tests into `test:direct-edit`, and verify Host HTTP direct editing without CDP.
 - **Browser non-HTML preview:** render `SlidePreviewPayload` image previews in `SlideFrame`, `DeckModel`, `useSlidePreviews`, and `PublishedDeck` with capability gating for non-HTML slides.
 - **DeckStore non-HTML preview and regions:** read `SlidePreviewPayload` via `format.readPreview` without invoking CDP, persist adapter-emitted `regions`/`layoutWarnings`, and rebuild non-HTML artifacts on `update-notes`.

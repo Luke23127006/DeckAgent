@@ -1,0 +1,57 @@
+import type { DatabaseSync } from 'node:sqlite'
+import { DesignSystemError } from './design-systems.errors.ts'
+
+export interface DesignSystemRow {
+  readonly id: string
+  readonly version: number
+  readonly name: string
+  readonly payload: string
+}
+
+/** Durable SQLite store for the custom design systems in `web.sqlite`. It keeps only the latest version of each one. */
+export class SqliteDesignSystemStore {
+  constructor(
+    private readonly db: DatabaseSync,
+    private readonly onChanged?: (version: number) => void,
+  ) {}
+
+  version(): number {
+    const row = this.db
+      .prepare("SELECT version FROM change_versions WHERE topic = 'design-systems' AND key = 'host'")
+      .get()
+    return row ? Number(row.version) : 0
+  }
+
+  rows(): readonly DesignSystemRow[] {
+    return this.db
+      .prepare('SELECT id, version, name, payload FROM design_systems ORDER BY name COLLATE NOCASE, id')
+      .all()
+      .map(row => ({
+        id: String(row.id),
+        version: Number(row.version),
+        name: String(row.name),
+        payload: String(row.payload),
+      }))
+  }
+
+  deleteDesignSystem(id: string, expectedVersion: number): number {
+    this.db.exec('BEGIN IMMEDIATE')
+    let version: number
+    try {
+      if (this.version() !== expectedVersion) throw new DesignSystemError('DESIGN_SYSTEMS_STALE')
+      if (!this.db.prepare('SELECT 1 FROM design_systems WHERE id = ?').get(id))
+        throw new DesignSystemError('DESIGN_SYSTEM_NOT_FOUND')
+      this.db.prepare('DELETE FROM design_systems WHERE id = ?').run(id)
+      this.db
+        .prepare("UPDATE change_versions SET version = version + 1 WHERE topic = 'design-systems' AND key = 'host'")
+        .run()
+      version = this.version()
+      this.db.exec('COMMIT')
+    } catch (error) {
+      this.db.exec('ROLLBACK')
+      throw error
+    }
+    this.onChanged?.(version)
+    return version
+  }
+}

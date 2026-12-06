@@ -3,7 +3,7 @@
  * Environment: compiled @deckagent/host-contracts lib/index.js in Node.js with zero external I/O.
  * Fault check: removing a schema constraint or cross-field guard lets invalid payloads pass without throwing the expected error code or message.
  * Run: node --test --test-reporter=tap packages/contracts/tests/validation.test.mjs
- * Expected values source: packages/contracts/src/request-validation.ts, brief-validation.ts, outline-validation.ts, generation-validation.ts, chat-list-validation.ts, deck-validation.ts.
+ * Expected values source: docs/UCs/design-systems.md (BR-017.V1), packages/contracts/src/request-validation.ts, brief-validation.ts, outline-validation.ts, generation-validation.ts, chat-list-validation.ts, deck-validation.ts.
  */
 import assert from 'node:assert/strict'
 import test from 'node:test'
@@ -16,6 +16,8 @@ import {
   decodeBoundProposal,
   decodeBriefView,
   decodeChangeNotice,
+  decodeDesignSystemDeleteBody,
+  decodeDesignSystemList,
   decodeChatCreateBody,
   decodeChatDraft,
   decodeChatList,
@@ -828,4 +830,62 @@ test('decodeConfirmationResult keeps the request of the receipt and refuses a re
     { receipt: { ...receipt, fingerprint: 'x' }, request },
   ])
     assert.throws(() => decodeConfirmationResult(bad, sessionId, target), { message: 'INVALID_RESPONSE' })
+})
+
+const neutralView = {
+  id: 'deckagent-neutral',
+  version: 1,
+  name: 'DeckAgent Neutral',
+  origin: 'built-in',
+  theme: {
+    'color.background': '#FFFFFF',
+    'color.surface': '#F1F5F9',
+    'color.text': '#0F172A',
+    'color.muted': '#475569',
+    'color.accent': '#2563EB',
+    'color.onAccent': '#FFFFFF',
+    'color.border': '#CBD5E1',
+    'font.heading': 'system-ui, sans-serif',
+    'font.body': 'system-ui, sans-serif',
+    'type.display': 48,
+    'type.heading': 36,
+    'type.body': 24,
+    'type.caption': 16,
+    'space.unit': 8,
+    'type.lineHeight': 1.35,
+  },
+  rules: ['Keep content readable with little decoration.'],
+  brandAssets: [],
+}
+
+test('A design system delete body holds only the expected list version', () => {
+  assert.deepEqual(decodeDesignSystemDeleteBody({ expectedVersion: 3 }), { expectedVersion: 3 })
+  for (const body of [{}, { expectedVersion: -1 }, { expectedVersion: 1.5 }, { expectedVersion: 1, id: 'x' }, null])
+    assert.throws(() => decodeDesignSystemDeleteBody(body), { code: 'INVALID_REQUEST' })
+})
+
+test('A design system list decodes only with a known origin and a complete theme', () => {
+  assert.deepEqual(decodeDesignSystemList({ version: 0, designSystems: [neutralView] }), {
+    version: 0,
+    designSystems: [neutralView],
+  })
+  assert.throws(() => decodeDesignSystemList({ version: 0, designSystems: [{ ...neutralView, origin: 'shared' }] }), {
+    message: 'INVALID_RESPONSE',
+  })
+  const partialTheme = { ...neutralView.theme }
+  delete partialTheme['type.lineHeight']
+  assert.throws(
+    () => decodeDesignSystemList({ version: 0, designSystems: [{ ...neutralView, theme: partialTheme }] }),
+    {
+      message: 'INVALID_RESPONSE',
+    },
+  )
+})
+
+test('A change notice of the design systems decodes', () => {
+  assert.deepEqual(decodeChangeNotice({ topic: 'design-systems', key: 'host', version: 2 }), {
+    topic: 'design-systems',
+    key: 'host',
+    version: 2,
+  })
 })

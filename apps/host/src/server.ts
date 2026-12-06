@@ -65,6 +65,12 @@ import {
   mapSettingsError,
 } from './modules/settings/index.ts'
 import {
+  DesignSystemService,
+  SqliteDesignSystemStore,
+  createDesignSystemRoutes,
+  mapDesignSystemError,
+} from './modules/design-systems/index.ts'
+import {
   SqliteWorkspaceStore,
   WorkspaceService,
   createWorkspaceRoutes,
@@ -148,6 +154,7 @@ interface StorageLayer {
   readonly decks: DeckStore
   readonly settingsDb: SettingsDatabase
   readonly settingsStore: SqliteSettingsStore
+  readonly designSystemStore: SqliteDesignSystemStore
 }
 
 interface RuntimeLayer {
@@ -158,6 +165,7 @@ interface RuntimeLayer {
   readonly images: WebImageResearch
   readonly inputs: AttachmentService
   readonly settings: SettingsService
+  readonly designSystems: DesignSystemService
   readonly generationRuntime?: GenerationRuntimeOverride
 }
 
@@ -202,6 +210,7 @@ async function openStorageLayer(
     // Checked before any other database is created: app data never goes into a registered project folder.
     if (registry.overlapsFolder(layout.root)) throw new StorageError('STORAGE_INSIDE_WORKSPACE')
     let settingsStore: SqliteSettingsStore
+    let designSystemStore: SqliteDesignSystemStore
     try {
       sessions = openChatStorage(join(layout.databases, 'sessions.sqlite'), {
         onChatsChanged: version => changeFeed.publish({ topic: 'chats', key: 'host', version }),
@@ -231,6 +240,9 @@ async function openStorageLayer(
       settingsStore = new SqliteSettingsStore(settingsDb.db, version =>
         changeFeed.publish({ topic: 'preferences', key: 'host', version }),
       )
+      designSystemStore = new SqliteDesignSystemStore(settingsDb.db, version =>
+        changeFeed.publish({ topic: 'design-systems', key: 'host', version }),
+      )
     } catch {
       // A damaged or foreign file is kept unchanged; nothing is reset or recreated in its place.
       throw new StorageError('STORAGE_CORRUPT')
@@ -258,6 +270,7 @@ async function openStorageLayer(
       decks: presentation,
       settingsDb,
       settingsStore,
+      designSystemStore,
     }
   } catch (error) {
     try {
@@ -284,7 +297,7 @@ async function createRuntimeLayer(
   credentials: CredentialStore,
   changeFeed: ChangeFeed,
 ): Promise<RuntimeLayer> {
-  const { sessions, settingsDb, settingsStore, decks, registry } = storage
+  const { sessions, settingsDb, settingsStore, designSystemStore, decks, registry } = storage
   const initial = options.selection ? { ...options.selection } : undefined
   const providers = new ProviderService(new SqliteProviderStore(settingsDb.db), credentials, {
     check:
@@ -354,6 +367,7 @@ async function createRuntimeLayer(
       attachmentLimits,
     ),
     settings,
+    designSystems: new DesignSystemService(designSystemStore),
     ...(options.generationRuntime ? { generationRuntime: options.generationRuntime } : {}),
   }
 }
@@ -463,6 +477,7 @@ function createHostOptions(
       mapResearchError(error) ??
       mapDeckError(error) ??
       mapSourceToolFailure(error) ??
+      mapDesignSystemError(error) ??
       mapSettingsError(error),
     failureMessage: deckFailureMessage,
     assets,
@@ -476,6 +491,7 @@ function createHostOptions(
       createAttachmentRoutes(runtime.inputs),
       createResearchRoutes(runtime.research),
       createSettingsRoutes(runtime.settings),
+      createDesignSystemRoutes(runtime.designSystems),
       (context: HostRouteContext) => createDeckRoutes(deck, context),
       (context: HostRouteContext) => createChatRequestRoutes(requests, runtime.inputs.maxFiles, context.streams),
     ],
@@ -486,6 +502,7 @@ function createHostOptions(
         { topic: 'chats', version: () => sessions.chats.chatsVersion() },
         { topic: 'providers', version: () => runtime.providers.version() },
         { topic: 'preferences', version: () => runtime.settings.preferencesVersion() },
+        { topic: 'design-systems', version: () => runtime.designSystems.version() },
       ],
       sessionExists: async id => !!(await sessions.chats.getInfo(id)),
       sessionTopics: [

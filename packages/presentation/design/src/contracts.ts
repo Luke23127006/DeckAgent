@@ -28,6 +28,10 @@ export interface DesignSystem extends CatalogRef {
   readonly brandAssets: readonly string[]
 }
 
+export interface DesignCatalog {
+  readonly designSystems: readonly DesignSystem[]
+}
+
 export interface Layout {
   readonly id: 'cover' | 'section' | 'title-body' | 'two-column' | 'key-figures' | 'image-text' | 'image-pair'
   readonly contentKinds: readonly ContentBlock['kind'][]

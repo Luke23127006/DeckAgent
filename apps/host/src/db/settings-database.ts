@@ -1,7 +1,7 @@
 import { DatabaseSync } from 'node:sqlite'
 import { migrateSettingsDatabase } from './settings.migrations.ts'
 
-/** Shared SQLite connection for `web.sqlite` used by providers, research and settings stores. */
+/** Shared SQLite connection for `web.sqlite` used by providers, research, settings and design-systems stores. */
 export class SettingsDatabase {
   readonly db: DatabaseSync
 

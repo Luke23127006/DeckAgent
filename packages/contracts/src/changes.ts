@@ -1,7 +1,16 @@
 import { z } from 'zod'
 import { invalidResponse, nonNegativeInt } from './validation-primitives.ts'
 
-export type ChangeTopic = 'deck' | 'brief' | 'outline' | 'draft' | 'chats' | 'workspaces' | 'providers' | 'preferences'
+export type ChangeTopic =
+  | 'deck'
+  | 'brief'
+  | 'outline'
+  | 'draft'
+  | 'chats'
+  | 'workspaces'
+  | 'providers'
+  | 'preferences'
+  | 'design-systems'
 
 export interface ChangeNotice {
   readonly topic: ChangeTopic
@@ -20,6 +29,7 @@ const changeTopicSchema = z.enum([
   'workspaces',
   'providers',
   'preferences',
+  'design-systems',
 ])
 
 const changeNoticeSchema = z.strictObject({
