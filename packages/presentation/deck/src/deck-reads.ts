@@ -97,17 +97,15 @@ export class DeckReads implements DeckReader {
       if (!artifact) return { sessionId, slideId, revision, html: String(row.html) }
 
       const notes = host.readback.notes(artifact)
-      const html = host.readback.content(artifact)
+      const { html, preview } = host.readback.preview(artifact)
       const metadata = host.readback.metadata(artifact)
       const editMeta = host.readback.editMetadata(artifact)
-      const preview =
-        !metadata.artifact || metadata.artifact.format === 'html' ? ({ kind: 'html', html } as const) : undefined
       return {
         sessionId,
         slideId,
         revision,
         html,
-        ...(preview ? { preview } : {}),
+        preview,
         provenance: host.readback.provenance(artifact),
         ...metadata,
         ...editMeta,

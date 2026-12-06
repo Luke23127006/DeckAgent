@@ -160,7 +160,7 @@ export class DeckEditing {
       const loaded = this.host.access(() => this.loadSlideState(sessionId, slideId, input))
       const nextDoc = this.applySlideOperations(loaded.document, input.operations)
 
-      const notesOnly = input.operations.every(op => op.kind === 'update-notes')
+      const notesOnly = loaded.descriptor.format === 'html' && input.operations.every(op => op.kind === 'update-notes')
       const prepared = notesOnly
         ? this.prepareNotesOnlyArtifact(loaded, nextDoc)
         : await this.prepareRebuiltArtifact(loaded, nextDoc, signal)
@@ -468,6 +468,7 @@ export class DeckEditing {
       layoutId: nextDoc.layoutIntent,
       assets,
       document: nextDoc,
+      editMode: 'user-edit',
       allowUserStyleOverrides: true,
       allowUserBoxOverrides: true,
     }
@@ -485,8 +486,9 @@ export class DeckEditing {
     const bytes = Buffer.from(built.bytes)
     signal.throwIfAborted()
 
-    let regions: readonly EditableRegion[] = []
-    let layoutWarnings: readonly LayoutWarning[] = []
+    let regions: readonly EditableRegion[] = built.regions !== undefined ? decodeEditableRegions(built.regions) : []
+    let layoutWarnings: readonly LayoutWarning[] =
+      built.layoutWarnings !== undefined ? decodeLayoutWarnings(built.layoutWarnings) : []
     if (built.preview !== undefined) {
       if (!this.host.options.renderCheck) throw new DeckError('ARTIFACT_RENDERER_UNAVAILABLE')
       const check = await this.host.options.renderCheck(built.preview, documentText(nextDoc), signal, 'user-edit')
@@ -566,6 +568,7 @@ export class DeckEditing {
         layoutId: doc.layoutIntent,
         assets: [],
         document: doc,
+        editMode: 'user-edit',
       }
       const source = adapter.context(context).starter
       const built = await adapter.build(source, context)
@@ -573,8 +576,9 @@ export class DeckEditing {
       const bytes = Buffer.from(built.bytes)
       signal.throwIfAborted()
 
-      let regions: readonly EditableRegion[] = []
-      let layoutWarnings: readonly LayoutWarning[] = []
+      let regions: readonly EditableRegion[] = built.regions !== undefined ? decodeEditableRegions(built.regions) : []
+      let layoutWarnings: readonly LayoutWarning[] =
+        built.layoutWarnings !== undefined ? decodeLayoutWarnings(built.layoutWarnings) : []
       if (built.preview !== undefined) {
         if (!this.host.options.renderCheck) throw new DeckError('ARTIFACT_RENDERER_UNAVAILABLE')
         const check = await this.host.options.renderCheck(built.preview, documentText(doc), signal, 'user-edit')

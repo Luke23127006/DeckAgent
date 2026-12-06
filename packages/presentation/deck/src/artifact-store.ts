@@ -345,8 +345,10 @@ export class ArtifactStorage {
 
     check()
 
-    let regions: readonly EditableRegion[] | undefined
-    let layoutWarnings: readonly LayoutWarning[] | undefined
+    let regions: readonly EditableRegion[] | undefined =
+      artifact.regions !== undefined ? decodeEditableRegions(artifact.regions) : undefined
+    let layoutWarnings: readonly LayoutWarning[] | undefined =
+      artifact.layoutWarnings !== undefined ? decodeLayoutWarnings(artifact.layoutWarnings) : undefined
     if (artifact.preview !== undefined) {
       if (!this.options.renderCheck) throw new DeckError('ARTIFACT_RENDERER_UNAVAILABLE')
       const checkResult = await this.options.renderCheck(

@@ -29,7 +29,7 @@ Read this file to learn the steps of Task 23, which wires `SlidePreviewPayload` 
 **Forbidden:**
 - Do not import `@deckagent/pptx-format` or `@deckagent/html-format` in `packages/presentation/deck/src/`. Keep `deck-concrete-adapter` clean.
 
-- [ ] **Step 1: Create the failing PPTX `DeckStore` direct editing test**
+- [x] **Step 1: Create the failing PPTX `DeckStore` direct editing test**
 
 Create `packages/presentation/deck/tests/pptx-direct-editing.test.mjs`:
 
@@ -173,12 +173,12 @@ test('edits, inserts, and reads back PPTX slides in DeckStore without calling re
 })
 ```
 
-- [ ] **Step 2: Run the test and check that it fails**
+- [x] **Step 2: Run the test and check that it fails**
 
 Run: `corepack pnpm@11.28.5 build && node --test packages/presentation/deck/tests/pptx-direct-editing.test.mjs`
 Expected: FAIL. `DeckStore.content` throws `ARTIFACT_PREVIEW_UNAVAILABLE` because `ArtifactReadback` does not call `format.readPreview`.
 
-- [ ] **Step 3: Implement non-HTML readback and region persistence in `@deckagent/deck`**
+- [x] **Step 3: Implement non-HTML readback and region persistence in `@deckagent/deck`**
 
 1. In `packages/presentation/deck/src/artifact-readback.ts`:
    - Import `decodeSlidePreviewPayload` and `type SlidePreviewPayload` from `@deckagent/presentation-document`.
@@ -190,7 +190,7 @@ Expected: FAIL. `DeckStore.content` throws `ARTIFACT_PREVIEW_UNAVAILABLE` becaus
    - Limit `notesOnly` in `editSlide` to `loaded.descriptor.format === 'html' && input.operations.every(op => op.kind === 'update-notes')` so non-HTML formats rebuild embedded notes.
    - In `prepareRebuiltArtifact` and `prepareInsertedSlides`, pass `editMode: 'user-edit'` in `FormatContext`, seed `regions` from `built.regions` and `layoutWarnings` from `built.layoutWarnings`, and call `renderCheck` only when `built.preview !== undefined`.
 
-- [ ] **Step 4: Run build, tests, and checks**
+- [x] **Step 4: Run build, tests, and checks**
 
 Run: `corepack pnpm@11.28.5 build && node --test packages/presentation/deck/tests/pptx-direct-editing.test.mjs packages/presentation/deck/tests/deck-editing.test.mjs`
 Expected: PASS. Both suites contain `# fail 0`.
@@ -198,6 +198,6 @@ Expected: PASS. Both suites contain `# fail 0`.
 Run: `corepack pnpm@11.28.5 lint && corepack pnpm@11.28.5 format:check && corepack pnpm@11.28.5 check:boundaries`
 Expected: PASS. Exit code 0.
 
-- [ ] **Step 5: Write the report file and stop**
+- [x] **Step 5: Write the report file and stop**
 
 Do the step `Write the report file and stop` of the Task protocol.
