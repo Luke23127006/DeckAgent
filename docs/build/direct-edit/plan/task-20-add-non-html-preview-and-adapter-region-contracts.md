@@ -32,7 +32,7 @@ Read this file to learn the steps of Task 20, which extends `FormatAdapter`, `Fo
 **Forbidden:**
 - Do not change `BuiltArtifact.preview?: string` or `FormatAdapter.read`. Existing HTML callers depend on those signatures.
 
-- [ ] **Step 1: Add failing tests for `decodeSlidePreviewPayload`**
+- [x] **Step 1: Add failing tests for `decodeSlidePreviewPayload`**
 
 Append this test to `packages/presentation/document/tests/slide-edit.test.mjs` and import `decodeSlidePreviewPayload` from `../lib/index.js`:
 
@@ -85,12 +85,12 @@ test('decodes valid html and image SlidePreviewPayload values and rejects unsafe
 })
 ```
 
-- [ ] **Step 2: Run the test and check that it fails**
+- [x] **Step 2: Run the test and check that it fails**
 
 Run: `corepack pnpm@11.28.5 build && node --test packages/presentation/document/tests/slide-edit.test.mjs`
 Expected: FAIL. The import or assertion fails because `decodeSlidePreviewPayload` does not exist yet.
 
-- [ ] **Step 3: Implement the non-HTML contract extensions and decoder**
+- [x] **Step 3: Implement the non-HTML contract extensions and decoder**
 
 1. In `packages/presentation/document/src/contracts.ts`, add `readonly editMode?: 'strict' | 'user-edit'` to `FormatContext`.
 2. In `packages/presentation/document/src/contracts.ts`, add optional `readonly previewPayload?: SlidePreviewPayload`, `readonly regions?: readonly EditableRegion[]`, and `readonly layoutWarnings?: readonly LayoutWarning[]` to `BuiltArtifact`.
@@ -100,7 +100,7 @@ Expected: FAIL. The import or assertion fails because `decodeSlidePreviewPayload
    - For `kind === 'html'`, allow only keys `['kind', 'html']` where `html` is a string with `html.length <= 4 * 1024 * 1024`.
    - For `kind === 'image'`, allow only keys `['kind', 'mediaType', 'dataUrl']` where `mediaType` is `'image/svg+xml'` or `'image/png'`, and `dataUrl` is a string starting with `` `data:${mediaType};base64,` `` with `dataUrl.length <= 4 * 1024 * 1024` and non-empty base64 payload.
 
-- [ ] **Step 4: Run build, tests, and checks**
+- [x] **Step 4: Run build, tests, and checks**
 
 Run: `corepack pnpm@11.28.5 build && node --test packages/presentation/document/tests/slide-edit.test.mjs`
 Expected: PASS. The output contains `# fail 0`.
@@ -108,6 +108,6 @@ Expected: PASS. The output contains `# fail 0`.
 Run: `corepack pnpm@11.28.5 lint && corepack pnpm@11.28.5 format:check && corepack pnpm@11.28.5 check:boundaries`
 Expected: PASS. Exit code 0.
 
-- [ ] **Step 5: Write the report file and stop**
+- [x] **Step 5: Write the report file and stop**
 
 Do the step `Write the report file and stop` of the Task protocol.

@@ -11,6 +11,7 @@ import type {
   NodeStyleOverrides,
   SlideDocument,
   SlideNode,
+  SlidePreviewPayload,
 } from './contracts.ts'
 
 export { FormatError } from './contracts.ts'
@@ -40,6 +41,7 @@ export type {
   FormatAsset,
   FormatContext,
   FormatEditCapabilities,
+  FormatReadPreviewInput,
   LayoutWarning,
   LayoutWarningCode,
   MarkedSlideRegion,
@@ -429,6 +431,43 @@ export function decodeLayoutWarnings(value: unknown): readonly LayoutWarning[] {
       ...(typeof item.expected === 'string' ? { expected: item.expected } : {}),
     }
   })
+}
+
+const MAX_PREVIEW_PAYLOAD_LENGTH = 4 * 1024 * 1024
+
+export function decodeSlidePreviewPayload(value: unknown): SlidePreviewPayload {
+  if (!object(value)) throw new FormatError('ARTIFACT_PREVIEW_INVALID')
+
+  if (value.kind === 'html') {
+    if (
+      !only(value, ['kind', 'html']) ||
+      typeof value.html !== 'string' ||
+      value.html.length > MAX_PREVIEW_PAYLOAD_LENGTH
+    ) {
+      throw new FormatError('ARTIFACT_PREVIEW_INVALID')
+    }
+    return { kind: 'html', html: value.html }
+  }
+
+  if (value.kind === 'image') {
+    if (
+      !only(value, ['kind', 'mediaType', 'dataUrl']) ||
+      (value.mediaType !== 'image/svg+xml' && value.mediaType !== 'image/png') ||
+      typeof value.dataUrl !== 'string' ||
+      value.dataUrl.length > MAX_PREVIEW_PAYLOAD_LENGTH
+    ) {
+      throw new FormatError('ARTIFACT_PREVIEW_INVALID')
+    }
+    const prefix = `data:${value.mediaType};base64,`
+    if (!value.dataUrl.startsWith(prefix)) throw new FormatError('ARTIFACT_PREVIEW_INVALID')
+    const base64 = value.dataUrl.slice(prefix.length)
+    if (base64.length === 0 || !/^[A-Za-z0-9+/=]+$/.test(base64)) {
+      throw new FormatError('ARTIFACT_PREVIEW_INVALID')
+    }
+    return { kind: 'image', mediaType: value.mediaType, dataUrl: value.dataUrl }
+  }
+
+  throw new FormatError('ARTIFACT_PREVIEW_INVALID')
 }
 
 export function decodeArtifactDescriptor(value: unknown): ArtifactDescriptor {
