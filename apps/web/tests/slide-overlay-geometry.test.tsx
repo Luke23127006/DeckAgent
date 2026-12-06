@@ -167,4 +167,39 @@ describe('SlideOverlay freeform geometry', () => {
     fireEvent.pointerUp(window, { clientX: 101, clientY: 311, pointerId: 2 })
     expect(onApplyEdit).not.toHaveBeenCalled()
   })
+
+  test('masks original saved position while a region box is moved and unsaved', () => {
+    const onApplyEdit = vi.fn()
+    const movedBox = { x: 120, y: 240, width: 600, height: 72 }
+    const { container, rerender } = render(
+      <SlideOverlay {...baseProps} freeformEnabled draft={sampleDraft} onApplyEdit={onApplyEdit} />,
+    )
+    expect(container.querySelector('[data-box-mask="__title"]')).toBeNull()
+
+    rerender(
+      <SlideOverlay
+        {...baseProps}
+        freeformEnabled
+        draft={{ ...sampleDraft, titleBoxOverride: movedBox }}
+        onApplyEdit={onApplyEdit}
+      />,
+    )
+    const mask = container.querySelector('[data-box-mask="__title"]') as HTMLElement | null
+    expect(mask).not.toBeNull()
+    expect(mask?.style.left).toBe('62px')
+    expect(mask?.style.top).toBe('46px')
+    const movedPreview = container.querySelector('[data-region-key="__title"] > div') as HTMLElement | null
+    expect(movedPreview?.style.backgroundColor).toBe('transparent')
+
+    rerender(
+      <SlideOverlay
+        {...baseProps}
+        freeformEnabled
+        savedDraft={{ ...sampleDraft, titleBoxOverride: movedBox }}
+        draft={{ ...sampleDraft, titleBoxOverride: movedBox }}
+        onApplyEdit={onApplyEdit}
+      />,
+    )
+    expect(container.querySelector('[data-box-mask="__title"]')).toBeNull()
+  })
 })

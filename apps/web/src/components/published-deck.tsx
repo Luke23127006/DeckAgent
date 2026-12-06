@@ -462,7 +462,11 @@ export function PublishedDeck(props: {
   const stage = useRef<HTMLDivElement>(null)
   const list = useRef<HTMLElement>(null)
   const [initialWidth] = useState(savedWidth)
-  const [editMode, setEditMode] = useState(false)
+  const [editingSessionId, setEditingSessionId] = useState<string | undefined>(undefined)
+  if (editingSessionId !== undefined && (!props.open || (sessionId !== undefined && editingSessionId !== sessionId))) {
+    setEditingSessionId(undefined)
+  }
+  const editMode = props.open && sessionId !== undefined && editingSessionId === sessionId
   const [toolbarHost, setToolbarHost] = useState<HTMLDivElement | null>(null)
   const [overlayHost, setOverlayHost] = useState<HTMLDivElement | null>(null)
   const [draggedSlideId, setDraggedSlideId] = useState<string | undefined>(undefined)
@@ -579,7 +583,7 @@ export function PublishedDeck(props: {
               className="deck-edit-toggle"
               disabled={!selected || selected.status !== 'published'}
               aria-pressed={editMode ? 'true' : 'false'}
-              onClick={() => setEditMode(value => !value)}
+              onClick={() => setEditingSessionId(current => (current === sessionId ? undefined : sessionId))}
             >
               {editMode ? editorText.viewMode : editorText.editMode}
             </Button>
@@ -592,7 +596,14 @@ export function PublishedDeck(props: {
             >
               {text.present}
             </Button>
-            <Button variant="ghost" type="button" onClick={props.onClose}>
+            <Button
+              variant="ghost"
+              type="button"
+              onClick={() => {
+                setEditingSessionId(undefined)
+                props.onClose()
+              }}
+            >
               {text.close}
             </Button>
           </div>

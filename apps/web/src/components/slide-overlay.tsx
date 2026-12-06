@@ -291,6 +291,31 @@ export function SlideOverlay(props: SlideOverlayProps) {
     >
       {props.regions.map(region => {
         const key = regionKey(region)
+        const isTopLevel = region.subPath === undefined
+        if (!isTopLevel) return null
+        const draftBox = readNodeBoxOverride(props.draft, region.nodeId)
+        const savedBox = readNodeBoxOverride(props.savedDraft, region.nodeId)
+        const isBoxDirty = !sameBoxOverride(draftBox, savedBox)
+        const isDragging = liveBox?.regionKey === key
+        if (!isBoxDirty && !isDragging) return null
+        return (
+          <div
+            key={`mask-${key}`}
+            data-box-mask={key}
+            aria-hidden="true"
+            className="pointer-events-none absolute"
+            style={{
+              left: `${Math.max(0, region.bounds.x - 2)}px`,
+              top: `${Math.max(0, region.bounds.y - 2)}px`,
+              width: `${region.bounds.width + 4}px`,
+              height: `${region.bounds.height + 4}px`,
+              backgroundColor: opaquePreviewBg(region.style?.backgroundColor),
+            }}
+          />
+        )
+      })}
+      {props.regions.map(region => {
+        const key = regionKey(region)
         const isSelected = key === selectedKey
         const isOverflow = warningNodeIds.has(region.nodeId)
         const isMarked = markedKeys.has(key)
@@ -313,7 +338,10 @@ export function SlideOverlay(props: SlideOverlayProps) {
           !isEditing &&
           draftValue !== undefined &&
           isLeaf &&
-          ((savedValue !== undefined && draftValue !== savedValue) || isStyleDirty || isBoxDirty)
+          ((savedValue !== undefined && draftValue !== savedValue) ||
+            isStyleDirty ||
+            isBoxDirty ||
+            liveDragBox !== undefined)
 
         return (
           <div
@@ -359,7 +387,10 @@ export function SlideOverlay(props: SlideOverlayProps) {
               <div
                 className="h-full w-full overflow-visible whitespace-pre-wrap"
                 style={{
-                  backgroundColor: draftStyle?.backgroundColor ?? opaquePreviewBg(region.style?.backgroundColor),
+                  backgroundColor:
+                    isBoxDirty || liveDragBox !== undefined
+                      ? (draftStyle?.backgroundColor ?? region.style?.backgroundColor ?? 'transparent')
+                      : (draftStyle?.backgroundColor ?? opaquePreviewBg(region.style?.backgroundColor)),
                   color: draftStyle?.color ?? region.style?.color ?? 'var(--slide-editor-foreground)',
                   fontFamily: draftStyle?.fontFamily ?? region.style?.fontFamily,
                   fontSize:

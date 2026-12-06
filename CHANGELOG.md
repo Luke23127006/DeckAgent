@@ -27,6 +27,7 @@ Notable changes to this repository. The newest changes are at the top.
 
 ### Fixed
 
+- **Direct edit overlay & View mode reset:** mask original saved bounds while dragging or moving boxes, keep moved box backgrounds transparent so empty hitbox areas do not cover other text, and reset `PublishedDeck` to View mode when reopening or switching chats.
 - **Non-HTML preview & long titles:** override Tailwind Preflight `max-width: 100%` on `.deck-stage img` and `.thumbnail img` so 1280x720 SVG previews align with overlay hitboxes, and align `decodeDeckSnapshot` slide title limit to 1000 chars.
 - **Freeform overlay editing:** prevent spurious `update-node-box` on fractional-bound clicks, round box sizes up to avoid text wrapping, align inline textarea with moved boxes, and remove textarea scrollbar padding.
 - **Deck previews:** keep thumbnails at their intended width and prevent the mobile slide stage from covering editor controls.

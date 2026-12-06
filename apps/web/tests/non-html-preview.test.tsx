@@ -136,4 +136,81 @@ describe('Non-HTML SlidePreviewPayload rendering and capability gating', () => {
       model.close()
     }
   })
+
+  test('resets back to View mode when reopening the deck panel or switching chats', async () => {
+    configureApiClient({ origin: 'http://127.0.0.1:4321', token: 'tok' })
+    const slideA = pptxSlide(1, 'Chat A Slide')
+    const slideB: SlideContent = { ...pptxSlide(1, 'Chat B Slide'), sessionId: 'chat-other' }
+    const snapshotA: DeckSnapshot = {
+      sessionId: 'chat-pptx',
+      deckId: 'chat-pptx',
+      outlineId: 'out-1',
+      version: 1,
+      slides: [{ slideId: 's1', title: 'Chat A Slide', order: 0, status: 'published', revision: 1 }],
+    }
+    const snapshotB: DeckSnapshot = {
+      sessionId: 'chat-other',
+      deckId: 'chat-other',
+      outlineId: 'out-2',
+      version: 1,
+      slides: [{ slideId: 's1', title: 'Chat B Slide', order: 0, status: 'published', revision: 1 }],
+    }
+
+    server.use(
+      http.get('http://127.0.0.1:4321/api/sessions/chat-pptx/deck/slides/s1/revisions/1', () =>
+        HttpResponse.json(slideA),
+      ),
+      http.get('http://127.0.0.1:4321/api/sessions/chat-other/deck/slides/s1/revisions/1', () =>
+        HttpResponse.json(slideB),
+      ),
+    )
+
+    const model = new DeckModel({
+      snapshot: async id => (id === 'chat-other' ? snapshotB : snapshotA),
+      content: async id => (id === 'chat-other' ? slideB : slideA),
+      async *watch(id, signal): AsyncGenerator<DeckChange> {
+        yield { sessionId: id, deckId: id, version: 1 }
+        await new Promise<void>(resolve => signal.addEventListener('abort', () => resolve(), { once: true }))
+      },
+    })
+    model.open('chat-pptx')
+
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
+    const { rerender, unmount } = render(
+      <QueryClientProvider client={client}>
+        <PublishedDeck model={model} open onClose={vi.fn()} />
+      </QueryClientProvider>,
+    )
+
+    try {
+      await waitFor(() => {
+        expect(screen.getByRole('button', { name: 'Edit slide' }).hasAttribute('disabled')).toBe(false)
+      })
+      fireEvent.click(screen.getByRole('button', { name: 'Edit slide' }))
+      expect(screen.getByRole('button', { name: 'View mode' })).toBeTruthy()
+
+      rerender(
+        <QueryClientProvider client={client}>
+          <PublishedDeck model={model} open={false} onClose={vi.fn()} />
+        </QueryClientProvider>,
+      )
+      rerender(
+        <QueryClientProvider client={client}>
+          <PublishedDeck model={model} open onClose={vi.fn()} />
+        </QueryClientProvider>,
+      )
+      expect(screen.getByRole('button', { name: 'Edit slide' })).toBeTruthy()
+
+      fireEvent.click(screen.getByRole('button', { name: 'Edit slide' }))
+      expect(screen.getByRole('button', { name: 'View mode' })).toBeTruthy()
+
+      model.open('chat-other')
+      await waitFor(() => {
+        expect(screen.getByRole('button', { name: 'Edit slide' })).toBeTruthy()
+      })
+    } finally {
+      unmount()
+      model.close()
+    }
+  })
 })
