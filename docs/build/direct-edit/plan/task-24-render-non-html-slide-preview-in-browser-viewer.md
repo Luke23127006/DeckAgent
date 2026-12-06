@@ -32,7 +32,7 @@ Read this file to learn the steps of Task 24, which carries `SlidePreviewPayload
 - Do not weaken `sandbox=""` or `slideCsp` on `SlideFrame`'s HTML `<iframe>` branch.
 - Do not add inline styles or non-semantic Tailwind colors. `check:ui-style` must pass.
 
-- [ ] **Step 1: Create the failing Browser non-HTML preview test**
+- [x] **Step 1: Create the failing Browser non-HTML preview test**
 
 Create `apps/web/tests/non-html-preview.test.tsx`:
 
@@ -171,12 +171,12 @@ describe('Non-HTML SlidePreviewPayload rendering and capability gating', () => {
 })
 ```
 
-- [ ] **Step 2: Run the test and check that it fails**
+- [x] **Step 2: Run the test and check that it fails**
 
 Run: `corepack pnpm@11.28.5 --filter @deckagent/local-web exec vitest run --configLoader native tests/non-html-preview.test.tsx`
 Expected: FAIL. `.deck-stage img` is null because `DeckModel` and `PublishedDeck` do not pass `preview` to `SlideFrame`.
 
-- [ ] **Step 3: Wire `SlidePreviewPayload` through Browser state, `SlideFrame`, `PublishedDeck`, and CSS**
+- [x] **Step 3: Wire `SlidePreviewPayload` through Browser state, `SlideFrame`, `PublishedDeck`, and CSS**
 
 1. In `apps/web/src/hooks/use-deck-model.ts`, add `readonly preview?: SlidePreviewPayload` to `DeckViewState`. Preserve `preview` across `refresh` (`sameSlide`), update `preview: slide.preview` in `applyCommittedSlide`, preserve `preview` in `applyCommittedDeck` (`sameRevision`), and store `preview: content.preview` in `readSelected`.
 2. In `apps/web/src/hooks/use-slide-previews.ts`, add `readonly preview?: SlidePreviewPayload` to `SlidePreview`, cache `{ html, preview }` in `PreviewQueue`, and read both fields from `readSlide` in `loadSlide`.
@@ -186,7 +186,7 @@ Expected: FAIL. `.deck-stage img` is null because `DeckModel` and `PublishedDeck
    - In `PublishedDeck`, read `const preview = snapshot ? state.preview : undefined` and `const hasSlide = preview !== undefined || html !== undefined`. Pass `preview={preview}` and `hidden={!hasSlide}` to `<SlideFrame />` and `hidden={hasSlide}` to `.deck-placeholder`.
 5. In `apps/web/src/styles/legacy.css`, extend `.deck-stage iframe`, `.thumbnail iframe`, and `.published-deck-sidebar .deck-panel:fullscreen .deck-stage iframe` selectors to include `.deck-stage img` and `.thumbnail img`.
 
-- [ ] **Step 4: Run tests and checks**
+- [x] **Step 4: Run tests and checks**
 
 Run: `corepack pnpm@11.28.5 --filter @deckagent/local-web exec vitest run --configLoader native tests/non-html-preview.test.tsx tests/deck-model.test.ts tests/slide-overlay-geometry.test.tsx tests/slide-format-bar.test.tsx`
 Expected: PASS. All 4 test files pass with 0 failures.
@@ -194,6 +194,6 @@ Expected: PASS. All 4 test files pass with 0 failures.
 Run: `corepack pnpm@11.28.5 build && corepack pnpm@11.28.5 lint && corepack pnpm@11.28.5 format:check && corepack pnpm@11.28.5 check:boundaries && corepack pnpm@11.28.5 check:ui-style`
 Expected: PASS. Exit code 0.
 
-- [ ] **Step 5: Write the report file and stop**
+- [x] **Step 5: Write the report file and stop**
 
 Do the step `Write the report file and stop` of the Task protocol.

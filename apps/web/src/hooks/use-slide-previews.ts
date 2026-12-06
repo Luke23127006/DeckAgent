@@ -1,14 +1,15 @@
-import type { DeckSnapshot } from '@deckagent/host-contracts'
+import type { DeckSnapshot, SlidePreviewPayload } from '@deckagent/host-contracts'
 import type { RefObject } from 'react'
 import { useEffect, useLayoutEffect, useState } from 'react'
 import { readSlide } from '../api/deck.ts'
 
 const concurrency = 3
 
-/** The thumbnail HTML of one slide, with the revision key that it shows. */
+/** The thumbnail HTML or image payload of one slide, with the revision key that it shows. */
 export interface SlidePreview {
   readonly key: string
   readonly html: string
+  readonly preview?: SlidePreviewPayload
 }
 
 /** The previews of one chat. A preview of another chat is never shown. */
@@ -17,7 +18,12 @@ interface PreviewSet {
   readonly bySlide: ReadonlyMap<string, SlidePreview>
 }
 
-type Load = (sessionId: string, slideId: string, revision: number, signal: AbortSignal) => Promise<string>
+interface CachedPreview {
+  readonly html: string
+  readonly preview?: SlidePreviewPayload
+}
+
+type Load = (sessionId: string, slideId: string, revision: number, signal: AbortSignal) => Promise<CachedPreview>
 
 /**
  * Loads the thumbnails of the visible slide buttons, at most three at a time. The cache holds each read revision: a
@@ -28,7 +34,7 @@ class PreviewQueue {
   private control = new AbortController()
   private active = 0
   private readonly waiting: (() => void)[] = []
-  private readonly cache = new Map<string, string>()
+  private readonly cache = new Map<string, CachedPreview>()
   private readonly loading = new Set<string>()
   private readonly visible = new Set<HTMLElement>()
   private readonly items = new Map<string, HTMLElement>()
@@ -103,7 +109,11 @@ class PreviewQueue {
 
     const cached = this.cache.get(key)
     if (cached !== undefined) {
-      this.show(snapshot.sessionId, slide.slideId, { key, html: cached })
+      this.show(snapshot.sessionId, slide.slideId, {
+        key,
+        html: cached.html,
+        ...(cached.preview !== undefined ? { preview: cached.preview } : {}),
+      })
       return
     }
 
@@ -143,7 +153,10 @@ class PreviewQueue {
 }
 
 const loadSlide: Load = (sessionId, slideId, revision, signal) =>
-  readSlide(sessionId, slideId, revision, signal).then(content => content.html)
+  readSlide(sessionId, slideId, revision, signal).then(content => ({
+    html: content.html,
+    ...(content.preview !== undefined ? { preview: content.preview } : {}),
+  }))
 
 /**
  * The thumbnails of the slide list. A thumbnail loads only when its button is near the visible part of `root`, and at

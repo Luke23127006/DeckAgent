@@ -128,7 +128,7 @@ function SlideButton(props: {
       <span className={preview ? 'thumbnail has-preview' : 'thumbnail'} aria-hidden="true">
         <i />
         <i />
-        {preview && <SlideFrame html={preview.html} decorative />}
+        {preview && <SlideFrame html={preview.html} preview={preview.preview} decorative />}
       </span>
       <span className="thumbnail-label">{text.slideShort(slide.order + 1, pending)}</span>
     </Button>
@@ -530,6 +530,8 @@ export function PublishedDeck(props: {
   const published = slides.filter(slide => slide.status === 'published').length
   const generation = snapshot?.generation
   const html = snapshot ? state.html : undefined
+  const preview = snapshot ? state.preview : undefined
+  const hasSlide = preview !== undefined || html !== undefined
   const caption = !snapshot
     ? text.loading
     : selected
@@ -606,8 +608,8 @@ export function PublishedDeck(props: {
           <div className="deck-viewer">
             <div ref={setToolbarHost} className="flex-none" />
             <div ref={stage} className="deck-stage">
-              <SlideFrame title={text.frame} html={html} hidden={html === undefined} interactive={!editMode} />
-              <div className="deck-placeholder" role="status" hidden={html !== undefined}>
+              <SlideFrame title={text.frame} html={html} preview={preview} hidden={!hasSlide} interactive={!editMode} />
+              <div className="deck-placeholder" role="status" hidden={hasSlide}>
                 {placeholderText(state, selected?.status === 'pending')}
               </div>
               <div ref={setOverlayHost} className="pointer-events-none absolute inset-0 z-10" />

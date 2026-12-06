@@ -1,4 +1,4 @@
-import type { DeckChange, DeckSnapshot, SlideContent } from '@deckagent/host-contracts'
+import type { DeckChange, DeckSnapshot, SlideContent, SlidePreviewPayload } from '@deckagent/host-contracts'
 import { useSyncExternalStore } from 'react'
 import { readDeck, readSlide, watchDeck } from '../api/deck.ts'
 
@@ -6,6 +6,7 @@ export interface DeckViewState {
   readonly snapshot?: DeckSnapshot
   readonly selectedId?: string
   readonly html?: string
+  readonly preview?: SlidePreviewPayload
   readonly connection: 'connecting' | 'live' | 'reconnecting' | 'error'
 }
 
@@ -73,13 +74,15 @@ export class DeckModel {
     const after = snapshot.slides.find(s => s.slideId === selectedId)
     const sameSlide = before?.slideId === after?.slideId
     const sameRevision = sameSlide && before?.revision === after?.revision
-    // Keep the previous HTML visible while fetching a newer revision of the same slide to avoid black-placeholder flicker.
+    // Keep the previous HTML/preview visible while fetching a newer revision of the same slide to avoid flicker.
     const html = sameSlide ? this.current.html : undefined
+    const preview = sameSlide ? this.current.preview : undefined
 
     this.set({
       snapshot,
       ...(selectedId ? { selectedId } : {}),
       ...(html !== undefined ? { html } : {}),
+      ...(preview !== undefined ? { preview } : {}),
       connection: this.current.connection,
     })
 
@@ -102,10 +105,13 @@ export class DeckModel {
         : item,
     )
     const isSelected = this.current.selectedId === slide.slideId
+    const { preview: currentPreview, ...baseState } = this.current
+    const nextPreview = isSelected ? slide.preview : currentPreview
     this.set({
-      ...this.current,
+      ...baseState,
       snapshot: { ...snapshot, version, slides: nextSlides },
       ...(isSelected ? { html: slide.html } : {}),
+      ...(nextPreview !== undefined ? { preview: nextPreview } : {}),
     })
   }
 
@@ -119,11 +125,13 @@ export class DeckModel {
     const after = deck.slides.find(s => s.slideId === selectedId)
     const sameRevision = before?.slideId === after?.slideId && before?.revision === after?.revision
     const html = sameRevision ? this.current.html : undefined
+    const preview = sameRevision ? this.current.preview : undefined
 
     this.set({
       snapshot: deck,
       ...(selectedId ? { selectedId } : {}),
       ...(html !== undefined ? { html } : {}),
+      ...(preview !== undefined ? { preview } : {}),
       connection: this.current.connection,
     })
 
@@ -177,10 +185,15 @@ export class DeckModel {
   private async readSelected(sessionId: string, signal: AbortSignal, force = false): Promise<void> {
     const selected = this.current.snapshot?.slides.find(s => s.slideId === this.current.selectedId)
     const load = ++this.load
-    if (!selected?.revision || (!force && this.current.html !== undefined)) return
+    if (!selected?.revision || (!force && (this.current.html !== undefined || this.current.preview !== undefined)))
+      return
     const content = await this.api.content(sessionId, selected.slideId, selected.revision, signal)
     if (signal.aborted || this.sessionId !== sessionId || load !== this.load) return
-    this.set({ ...this.current, html: content.html })
+    this.set({
+      ...this.current,
+      html: content.html,
+      ...(content.preview !== undefined ? { preview: content.preview } : {}),
+    })
   }
 
   private async follow(sessionId: string, signal: AbortSignal): Promise<void> {

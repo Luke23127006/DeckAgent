@@ -6,6 +6,7 @@ Notable changes to this repository. The newest changes are at the top.
 
 ### Added
 
+- **Browser non-HTML preview:** render `SlidePreviewPayload` image previews in `SlideFrame`, `DeckModel`, `useSlidePreviews`, and `PublishedDeck` with capability gating for non-HTML slides.
 - **DeckStore non-HTML preview and regions:** read `SlidePreviewPayload` via `format.readPreview` without invoking CDP, persist adapter-emitted `regions`/`layoutWarnings`, and rebuild non-HTML artifacts on `update-notes`.
 - **PPTX adapter build, patch, and readPreview:** wire `PptxFormatAdapter` to the shared layout solver, emit SVG `previewPayload` and `EditableRegion[]` without `BuiltArtifact.preview`, and enforce strict vs `user-edit` capacity.
 - **PPTX layout solver and SVG preview:** add deterministic `1280x720` layout solver (`solvePptxSlide`, `pxToInches`, `pxToPoints`) and pure SVG preview renderer (`renderSolvedSlideToSvgDataUrl`) without external binaries.
