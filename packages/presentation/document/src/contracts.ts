@@ -101,6 +101,7 @@ export interface FormatContext {
   readonly layoutId: string
   readonly assets: readonly FormatAsset[]
   readonly document?: SlideDocument
+  readonly editMode?: 'strict' | 'user-edit'
   readonly allowUserStyleOverrides?: boolean
   readonly allowUserBoxOverrides?: boolean
 }
@@ -109,6 +110,9 @@ export interface BuiltArtifact {
   readonly bytes: Uint8Array
   readonly descriptor: ArtifactDescriptor
   readonly preview?: string
+  readonly previewPayload?: SlidePreviewPayload
+  readonly regions?: readonly EditableRegion[]
+  readonly layoutWarnings?: readonly LayoutWarning[]
 }
 
 export interface FormatEditCapabilities {
@@ -199,6 +203,13 @@ export type DeckEditOperation =
   | { readonly kind: 'delete-slide'; readonly slideId: string }
   | { readonly kind: 'reorder-slides'; readonly slideIds: readonly string[] }
 
+export interface FormatReadPreviewInput {
+  readonly bytes: Uint8Array
+  readonly assets: readonly FormatAsset[]
+  readonly design: DesignSnapshot
+  readonly document?: SlideDocument
+}
+
 /** Native adapters have no request grant, publication pointer or filesystem authority. */
 export interface FormatAdapter {
   readonly id: string
@@ -207,4 +218,5 @@ export interface FormatAdapter {
   patch?(previousSource: string, input: FormatContext): string | Promise<string>
   build(source: string, input: FormatContext): BuiltArtifact | Promise<BuiltArtifact>
   read(bytes: Uint8Array, assets: readonly FormatAsset[]): string | Uint8Array
+  readPreview?(input: FormatReadPreviewInput): SlidePreviewPayload
 }

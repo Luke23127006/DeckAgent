@@ -23,3 +23,9 @@ Read this file to find the execution report of each task in the Direct Editing p
 | 17 | [Build Browser editor box geometry and commands](task-17-build-browser-editor-box-geometry-and-commands.md) |
 | 18 | [Add capability-gated drag, resize, and reset to Overlay](task-18-add-capability-gated-drag-resize-and-reset-to-overlay.md) |
 | 19 | [Phase 2A exit check and Host persistence verification](task-19-phase-2a-exit-check-and-host-persistence-verification.md) |
+| 20 | [Add non-HTML preview and adapter region contracts](task-20-add-non-html-preview-and-adapter-region-contracts.md) |
+| 21 | [Build PPTX shared layout solver and SVG preview](task-21-build-pptx-shared-layout-solver-and-svg-preview.md) |
+| 22 | [Wire PptxFormatAdapter build, patch, and readPreview](task-22-wire-pptx-adapter-build-patch-and-read-preview.md) |
+| 23 | [Wire non-HTML preview and regions in DeckStore](task-23-wire-non-html-preview-and-regions-in-deck-store.md) |
+| 24 | [Render non-HTML SlidePreviewPayload in Browser viewer](task-24-render-non-html-slide-preview-in-browser-viewer.md) |
+| 25 | [Register PptxFormatAdapter in Host and run Phase 2B exit gate](task-25-register-pptx-adapter-in-host-and-phase-2b-exit-gate.md) |

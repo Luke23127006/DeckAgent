@@ -82,7 +82,7 @@ export function decodeDeckSnapshot(value: unknown, sessionId: string): DeckSnaps
       !id(slide.slideId) ||
       typeof slide.title !== 'string' ||
       !slide.title.trim() ||
-      (value.generation === undefined && slide.title.length > 300) ||
+      (value.generation === undefined && slide.title.length > 1000) ||
       slide.order !== position ||
       !integer(slide.revision) ||
       slide.status !== (slide.revision ? 'published' : 'pending')

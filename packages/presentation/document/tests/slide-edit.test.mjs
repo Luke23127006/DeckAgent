@@ -15,6 +15,7 @@ import {
   decodeEditableRegions,
   decodeLayoutWarnings,
   decodeSlideDocument,
+  decodeSlidePreviewPayload,
 } from '../lib/index.js'
 
 test('applies slide edits and preserves unchanged provenance', () => {
@@ -223,5 +224,52 @@ test('applies, clears, and validates update-node-box while clearing boxes on cha
         { kind: 'update-node-box', nodeId: 'n1', boxOverride: { x: 40, y: 40, width: 32, height: 20 } },
       ]),
     error => error?.code === 'SLIDE_DOCUMENT_INVALID',
+  )
+})
+
+test('decodes valid html and image SlidePreviewPayload values and rejects unsafe data URLs', () => {
+  const htmlPayload = decodeSlidePreviewPayload({ kind: 'html', html: '<h1>Slide</h1>' })
+  assert.deepEqual(htmlPayload, { kind: 'html', html: '<h1>Slide</h1>' })
+
+  const svgDataUrl = `data:image/svg+xml;base64,${Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>').toString('base64')}`
+  const svgPayload = decodeSlidePreviewPayload({
+    kind: 'image',
+    mediaType: 'image/svg+xml',
+    dataUrl: svgDataUrl,
+  })
+  assert.deepEqual(svgPayload, {
+    kind: 'image',
+    mediaType: 'image/svg+xml',
+    dataUrl: svgDataUrl,
+  })
+
+  const pngPayload = decodeSlidePreviewPayload({
+    kind: 'image',
+    mediaType: 'image/png',
+    dataUrl: 'data:image/png;base64,iVBORw0KGgo=',
+  })
+  assert.equal(pngPayload.kind, 'image')
+
+  assert.throws(
+    () =>
+      decodeSlidePreviewPayload({
+        kind: 'image',
+        mediaType: 'image/svg+xml',
+        dataUrl: 'https://example.com/slide.svg',
+      }),
+    error => error?.code === 'ARTIFACT_PREVIEW_INVALID',
+  )
+  assert.throws(
+    () =>
+      decodeSlidePreviewPayload({
+        kind: 'image',
+        mediaType: 'image/svg+xml',
+        dataUrl: 'data:image/png;base64,iVBORw0KGgo=',
+      }),
+    error => error?.code === 'ARTIFACT_PREVIEW_INVALID',
+  )
+  assert.throws(
+    () => decodeSlidePreviewPayload({ kind: 'html', html: '<p>ok</p>', extra: true }),
+    error => error?.code === 'ARTIFACT_PREVIEW_INVALID',
   )
 })

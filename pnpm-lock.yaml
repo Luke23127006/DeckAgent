@@ -68,6 +68,9 @@ importers:
       '@deckagent/html-format':
         specifier: workspace:*
         version: link:../../packages/presentation/html
+      '@deckagent/pptx-format':
+        specifier: workspace:*
+        version: link:../../packages/presentation/pptx
       '@deckagent/presentation-document':
         specifier: workspace:*
         version: link:../../packages/presentation/document

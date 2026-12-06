@@ -9,11 +9,16 @@
  * Expected values source: `docs/build/direct-edit/plan/task-06-expose-direct-edit-host-routes-and-session-lock.md`.
  */
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import test from 'node:test'
 import { DeckStore } from '@deckagent/deck'
+import { resolveDesign } from '@deckagent/design'
+import { PptxFormatAdapter, inspectPptx } from '@deckagent/pptx-format'
+import { decodeSlideDocument } from '@deckagent/presentation-document'
 import { brief } from '../../../packages/presentation/deck/tests/fixtures/brief.mjs'
 import { startLocalWeb } from '../lib/server.js'
 import { startApp } from './fixtures/b02-helpers.mjs'
@@ -439,6 +444,138 @@ test('rejects edits during active run and enforces idempotency, optimistic locks
   } finally {
     releaseRun()
     await f.app.close()
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('edits and inserts PPTX slides over Host HTTP routes without CDP', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'da-edit-http-pptx-'))
+  const app = await startLocalWeb({ dataDir: dir, port: 0 })
+  try {
+    const headers = { authorization: `Bearer ${app.token}`, 'content-type': 'application/json' }
+    const created = await fetch(`${app.origin}/api/sessions`, { method: 'POST', headers, body: '{}' }).then(r =>
+      r.json(),
+    )
+    const sessionId = created.sessionId
+    await app.close()
+
+    const dbPath = join(dir, 'db', 'decks.sqlite')
+    const artifactRoot = join(dir, 'files', 'decks')
+    mkdirSync(artifactRoot, { recursive: true })
+    const adapter = new PptxFormatAdapter({ 'system-ui, sans-serif': 'Arial' })
+    const design = resolveDesign()
+    const doc = decodeSlideDocument({
+      schemaVersion: 1,
+      slideId: 's1',
+      title: 'Host PPTX Title',
+      layoutIntent: 'title-body',
+      nodes: [{ id: 'n1', kind: 'bullets', items: ['First bullet'] }],
+      provenance: [
+        { text: 'Host PPTX Title', kind: 'wording', origin: 'user' },
+        { text: 'First bullet', kind: 'wording', origin: 'user' },
+      ],
+    })
+    const source = adapter.context({ design, layoutId: 'title-body', assets: [], document: doc }).starter
+    const built = await adapter.build(source, { design, layoutId: 'title-body', assets: [], document: doc })
+    const digest = createHash('sha256').update(built.bytes).digest('hex')
+
+    const seedStore = new DeckStore(dbPath, { formats: [adapter], artifactRoot })
+    seedStore.confirm(sessionId, { outlineId: 'out-pptx', slides: [{ slideId: 's1', title: 'Host PPTX Title' }] })
+    seedStore.close()
+
+    writeFileSync(join(artifactRoot, 'artifact-00000000-0000-4000-8000-000000000002.pptx'), built.bytes)
+
+    const db = new DatabaseSync(dbPath)
+    db.prepare('UPDATE slides SET revision=1 WHERE session_id=? AND slide_id=?').run(sessionId, 's1')
+    db.prepare('INSERT INTO revisions VALUES(?,?,?,?)').run(sessionId, 's1', 1, '')
+    db.prepare('INSERT INTO artifact_revisions VALUES(?,?,?,?,?,?)').run(
+      sessionId,
+      's1',
+      1,
+      'artifact-00000000-0000-4000-8000-000000000002',
+      digest,
+      JSON.stringify({
+        policyVersion: built.descriptor.policyVersion,
+        artifact: built.descriptor,
+        document: doc,
+        nativeSource: source,
+        sourceDigest: createHash('sha256').update(source).digest('hex'),
+        assets: [],
+        design,
+        layoutId: 'title-body',
+        sourceRefs: [],
+        provenance: doc.provenance,
+        imageOmissions: [],
+        regions: built.regions,
+        layoutWarnings: built.layoutWarnings,
+      }),
+    )
+    db.close()
+
+    const reopened = await startLocalWeb({ dataDir: dir, port: 0 })
+    try {
+      const authHeaders = { authorization: `Bearer ${reopened.token}`, 'content-type': 'application/json' }
+      const readRes = await fetch(`${reopened.origin}/api/sessions/${sessionId}/deck/slides/s1/revisions/1`, {
+        headers: authHeaders,
+      })
+      const readText = await readRes.text()
+      assert.equal(readRes.status, 200, readText)
+      const readBody = JSON.parse(readText)
+      assert.equal(readBody.preview?.kind, 'image')
+      assert.equal(readBody.preview?.mediaType, 'image/svg+xml')
+      assert.deepEqual(readBody.capabilities, {
+        text: true,
+        notes: true,
+        layoutSwitch: true,
+        nodeStyleOverrides: false,
+        freeformGeometry: false,
+      })
+
+      const patchRes = await fetch(`${reopened.origin}/api/sessions/${sessionId}/deck/slides/s1`, {
+        method: 'PATCH',
+        headers: authHeaders,
+        body: JSON.stringify({
+          editId: 'http-pptx-edit-1',
+          expectedVersion: 1,
+          expectedRevision: 1,
+          operations: [
+            { kind: 'update-title', title: 'Updated Host PPTX' },
+            { kind: 'update-notes', notes: 'HTTP speaker note' },
+          ],
+        }),
+      })
+      assert.equal(patchRes.status, 200)
+      const patchBody = await patchRes.json()
+      assert.equal(patchBody.slide.revision, 2)
+      assert.equal(patchBody.slide.preview?.kind, 'image')
+
+      const insertRes = await fetch(`${reopened.origin}/api/sessions/${sessionId}/deck`, {
+        method: 'PATCH',
+        headers: authHeaders,
+        body: JSON.stringify({
+          editId: 'http-pptx-insert-1',
+          expectedVersion: 2,
+          operations: [{ kind: 'insert-slide', slideId: 's2', title: 'New PPTX Slide', layoutIntent: 'cover' }],
+        }),
+      })
+      assert.equal(insertRes.status, 200)
+      const insertBody = await insertRes.json()
+      assert.equal(insertBody.deck.slides.length, 2)
+
+      const verifyStore = new DeckStore(dbPath, { formats: [adapter], artifactRoot })
+      try {
+        const native = verifyStore.nativeArtifact(sessionId, 's1', 2)
+        const inspected = await inspectPptx(native.bytes)
+        assert.match(inspected.slideXml[0], /<a:t>Updated Host PPTX<\/a:t>/)
+        assert.match(inspected.notesXml[0], /HTTP speaker note/)
+      } finally {
+        verifyStore.close()
+      }
+    } finally {
+      await reopened.close()
+    }
+  } finally {
+    await app.close().catch(() => {})
     rmSync(dir, { recursive: true, force: true })
   }
 })

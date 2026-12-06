@@ -21,6 +21,9 @@
       "path": "../../packages/presentation/html"
     },
     {
+      "path": "../../packages/presentation/pptx"
+    },
+    {
       "path": "../../packages/contracts"
     },
     {

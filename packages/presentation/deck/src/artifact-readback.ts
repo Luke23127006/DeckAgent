@@ -6,6 +6,7 @@ import {
   decodeEditableRegions,
   decodeLayoutWarnings,
   decodeSlideDocument,
+  decodeSlidePreviewPayload,
 } from '@deckagent/presentation-document'
 import type {
   ArtifactDescriptor,
@@ -14,6 +15,7 @@ import type {
   FormatEditCapabilities,
   LayoutWarning,
   SlideDocument,
+  SlidePreviewPayload,
 } from '@deckagent/presentation-document'
 import { DeckError, isRecord, validId } from './errors.ts'
 import type { ContentProvenance, ImageCredit } from './generation-contracts.ts'
@@ -121,7 +123,7 @@ export class ArtifactReadback {
     }
   }
 
-  content(row: Record<string, unknown>): string {
+  preview(row: Record<string, unknown>): { readonly html: string; readonly preview: SlidePreviewPayload } {
     const manifest = parseJsonObject(row.manifest)
     const rawAssets = manifest.assets
     if (!Array.isArray(rawAssets)) throw new DeckError('ARTIFACT_CORRUPT')
@@ -132,7 +134,9 @@ export class ArtifactReadback {
         throw new DeckError('ARTIFACT_CORRUPT')
       return { assetId: asset.assetId, bytes: this.files.read(`${asset.assetId}.png`, asset.digest, 256 * 1024) }
     })
-    const descriptor = this.metadata(row).artifact
+    const formatAssets = files.map(a => ({ ...a, byteSize: a.bytes.length }))
+    const metadata = this.metadata(row)
+    const descriptor = metadata.artifact
     const bytes = this.files.read(
       `${String(row.artifact_id)}.${descriptor?.extension ?? 'html'}`,
       String(row.digest),
@@ -141,13 +145,33 @@ export class ArtifactReadback {
     const format = this.formats.get(descriptor?.format ?? 'html')
     if (!format) throw new DeckError('FORMAT_UNAVAILABLE')
 
-    const preview = format.read(
-      bytes,
-      files.map(a => ({ ...a, byteSize: a.bytes.length })),
-    )
-    if (typeof preview !== 'string') throw new DeckError('ARTIFACT_PREVIEW_UNAVAILABLE')
+    if (format.readPreview) {
+      if (!isRecord(manifest.design)) throw new DeckError('ARTIFACT_CORRUPT')
+      const payload = decodeSlidePreviewPayload(
+        format.readPreview({
+          bytes,
+          assets: formatAssets,
+          design: manifest.design as unknown as DesignSnapshot,
+          ...(metadata.document ? { document: metadata.document } : {}),
+        }),
+      )
+      return {
+        html: payload.kind === 'html' ? payload.html : '',
+        preview: payload,
+      }
+    }
 
-    return preview
+    const raw = format.read(bytes, formatAssets)
+    if (typeof raw !== 'string') throw new DeckError('ARTIFACT_PREVIEW_UNAVAILABLE')
+
+    return {
+      html: raw,
+      preview: { kind: 'html', html: raw },
+    }
+  }
+
+  content(row: Record<string, unknown>): string {
+    return this.preview(row).html
   }
 
   native(row: Record<string, unknown>): {

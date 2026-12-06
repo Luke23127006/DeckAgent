@@ -128,7 +128,7 @@ function SlideButton(props: {
       <span className={preview ? 'thumbnail has-preview' : 'thumbnail'} aria-hidden="true">
         <i />
         <i />
-        {preview && <SlideFrame html={preview.html} decorative />}
+        {preview && <SlideFrame html={preview.html} preview={preview.preview} decorative />}
       </span>
       <span className="thumbnail-label">{text.slideShort(slide.order + 1, pending)}</span>
     </Button>
@@ -462,7 +462,11 @@ export function PublishedDeck(props: {
   const stage = useRef<HTMLDivElement>(null)
   const list = useRef<HTMLElement>(null)
   const [initialWidth] = useState(savedWidth)
-  const [editMode, setEditMode] = useState(false)
+  const [editingSessionId, setEditingSessionId] = useState<string | undefined>(undefined)
+  if (editingSessionId !== undefined && (!props.open || (sessionId !== undefined && editingSessionId !== sessionId))) {
+    setEditingSessionId(undefined)
+  }
+  const editMode = props.open && sessionId !== undefined && editingSessionId === sessionId
   const [toolbarHost, setToolbarHost] = useState<HTMLDivElement | null>(null)
   const [overlayHost, setOverlayHost] = useState<HTMLDivElement | null>(null)
   const [draggedSlideId, setDraggedSlideId] = useState<string | undefined>(undefined)
@@ -530,6 +534,8 @@ export function PublishedDeck(props: {
   const published = slides.filter(slide => slide.status === 'published').length
   const generation = snapshot?.generation
   const html = snapshot ? state.html : undefined
+  const preview = snapshot ? state.preview : undefined
+  const hasSlide = preview !== undefined || html !== undefined
   const caption = !snapshot
     ? text.loading
     : selected
@@ -577,7 +583,7 @@ export function PublishedDeck(props: {
               className="deck-edit-toggle"
               disabled={!selected || selected.status !== 'published'}
               aria-pressed={editMode ? 'true' : 'false'}
-              onClick={() => setEditMode(value => !value)}
+              onClick={() => setEditingSessionId(current => (current === sessionId ? undefined : sessionId))}
             >
               {editMode ? editorText.viewMode : editorText.editMode}
             </Button>
@@ -590,7 +596,14 @@ export function PublishedDeck(props: {
             >
               {text.present}
             </Button>
-            <Button variant="ghost" type="button" onClick={props.onClose}>
+            <Button
+              variant="ghost"
+              type="button"
+              onClick={() => {
+                setEditingSessionId(undefined)
+                props.onClose()
+              }}
+            >
               {text.close}
             </Button>
           </div>
@@ -606,8 +619,8 @@ export function PublishedDeck(props: {
           <div className="deck-viewer">
             <div ref={setToolbarHost} className="flex-none" />
             <div ref={stage} className="deck-stage">
-              <SlideFrame title={text.frame} html={html} hidden={html === undefined} interactive={!editMode} />
-              <div className="deck-placeholder" role="status" hidden={html !== undefined}>
+              <SlideFrame title={text.frame} html={html} preview={preview} hidden={!hasSlide} interactive={!editMode} />
+              <div className="deck-placeholder" role="status" hidden={hasSlide}>
                 {placeholderText(state, selected?.status === 'pending')}
               </div>
               <div ref={setOverlayHost} className="pointer-events-none absolute inset-0 z-10" />

@@ -26,6 +26,9 @@ export function SlideFrame(props: {
       <img
         src={props.preview.dataUrl}
         alt={props.decorative ? '' : (props.title ?? '')}
+        width={1280}
+        height={720}
+        draggable={false}
         hidden={props.hidden}
         aria-hidden={props.decorative ? 'true' : undefined}
         className={props.interactive === false ? 'pointer-events-none' : undefined}
