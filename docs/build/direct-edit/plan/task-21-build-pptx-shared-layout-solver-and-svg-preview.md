@@ -32,7 +32,7 @@ Read this file to learn the steps of Task 21, which creates the deterministic `1
 - Do not spawn external processes or binaries (no LibreOffice, no Chromium, no Sharp).
 - Do not allow unescaped `<`, `>`, `&`, `"`, or `'` inside SVG text or attributes.
 
-- [ ] **Step 1: Create the failing layout solver and SVG preview test**
+- [x] **Step 1: Create the failing layout solver and SVG preview test**
 
 Create `packages/presentation/pptx/tests/pptx-layout-solver.test.mjs`:
 
@@ -143,12 +143,12 @@ test('emits ARTIFACT_OVERFLOW layout warnings when text exceeds box capacity', (
 })
 ```
 
-- [ ] **Step 2: Run the test and check that it fails**
+- [x] **Step 2: Run the test and check that it fails**
 
 Run: `corepack pnpm@11.28.5 build && node --test packages/presentation/pptx/tests/pptx-layout-solver.test.mjs`
 Expected: FAIL. The import fails because `solvePptxSlide` and `renderSolvedSlideToSvgDataUrl` do not exist yet.
 
-- [ ] **Step 3: Implement `layout-solver.ts`, `svg-preview.ts`, and exports**
+- [x] **Step 3: Implement `layout-solver.ts`, `svg-preview.ts`, and exports**
 
 1. Create `packages/presentation/pptx/src/layout-solver.ts`:
    - Export `PX_PER_INCH = 96`, `SUPPORTED_PPTX_LAYOUTS`, `pxToInches(px)` (`Number((px / 96).toFixed(4))`), `pxToPoints(px)` (`Number((px * 0.75).toFixed(2))`), `resolveFontFace(themeFont, fonts)`, `SolvedPptxTextElement`, `SolvedPptxImageElement`, `SolvedPptxElement`, `SolvedPptxSlide`, and `solvePptxSlide(document, design, assets, fonts)`.
@@ -160,7 +160,7 @@ Expected: FAIL. The import fails because `solvePptxSlide` and `renderSolvedSlide
    - Escape XML special characters (`&`, `<`, `>`, `"`, `'`). Render background `<rect>`, text boxes with `<tspan>` wrapped lines, and PNG `<image href="data:image/png;base64,...">`. Return `{ kind: 'image', mediaType: 'image/svg+xml', dataUrl }`.
 3. Export `PX_PER_INCH`, `pxToInches`, `pxToPoints`, `solvePptxSlide`, and `renderSolvedSlideToSvgDataUrl` from `packages/presentation/pptx/src/index.ts`.
 
-- [ ] **Step 4: Run build, tests, and checks**
+- [x] **Step 4: Run build, tests, and checks**
 
 Run: `corepack pnpm@11.28.5 build && node --test packages/presentation/pptx/tests/pptx-layout-solver.test.mjs`
 Expected: PASS. The output contains `# fail 0`.
@@ -168,6 +168,6 @@ Expected: PASS. The output contains `# fail 0`.
 Run: `corepack pnpm@11.28.5 lint && corepack pnpm@11.28.5 format:check && corepack pnpm@11.28.5 check:boundaries`
 Expected: PASS. Exit code 0.
 
-- [ ] **Step 5: Write the report file and stop**
+- [x] **Step 5: Write the report file and stop**
 
 Do the step `Write the report file and stop` of the Task protocol.

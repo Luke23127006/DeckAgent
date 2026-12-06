@@ -6,6 +6,7 @@ Notable changes to this repository. The newest changes are at the top.
 
 ### Added
 
+- **PPTX layout solver and SVG preview:** add deterministic `1280x720` layout solver (`solvePptxSlide`, `pxToInches`, `pxToPoints`) and pure SVG preview renderer (`renderSolvedSlideToSvgDataUrl`) without external binaries.
 - **Non-HTML preview and adapter region contracts:** add `editMode` on `FormatContext`, optional `previewPayload`/`regions`/`layoutWarnings` on `BuiltArtifact`, `FormatAdapter.readPreview`, and `decodeSlidePreviewPayload`.
 - **Direct Editing Phase 2B plan:** add Revision 4 tasks for `PptxFormatAdapter` shared layout solver, pure SVG preview, and multi-format `DeckStore` and Browser wiring.
 - **Overlay drag, resize, and reset:** add capability-gated pointer drag, 8 resize grips, and position reset to `SlideOverlay`.

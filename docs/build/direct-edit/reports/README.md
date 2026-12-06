@@ -24,3 +24,4 @@ Read this file to find the execution report of each task in the Direct Editing p
 | 18 | [Add capability-gated drag, resize, and reset to Overlay](task-18-add-capability-gated-drag-resize-and-reset-to-overlay.md) |
 | 19 | [Phase 2A exit check and Host persistence verification](task-19-phase-2a-exit-check-and-host-persistence-verification.md) |
 | 20 | [Add non-HTML preview and adapter region contracts](task-20-add-non-html-preview-and-adapter-region-contracts.md) |
+| 21 | [Build PPTX shared layout solver and SVG preview](task-21-build-pptx-shared-layout-solver-and-svg-preview.md) |

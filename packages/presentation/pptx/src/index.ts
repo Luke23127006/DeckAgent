@@ -10,6 +10,22 @@ import type {
   SlideNode,
 } from '@deckagent/presentation-document'
 
+export {
+  PX_PER_INCH,
+  pxToInches,
+  pxToPoints,
+  resolveFontFace,
+  solvePptxSlide,
+  SUPPORTED_PPTX_LAYOUTS,
+  type SolvedPptxElement,
+  type SolvedPptxImageElement,
+  type SolvedPptxSlide,
+  type SolvedPptxTextElement,
+  type SupportedPptxLayout,
+} from './layout-solver.ts'
+
+export { escapeXml, renderSolvedSlideToSvgDataUrl } from './svg-preview.ts'
+
 /** A native capability proof. Font substitution must be an explicit caller decision. */
 export class PptxFormatAdapter implements FormatAdapter {
   readonly id = 'pptx'

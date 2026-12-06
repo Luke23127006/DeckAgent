@@ -102,7 +102,7 @@ Each task obeys this protocol. A task file adds only its special conditions and 
 | 18 | Done | [Add capability-gated drag, resize, and reset to Overlay](task-18-add-capability-gated-drag-resize-and-reset-to-overlay.md) ([report](../reports/task-18-add-capability-gated-drag-resize-and-reset-to-overlay.md)) |
 | 19 | Done | [Phase 2A exit check and Host persistence verification](task-19-phase-2a-exit-check-and-host-persistence-verification.md) ([report](../reports/task-19-phase-2a-exit-check-and-host-persistence-verification.md)) |
 | 20 | Done | [Add non-HTML preview and adapter region contracts](task-20-add-non-html-preview-and-adapter-region-contracts.md) ([report](../reports/task-20-add-non-html-preview-and-adapter-region-contracts.md)) |
-| 21 | Pending | [Build PPTX shared layout solver and SVG preview](task-21-build-pptx-shared-layout-solver-and-svg-preview.md) |
+| 21 | Done | [Build PPTX shared layout solver and SVG preview](task-21-build-pptx-shared-layout-solver-and-svg-preview.md) ([report](../reports/task-21-build-pptx-shared-layout-solver-and-svg-preview.md)) |
 | 22 | Pending | [Wire PptxFormatAdapter build, patch, and readPreview](task-22-wire-pptx-adapter-build-patch-and-read-preview.md) |
 | 23 | Pending | [Wire non-HTML preview and regions in DeckStore](task-23-wire-non-html-preview-and-regions-in-deck-store.md) |
 | 24 | Pending | [Render non-HTML SlidePreviewPayload in Browser viewer](task-24-render-non-html-slide-preview-in-browser-viewer.md) |
