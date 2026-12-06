@@ -1,12 +1,12 @@
 # Direct Editing Implementation Plan
 
-Read this file to learn the goal, decisions, global constraints, and task order for Direct Editing Revisions 1, 2, and 3.
+Read this file to learn the goal, decisions, global constraints, and task order for Direct Editing Revisions 1, 2, 3, and 4.
 
 > **For executors:** Do one task at a time, in the order of the [Tasks](#tasks) table. Read Global Constraints in this file and your task file only. Do every step in order. When you complete a step, change its `- [ ]` to `- [x]` in the task file. After all checks of a task pass, mark the task `Done` in this file and write the task report file in `../reports/`. When a STOP condition occurs, stop and send the report. Do not start the next task until a person approves the report.
 
-**Goal:** Revision 3 (Phase 2A) adds freeform box geometry (`NodeBoxOverride`), pointer drag and resize grips, and position reset on HTML slides.
+**Goal:** Revision 4 (Phase 2B) enables non-HTML direct editing on `PptxFormatAdapter` with a shared `1280x720` layout solver, pure SVG `SlidePreviewPayload`, and `EditableRegion[]` without external binaries.
 
-**Approach:** Extend the four seams from Phases 1A and 1B without weakening Agent layout checks [[1]](#ref-1) [[2]](#ref-2). Tasks 15 to 18 add box override contracts, HTML rendering with a `position:fixed` policy guard, pure Browser geometry helpers, and capability-gated overlay drag and resize controls. Task 19 runs the full Phase 2A exit gate [[3]](#ref-3).
+**Approach:** Keep the four seams intact without changing the Browser editor core or Overlay architecture [[1]](#ref-1) [[2]](#ref-2). Tasks 20 to 24 add non-HTML contracts, the PPTX layout solver and SVG renderer, `DeckStore` multi-format support, and Browser image preview rendering. Task 25 registers `PptxFormatAdapter` in Host and runs the full Phase 2B exit gate [[3]](#ref-3).
 
 **Tech stack:** Node.js 22.19.0, pnpm 11.28.5 (`corepack pnpm@11.28.5`), TypeScript 6.0.3, Zod 4.6.7, `node:sqlite`, Express 5.2.1, React 19.3.1, and Vite 8.4.0. Also uses TanStack Query 5.108.4, Tailwind CSS 4.3.5, Vitest 5.1.2, MSW 3.0.8, `node:test`, oxlint 1.94.0, and Biome 2.5.15.
 
@@ -16,11 +16,11 @@ Read this file to learn the goal, decisions, global constraints, and task order 
 
 | Topic | Decision |
 | --- | --- |
-| Box override model (Phase 2A) | `NodeBoxOverride` holds integer coordinates `x`, `y`, `width`, and `height` inside the `1280x720` slide stage. Minimum size is `48` px width and `24` px height (owner-approved agent proposal). Enforce `0 <= x`, `0 <= y`, `x + width <= 1280`, and `y + height <= 720`. Apply uniformly to `__title` (`SlideDocument.titleBoxOverride`) and every `SlideNode` (`SlideNode.boxOverride`) via `update-node-box`. |
-| HTML scope and policy guard (Phase 2A) | Enable `capabilities.freeformGeometry = true` in `HtmlFormatAdapter` for both `html-layout-v3` and `html-document-v2`. Serialize recorded box overrides as inline `position:fixed;left:<x>px;top:<y>px;width:<w>px;height:<h>px;margin:0;box-sizing:border-box` on matching `[data-node-id]` elements only when `FormatContext.allowUserBoxOverrides === true`. Reject `position:fixed` in `compileArtifact` unless it matches an allowed user override. Keep `PptxFormatAdapter.capabilities().freeformGeometry` as `false`. |
-| Lifecycle on theme and layout changes (Phase 2A) | Preserve `titleBoxOverride` and every `node.boxOverride` when the deck design theme changes (theme change rule `FR-093.c`). Clear `titleBoxOverride` and every `node.boxOverride` on `change-layout` while keeping `titleStyleOverrides` and `styleOverrides`. |
-| Overlay interaction and reset (Phase 2A) | Render pointer drag, 8 corner and edge resize grips, and a Reset position button on `SlideOverlay` only when `capabilities.freeformGeometry` is `true`. Show those controls only when the user selects a top-level node region (`subPath === undefined`). Commit one `update-node-box` operation on pointer release only when coordinates changed. |
-| Agent and user validation split | Agent generation leaves `allowUserBoxOverrides` unset and keeps strict `verifyControlledLayout` and overflow rejection (`FR-092`). User direct edit sets `allowUserBoxOverrides: true` and uses `'user-edit'` mode to return structured `layoutWarnings`. |
+| Phase 2B scope | Implement multi-format direct editing on `PptxFormatAdapter` with a shared `1280x720` layout solver (`96 px/in`, `0.75 pt/px`), pure SVG `SlidePreviewPayload` (`image/svg+xml`), and `EditableRegion[]` without external binaries. Keep native PPTX export (`UC-004`) out of scope. |
+| Design Catalog and Interview scope (Phase 2B) | Keep `packages/presentation/design/` and `packages/presentation/deck/src/interview.ts` HTML-only so existing `FORMAT_UNAVAILABLE` and `DESIGN_FORMAT_UNAVAILABLE` tests remain intact. Register `PptxFormatAdapter({ 'system-ui, sans-serif': 'Arial' })` in Host `createDeckStore` and check PPTX direct editing through unit, store, HTTP, and Browser tests. |
+| PPTX capabilities (Phase 2B) | Keep `PptxFormatAdapter.capabilities()` at `{ text: true, notes: true, layoutSwitch: true, nodeStyleOverrides: false, freeformGeometry: false }`. Check that `SlideFormatBar` and freeform drag and resize grips stay hidden on PPTX slides. |
+| Non-HTML preview and region pipeline | Add `editMode?: 'strict' | 'user-edit'` on `FormatContext`, optional `previewPayload`, `regions`, and `layoutWarnings` on `BuiltArtifact`, and optional `readPreview(input)` on `FormatAdapter`. Persist `regions` and `layoutWarnings` from `BuiltArtifact` without calling Chromium CDP when `BuiltArtifact.preview` is absent. Compute PPTX SVG previews on readback via `format.readPreview` so SQLite manifests never duplicate base64 image payloads. |
+| Strict and user-edit capacity split on PPTX | Reject PPTX text overflow in `'strict'` mode with `FORMAT_CAPACITY_EXCEEDED`. Allow saving overflowing text in `'user-edit'` mode and return structured `ARTIFACT_OVERFLOW` `LayoutWarning` entries. Rebuild native PPTX artifacts on `update-notes` so embedded `notesSlide1.xml` stays in sync, while keeping the metadata-only fast path for `html`. |
 
 ## Global Constraints
 
@@ -33,7 +33,7 @@ Read this file to learn the goal, decisions, global constraints, and task order 
 - Do not use `any`, `enum`, `const enum`, `dangerouslySetInnerHTML`, lint-disable directives, or `@ts-expect-error`.
 - Keep `<iframe sandbox="">` empty with `slideCsp` in `SlideFrame` and keep it mounted across mode switches.
 - Any change to `apps/web/src/` UI must pass `corepack pnpm@11.28.5 check:ui-style`. Reuse the `Button` primitive and semantic theme tokens.
-- Do not run live suites (`test:research-live`, `test:opencode-live`). Run only task-related tests in Tasks 15 to 18. Run all non-live exit suites in Task 19.
+- Do not run live suites (`test:research-live`, `test:opencode-live`). Run only task-related tests in Tasks 20 to 24. Run all non-live exit suites in Task 25.
 
 ### Task protocol
 
@@ -71,11 +71,12 @@ Each task obeys this protocol. A task file adds only its special conditions and 
 
 ## Review Focus
 
-- `update-node-box` accepts boxes smaller than `48x24` or outside `1280x720`, or `change-layout` forgets to clear `boxOverride`. Test: `applies, clears, and validates update-node-box while clearing boxes on change-layout` in [Task 15](task-15-add-freeform-box-override-contracts.md).
-- `HtmlFormatAdapter` permits unrecorded `position:fixed` in Agent generation, strips custom v2 inline styles on reset, or drops `boxOverride` on theme switch. Test: `applies user box overrides on v3 and v2, blocks Agent position fixed, and preserves overrides across theme switch` in [Task 16](task-16-enable-html-box-overrides-and-policy-guard.md).
-- Pure geometry helpers let a resize grip flip negative dimensions or leave the `1280x720` stage, or undo drops the prior box. Test: `clamps, moves, resizes, undoes, redoes, and coalesces update-node-box edits` in [Task 17](task-17-build-browser-editor-box-geometry-and-commands.md).
-- Drag or resize controls appear when `capabilities.freeformGeometry` is `false`, or a plain click emits a spurious `update-node-box`. Test: `gates drag, resize grips, and reset position by freeformGeometry capability` in [Task 18](task-18-add-capability-gated-drag-resize-and-reset-to-overlay.md).
-- Host route accepts out-of-bounds box coordinates or loses `titleBoxOverride` on revision reread. Test: `persists update-node-box overrides and rejects out-of-bounds boxes` in [Task 19](task-19-phase-2a-exit-check-and-host-persistence-verification.md).
+- `decodeSlidePreviewPayload` accepts external HTTP URLs or mismatched `mediaType` and `dataUrl` prefixes. Test: `decodes valid html and image SlidePreviewPayload values and rejects unsafe data URLs` in [Task 20](task-20-add-non-html-preview-and-adapter-region-contracts.md).
+- PPTX layout solver emits out-of-bounds `EditableRegion[]`, misses `items.N` or `caption` sub-regions, or leaves XML characters unescaped in SVG output. Test: `solves all seven layouts inside 1280x720 with EditableRegion metadata and SVG preview` in [Task 21](task-21-build-pptx-shared-layout-solver-and-svg-preview.md).
+- `PptxFormatAdapter.build` rejects user-edit overflow instead of returning `layoutWarnings`, or sets `BuiltArtifact.preview` and triggers CDP. Test: `rejects overflow in strict mode and records layoutWarnings in user-edit mode` in [Task 22](task-22-wire-pptx-adapter-build-patch-and-read-preview.md).
+- `DeckStore` invokes Chromium CDP for PPTX slides, fails readback with `ARTIFACT_PREVIEW_UNAVAILABLE`, or leaves `notesSlide1.xml` stale after `update-notes`. Test: `edits, inserts, and reads back PPTX slides in DeckStore without calling renderCheck` in [Task 23](task-23-wire-non-html-preview-and-regions-in-deck-store.md).
+- Browser viewer hides non-HTML slides behind the loading placeholder when `html` is empty, or shows format bar or resize grips when capabilities are `false`. Test: `renders SVG image preview in stage and thumbnail and gates format bar and freeform grips` in [Task 24](task-24-render-non-html-slide-preview-in-browser-viewer.md).
+- Host `createDeckStore` misses `PptxFormatAdapter` registration and rejects PPTX direct edit HTTP requests with `FORMAT_UNAVAILABLE`. Test: `edits and inserts PPTX slides over Host HTTP routes without CDP` in [Task 25](task-25-register-pptx-adapter-in-host-and-phase-2b-exit-gate.md).
 
 ## Tasks
 
@@ -100,10 +101,16 @@ Each task obeys this protocol. A task file adds only its special conditions and 
 | 17 | Done | [Build Browser editor box geometry and commands](task-17-build-browser-editor-box-geometry-and-commands.md) ([report](../reports/task-17-build-browser-editor-box-geometry-and-commands.md)) |
 | 18 | Done | [Add capability-gated drag, resize, and reset to Overlay](task-18-add-capability-gated-drag-resize-and-reset-to-overlay.md) ([report](../reports/task-18-add-capability-gated-drag-resize-and-reset-to-overlay.md)) |
 | 19 | Done | [Phase 2A exit check and Host persistence verification](task-19-phase-2a-exit-check-and-host-persistence-verification.md) ([report](../reports/task-19-phase-2a-exit-check-and-host-persistence-verification.md)) |
+| 20 | Pending | [Add non-HTML preview and adapter region contracts](task-20-add-non-html-preview-and-adapter-region-contracts.md) |
+| 21 | Pending | [Build PPTX shared layout solver and SVG preview](task-21-build-pptx-shared-layout-solver-and-svg-preview.md) |
+| 22 | Pending | [Wire PptxFormatAdapter build, patch, and readPreview](task-22-wire-pptx-adapter-build-patch-and-read-preview.md) |
+| 23 | Pending | [Wire non-HTML preview and regions in DeckStore](task-23-wire-non-html-preview-and-regions-in-deck-store.md) |
+| 24 | Pending | [Render non-HTML SlidePreviewPayload in Browser viewer](task-24-render-non-html-slide-preview-in-browser-viewer.md) |
+| 25 | Pending | [Register PptxFormatAdapter in Host and run Phase 2B exit gate](task-25-register-pptx-adapter-in-host-and-phase-2b-exit-gate.md) |
 
 ## Next revision
 
-- Revision 4 (Phase 2B): Non-HTML adapter preview and `EditableRegion[]` extraction in `PptxFormatAdapter` via a shared layout solver without external binaries, or native PPTX export reuse. Starts after Task 19 passes and the team approves Phase 2B scope.
+- Future workstream (out of Direct Editing scope): enable PPTX template selection in Design Catalog and Interview (`BR-018`) and native PPTX deck export (`UC-004`) when approved.
 
 ## References
 

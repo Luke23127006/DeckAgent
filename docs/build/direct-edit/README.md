@@ -27,6 +27,7 @@ This workstream adds manual direct editing on generated slides while keeping the
 | Latency strategy | Apply Local-First Editing, Optimistic UI, Batched Commit, command coalescing, single-flight commit queue control, warm CDP validation reuse, and HTTP/SSE preview deduplication. Preserve local draft state on every commit failure. |
 | Freeform geometry (Phase 2A) | Support `NodeBoxOverride` (`x, y, width, height`) on both `html-layout-v3` and `html-document-v2` for `__title` and every `SlideNode`. Clamp boxes inside `1280x720` with minimum size `48x24` px (owner-approved agent proposal). Keep overrides on theme change (`FR-093.c`), clear them on `change-layout`, and provide a Reset position button. Gate `position:fixed` in `compileArtifact` on `allowUserBoxOverrides`. |
 | Phase 2 split | Split Phase 2 into Phase 2A (freeform geometry on HTML) and Phase 2B (non-HTML adapters, starting with `PptxFormatAdapter`) for clean version control. |
+| Non-HTML adapters (Phase 2B) | Implement multi-format direct editing on `PptxFormatAdapter` via a shared `1280x720` layout solver emitting native `.pptx`, pure SVG `SlidePreviewPayload`, and `EditableRegion[]` without external binaries. Keep Interview and Design Catalog HTML-only, keep `PptxFormatAdapter.capabilities()` at `nodeStyleOverrides: false` and `freeformGeometry: false`, and register `PptxFormatAdapter` in Host `createDeckStore`. |
 
 ## Planner and executor
 
@@ -41,7 +42,7 @@ Every phase is done only when `build`, `lint`, `format:check`, `check:boundaries
 | 1A | Foundation and core direct editing | Product decisions approved | Multi-format contracts, `FormatAdapter.patch`, CDP `EditableRegion[]`, shared `DeckStore` edits, `SESSION_BUSY` lock, Browser `src/editor/`, Overlay UI, and latency tests pass. | Done ([Revision 1](plan/README.md)) |
 | 1B | Local styling and formatting overrides | Phase 1A is done | `NodeStyleOverrides` (local color, font, weight, alignment) work per `FR-092.b` and `FR-093.c`. `HtmlFormatAdapter` permits recorded user overrides while keeping strict theme checks for Agent output. Overlay formatting toolbar is capability-gated. | Done ([Revision 2](plan/README.md)) |
 | 2A | Freeform geometry on HTML | Phase 1B is done | `NodeBoxOverride` (`x, y, width, height` clamped to `1280x720`, minimum `48x24`) enables pointer drag, resize, and position reset on `html-layout-v3` and `html-document-v2` when `capabilities.freeformGeometry` is `true`. | Done ([Revision 3](plan/README.md)) |
-| 2B | Non-HTML adapters | Phase 2A is done | Non-HTML adapters (starting with `PptxFormatAdapter`) emit `SlidePreviewPayload` and `EditableRegion[]` via a shared layout solver without external binaries, or reuse `PptxFormatAdapter` for native PPTX export. | Pending |
+| 2B | Non-HTML adapters | Phase 2A is done | `PptxFormatAdapter` emits native `.pptx`, pure SVG `SlidePreviewPayload`, and `EditableRegion[]` via a shared `1280x720` layout solver without external binaries, wired end-to-end through `DeckStore`, Host HTTP routes, and Browser viewer with capability gating. | Planned ([Revision 4](plan/README.md)) |
 
 ## References
 

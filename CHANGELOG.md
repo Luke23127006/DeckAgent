@@ -6,11 +6,11 @@ Notable changes to this repository. The newest changes are at the top.
 
 ### Added
 
+- **Direct Editing Phase 2B plan:** add Revision 4 tasks for `PptxFormatAdapter` shared layout solver, pure SVG preview, and multi-format `DeckStore` and Browser wiring.
 - **Overlay drag, resize, and reset:** add capability-gated pointer drag, 8 resize grips, and position reset to `SlideOverlay`.
 - **Browser editor box geometry:** add pure `1280x720` box clamping, move, resize, Undo/Redo, and coalescing helpers for `update-node-box`.
 - **HTML freeform box overrides:** render recorded `NodeBoxOverride` geometry in `HtmlFormatAdapter`, guard `position:fixed` in `compileArtifact`, and enable `freeformGeometry`.
 - **Freeform box override contracts:** add `update-node-box`, `titleBoxOverride`, `allowUserBoxOverrides`, and 1280x720 / 48x24 bounds validation to document and host contracts.
-- **Direct Editing Phase 2A plan:** split Phase 2 into 2A (freeform geometry on HTML) and 2B (non-HTML adapters) and add Revision 3 tasks.
 
 ### Changed
 
