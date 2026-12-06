@@ -32,7 +32,7 @@ Read this file to learn the steps of Task 22, which drives `PptxFormatAdapter.bu
 - Do not set `BuiltArtifact.preview` (HTML string) on `PptxFormatAdapter.build`. Set `BuiltArtifact.previewPayload` instead so `DeckStore` skips Chromium CDP.
 - Do not change `PptxFormatAdapter.capabilities()` flags from `nodeStyleOverrides: false` and `freeformGeometry: false`.
 
-- [ ] **Step 1: Create the failing `PptxFormatAdapter` test**
+- [x] **Step 1: Create the failing `PptxFormatAdapter` test**
 
 Create `packages/presentation/pptx/tests/pptx-adapter.test.mjs`:
 
@@ -131,12 +131,12 @@ test('rejects overflow in strict mode and records layoutWarnings in user-edit mo
 })
 ```
 
-- [ ] **Step 2: Run the test and check that it fails**
+- [x] **Step 2: Run the test and check that it fails**
 
 Run: `corepack pnpm@11.28.5 build && node --test packages/presentation/pptx/tests/pptx-adapter.test.mjs`
 Expected: FAIL. Assertions fail because `patch`, `readPreview`, `previewPayload`, and `regions` are not implemented yet.
 
-- [ ] **Step 3: Implement `PptxFormatAdapter.patch`, `build`, and `readPreview`**
+- [x] **Step 3: Implement `PptxFormatAdapter.patch`, `build`, and `readPreview`**
 
 1. In `packages/presentation/pptx/src/index.ts`, add `patch(_previousSource: string, input: FormatContext): string` that returns `JSON.stringify(decodeSlideDocument(input.document))`.
 2. In `PptxFormatAdapter.build`:
@@ -146,7 +146,7 @@ Expected: FAIL. Assertions fail because `patch`, `readPreview`, `previewPayload`
    - Return `{ bytes, descriptor, previewPayload: renderSolvedSlideToSvgDataUrl(solved), regions: solved.regions, layoutWarnings: solved.warnings }` with `policyVersion: 'pptx-layout-v1'`.
 3. Add `readPreview(input: FormatReadPreviewInput): SlidePreviewPayload` that decodes `input.document`, calls `solvePptxSlide`, and returns `renderSolvedSlideToSvgDataUrl(solved)`.
 
-- [ ] **Step 4: Run build, tests, and checks**
+- [x] **Step 4: Run build, tests, and checks**
 
 Run: `corepack pnpm@11.28.5 build && node --test packages/presentation/pptx/tests/pptx-adapter.test.mjs packages/presentation/pptx/tests/pptx-layout-solver.test.mjs packages/presentation/html/tests/html-patch.test.mjs e2e/portable-generation.test.mjs`
 Expected: PASS. Every test suite contains `# fail 0`.
@@ -154,6 +154,6 @@ Expected: PASS. Every test suite contains `# fail 0`.
 Run: `corepack pnpm@11.28.5 lint && corepack pnpm@11.28.5 format:check && corepack pnpm@11.28.5 check:boundaries`
 Expected: PASS. Exit code 0.
 
-- [ ] **Step 5: Write the report file and stop**
+- [x] **Step 5: Write the report file and stop**
 
 Do the step `Write the report file and stop` of the Task protocol.
