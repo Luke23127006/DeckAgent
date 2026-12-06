@@ -1,6 +1,7 @@
 import { DeckStore } from '@deckagent/deck'
 import { HtmlFormatAdapter, validateLegacySlideHtml } from '@deckagent/html-format'
 import type { PublishChange } from '@deckagent/host-contracts'
+import { PptxFormatAdapter } from '@deckagent/pptx-format'
 import type { CommonsImages } from './images/index.ts'
 import type { ArtifactRenderer } from './rendering/index.ts'
 
@@ -19,7 +20,7 @@ export interface DeckStoreDependencies {
 /** Creates the durable `DeckStore` with Host HTML rendering, image lookup and change notices. */
 export function createDeckStore(deps: DeckStoreDependencies): DeckStore {
   return new DeckStore(deps.databasePath, {
-    formats: [new HtmlFormatAdapter()],
+    formats: [new HtmlFormatAdapter(), new PptxFormatAdapter({ 'system-ui, sans-serif': 'Arial' })],
     onDeckChanged: (key, version) => deps.publishChange({ topic: 'deck', key, version }),
     onBriefChanged: (key, version) => deps.publishChange({ topic: 'brief', key, version }),
     onOutlineChanged: (key, version) => deps.publishChange({ topic: 'outline', key, version }),

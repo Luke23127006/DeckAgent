@@ -28,3 +28,4 @@ Read this file to find the execution report of each task in the Direct Editing p
 | 22 | [Wire PptxFormatAdapter build, patch, and readPreview](task-22-wire-pptx-adapter-build-patch-and-read-preview.md) |
 | 23 | [Wire non-HTML preview and regions in DeckStore](task-23-wire-non-html-preview-and-regions-in-deck-store.md) |
 | 24 | [Render non-HTML SlidePreviewPayload in Browser viewer](task-24-render-non-html-slide-preview-in-browser-viewer.md) |
+| 25 | [Register PptxFormatAdapter in Host and run Phase 2B exit gate](task-25-register-pptx-adapter-in-host-and-phase-2b-exit-gate.md) |

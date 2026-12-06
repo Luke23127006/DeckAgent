@@ -6,6 +6,7 @@ Notable changes to this repository. The newest changes are at the top.
 
 ### Added
 
+- **Host PPTX registration and Phase 2B exit gate:** register `PptxFormatAdapter` in Host `createDeckStore`, wire PPTX tests into `test:direct-edit`, and verify Host HTTP direct editing without CDP.
 - **Browser non-HTML preview:** render `SlidePreviewPayload` image previews in `SlideFrame`, `DeckModel`, `useSlidePreviews`, and `PublishedDeck` with capability gating for non-HTML slides.
 - **DeckStore non-HTML preview and regions:** read `SlidePreviewPayload` via `format.readPreview` without invoking CDP, persist adapter-emitted `regions`/`layoutWarnings`, and rebuild non-HTML artifacts on `update-notes`.
 - **PPTX adapter build, patch, and readPreview:** wire `PptxFormatAdapter` to the shared layout solver, emit SVG `previewPayload` and `EditableRegion[]` without `BuiltArtifact.preview`, and enforce strict vs `user-edit` capacity.
@@ -26,6 +27,7 @@ Notable changes to this repository. The newest changes are at the top.
 
 ### Fixed
 
+- **Non-HTML preview & long titles:** override Tailwind Preflight `max-width: 100%` on `.deck-stage img` and `.thumbnail img` so 1280x720 SVG previews align with overlay hitboxes, and align `decodeDeckSnapshot` slide title limit to 1000 chars.
 - **Freeform overlay editing:** prevent spurious `update-node-box` on fractional-bound clicks, round box sizes up to avoid text wrapping, align inline textarea with moved boxes, and remove textarea scrollbar padding.
 - **Deck previews:** keep thumbnails at their intended width and prevent the mobile slide stage from covering editor controls.
 - **Editor feedback:** show the Notes pressed state across button sizes. Keep save failures and retry actions visible.

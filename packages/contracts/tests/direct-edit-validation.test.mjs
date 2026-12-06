@@ -13,6 +13,7 @@ import {
   decodeAgentRequest,
   decodeDeckEditRequest,
   decodeDeckEditResult,
+  decodeDeckSnapshot,
   decodeSlideContent,
   decodeSlideEditRequest,
   decodeSlideEditResult,
@@ -188,5 +189,33 @@ test('decodes valid update-node-box requests and rejects out-of-bounds boxes', (
         operations: [{ kind: 'update-node-box', nodeId: 'n1', boxOverride: { x: 1200, y: 0, width: 200, height: 80 } }],
       }),
     error => error?.code === 'INVALID_REQUEST',
+  )
+})
+
+test('decodeDeckSnapshot accepts user-edited titles up to 1000 chars and rejects titles above 1000 chars', () => {
+  const longTitle = 'A'.repeat(450)
+  const snapshot = decodeDeckSnapshot(
+    {
+      sessionId: 'chat-1',
+      deckId: 'chat-1',
+      outlineId: 'out-1',
+      version: 2,
+      slides: [{ slideId: 's1', title: longTitle, order: 0, revision: 2, status: 'published' }],
+    },
+    'chat-1',
+  )
+  assert.equal(snapshot.slides[0]?.title, longTitle)
+
+  assert.throws(() =>
+    decodeDeckSnapshot(
+      {
+        sessionId: 'chat-1',
+        deckId: 'chat-1',
+        outlineId: 'out-1',
+        version: 2,
+        slides: [{ slideId: 's1', title: 'B'.repeat(1001), order: 0, revision: 2, status: 'published' }],
+      },
+      'chat-1',
+    ),
   )
 })

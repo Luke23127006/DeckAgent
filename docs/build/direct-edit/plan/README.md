@@ -106,7 +106,7 @@ Each task obeys this protocol. A task file adds only its special conditions and 
 | 22 | Done | [Wire PptxFormatAdapter build, patch, and readPreview](task-22-wire-pptx-adapter-build-patch-and-read-preview.md) ([report](../reports/task-22-wire-pptx-adapter-build-patch-and-read-preview.md)) |
 | 23 | Done | [Wire non-HTML preview and regions in DeckStore](task-23-wire-non-html-preview-and-regions-in-deck-store.md) ([report](../reports/task-23-wire-non-html-preview-and-regions-in-deck-store.md)) |
 | 24 | Done | [Render non-HTML SlidePreviewPayload in Browser viewer](task-24-render-non-html-slide-preview-in-browser-viewer.md) ([report](../reports/task-24-render-non-html-slide-preview-in-browser-viewer.md)) |
-| 25 | Pending | [Register PptxFormatAdapter in Host and run Phase 2B exit gate](task-25-register-pptx-adapter-in-host-and-phase-2b-exit-gate.md) |
+| 25 | Done | [Register PptxFormatAdapter in Host and run Phase 2B exit gate](task-25-register-pptx-adapter-in-host-and-phase-2b-exit-gate.md) ([report](../reports/task-25-register-pptx-adapter-in-host-and-phase-2b-exit-gate.md)) |
 
 ## Next revision
 

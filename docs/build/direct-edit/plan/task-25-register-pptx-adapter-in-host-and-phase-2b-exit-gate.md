@@ -35,7 +35,7 @@ Read this file to learn the steps of Task 25, which registers `PptxFormatAdapter
 - Do not change Interview or Design Catalog HTML-only rules (`packages/presentation/design/` and `packages/presentation/deck/src/interview.ts`).
 - Do not run live suites (`test:research-live`, `test:opencode-live`).
 
-- [ ] **Step 1: Add failing Host HTTP integration test for PPTX direct editing**
+- [x] **Step 1: Add failing Host HTTP integration test for PPTX direct editing**
 
 Append this test to `apps/host/tests/direct-edit-http.test.mjs` (importing `createHash` from `node:crypto`, `mkdirSync` and `writeFileSync` from `node:fs`, `DatabaseSync` from `node:sqlite`, `resolveDesign` from `@deckagent/design`, `decodeSlideDocument` from `@deckagent/presentation-document`, and `PptxFormatAdapter, inspectPptx` from `@deckagent/pptx-format`):
 
@@ -171,12 +171,12 @@ test('edits and inserts PPTX slides over Host HTTP routes without CDP', async ()
 })
 ```
 
-- [ ] **Step 2: Run the Host HTTP test and check that it fails**
+- [x] **Step 2: Run the Host HTTP test and check that it fails**
 
 Run: `corepack pnpm@11.28.5 build && node --test apps/host/tests/direct-edit-http.test.mjs`
 Expected: FAIL. Host returns `FORMAT_UNAVAILABLE` because `PptxFormatAdapter` is not registered in `createDeckStore`.
 
-- [ ] **Step 3: Register `PptxFormatAdapter` in Host and update `test:direct-edit`**
+- [x] **Step 3: Register `PptxFormatAdapter` in Host and update `test:direct-edit`**
 
 1. Add `"@deckagent/pptx-format": "workspace:*"` to `dependencies` in `apps/host/package.json`.
 2. Add `{ "path": "../../packages/presentation/pptx" }` to `references` in `apps/host/tsconfig.json`.
@@ -184,7 +184,7 @@ Expected: FAIL. Host returns `FORMAT_UNAVAILABLE` because `PptxFormatAdapter` is
 4. In `apps/host/src/modules/deck/deck-store.ts`, import `PptxFormatAdapter` from `@deckagent/pptx-format` and pass `formats: [new HtmlFormatAdapter(), new PptxFormatAdapter({ 'system-ui, sans-serif': 'Arial' })]` to `new DeckStore(...)`.
 5. In root `package.json`, add `packages/presentation/pptx/tests/pptx-layout-solver.test.mjs`, `packages/presentation/pptx/tests/pptx-adapter.test.mjs`, and `packages/presentation/deck/tests/pptx-direct-editing.test.mjs` to the `test:direct-edit` script.
 
-- [ ] **Step 4: Run the full Phase 2B exit gate**
+- [x] **Step 4: Run the full Phase 2B exit gate**
 
 Run: `corepack pnpm@11.28.5 build && corepack pnpm@11.28.5 lint && corepack pnpm@11.28.5 format:check && corepack pnpm@11.28.5 check:boundaries && corepack pnpm@11.28.5 check:docs && corepack pnpm@11.28.5 check:ui-style`
 Expected: PASS. Exit code 0.
@@ -198,10 +198,10 @@ Expected: PASS. All direct edit tests pass with `# fail 0`.
 Run: `corepack pnpm@11.28.5 test:brief-foundation && corepack pnpm@11.28.5 test:deck-review && corepack pnpm@11.28.5 test:generation-publication && corepack pnpm@11.28.5 test:local-foundation`
 Expected: PASS. Exit code 0.
 
-- [ ] **Step 5: Mark Phase 2B Done in `docs/build/direct-edit/README.md`**
+- [x] **Step 5: Mark Phase 2B Done in `docs/build/direct-edit/README.md`**
 
 Update the Phase 2B row in `docs/build/direct-edit/README.md` from `Planned ([Revision 4](plan/README.md))` to `Done ([Revision 4](plan/README.md))`.
 
-- [ ] **Step 6: Write the report file and stop**
+- [x] **Step 6: Write the report file and stop**
 
 Do the step `Write the report file and stop` of the Task protocol.
