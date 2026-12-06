@@ -172,6 +172,12 @@ describe('editor core', () => {
       width: 48,
       height: 24,
     })
+    expect(clampBoxOverride({ x: 64, y: 48, width: 579.01, height: 64.2 })).toEqual({
+      x: 64,
+      y: 48,
+      width: 580,
+      height: 65,
+    })
     expect(moveBoxOverride({ x: 100, y: 100, width: 300, height: 120 }, 1500, -200)).toEqual({
       x: 980,
       y: 0,

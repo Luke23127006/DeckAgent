@@ -21,5 +21,6 @@ Notable changes to this repository. The newest changes are at the top.
 
 ### Fixed
 
+- **Freeform overlay editing:** prevent spurious `update-node-box` on fractional-bound clicks, round box sizes up to avoid text wrapping, align inline textarea with moved boxes, and remove textarea scrollbar padding.
 - **Deck previews:** keep thumbnails at their intended width and prevent the mobile slide stage from covering editor controls.
 - **Editor feedback:** show the Notes pressed state across button sizes. Keep save failures and retry actions visible.

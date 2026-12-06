@@ -24,7 +24,7 @@ Read this file to learn the steps of Task 19, which adds Host HTTP verification 
 **Forbidden:**
 - Do not run live suites (`test:research-live`, `test:opencode-live`).
 
-- [ ] **Step 1: Add Host integration assertions for `update-node-box` persistence and rejection**
+- [x] **Step 1: Add Host integration assertions for `update-node-box` persistence and rejection**
 
 In `apps/host/tests/direct-edit-http.test.mjs`, inside `rejects edits during active run and enforces idempotency, optimistic locks, and SSE notices`, append a Phase 2A verification block after the Phase 1B `unsafeStyle` check:
 
@@ -80,12 +80,12 @@ In `apps/host/tests/direct-edit-http.test.mjs`, inside `rejects edits during act
       assert.equal((await badBox.json()).error.code, 'EDIT_INVALID')
 ```
 
-- [ ] **Step 2: Run the Host HTTP test**
+- [x] **Step 2: Run the Host HTTP test**
 
 Run: `corepack pnpm@11.28.5 build && node --test apps/host/tests/direct-edit-http.test.mjs`
 Expected: PASS. The output contains `# fail 0`.
 
-- [ ] **Step 3: Run the full Phase 2A exit gate**
+- [x] **Step 3: Run the full Phase 2A exit gate**
 
 Run: `corepack pnpm@11.28.5 lint && corepack pnpm@11.28.5 format:check && corepack pnpm@11.28.5 check:boundaries && corepack pnpm@11.28.5 check:docs && corepack pnpm@11.28.5 check:ui-style`
 Expected: PASS. Exit code 0.
@@ -99,10 +99,10 @@ Expected: PASS. All direct edit tests pass with `# fail 0`.
 Run: `corepack pnpm@11.28.5 test:local-foundation`
 Expected: PASS. Exit code 0.
 
-- [ ] **Step 4: Mark Phase 2A Done in `docs/build/direct-edit/README.md`**
+- [x] **Step 4: Mark Phase 2A Done in `docs/build/direct-edit/README.md`**
 
 Update the Phase 2A row in `docs/build/direct-edit/README.md` from `Planned ([Revision 3](plan/README.md))` to `Done ([Revision 3](plan/README.md))`.
 
-- [ ] **Step 5: Write the report file and stop**
+- [x] **Step 5: Write the report file and stop**
 
 Do the step `Write the report file and stop` of the Task protocol.

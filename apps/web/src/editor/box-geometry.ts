@@ -8,8 +8,8 @@ function clamp(value: number, min: number, max: number): number {
 }
 
 export function clampBoxOverride(box: NodeBoxOverride): NodeBoxOverride {
-  const width = clamp(Math.round(box.width), BOX_MIN_WIDTH, BOX_STAGE_WIDTH)
-  const height = clamp(Math.round(box.height), BOX_MIN_HEIGHT, BOX_STAGE_HEIGHT)
+  const width = clamp(Math.ceil(box.width), BOX_MIN_WIDTH, BOX_STAGE_WIDTH)
+  const height = clamp(Math.ceil(box.height), BOX_MIN_HEIGHT, BOX_STAGE_HEIGHT)
   const x = clamp(Math.round(box.x), 0, BOX_STAGE_WIDTH - width)
   const y = clamp(Math.round(box.y), 0, BOX_STAGE_HEIGHT - height)
   return { x, y, width, height }

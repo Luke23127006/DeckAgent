@@ -109,4 +109,62 @@ describe('SlideOverlay freeform geometry', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Reset position' }))
     expect(onApplyEdit).toHaveBeenLastCalledWith({ kind: 'update-node-box', nodeId: '__title' })
   })
+
+  test('opens inline textarea at draft boxOverride coordinates and avoids shrinking preview box with borders', () => {
+    const onApplyEdit = vi.fn()
+    const movedBox = { x: 114, y: 78, width: 600, height: 72 }
+    const { container } = render(
+      <SlideOverlay
+        {...baseProps}
+        freeformEnabled
+        draft={{ ...sampleDraft, titleBoxOverride: movedBox }}
+        onApplyEdit={onApplyEdit}
+      />,
+    )
+
+    const titleBox = container.querySelector('[data-region-key="__title"]') as HTMLElement
+    fireEvent.click(titleBox)
+    expect(titleBox.className).not.toContain('border-2')
+    const preview = titleBox.firstElementChild as HTMLElement
+    expect(preview.className).toContain('overflow-visible')
+    expect(preview.className).not.toContain('overflow-hidden')
+
+    fireEvent.doubleClick(titleBox)
+    const editor = screen.getByRole('textbox', { name: 'Edit slide text' })
+    expect(editor.className).toContain('border-0')
+    expect(editor.className).toContain('p-0')
+    expect(editor.style.left).toBe('114px')
+    expect(editor.style.top).toBe('78px')
+    expect(editor.style.width).toBe('600px')
+    expect(editor.style.height).toBe('72px')
+  })
+
+  test('does not emit update-node-box on plain click or tiny jitter over fractional CDP bounds', () => {
+    const onApplyEdit = vi.fn()
+    const fractionalRegions: readonly EditableRegion[] = [
+      { nodeId: '__title', bounds: { x: 64.25, y: 295.4, width: 579.4, height: 64.8 } },
+    ]
+    const { container } = render(
+      <SlideOverlay
+        {...baseProps}
+        regions={fractionalRegions}
+        freeformEnabled
+        draft={sampleDraft}
+        onApplyEdit={onApplyEdit}
+      />,
+    )
+
+    const stage = screen.getByRole('region', { name: 'Interactive slide overlay' })
+    mockStageRect(stage)
+    const titleBox = container.querySelector('[data-region-key="__title"]') as HTMLElement
+
+    fireEvent.pointerDown(titleBox, { clientX: 100, clientY: 310, button: 0, pointerId: 1 })
+    fireEvent.pointerUp(window, { clientX: 100, clientY: 310, pointerId: 1 })
+    expect(onApplyEdit).not.toHaveBeenCalled()
+
+    fireEvent.pointerDown(titleBox, { clientX: 100, clientY: 310, button: 0, pointerId: 2 })
+    fireEvent.pointerMove(window, { clientX: 101, clientY: 311, pointerId: 2 })
+    fireEvent.pointerUp(window, { clientX: 101, clientY: 311, pointerId: 2 })
+    expect(onApplyEdit).not.toHaveBeenCalled()
+  })
 })

@@ -40,7 +40,7 @@ Every phase is done only when `build`, `lint`, `format:check`, `check:boundaries
 | --- | --- | --- | --- | --- |
 | 1A | Foundation and core direct editing | Product decisions approved | Multi-format contracts, `FormatAdapter.patch`, CDP `EditableRegion[]`, shared `DeckStore` edits, `SESSION_BUSY` lock, Browser `src/editor/`, Overlay UI, and latency tests pass. | Done ([Revision 1](plan/README.md)) |
 | 1B | Local styling and formatting overrides | Phase 1A is done | `NodeStyleOverrides` (local color, font, weight, alignment) work per `FR-092.b` and `FR-093.c`. `HtmlFormatAdapter` permits recorded user overrides while keeping strict theme checks for Agent output. Overlay formatting toolbar is capability-gated. | Done ([Revision 2](plan/README.md)) |
-| 2A | Freeform geometry on HTML | Phase 1B is done | `NodeBoxOverride` (`x, y, width, height` clamped to `1280x720`, minimum `48x24`) enables pointer drag, resize, and position reset on `html-layout-v3` and `html-document-v2` when `capabilities.freeformGeometry` is `true`. | Planned ([Revision 3](plan/README.md)) |
+| 2A | Freeform geometry on HTML | Phase 1B is done | `NodeBoxOverride` (`x, y, width, height` clamped to `1280x720`, minimum `48x24`) enables pointer drag, resize, and position reset on `html-layout-v3` and `html-document-v2` when `capabilities.freeformGeometry` is `true`. | Done ([Revision 3](plan/README.md)) |
 | 2B | Non-HTML adapters | Phase 2A is done | Non-HTML adapters (starting with `PptxFormatAdapter`) emit `SlidePreviewPayload` and `EditableRegion[]` via a shared layout solver without external binaries, or reuse `PptxFormatAdapter` for native PPTX export. | Pending |
 
 ## References

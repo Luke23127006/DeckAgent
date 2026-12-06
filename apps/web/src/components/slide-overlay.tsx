@@ -9,13 +9,14 @@ import type {
 } from '@deckagent/host-contracts'
 import type { MouseEvent, PointerEvent as ReactPointerEvent } from 'react'
 import { useEffect, useRef, useState } from 'react'
-import { hitTestRegion, moveBoxOverride, resizeBoxOverride } from '../editor/index.ts'
+import { clampBoxOverride, hitTestRegion, moveBoxOverride, resizeBoxOverride } from '../editor/index.ts'
 import type { ResizeGrip } from '../editor/index.ts'
 import { deckText } from '../text.ts'
 import { Button } from './ui/button.tsx'
 
 const SLIDE_WIDTH = 1280
 const SLIDE_HEIGHT = 720
+const DRAG_THRESHOLD_PX = 3
 const text = deckText.editor
 
 function regionKey(region: { readonly nodeId: string; readonly subPath?: string }): string {
@@ -171,6 +172,9 @@ export function SlideOverlay(props: SlideOverlayProps) {
   useEffect(() => {
     if (!dragState) return
 
+    const hasMoved = (clientX: number, clientY: number): boolean =>
+      Math.hypot(clientX - dragState.startClientX, clientY - dragState.startClientY) >= DRAG_THRESHOLD_PX
+
     const computeNextBox = (clientX: number, clientY: number): NodeBoxOverride => {
       const deltaX = (clientX - dragState.startClientX) / dragState.scaleX
       const deltaY = (clientY - dragState.startClientY) / dragState.scaleY
@@ -180,15 +184,17 @@ export function SlideOverlay(props: SlideOverlayProps) {
     }
 
     const onPointerMove = (event: PointerEvent) => {
+      if (!hasMoved(event.clientX, event.clientY)) return
       const nextBox = computeNextBox(event.clientX, event.clientY)
       setLiveBox({ regionKey: dragState.regionKey, box: nextBox })
     }
 
     const onPointerUp = (event: PointerEvent) => {
-      const nextBox = computeNextBox(event.clientX, event.clientY)
+      const moved = hasMoved(event.clientX, event.clientY)
+      const nextBox = moved ? computeNextBox(event.clientX, event.clientY) : dragState.startBox
       setDragState(undefined)
       setLiveBox(undefined)
-      if (!sameBoxOverride(nextBox, dragState.startBox)) {
+      if (moved && !sameBoxOverride(nextBox, dragState.startBox)) {
         onApplyEdit({ kind: 'update-node-box', nodeId: dragState.nodeId, boxOverride: nextBox })
       }
     }
@@ -237,12 +243,12 @@ export function SlideOverlay(props: SlideOverlayProps) {
     const rect = stageRef.current?.getBoundingClientRect()
     const scaleX = rect && rect.width > 0 ? rect.width / SLIDE_WIDTH : 1
     const scaleY = rect && rect.height > 0 ? rect.height / SLIDE_HEIGHT : 1
-    setLiveBox({ regionKey: regionKey(region), box: startBox })
+    const normalizedStart = clampBoxOverride(startBox)
     setDragState({
       nodeId: region.nodeId,
       regionKey: regionKey(region),
       mode,
-      startBox,
+      startBox: normalizedStart,
       startClientX: event.clientX,
       startClientY: event.clientY,
       scaleX,
@@ -318,14 +324,14 @@ export function SlideOverlay(props: SlideOverlayProps) {
             data-dirty={isLeafDirty ? 'true' : undefined}
             className={`absolute box-border transition-colors ${
               isOverflow
-                ? 'border-2 border-destructive bg-destructive/10'
+                ? 'ring-2 ring-destructive bg-destructive/10'
                 : isSelected
-                  ? 'border-2 border-primary bg-primary/10'
+                  ? 'ring-2 ring-primary bg-primary/10'
                   : isLeafDirty
-                    ? 'border border-dashed border-primary'
+                    ? 'outline outline-1 outline-dashed outline-primary'
                     : isMarked
-                      ? 'border-2 border-primary bg-primary/10'
-                      : 'border border-transparent hover:border-primary/70'
+                      ? 'ring-2 ring-primary bg-primary/10'
+                      : 'hover:ring-1 hover:ring-primary/70'
             }`}
             style={{
               left: `${activeBounds.x}px`,
@@ -351,7 +357,7 @@ export function SlideOverlay(props: SlideOverlayProps) {
           >
             {isLeafDirty && (
               <div
-                className="h-full w-full overflow-hidden whitespace-pre-wrap"
+                className="h-full w-full overflow-visible whitespace-pre-wrap"
                 style={{
                   backgroundColor: draftStyle?.backgroundColor ?? opaquePreviewBg(region.style?.backgroundColor),
                   color: draftStyle?.color ?? region.style?.color ?? 'var(--slide-editor-foreground)',
@@ -429,15 +435,19 @@ export function SlideOverlay(props: SlideOverlayProps) {
       {editingRegion &&
         (() => {
           const editStyle = readNodeStyleOverrides(props.draft, editingRegion.nodeId)
+          const editBounds =
+            editingRegion.subPath === undefined
+              ? (readNodeBoxOverride(props.draft, editingRegion.nodeId) ?? editingRegion.bounds)
+              : editingRegion.bounds
           return (
             <textarea
               aria-label={text.inlineEditorLabel}
-              className="absolute box-border resize-none rounded border-2 border-primary bg-card p-1 text-foreground shadow-lg outline-none"
+              className="absolute box-border resize-none overflow-hidden rounded border-0 bg-card p-0 text-foreground shadow-lg ring-2 ring-primary outline-none"
               style={{
-                left: `${editingRegion.bounds.x}px`,
-                top: `${editingRegion.bounds.y}px`,
-                width: `${editingRegion.bounds.width}px`,
-                height: `${editingRegion.bounds.height}px`,
+                left: `${editBounds.x}px`,
+                top: `${editBounds.y}px`,
+                width: `${editBounds.width}px`,
+                height: `${editBounds.height}px`,
                 color: editStyle?.color ?? editingRegion.style?.color ?? 'var(--slide-editor-foreground)',
                 fontFamily: editStyle?.fontFamily ?? editingRegion.style?.fontFamily,
                 fontSize:

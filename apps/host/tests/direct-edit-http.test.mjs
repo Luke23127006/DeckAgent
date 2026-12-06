@@ -382,6 +382,56 @@ test('rejects edits during active run and enforces idempotency, optimistic locks
       })
       assert.equal(unsafeStyle.status, 400)
       assert.equal((await unsafeStyle.json()).error.code, 'EDIT_INVALID')
+
+      // 7. Phase 2A: persists update-node-box overrides and rejects out-of-bounds boxes.
+      const boxRes = await fetch(`${app.origin}/api/sessions/${sessionId}/deck/slides/${slideId}`, {
+        method: 'PATCH',
+        headers,
+        body: JSON.stringify({
+          editId: 'http-box-1',
+          expectedVersion: styleBody.version,
+          expectedRevision: styleBody.slide.revision,
+          operations: [
+            {
+              kind: 'update-node-box',
+              nodeId: '__title',
+              boxOverride: { x: 80, y: 40, width: 640, height: 88 },
+            },
+          ],
+        }),
+      })
+      const boxText = await boxRes.text()
+      assert.equal(boxRes.status, 200, boxText)
+      const boxBody = JSON.parse(boxText)
+      assert.equal(boxBody.slide.capabilities.freeformGeometry, true)
+      assert.deepEqual(boxBody.slide.document.titleBoxOverride, { x: 80, y: 40, width: 640, height: 88 })
+      assert.ok(boxBody.slide.html.includes('position:fixed;left:80px;top:40px;width:640px;height:88px'))
+
+      const boxReread = await fetch(
+        `${app.origin}/api/sessions/${sessionId}/deck/slides/${slideId}/revisions/${boxBody.slide.revision}`,
+        { headers },
+      ).then(r => r.json())
+      assert.equal(boxReread.capabilities.freeformGeometry, true)
+      assert.deepEqual(boxReread.document.titleBoxOverride, { x: 80, y: 40, width: 640, height: 88 })
+
+      const badBox = await fetch(`${app.origin}/api/sessions/${sessionId}/deck/slides/${slideId}`, {
+        method: 'PATCH',
+        headers,
+        body: JSON.stringify({
+          editId: 'http-box-bad',
+          expectedVersion: boxBody.version,
+          expectedRevision: boxBody.slide.revision,
+          operations: [
+            {
+              kind: 'update-node-box',
+              nodeId: '__title',
+              boxOverride: { x: 1200, y: 40, width: 200, height: 88 },
+            },
+          ],
+        }),
+      })
+      assert.equal(badBox.status, 400)
+      assert.equal((await badBox.json()).error.code, 'EDIT_INVALID')
     } finally {
       sseController.abort()
       await noticePromise?.catch(() => {})
