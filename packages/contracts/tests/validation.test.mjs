@@ -3,7 +3,7 @@
  * Environment: compiled @deckagent/host-contracts lib/index.js in Node.js with zero external I/O.
  * Fault check: removing a schema constraint or cross-field guard lets invalid payloads pass without throwing the expected error code or message.
  * Run: node --test --test-reporter=tap packages/contracts/tests/validation.test.mjs
- * Expected values source: docs/UCs/design-systems.md (BR-017.V1), docs/UCs/deck.md (FR-021.h), packages/contracts/src/request-validation.ts, brief-validation.ts, outline-validation.ts, generation-validation.ts, chat-list-validation.ts, deck-validation.ts.
+ * Expected values source: docs/UCs/design-systems.md (BR-017.V1), docs/UCs/deck.md (FR-021.h, FR-093.d, FR-093.g), packages/contracts/src/request-validation.ts, brief-validation.ts, outline-validation.ts, generation-validation.ts, chat-list-validation.ts, deck-validation.ts.
  */
 import assert from 'node:assert/strict'
 import test from 'node:test'
@@ -16,6 +16,8 @@ import {
   decodeBoundProposal,
   decodeBriefView,
   decodeChangeNotice,
+  decodeDesignChangeRequest,
+  decodeDesignChangeResult,
   decodeDesignSystemDeleteBody,
   decodeDesignSystemList,
   decodeChatCreateBody,
@@ -973,4 +975,32 @@ test('An interview question may recommend one of its suggestions with the quote 
       message: 'INVALID_RESPONSE',
     },
   )
+})
+
+test('A design change request names one design system, and its result names the replaced values and the checked slides', () => {
+  const body = { changeId: 'change-1', expectedVersion: 4, designSystem: { id: 'custom-garden', version: 2 } }
+  assert.deepEqual(decodeDesignChangeRequest(body), body)
+  assert.throws(() => decodeDesignChangeRequest({ ...body, designSystem: { id: 'Custom Garden', version: 2 } }))
+  assert.throws(() => decodeDesignChangeRequest({ ...body, expectedVersion: 0 }))
+  assert.throws(() => decodeDesignChangeRequest({ ...body, extra: true }))
+  const deck = {
+    sessionId: 'chat-1',
+    deckId: 'chat-1',
+    outlineId: 'outline-1',
+    version: 5,
+    slides: [{ slideId: 's1', title: 'Intro', order: 0, revision: 2, status: 'published' }],
+  }
+  const result = {
+    deck,
+    replaced: [{ role: 'color.accent', from: '#D9480F', to: '#2F6F4F' }],
+    checked: { slides: 2, warnings: [{ slideId: 's1', codes: ['ARTIFACT_OVERFLOW'] }] },
+  }
+  assert.deepEqual(decodeDesignChangeResult(result, 'chat-1'), result)
+  assert.throws(() =>
+    decodeDesignChangeResult(
+      { ...result, replaced: [{ role: 'color.logo', from: '#000000', to: '#FFFFFF' }] },
+      'chat-1',
+    ),
+  )
+  assert.throws(() => decodeDesignChangeResult(result, 'chat-2'))
 })

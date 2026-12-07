@@ -38,7 +38,13 @@ export const errorText: Readonly<Record<ClientErrorCode, string>> = {
   DECK_CONFLICT: 'This slide changed on the Host. Reload before editing again',
   DECK_PUBLICATION_CONFLICT: 'This edit conflicts with a previously saved edit',
   DECK_STALE: 'The deck changed on the Host. Reload before editing again',
+  DESIGN_CHANGE_UNAVAILABLE: 'You can change the design system when all slides are generated.',
   DESIGN_LAYOUT_INCOMPATIBLE: 'The content does not fit the layout',
+  DESIGN_SYSTEM_BUILT_IN: 'A built-in design system never changes and is never deleted.',
+  DESIGN_SYSTEM_NOT_FOUND: 'This design system is not in the list any more. The list is up to date again.',
+  DESIGN_SYSTEM_UNCHANGED: 'The deck already uses this version of the design system.',
+  DESIGN_SYSTEMS_STALE: 'The design systems changed. The list is up to date again. Try again.',
+  DESIGN_SYSTEMS_UNREADABLE: 'A saved design system cannot be read.',
   DRAFT_CONFLICT: 'The draft changed',
   DRAFT_NOT_SAVED: 'The draft was not saved',
   DRAFT_TOO_LARGE: 'The draft is too long',
@@ -660,6 +666,7 @@ export const requestText = {
 
 export const conversationText = {
   newChat: 'New chat',
+  designSystems: 'Design systems',
   wordmark: 'DeckAgent',
   conversation: 'Conversation',
   working: 'Working',
@@ -871,6 +878,54 @@ export const composerMenuText = {
 } as const
 
 /** The text of the deck screens: the Brief workflow, the Outline proposals, the published deck and the sample deck. */
+export const designSystemsText = {
+  sampleTitle: 'Quarterly review',
+  sampleBody: 'Results and next steps',
+  title: 'Design systems',
+  intro:
+    'Colors, fonts and rules for the look of slides. A deck uses one design system. Layouts come from the template, not from here.',
+  builtIn: 'Built-in',
+  yours: 'Yours',
+  defaultBadge: 'Default',
+  builtInMeta: 'Built-in design system',
+  builtInNote: 'Built-in design systems never change.',
+  empty: 'Design systems that you save show here.',
+  saved: (date: string) => 'Saved ' + date,
+  actions: (name: string) => 'Actions: ' + name,
+  delete: 'Delete',
+  cancel: 'Cancel',
+  close: 'Close design systems',
+  deleteTitle: (name: string) => 'Delete ' + name + '?',
+  deleteBody: (name: string) => 'Each deck that uses ' + name + ' keeps its theme. You cannot undo this.',
+  confirmDelete: (name: string) => 'Delete ' + name,
+  loading: 'Loading the design systems…',
+  retry: 'Try again',
+} as const
+
+export const deckDesignText = {
+  button: (name: string) => 'Design system of the deck: ' + name,
+  newerVersion: (version: number) => 'Version ' + version + ' available',
+  changed: (name: string) => 'The deck now uses ' + name + '.',
+  kept: 'Content, slide order and the design changes on single slides stay as they were.',
+  replaced: 'Replaced in the deck theme:',
+  values: (from: string, to: string) => from + ' → ' + to,
+  checked: (slides: number, titles: readonly string[]) => {
+    const checked = 'Checked ' + slides + ' ' + (slides === 1 ? 'slide' : 'slides') + ' again'
+    if (!titles.length) return checked + ': all passed.'
+    const one = titles.length === 1
+    return (
+      checked +
+      '. ' +
+      titles.length +
+      (one ? ' slide has' : ' slides have') +
+      ' a layout warning: ' +
+      titles.join(', ') +
+      '.'
+    )
+  },
+  dismiss: 'Dismiss',
+} as const
+
 export const deckText = {
   workflow: {
     label: 'Prepare the deck',
@@ -931,6 +986,7 @@ export const deckText = {
     sendAnswers: 'Press Send to give the selected answers to DeckAgent.',
     /** Beside the preselected choice: the words of the user that name this design system. */
     matches: (quote: string) => 'Matches “' + quote + '”',
+    manageDesignSystems: 'Manage design systems',
     /** The place of the question that shows, for a screen reader and for the eye. */
     progress: (position: number, count: number) => position + ' of ' + count,
     /** The topics of the questions after the one that shows, beside the Next button. */

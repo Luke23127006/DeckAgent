@@ -1,5 +1,6 @@
 import type { BriefRecord, BriefSourceRef } from '@deckagent/host-contracts'
 import type { ReactNode } from 'react'
+import { designSystemName, useDesignSystemList } from '../hooks/use-design-systems.ts'
 import { deckText } from '../text.ts'
 
 const text = deckText.brief
@@ -39,6 +40,7 @@ function imageText(images: BriefRecord['draft']['images']): string {
 /** The rows of a reviewed Brief. Storage fields are not the main reading surface. */
 export function BriefRows(props: { readonly brief: BriefRecord }) {
   const { draft, design } = props.brief
+  const designSystems = useDesignSystemList()
   const selectedSources = [
     ...(draft.sources.material ? [text.material] : []),
     ...(draft.sources.modelKnowledge ? [text.modelKnowledge] : []),
@@ -80,7 +82,7 @@ export function BriefRows(props: { readonly brief: BriefRecord }) {
           <p>
             {text.design(
               text.templateNames[design.template.id] ?? design.template.id,
-              text.designSystemNames[design.designSystem.id] ?? design.designSystem.id,
+              designSystemName(design.designSystem.id, designSystems),
             )}
           </p>
           <details>

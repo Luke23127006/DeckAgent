@@ -16,6 +16,8 @@ import type {
   DeckChange,
   DeckReader,
   DeckSnapshot,
+  DesignChangeInput,
+  DesignChangeResult,
   EditDeckInput,
   EditedDeckResult,
   EditedSlideResult,
@@ -24,6 +26,7 @@ import type {
   PublishSlide,
   SlideContent,
 } from './deck-contracts.ts'
+import { DeckDesignChanges } from './deck-design-change.ts'
 import { DeckEditing } from './deck-editing.ts'
 import type { EditingHost } from './deck-editing.ts'
 import { GenerationWorkflow } from './deck-generation.ts'
@@ -75,6 +78,7 @@ export class DeckStore implements DeckReader {
   private readonly workflow: GenerationWorkflow
   private readonly reads: DeckReads
   private readonly editing: DeckEditing
+  private readonly designChanges: DeckDesignChanges
   private readonly runtime: DeckRuntime
   private readonly host: DeckHost
 
@@ -112,7 +116,11 @@ export class DeckStore implements DeckReader {
     this.reads = new DeckReads(this.createReadHost())
     this.authoring = new DeckAuthoring(this.host)
     this.workflow = new GenerationWorkflow(this.host)
-    this.editing = new DeckEditing(this.createEditingHost(files, formatMap))
+    const editingHost = this.createEditingHost(files, formatMap)
+    this.editing = new DeckEditing(editingHost)
+    this.designChanges = new DeckDesignChanges(editingHost, (sessionId, briefId, version) =>
+      this.briefs.version(sessionId, briefId, version),
+    )
   }
 
   private createHost(): DeckHost {
@@ -341,6 +349,10 @@ export class DeckStore implements DeckReader {
 
   editDeck(sessionId: string, input: EditDeckInput, signal?: AbortSignal): Promise<EditedDeckResult> {
     return this.editing.editDeck(sessionId, input, signal)
+  }
+
+  changeDesignSystem(sessionId: string, input: DesignChangeInput, signal?: AbortSignal): Promise<DesignChangeResult> {
+    return this.designChanges.changeDesignSystem(sessionId, input, signal)
   }
 
   provenance(sessionId: string, slideId: string, revision: number): readonly ContentProvenance[] {

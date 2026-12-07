@@ -37,7 +37,7 @@ Read this file to learn the steps of Task 18, which adds the contract and the Ho
 
 **Forbidden:** Do not change `decodeDeckEditRequest` or the route `PATCH /api/sessions/:sessionId/deck`.
 
-- [ ] **Step 1: Write the failing contract test**
+- [x] **Step 1: Write the failing contract test**
 
 Add this test to the end of `packages/contracts/tests/validation.test.mjs`. Add `docs/UCs/deck.md (FR-093.d, FR-093.g)` to the expected values in the comment at the top of the file. Import `decodeDesignChangeRequest` and `decodeDesignChangeResult` with the other imports:
 
@@ -60,7 +60,7 @@ test('A design change request names one design system, and its result names the 
 })
 ```
 
-- [ ] **Step 2: Write the failing Host test**
+- [x] **Step 2: Write the failing Host test**
 
 Create `e2e/deck-design-change.test.mjs` with the comment:
 
@@ -91,25 +91,25 @@ Write one test `A generated deck changes to a custom design system over HTTP` wi
 
 Add the new file to the end of the script `test:design-systems` in `package.json`.
 
-- [ ] **Step 3: Run the tests and make sure that they fail**
+- [x] **Step 3: Run the tests and make sure that they fail**
 
 Run: `corepack pnpm@11.28.5 build && node --test packages/contracts/tests/validation.test.mjs e2e/deck-design-change.test.mjs`
 Expected: FAIL. The contract test fails because the decoders are not exported. The Host test fails at step 5 with status 404.
 
-- [ ] **Step 4: Add the contract**
+- [x] **Step 4: Add the contract**
 
 - `deck.ts`: add the types of the Interfaces block. Use the types `DesignSnapshot`, `CatalogRef` and `ThemeValues` that `brief.ts` already exports.
 - `deck-design-validation.ts`: the request schema is a strict object. `changeId` uses `entityId` of `validation-primitives.ts`. `expectedVersion` and `designSystem.version` use `positiveInt`. `designSystem.id` matches `^[a-z0-9-]{1,100}$`. The result decoder uses `decodeDeckSnapshot(value.deck, sessionId)`. Each `role` of `replaced` is one of the 15 theme roles of BR-017.V1. `from` and `to` are a string or a number. `checked.slides` is an integer of 0 or more. Each warning has an ID `slideId` and 1 or more non-empty `codes`. A failed decode of the result uses the same invalid response as `decodeDeckSnapshot`.
 - `decodeDeckSnapshot`: decode `design` with the decoder that `generation.design` uses, when `design` is present.
 - `index.ts`: export the two decoders and the two types.
 
-- [ ] **Step 5: Add the route**
+- [x] **Step 5: Add the route**
 
 - `deck.errors.ts`: in `mapDeckError`, `DESIGN_CHANGE_UNAVAILABLE` and `DESIGN_SYSTEM_UNCHANGED` give 409, and `DESIGN_SYSTEM_NOT_FOUND` gives 404.
 - `deck.service.ts`: `changeDesignSystem` calls `this.decks.changeDesignSystem` of Task 17. It does the same checks as `editDeck`: `SESSION_BUSY` when a run is active, `decodeDesignChangeRequest`, and `EDIT_INVALID` when the decode fails.
 - `deck.routes.ts`: add `router.put('/api/sessions/:sessionId/deck/design-system', ...)` after the route `PATCH /api/sessions/:sessionId/deck`. It has the same parts: `session`, the `AbortController` that stops on `close`, `readJson`, and `json(res, 200, ...)`.
 
-- [ ] **Step 6: Run the tests and make sure that they pass**
+- [x] **Step 6: Run the tests and make sure that they pass**
 
 Run: `corepack pnpm@11.28.5 build && node --test packages/contracts/tests/validation.test.mjs e2e/deck-design-change.test.mjs`
 Expected: PASS. `ℹ fail 0`.
@@ -120,6 +120,6 @@ Expected: `test:design-systems` gives `ℹ fail 0`. `test:direct-edit` gives the
 Run: `corepack pnpm@11.28.5 lint && corepack pnpm@11.28.5 check:boundaries && corepack pnpm@11.28.5 format:check`
 Expected: exit code 0.
 
-- [ ] **Step 7: Write the report file and stop**
+- [x] **Step 7: Write the report file and stop**
 
 Do the step `Write the report file and stop` of the Task protocol.

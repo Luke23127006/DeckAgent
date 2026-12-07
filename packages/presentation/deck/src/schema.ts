@@ -29,7 +29,7 @@ export function initialize(db: DatabaseSync): void {
         PRAGMA application_id=1145128004;
         PRAGMA user_version=1;
       `)
-    } else if (owner !== 1145128004 || ![1, 2, 3, 4, 5, 6, 7, 8, 9, 10].includes(version))
+    } else if (owner !== 1145128004 || ![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].includes(version))
       throw new DeckError('DECK_SCHEMA')
     applyMigrations(db, version)
     verifySchema(db)
@@ -99,6 +99,10 @@ function applyMigrations(db: DatabaseSync, version: number): void {
       PRAGMA user_version=9;`)
 
   if (version < 10) db.exec('PRAGMA user_version=10')
+
+  if (version < 11)
+    db.exec(`CREATE TABLE deck_designs(session_id TEXT PRIMARY KEY REFERENCES decks(session_id),design TEXT NOT NULL) STRICT;
+      PRAGMA user_version=11;`)
 }
 
 function verifySchema(db: DatabaseSync): void {
@@ -121,4 +125,5 @@ function verifySchema(db: DatabaseSync): void {
   db.prepare('SELECT request_id,session_id,brief_id,version,fingerprint FROM brief_request_receipts LIMIT 0').all()
   db.prepare('SELECT session_id,intent_id,request_id,state,started_at,payload FROM generation_intents LIMIT 0').all()
   db.prepare('SELECT session_id,slide_id,revision,artifact_id,digest,manifest FROM artifact_revisions LIMIT 0').all()
+  db.prepare('SELECT session_id,design FROM deck_designs LIMIT 0').all()
 }

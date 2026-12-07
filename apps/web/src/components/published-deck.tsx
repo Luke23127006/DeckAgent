@@ -17,11 +17,14 @@ import { createPortal } from 'react-dom'
 import { useDeckEditor, useSlideContent } from '../hooks/use-deck-editor.ts'
 import type { DeckModel, DeckViewState } from '../hooks/use-deck-model.ts'
 import { useDeckModel } from '../hooks/use-deck-model.ts'
+import { designSystemName, useDesignSystemList } from '../hooks/use-design-systems.ts'
 import { usePanelResizer } from '../hooks/use-panel-resizer.ts'
 import { usePresentation } from '../hooks/use-presentation.ts'
 import { useSlidePreviews } from '../hooks/use-slide-previews.ts'
 import type { SlidePreview } from '../hooks/use-slide-previews.ts'
 import { deckText, errorText } from '../text.ts'
+import { DeckDesignNotice, DeckDesignPicker } from './deck-design-picker.tsx'
+import type { DesignOutcome } from './deck-design-picker.tsx'
 import { Button } from './ui/button.tsx'
 import { SlideFormatBar } from './slide-format-bar.tsx'
 import { SlideFrame } from './slide-frame.tsx'
@@ -447,6 +450,8 @@ export function PublishedDeck(props: {
 }) {
   const { model } = props
   const state = useDeckModel(model)
+  const designSystems = useDesignSystemList()
+  const [designOutcome, setDesignOutcome] = useState<DesignOutcome | undefined>()
   const snapshot = state.snapshot
   const slides = snapshot?.slides ?? []
   const sessionId = snapshot?.sessionId
@@ -566,8 +571,8 @@ export function PublishedDeck(props: {
               title={
                 generation
                   ? text.design(
-                      generation.design.template.id,
-                      generation.design.designSystem.id,
+                      (snapshot?.design ?? generation.design).template.id,
+                      designSystemName((snapshot?.design ?? generation.design).designSystem.id, designSystems),
                       generation.formatLocked,
                     )
                   : ''
@@ -577,6 +582,17 @@ export function PublishedDeck(props: {
             </small>
           </div>
           <div className="deck-actions">
+            {snapshot && (
+              <DeckDesignPicker
+                sessionId={snapshot.sessionId}
+                version={snapshot.version}
+                design={snapshot.design}
+                ready={generation?.state === 'generated' && slides.every(slide => slide.status === 'published')}
+                disabled={editMode}
+                onApplied={deck => model.applyCommittedDeck(deck)}
+                onOutcome={setDesignOutcome}
+              />
+            )}
             <Button
               variant="ghost"
               type="button"
@@ -608,6 +624,7 @@ export function PublishedDeck(props: {
             </Button>
           </div>
         </header>
+        {designOutcome && <DeckDesignNotice outcome={designOutcome} onDismiss={() => setDesignOutcome(undefined)} />}
         <p
           className="deck-connection"
           role="status"

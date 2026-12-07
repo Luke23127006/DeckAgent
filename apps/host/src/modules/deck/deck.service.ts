@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import type { DeckStore } from '@deckagent/deck'
-import { decodeDeckEditRequest, decodeSlideEditRequest } from '@deckagent/host-contracts'
+import { decodeDeckEditRequest, decodeDesignChangeRequest, decodeSlideEditRequest } from '@deckagent/host-contracts'
 import type {
   AgentRequest,
   BriefView,
@@ -8,6 +8,7 @@ import type {
   DeckChange,
   DeckEditResult,
   DeckSnapshot,
+  DesignChangeResult,
   InterviewState,
   ModelSelection,
   OutlineSnapshot,
@@ -202,5 +203,16 @@ export class DeckService {
       throw new DeckWorkflowError('EDIT_INVALID')
     }
     return this.decks.editDeck(sessionId, parsed, signal)
+  }
+
+  async changeDesignSystem(sessionId: string, body: unknown, signal?: AbortSignal): Promise<DesignChangeResult> {
+    if (this.runs.activeFor({ kind: 'chat', id: sessionId })) throw new DeckWorkflowError('SESSION_BUSY')
+    let parsed
+    try {
+      parsed = decodeDesignChangeRequest(body)
+    } catch {
+      throw new DeckWorkflowError('EDIT_INVALID')
+    }
+    return this.decks.changeDesignSystem(sessionId, parsed, signal)
   }
 }

@@ -116,12 +116,12 @@ Each task obeys this protocol. A task file adds only its special conditions and 
 | 14 | Done | [Connect the Host catalog](task-14-connect-the-host-catalog.md) |
 | 15 | Done | [Preselect the recommended answer](task-15-preselect-the-recommended-answer.md) |
 | 16 | Done ([report](../reports/task-16-record-revision-3-decisions.md)) | [Record the Revision 3 decisions and the baseline](task-16-record-revision-3-decisions.md) |
-| 17 | Not started | [Change the deck design in DeckStore](task-17-change-the-deck-design-in-deck-store.md) |
-| 18 | Not started | [Add the Host route of the deck design](task-18-add-the-deck-design-route.md) |
-| 19 | Not started | [Add the design system data to the Browser](task-19-add-the-design-system-data-to-the-browser.md) |
-| 20 | Not started | [Add the design systems library](task-20-add-the-design-systems-library.md) |
-| 21 | Not started | [Show the sample slide in the interview](task-21-show-the-sample-slide-in-the-interview.md) |
-| 22 | Not started | [Change the design system from the deck panel](task-22-change-the-design-system-from-the-deck-panel.md) |
+| 17 | Done ([report](../reports/task-17-change-the-deck-design-in-deck-store.md)) | [Change the deck design in DeckStore](task-17-change-the-deck-design-in-deck-store.md) |
+| 18 | Done ([report](../reports/task-18-add-the-deck-design-route.md)) | [Add the Host route of the deck design](task-18-add-the-deck-design-route.md) |
+| 19 | Done ([report](../reports/task-19-add-the-design-system-data-to-the-browser.md)) | [Add the design system data to the Browser](task-19-add-the-design-system-data-to-the-browser.md) |
+| 20 | Done ([report](../reports/task-20-add-the-design-systems-library.md)) | [Add the design systems library](task-20-add-the-design-systems-library.md) |
+| 21 | Done ([report](../reports/task-21-show-the-sample-slide-in-the-interview.md)) | [Show the sample slide in the interview](task-21-show-the-sample-slide-in-the-interview.md) |
+| 22 | Done ([report](../reports/task-22-change-the-design-system-from-the-deck-panel.md)) | [Change the design system from the deck panel](task-22-change-the-design-system-from-the-deck-panel.md) |
 
 ## Next revision
 

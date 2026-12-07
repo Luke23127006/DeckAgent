@@ -34,7 +34,7 @@ Read this file to learn the steps of Task 22, which adds the design system menu 
 
 **Forbidden:** Do not change `useDeckEditor`, the editor commands or the commit queue. Do not add a color literal to a component.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Create `apps/web/tests/deck-design-picker.test.tsx`. Its comment tells the checked behavior: the menu, the request body, the notice, the newer version and the wait for all slides. It tells the environment: Vitest and jsdom with MSW. It also tells the command `corepack pnpm@11.28.5 test:web` and the source `docs/UCs/deck.md (FR-093.c to FR-093.g)`. Copy the MSW setup and `matchMedia` of `settings-page.test.tsx`, and `theme` and `garden` of `design-systems.test.tsx`. Add `neutral` as in Task 20. Add:
 
@@ -124,12 +124,12 @@ it('offers a newer version of the design system of the deck, and waits for all s
 })
 ```
 
-- [ ] **Step 2: Run the tests and make sure that they fail**
+- [x] **Step 2: Run the tests and make sure that they fail**
 
 Run: `corepack pnpm@11.28.5 test:web`
 Expected: FAIL. The new file cannot import `deck-design-picker.tsx`.
 
-- [ ] **Step 3: Add the text**
+- [x] **Step 3: Add the text**
 
 In `text.ts`, add the block `deckDesignText`:
 - `button: (name: string) => 'Design system of the deck: ' + name`
@@ -141,7 +141,7 @@ In `text.ts`, add the block `deckDesignText`:
 - `checked: (slides: number, titles: readonly string[])`: `'Checked N slides again: all passed.'` when `titles` is empty. Else `'Checked N slides again. M slide has a layout warning: T.'`, where `T` is the titles joined with `', '`. Use `slide` and `has` when the number is 1, and `slides` and `have` when it is not 1.
 - `dismiss: 'Dismiss'`
 
-- [ ] **Step 4: Implement the picker and the notice**
+- [x] **Step 4: Implement the picker and the notice**
 
 `DeckDesignPicker`:
 - The list comes from `useDesignSystemList()`. The name of the deck design system comes from `designSystemName(design.designSystem.id, list)`.
@@ -161,7 +161,7 @@ In `text.ts`, add the block `deckDesignText`:
 - The `title` of `deck-progress` uses `snapshot.design ?? generation.design`, and names the design system with `designSystemName`. Read the list with `useDesignSystemList()` at the top of `PublishedDeck`, before each condition.
 - After `header`, render `{designOutcome && <DeckDesignNotice outcome={designOutcome} onDismiss={() => setDesignOutcome(undefined)} />}`.
 
-- [ ] **Step 5: Run the tests and make sure that they pass**
+- [x] **Step 5: Run the tests and make sure that they pass**
 
 Run: `corepack pnpm@11.28.5 build && corepack pnpm@11.28.5 test:web`
 Expected: PASS. Exit code 0.
@@ -172,6 +172,6 @@ Expected: exit code 0.
 Run: `corepack pnpm@11.28.5 test:design-systems`
 Expected: `ℹ fail 0`.
 
-- [ ] **Step 6: Write the report file and stop**
+- [x] **Step 6: Write the report file and stop**
 
 Do the step `Write the report file and stop` of the Task protocol.

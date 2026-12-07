@@ -140,9 +140,12 @@ export function mapDeckError(error: unknown): HttpFailureResponse | undefined {
       error.code === 'DECK_STALE' ||
       error.code === 'DECK_CONFLICT' ||
       error.code === 'DECK_PUBLICATION_CONFLICT' ||
-      error.code === 'DECK_NOT_CONFIRMED'
+      error.code === 'DECK_NOT_CONFIRMED' ||
+      error.code === 'DESIGN_CHANGE_UNAVAILABLE' ||
+      error.code === 'DESIGN_SYSTEM_UNCHANGED'
     )
       return { status: 409, code: error.code }
+    if (error.code === 'DESIGN_SYSTEM_NOT_FOUND') return { status: 404, code: error.code }
   }
   if (error instanceof FormatError) {
     if (error.code === 'DESIGN_LAYOUT_INCOMPATIBLE' || error.code === 'ARTIFACT_LAYOUT_CAPACITY')

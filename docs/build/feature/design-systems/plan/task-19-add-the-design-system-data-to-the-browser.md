@@ -41,7 +41,7 @@ Read this file to learn the steps of Task 19, which adds the design system data 
 
 **Forbidden:** Do not add a color literal to a component. The colors of a sample come only from `theme`.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Create `apps/web/tests/design-systems.test.tsx`. Start it with a comment in the style of `settings-page.test.tsx`. The comment tells the checked behavior: the list read, the names in the Brief details and the sample colors. It tells the environment: Vitest and jsdom with MSW. It also tells the command `corepack pnpm@11.28.5 test:web` and the source `docs/UCs/design-systems.md (FR-144)` and `docs/UCs/deck.md (FR-021.l)`.
 
@@ -126,12 +126,12 @@ it('draws the sample slide and the swatches from the theme values', () => {
 
 When TypeScript refuses the literal `record` for `BriefRows`, give the constant the type `BriefRecord` of `@deckagent/host-contracts`. Do not use a type assertion.
 
-- [ ] **Step 2: Run the tests and make sure that they fail**
+- [x] **Step 2: Run the tests and make sure that they fail**
 
 Run: `corepack pnpm@11.28.5 test:web`
 Expected: FAIL. The new file cannot import `../src/api/design-systems.ts`.
 
-- [ ] **Step 3: Implement the data and the sample**
+- [x] **Step 3: Implement the data and the sample**
 
 - `client.ts`: add to `CLIENT_ERROR_CODES` the codes `DESIGN_SYSTEM_NOT_FOUND`, `DESIGN_SYSTEM_BUILT_IN`, `DESIGN_SYSTEMS_STALE`, `DESIGN_SYSTEMS_UNREADABLE`, `DESIGN_CHANGE_UNAVAILABLE` and `DESIGN_SYSTEM_UNCHANGED`. Add one text for each code to `errorText`:
   - `DESIGN_SYSTEM_NOT_FOUND`: `'This design system is not in the list any more. The list is up to date again.'`
@@ -148,7 +148,7 @@ Expected: FAIL. The new file cannot import `../src/api/design-systems.ts`.
 - `BriefRows`: get the list with `useDesignSystemList()`. Name the design system with `designSystemName(design.designSystem.id, list)`.
 - `ChatScreen`: call `useDesignSystems()`. Put the element that `ChatScreen` returns inside `<DesignSystemsContext value={designSystems.data?.designSystems}>`.
 
-- [ ] **Step 4: Run the tests and make sure that they pass**
+- [x] **Step 4: Run the tests and make sure that they pass**
 
 Run: `corepack pnpm@11.28.5 build && corepack pnpm@11.28.5 test:web`
 Expected: PASS. Exit code 0.
@@ -156,6 +156,6 @@ Expected: PASS. Exit code 0.
 Run: `corepack pnpm@11.28.5 check:ui-style && corepack pnpm@11.28.5 lint && corepack pnpm@11.28.5 check:boundaries && corepack pnpm@11.28.5 format:check`
 Expected: exit code 0.
 
-- [ ] **Step 5: Write the report file and stop**
+- [x] **Step 5: Write the report file and stop**
 
 Do the step `Write the report file and stop` of the Task protocol.

@@ -2,7 +2,8 @@
 // published deck with its stage and filmstrip. Runs in Vitest and jsdom. MSW replaces only the Host HTTP boundary.
 // Run: corepack pnpm@11.28.5 test:web
 // Expected values follow UC-004 (Brief and Outline), the deck routes of the Host and the preview security rule of
-// docs/build/refactor/web-react/web-rules.md (empty sandbox, slide CSP in srcdoc), and docs/UCs/deck.md (FR-021.h, FR-021.i).
+// docs/build/refactor/web-react/web-rules.md (empty sandbox, slide CSP in srcdoc), docs/UCs/deck.md (FR-021.h, FR-021.i, FR-021.l) and
+// docs/UCs/design-systems.md (FR-144.b).
 // Phase 2 mutations: remove the confirmed overview and Brief assumptions. The affected assertions fail.
 import '@testing-library/jest-dom/vitest'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -11,6 +12,7 @@ import type {
   BriefView,
   DeckChange,
   DeckSnapshot,
+  DesignSystemView,
   InterviewState,
   InterviewView,
   OutlineProposal,
@@ -31,6 +33,7 @@ import { slideCsp } from '../src/components/slide-frame.tsx'
 import { DeckModel } from '../src/hooks/use-deck-model.ts'
 import type { DeckApi } from '../src/hooks/use-deck-model.ts'
 import { DeckScreens } from '../src/hooks/use-deck-screens.ts'
+import { DesignSystemsContext } from '../src/hooks/use-design-systems.ts'
 
 const origin = 'http://localhost:4321'
 const chatId = 'chat-1'
@@ -97,10 +100,47 @@ const idleDeck: DeckApi = {
   },
 }
 
+const theme = {
+  'color.background': '#FBFAF5',
+  'color.surface': '#F1F5F9',
+  'color.text': '#1E1B18',
+  'color.muted': '#6B625A',
+  'color.accent': '#2F6F4F',
+  'color.onAccent': '#FFFFFF',
+  'color.border': '#E8DDD3',
+  'font.heading': 'Georgia, serif',
+  'font.body': 'system-ui, sans-serif',
+  'type.display': 48,
+  'type.heading': 36,
+  'type.body': 24,
+  'type.caption': 16,
+  'space.unit': 8,
+  'type.lineHeight': 1.35,
+} as const
+
+const garden = {
+  id: 'custom-garden',
+  version: 2,
+  name: 'Acme Brand',
+  origin: 'custom',
+  theme,
+  rules: ['Use generous white space.'],
+  brandAssets: [],
+  savedAt: '2026-11-12T09:00:00.000Z',
+} as const
+
+const twin = { ...garden, id: 'custom-twin', name: 'Twin' } as const
+
 /** Renders the workflow again on each change of the deck screens, as the conversation does. */
 function mountWorkflow(
   view: InterviewView,
-  props: { researchAvailable?: boolean; proposal?: OutlineProposal; filesDisabled?: boolean } = {},
+  props: {
+    researchAvailable?: boolean
+    proposal?: OutlineProposal
+    filesDisabled?: boolean
+    designSystems?: readonly DesignSystemView[]
+    onManageDesignSystems?: () => void
+  } = {},
 ) {
   let rerender = () => {}
   const deck = new DeckScreens(
@@ -118,7 +158,7 @@ function mountWorkflow(
       rerender = force
     }, [])
     return (
-      <>
+      <DesignSystemsContext value={props.designSystems}>
         <ComposerMenu
           deck={deck}
           proposal={props.proposal}
@@ -147,8 +187,9 @@ function mountWorkflow(
           researchAvailable={props.researchAvailable ?? false}
           onWrite={onWrite}
           onSkip={() => {}}
+          {...(props.onManageDesignSystems ? { onManageDesignSystems: props.onManageDesignSystems } : {})}
         />
-      </>
+      </DesignSystemsContext>
     )
   }
   const { container } = render(<Harness />)
@@ -801,4 +842,33 @@ it('selects the design system that matches the words of the user, and the select
   await user.click(screen.getByRole('radio', { name: 'DeckAgent Neutral' }))
   expect(deck.hasChosenAnswers()).toBe(true)
   expect(deck.command(false, undefined)?.answers).toEqual([{ topic: 'design-system', value: 'DeckAgent Neutral' }])
+})
+
+it('shows a sample slide and swatches on each design system choice, and opens the library', async () => {
+  const user = userEvent.setup()
+  const onManageDesignSystems = vi.fn()
+  const { deck } = mountWorkflow(
+    interview(
+      { version: 1, current: briefRecord() },
+      {
+        questions: [
+          {
+            topic: 'design-system',
+            prompt: 'Which Design System do you want to use?',
+            suggestions: ['Acme Brand', 'Twin', 'Unknown name'],
+            required: false,
+          },
+        ],
+      },
+    ),
+    { designSystems: [garden, twin, { ...twin, id: 'custom-twin-2' }], onManageDesignSystems },
+  )
+  await act(() => deck.openWorkflow(chatId))
+  const acme = screen.getByRole('radio', { name: 'Acme Brand' })
+  expect(acme.querySelector('[data-part="design-sample"]')).toHaveStyle({ backgroundColor: '#FBFAF5' })
+  expect(acme.querySelectorAll('[data-part="swatch"]')).toHaveLength(5)
+  expect(screen.getByRole('radio', { name: 'Twin' }).querySelector('[data-part="design-sample"]')).toBeNull()
+  expect(screen.getByRole('radio', { name: 'Unknown name' }).querySelector('[data-part="design-sample"]')).toBeNull()
+  await user.click(screen.getByRole('button', { name: 'Manage design systems' }))
+  expect(onManageDesignSystems).toHaveBeenCalledTimes(1)
 })

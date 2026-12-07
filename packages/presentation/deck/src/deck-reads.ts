@@ -2,6 +2,7 @@ import type { DatabaseSync } from 'node:sqlite'
 import type { ArtifactDescriptor, SlideDocument } from '@deckagent/presentation-document'
 import type { ArtifactReadback } from './artifact-readback.ts'
 import type { DeckChange, DeckReader, DeckSnapshot, SlideContent } from './deck-contracts.ts'
+import { currentDeckDesign } from './deck-design-change.ts'
 import { DeckError } from './errors.ts'
 import type { ContentProvenance, GenerationSnapshot } from './generation-contracts.ts'
 import type { GenerationStorage } from './generation-store.ts'
@@ -33,8 +34,10 @@ export class DeckReads implements DeckReader {
         const deck = host.db.prepare('SELECT outline_id,version FROM decks WHERE session_id=?').get(sessionId)
         const slides = host.db.prepare('SELECT * FROM slides WHERE session_id=? ORDER BY position').all(sessionId)
         const generation = host.generations.get(sessionId)
+        const design = currentDeckDesign(host.db, generation, sessionId)
         const result: DeckSnapshot = {
           ...(generation ? { generation } : {}),
+          ...(design ? { design } : {}),
           sessionId,
           deckId: sessionId,
           outlineId: deck ? String(deck.outline_id) : null,

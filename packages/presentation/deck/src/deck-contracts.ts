@@ -1,3 +1,4 @@
+import type { CatalogRef, DesignSnapshot, ThemeValues } from '@deckagent/design'
 import type {
   ArtifactDescriptor,
   DeckEditOperation,
@@ -27,6 +28,8 @@ export interface DeckSlide {
 /** Full metadata only: HTML is fetched separately for an immutable revision. */
 export interface DeckSnapshot {
   readonly generation?: GenerationSnapshot
+  /** The design of the deck now. */
+  readonly design?: DesignSnapshot
   readonly sessionId: string
   readonly deckId: string
   readonly outlineId: string | null
@@ -91,6 +94,27 @@ export interface EditedSlideResult {
 
 export interface EditedDeckResult {
   readonly deck: DeckSnapshot
+}
+
+export interface DesignChangeInput {
+  readonly changeId: string
+  readonly expectedVersion: number
+  readonly designSystem: CatalogRef
+}
+
+export interface ReplacedThemeValue {
+  readonly role: keyof ThemeValues
+  readonly from: string | number
+  readonly to: string | number
+}
+
+export interface DesignChangeResult {
+  readonly deck: DeckSnapshot
+  readonly replaced: readonly ReplacedThemeValue[]
+  readonly checked: {
+    readonly slides: number
+    readonly warnings: readonly { readonly slideId: string; readonly codes: readonly string[] }[]
+  }
 }
 
 export interface DeckReader {

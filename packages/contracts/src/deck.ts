@@ -9,7 +9,7 @@ import type {
   SlideEditOperation,
   SlidePreviewPayload,
 } from '@deckagent/presentation-document'
-import type { BriefRecord, BriefSourceRef, DeckFormat, DesignSnapshot } from './brief.ts'
+import type { BriefRecord, BriefSourceRef, CatalogRef, DeckFormat, DesignSnapshot, ThemeValues } from './brief.ts'
 
 export interface WebImageIntent {
   readonly subject: string
@@ -57,6 +57,8 @@ export interface DeckSlide {
 /** Full metadata only: HTML is fetched separately for an immutable revision. */
 export interface DeckSnapshot {
   readonly generation?: GenerationSnapshot
+  /** The design of the deck now. */
+  readonly design?: DesignSnapshot
   readonly sessionId: string
   readonly deckId: string
   readonly outlineId: string | null
@@ -107,6 +109,27 @@ export interface SlideEditResult {
 
 export interface DeckEditResult {
   readonly deck: DeckSnapshot
+}
+
+export interface DesignChangeRequest {
+  readonly changeId: string
+  readonly expectedVersion: number
+  readonly designSystem: CatalogRef
+}
+
+export interface ReplacedThemeValue {
+  readonly role: keyof ThemeValues
+  readonly from: string | number
+  readonly to: string | number
+}
+
+export interface DesignChangeResult {
+  readonly deck: DeckSnapshot
+  readonly replaced: readonly ReplacedThemeValue[]
+  readonly checked: {
+    readonly slides: number
+    readonly warnings: readonly { readonly slideId: string; readonly codes: readonly string[] }[]
+  }
 }
 
 export interface ConfirmationTarget {

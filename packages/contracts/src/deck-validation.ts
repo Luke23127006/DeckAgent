@@ -6,7 +6,7 @@ import {
   decodeSlideDocument,
 } from '@deckagent/presentation-document'
 import type { BriefView, InterviewState } from './brief.ts'
-import { decodeBriefView } from './brief-validation.ts'
+import { decodeBriefView, isDesignSnapshot } from './brief-validation.ts'
 import type {
   ConfirmationReceipt,
   ConfirmationTarget,
@@ -106,8 +106,16 @@ export function decodeDeckSnapshot(value: unknown, sessionId: string): DeckSnaps
   const generation =
     value.generation === undefined ? undefined : guarded(() => decodeGeneration(value.generation, sessionId))
   if (generation && generation.receipt.outlineId !== value.outlineId) return invalidResponse()
+  const design =
+    value.design === undefined ? undefined : isDesignSnapshot(value.design) ? value.design : invalidResponse()
 
-  return { ...base, outlineId: value.outlineId, slides, ...(generation ? { generation } : {}) }
+  return {
+    ...base,
+    outlineId: value.outlineId,
+    slides,
+    ...(generation ? { generation } : {}),
+    ...(design ? { design } : {}),
+  }
 }
 
 const imageLicenses = ['public-domain', 'CC0', 'CC BY', 'Pexels', 'unknown'] as const

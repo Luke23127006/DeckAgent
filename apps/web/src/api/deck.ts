@@ -3,12 +3,19 @@ import {
   decodeDeckChange,
   decodeDeckEditResult,
   decodeDeckSnapshot,
+  decodeDesignChangeResult,
   decodeInterview,
   decodeOutlineSnapshot,
   decodeSlideContent,
   decodeSlideEditResult,
 } from '@deckagent/host-contracts'
-import type { ConfirmationTarget, DeckChange, DeckEditRequest, SlideEditRequest } from '@deckagent/host-contracts'
+import type {
+  ConfirmationTarget,
+  DeckChange,
+  DeckEditRequest,
+  DesignChangeRequest,
+  SlideEditRequest,
+} from '@deckagent/host-contracts'
 import { ApiClientError, apiFetch, apiJson, readApiError, readSseFrames } from './client.ts'
 
 export const deckKeys = {
@@ -128,6 +135,16 @@ export function editSlide(sessionId: string, slideId: string, body: SlideEditReq
 export function editDeck(sessionId: string, body: DeckEditRequest, signal?: AbortSignal) {
   return apiJson(chatPath(sessionId, 'deck'), value => decodeDeckEditResult(value, sessionId), {
     method: 'PATCH',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+    signal: withTimeout(signal),
+  })
+}
+
+/** Gives the deck of a chat another design system, or a newer version of its design system. */
+export function changeDeckDesignSystem(sessionId: string, body: DesignChangeRequest, signal?: AbortSignal) {
+  return apiJson(chatPath(sessionId, 'deck/design-system'), value => decodeDesignChangeResult(value, sessionId), {
+    method: 'PUT',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(body),
     signal: withTimeout(signal),

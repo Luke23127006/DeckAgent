@@ -32,7 +32,7 @@ Read this file to learn the steps of Task 20, which adds the design systems libr
 
 **Forbidden:** Do not add the menu items Edit or New from this. Do not show a menu for a built-in design system.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Create `apps/web/tests/design-systems-library.test.tsx`. Its comment tells the checked behavior: the groups of the list, the sample of each card and the delete only after the confirmation. It tells the environment: Vitest and jsdom with MSW. It also tells the command `corepack pnpm@11.28.5 test:web` and the source `docs/UCs/design-systems.md (FR-098.c, FR-112, FR-144)`. Copy the MSW setup, the `showModal` fake and `matchMedia` of `settings-page.test.tsx`, and the `close` fake of `chat-sidebar.test.tsx`. Copy `theme` and `garden` of `design-systems.test.tsx`. Add `neutral`: the same as `garden` with `id: 'deckagent-neutral'`, `version: 1`, `name: 'DeckAgent Neutral'`, `origin: 'built-in'` and `savedAt: null`. The handler `GET /api/design-systems` returns `{ version: 3, designSystems: [neutral, garden] }`. Mount `DesignSystemsDialog` as `settings-page.test.tsx` mounts `SettingsDialog`, at `{ pathname: '/design-systems', state: { background: '/' } }`. Before each test, call `vi.useFakeTimers({ toFake: ['Date'] })` and `vi.setSystemTime(new Date('2026-12-07T10:00:00.000Z'))`. After each test, call `vi.useRealTimers()`.
 
@@ -77,12 +77,12 @@ it('deletes a custom design system only after the confirmation', async () => {
 
 In `app-shell-routes.test.tsx`, add a test after the settings test. It is a copy of the settings test with these changes: the name `shows the design systems as a dialog over the screen that opened them`, the path `/design-systems`, the selector `dialog.design-systems-dialog`, and the button `Close design systems`. Add `docs/UCs/design-systems.md (FR-144.b)` to the comment at the top of the file.
 
-- [ ] **Step 2: Run the tests and make sure that they fail**
+- [x] **Step 2: Run the tests and make sure that they fail**
 
 Run: `corepack pnpm@11.28.5 test:web`
 Expected: FAIL. The new file cannot import `design-systems-page.tsx`.
 
-- [ ] **Step 3: Add the text**
+- [x] **Step 3: Add the text**
 
 In `designSystemsText` of `text.ts`, add:
 - `title: 'Design systems'`
@@ -99,7 +99,7 @@ In `designSystemsText` of `text.ts`, add:
 
 In `conversationText`, add `designSystems: 'Design systems'`.
 
-- [ ] **Step 4: Implement the dialog**
+- [x] **Step 4: Implement the dialog**
 
 In `design-systems-page.tsx`:
 - `DesignSystemsDialog` opens a `Dialog` with `open`, the class `design-systems-dialog` and the width `w-[min(960px,calc(100vw-32px))]`. It closes as `SettingsDialog` does: back in the history when the state has `background`, else a `replace` navigation to `settingsBackground(location.state)`.
@@ -114,7 +114,7 @@ In `routes.tsx`: `/design-systems` works as `/settings` does. `behind` uses `set
 
 In `chat-screen.tsx`: between `WorkspaceControls` and `AccountMenu`, add a button with the `Palette` icon and the text `conversationText.designSystems`, with the classes `flex min-h-9 w-full items-center gap-2 rounded-lg px-3 text-left text-(length:--t-sm) text-(--ink) hover:bg-(--selected)`. It calls `navigate({ pathname: '/design-systems', hash: place.current.hash }, { state: { background: place.current.pathname } })`.
 
-- [ ] **Step 5: Run the tests and make sure that they pass**
+- [x] **Step 5: Run the tests and make sure that they pass**
 
 Run: `corepack pnpm@11.28.5 build && corepack pnpm@11.28.5 test:web`
 Expected: PASS. Exit code 0.
@@ -122,6 +122,6 @@ Expected: PASS. Exit code 0.
 Run: `corepack pnpm@11.28.5 check:ui-style && corepack pnpm@11.28.5 lint && corepack pnpm@11.28.5 check:boundaries && corepack pnpm@11.28.5 format:check`
 Expected: exit code 0.
 
-- [ ] **Step 6: Write the report file and stop**
+- [x] **Step 6: Write the report file and stop**
 
 Do the step `Write the report file and stop` of the Task protocol.

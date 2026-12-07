@@ -22,6 +22,7 @@ import type {
   SlideNode,
 } from '@deckagent/presentation-document'
 import { ArtifactFileStore, parseJsonObject } from './artifact-fs.ts'
+import { currentDeckDesign } from './deck-design-change.ts'
 import type {
   DeckSnapshot,
   EditDeckInput,
@@ -134,6 +135,107 @@ function resolveSlideDescriptor(manifest: Record<string, unknown>, formatFallbac
     policyVersion: typeof manifest.policyVersion === 'string' ? manifest.policyVersion : 'b04-artifact-v1',
     template: design.template,
   })
+}
+
+export function loadSlideArtifact(host: EditingHost, sessionId: string, slideId: string, revision: number) {
+  const artifactRow = host.db
+    .prepare('SELECT * FROM artifact_revisions WHERE session_id=? AND slide_id=? AND revision=?')
+    .get(sessionId, slideId, revision)
+  if (!artifactRow) throw new DeckError('DECK_CONTENT_NOT_FOUND')
+
+  const prevManifest = parseJsonObject(artifactRow.manifest)
+  if (!prevManifest.document) throw new DeckError('EDIT_INVALID')
+  const document = decodeSlideDocument(prevManifest.document)
+  const design = resolveSlideDesign(prevManifest)
+  const generation = host.generations.get(sessionId)
+  const descriptor = resolveSlideDescriptor(prevManifest, generation?.format ?? 'html')
+  const adapter = host.formats.get(descriptor.format)
+  if (!adapter) throw new DeckError('FORMAT_UNAVAILABLE')
+
+  return {
+    artifactRow,
+    prevManifest,
+    document,
+    design,
+    descriptor,
+    adapter,
+  }
+}
+
+export async function rebuildSlideArtifact(
+  host: EditingHost,
+  loaded: ReturnType<typeof loadSlideArtifact>,
+  nextDoc: SlideDocument,
+  design: DesignSnapshot,
+  signal: AbortSignal,
+): Promise<{
+  readonly artifactId: string
+  readonly digest: string
+  readonly manifest: string
+  readonly layoutWarnings: readonly LayoutWarning[]
+}> {
+  const assets = readManifestAssets(host.files, loaded.prevManifest.assets)
+  const context: FormatContext = {
+    design,
+    layoutId: nextDoc.layoutIntent,
+    assets,
+    document: nextDoc,
+    editMode: 'user-edit',
+    allowUserStyleOverrides: true,
+    allowUserBoxOverrides: true,
+  }
+
+  const previousSource =
+    typeof loaded.prevManifest.nativeSource === 'string'
+      ? loaded.prevManifest.nativeSource
+      : loaded.adapter.context(context).starter
+  const nextSource = loaded.adapter.patch
+    ? await loaded.adapter.patch(previousSource, context)
+    : loaded.adapter.context(context).starter
+
+  const built = await loaded.adapter.build(nextSource, context)
+  const descriptor = decodeArtifactDescriptor(built.descriptor)
+  const bytes = Buffer.from(built.bytes)
+  signal.throwIfAborted()
+
+  let regions: readonly EditableRegion[] = built.regions !== undefined ? decodeEditableRegions(built.regions) : []
+  let layoutWarnings: readonly LayoutWarning[] =
+    built.layoutWarnings !== undefined ? decodeLayoutWarnings(built.layoutWarnings) : []
+  if (built.preview !== undefined) {
+    if (!host.options.renderCheck) throw new DeckError('ARTIFACT_RENDERER_UNAVAILABLE')
+    const check = await host.options.renderCheck(built.preview, documentText(nextDoc), signal, 'user-edit')
+    if (check) {
+      regions = decodeEditableRegions(check.regions)
+      layoutWarnings = decodeLayoutWarnings(check.warnings)
+    }
+  }
+  signal.throwIfAborted()
+
+  const artifactId = `artifact-${randomUUID()}`
+  host.files.write(`${artifactId}.${descriptor.extension}`, bytes)
+
+  const { notes: _oldNotes, ...manifestBase } = loaded.prevManifest
+  const nextManifest = JSON.stringify({
+    ...manifestBase,
+    design,
+    policyVersion: descriptor.policyVersion,
+    artifact: descriptor,
+    document: nextDoc,
+    nativeSource: nextSource,
+    sourceDigest: sha256Hex(nextSource),
+    layoutId: nextDoc.layoutIntent,
+    provenance: nextDoc.provenance,
+    regions,
+    layoutWarnings,
+    ...(nextDoc.notes !== undefined ? { notes: nextDoc.notes } : {}),
+  })
+
+  return {
+    artifactId,
+    digest: sha256Hex(bytes),
+    manifest: nextManifest,
+    layoutWarnings,
+  }
 }
 
 /** Shared direct-editing revision pipeline for single-slide and deck-structure edits. */
@@ -393,28 +495,7 @@ export class DeckEditing {
     if (!slide) throw new DeckError('DECK_SLIDE_NOT_FOUND')
     if (Number(slide.revision) !== input.expectedRevision) throw new DeckError('DECK_CONFLICT')
 
-    const artifactRow = this.host.db
-      .prepare('SELECT * FROM artifact_revisions WHERE session_id=? AND slide_id=? AND revision=?')
-      .get(sessionId, slideId, input.expectedRevision)
-    if (!artifactRow) throw new DeckError('DECK_CONTENT_NOT_FOUND')
-
-    const prevManifest = parseJsonObject(artifactRow.manifest)
-    if (!prevManifest.document) throw new DeckError('EDIT_INVALID')
-    const document = decodeSlideDocument(prevManifest.document)
-    const design = resolveSlideDesign(prevManifest)
-    const generation = this.host.generations.get(sessionId)
-    const descriptor = resolveSlideDescriptor(prevManifest, generation?.format ?? 'html')
-    const adapter = this.host.formats.get(descriptor.format)
-    if (!adapter) throw new DeckError('FORMAT_UNAVAILABLE')
-
-    return {
-      artifactRow,
-      prevManifest,
-      document,
-      design,
-      descriptor,
-      adapter,
-    }
+    return loadSlideArtifact(this.host, sessionId, slideId, input.expectedRevision)
   }
 
   private applySlideOperations(document: SlideDocument, operations: EditSlideInput['operations']): SlideDocument {
@@ -427,7 +508,7 @@ export class DeckEditing {
   }
 
   private prepareNotesOnlyArtifact(
-    loaded: ReturnType<DeckEditing['loadSlideState']>,
+    loaded: ReturnType<typeof loadSlideArtifact>,
     nextDoc: SlideDocument,
   ): { readonly artifactId: string; readonly digest: string; readonly manifest: string } {
     const prevBytes = this.host.files.read(
@@ -458,70 +539,11 @@ export class DeckEditing {
   }
 
   private async prepareRebuiltArtifact(
-    loaded: ReturnType<DeckEditing['loadSlideState']>,
+    loaded: ReturnType<typeof loadSlideArtifact>,
     nextDoc: SlideDocument,
     signal: AbortSignal,
   ): Promise<{ readonly artifactId: string; readonly digest: string; readonly manifest: string }> {
-    const assets = readManifestAssets(this.host.files, loaded.prevManifest.assets)
-    const context: FormatContext = {
-      design: loaded.design,
-      layoutId: nextDoc.layoutIntent,
-      assets,
-      document: nextDoc,
-      editMode: 'user-edit',
-      allowUserStyleOverrides: true,
-      allowUserBoxOverrides: true,
-    }
-
-    const previousSource =
-      typeof loaded.prevManifest.nativeSource === 'string'
-        ? loaded.prevManifest.nativeSource
-        : loaded.adapter.context(context).starter
-    const nextSource = loaded.adapter.patch
-      ? await loaded.adapter.patch(previousSource, context)
-      : loaded.adapter.context(context).starter
-
-    const built = await loaded.adapter.build(nextSource, context)
-    const descriptor = decodeArtifactDescriptor(built.descriptor)
-    const bytes = Buffer.from(built.bytes)
-    signal.throwIfAborted()
-
-    let regions: readonly EditableRegion[] = built.regions !== undefined ? decodeEditableRegions(built.regions) : []
-    let layoutWarnings: readonly LayoutWarning[] =
-      built.layoutWarnings !== undefined ? decodeLayoutWarnings(built.layoutWarnings) : []
-    if (built.preview !== undefined) {
-      if (!this.host.options.renderCheck) throw new DeckError('ARTIFACT_RENDERER_UNAVAILABLE')
-      const check = await this.host.options.renderCheck(built.preview, documentText(nextDoc), signal, 'user-edit')
-      if (check) {
-        regions = decodeEditableRegions(check.regions)
-        layoutWarnings = decodeLayoutWarnings(check.warnings)
-      }
-    }
-    signal.throwIfAborted()
-
-    const artifactId = `artifact-${randomUUID()}`
-    this.host.files.write(`${artifactId}.${descriptor.extension}`, bytes)
-
-    const { notes: _oldNotes, ...manifestBase } = loaded.prevManifest
-    const nextManifest = JSON.stringify({
-      ...manifestBase,
-      policyVersion: descriptor.policyVersion,
-      artifact: descriptor,
-      document: nextDoc,
-      nativeSource: nextSource,
-      sourceDigest: sha256Hex(nextSource),
-      layoutId: nextDoc.layoutIntent,
-      provenance: nextDoc.provenance,
-      regions,
-      layoutWarnings,
-      ...(nextDoc.notes !== undefined ? { notes: nextDoc.notes } : {}),
-    })
-
-    return {
-      artifactId,
-      digest: sha256Hex(bytes),
-      manifest: nextManifest,
-    }
+    return rebuildSlideArtifact(this.host, loaded, nextDoc, loaded.design, signal)
   }
 
   private loadDeckEditState(sessionId: string, expectedVersion: number) {
@@ -530,7 +552,7 @@ export class DeckEditing {
     if (Number(deck.version) !== expectedVersion) throw new DeckError('DECK_STALE')
 
     const generation = this.host.generations.get(sessionId)
-    let design: DesignSnapshot | undefined = generation?.design
+    let design: DesignSnapshot | undefined = currentDeckDesign(this.host.db, generation, sessionId)
     let formatId: string = generation?.format ?? 'html'
 
     if (!design) {

@@ -36,7 +36,7 @@ Read this file to learn the steps of Task 17, which adds `DeckStore.changeDesign
 
 **Forbidden:** Do not change the generation snapshot, its receipt or `generation-store.ts`. Do not change `editSlide`.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Create `packages/presentation/deck/tests/deck-design-change.test.mjs`. Write its comment in the style of `deck-editing.test.mjs`. It tells the checked behavior, the environment (Node.js, temp SQLite, a fake render check), the command of Step 2 and the source `docs/UCs/deck.md (FR-093.c to FR-093.g)`. Copy the imports and the function `setupPublishedDeck` of `deck-editing.test.mjs`. Add `import { createDesignCatalog } from '@deckagent/design'`. Add the constant `neutral`: the 15 theme values of `deckagent-neutral` in `packages/presentation/design/src/index.ts`, as literals. Add:
 
@@ -151,12 +151,12 @@ test('A newer version of the same design system applies, a second change names n
 
 Add the new test file to the end of the script `test:design-systems` in `package.json`.
 
-- [ ] **Step 2: Run the tests and make sure that they fail**
+- [x] **Step 2: Run the tests and make sure that they fail**
 
 Run: `corepack pnpm@11.28.5 build && node --test packages/presentation/deck/tests/deck-design-change.test.mjs`
 Expected: FAIL. `ℹ fail 3`, because `changeDesignSystem` is not a function.
 
-- [ ] **Step 3: Add schema 11**
+- [x] **Step 3: Add schema 11**
 
 In `schema.ts`: accept `11` in the list of known versions. At the end of `applyMigrations`, add:
 
@@ -168,14 +168,14 @@ In `schema.ts`: accept `11` in the list of known versions. At the end of `applyM
 
 In `verifySchema`, add `db.prepare('SELECT session_id,design FROM deck_designs LIMIT 0').all()`.
 
-- [ ] **Step 4: Share the slide rebuild in `deck-editing.ts`**
+- [x] **Step 4: Share the slide rebuild in `deck-editing.ts`**
 
 - Move the body of `loadSlideState` after the two checks of `input` into an exported function `loadSlideArtifact(host: EditingHost, sessionId: string, slideId: string, revision: number)`. `loadSlideState` calls it with `input.expectedRevision`.
 - Move the body of `prepareRebuiltArtifact` into an exported function `rebuildSlideArtifact(host: EditingHost, loaded: ReturnType<typeof loadSlideArtifact>, nextDoc: SlideDocument, design: DesignSnapshot, signal: AbortSignal)`. It uses `design` in the `FormatContext`, and it writes `design` in the next manifest after `...manifestBase`. It returns also `layoutWarnings`. `prepareRebuiltArtifact` calls it with `loaded.design`.
 - In `loadDeckEditState`, the first value of `design` is `currentDeckDesign(this.host.db, generation, sessionId)` of the new file.
 - `index.ts` does not export these functions.
 
-- [ ] **Step 5: Implement the change**
+- [x] **Step 5: Implement the change**
 
 In `deck-design-change.ts`:
 
@@ -194,7 +194,7 @@ In `deck-design-change.ts`:
 
 In `deck-store.ts`: create `DeckDesignChanges` with the editing host and a function that calls `this.briefs.version`. Add `changeDesignSystem`. In `deck-reads.ts`, `snapshot` calls `currentDeckDesign(host.db, generation, sessionId)` inside its read transaction, and adds `design` when it has a value. `ReadHost` does not change.
 
-- [ ] **Step 6: Run the tests and make sure that they pass**
+- [x] **Step 6: Run the tests and make sure that they pass**
 
 Run: `corepack pnpm@11.28.5 build && node --test packages/presentation/deck/tests/deck-design-change.test.mjs packages/presentation/deck/tests/deck-editing.test.mjs`
 Expected: PASS. `ℹ fail 0`.
@@ -205,6 +205,6 @@ Expected: the counts of Task 16.
 Run: `corepack pnpm@11.28.5 lint && corepack pnpm@11.28.5 check:boundaries && corepack pnpm@11.28.5 format:check`
 Expected: exit code 0.
 
-- [ ] **Step 7: Write the report file and stop**
+- [x] **Step 7: Write the report file and stop**
 
 Do the step `Write the report file and stop` of the Task protocol.

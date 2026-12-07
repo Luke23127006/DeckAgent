@@ -2,6 +2,7 @@
 // Environment: Vitest with jsdom and Testing Library. MSW replaces the Host HTTP API; there is no real Host, no fake clock and no browser.
 // How to run: corepack pnpm@11.28.5 --filter @deckagent/local-web exec vitest run --configLoader native tests/app-shell-routes.test.tsx
 // Expected result: both tests pass. The notice text is the shell copy that appText owns in src/text.ts.
+// Expected values source of the dialog tests: docs/UCs/design-systems.md (FR-144.b).
 import '@testing-library/jest-dom/vitest'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
@@ -120,6 +121,25 @@ describe('AppRoutes', () => {
     const behind = page.querySelector('#app')
     within(page).getByRole('button', { name: 'Back to chat' }).click()
     await waitFor(() => expect(page.querySelector('dialog.settings-dialog')).toBeNull())
+    expect(page.querySelector('#app')).toBe(behind)
+    rendered.unmount()
+  })
+
+  it('shows the design systems as a dialog over the screen that opened them', async () => {
+    configureApiClient({ origin: ORIGIN, token: 'route-token' })
+    const rendered = render(
+      <QueryClientProvider client={new QueryClient()}>
+        <MemoryRouter initialEntries={[{ pathname: '/design-systems', state: { background: '/' } }]}>
+          <AppRoutes />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
+    const page = rendered.container
+    await waitFor(() => expect(page.querySelector('dialog.design-systems-dialog[open]')).not.toBeNull())
+    await waitFor(() => expect(page.querySelector('#app .chat-navigation')).not.toBeNull())
+    const behind = page.querySelector('#app')
+    within(page).getByRole('button', { name: 'Close design systems' }).click()
+    await waitFor(() => expect(page.querySelector('dialog.design-systems-dialog')).toBeNull())
     expect(page.querySelector('#app')).toBe(behind)
     rendered.unmount()
   })

@@ -587,7 +587,7 @@ test('schema 8 migration preserves the exact legacy prepared-image payload', asy
   decks.close()
   const old = new DatabaseSync(path)
   old.exec(
-    'ALTER TABLE prepared_images RENAME COLUMN image_key TO query; DROP TABLE image_search_attempts; PRAGMA user_version=8; PRAGMA foreign_keys=OFF',
+    'ALTER TABLE prepared_images RENAME COLUMN image_key TO query; DROP TABLE image_search_attempts; DROP TABLE deck_designs; PRAGMA user_version=8; PRAGMA foreign_keys=OFF',
   )
   const payload = '{"query":"forest","failure":"ARTIFACT_ASSET_UNAVAILABLE"}'
   old.prepare('INSERT INTO prepared_images VALUES(?,?,?,?)').run('chat', 'outline', 'forest', payload)
@@ -600,7 +600,7 @@ test('schema 8 migration preserves the exact legacy prepared-image payload', asy
     await rm(dir, { recursive: true, force: true })
   })
   const db = new DatabaseSync(path)
-  assert.equal(db.prepare('PRAGMA user_version').get().user_version, 10)
+  assert.equal(db.prepare('PRAGMA user_version').get().user_version, 11)
   assert.equal(db.prepare('SELECT payload FROM prepared_images WHERE image_key=?').get('forest').payload, payload)
   db.close()
 })

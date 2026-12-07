@@ -75,6 +75,23 @@ export function createDeckRoutes(deck: DeckService, context: HostRouteContext): 
     }),
   )
 
+  router.put(
+    '/api/sessions/:sessionId/deck/design-system',
+    session,
+    route(async (req, res) => {
+      const controller = new AbortController()
+      const onClose = () => {
+        if (!res.writableEnded) controller.abort()
+      }
+      res.on('close', onClose)
+      try {
+        json(res, 200, await deck.changeDesignSystem(param(req, 'sessionId'), await readJson(req), controller.signal))
+      } finally {
+        res.off('close', onClose)
+      }
+    }),
+  )
+
   router.patch(
     '/api/sessions/:sessionId/deck/slides/:slideId',
     params({ sessionId: WORD_ID, slideId: WORD_ID }),

@@ -20,3 +20,9 @@ Read this file to find the execution report of each task of the [Design Systems 
 | 14 | [Connect the Host catalog](task-14-connect-the-host-catalog.md) |
 | 15 | [Preselect the recommended answer](task-15-preselect-the-recommended-answer.md) |
 | 16 | [Record the Revision 3 decisions and the baseline](task-16-record-revision-3-decisions.md) |
+| 17 | [Change the deck design in DeckStore](task-17-change-the-deck-design-in-deck-store.md) |
+| 18 | [Add the Host route of the deck design](task-18-add-the-deck-design-route.md) |
+| 19 | [Add the design system data to the Browser](task-19-add-the-design-system-data-to-the-browser.md) |
+| 20 | [Add the design systems library](task-20-add-the-design-systems-library.md) |
+| 21 | [Show the sample slide in the interview](task-21-show-the-sample-slide-in-the-interview.md) |
+| 22 | [Change the design system from the deck panel](task-22-change-the-design-system-from-the-deck-panel.md) |

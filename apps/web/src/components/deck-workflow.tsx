@@ -1,13 +1,16 @@
 import { answerTopics } from '@deckagent/host-contracts'
-import type { AnswerTopic, InterviewView, OutlineProposal } from '@deckagent/host-contracts'
+import type { AnswerTopic, DesignSystemView, InterviewView, OutlineProposal } from '@deckagent/host-contracts'
 import { Check, ChevronLeft, ChevronRight, MessageSquare, Presentation, TriangleAlert } from 'lucide-react'
 import { useId, useState } from 'react'
 import type { DeckScreens } from '../hooks/use-deck-screens.ts'
+import { useDesignSystemList } from '../hooks/use-design-systems.ts'
 import { deckText } from '../text.ts'
 import { BriefRows } from './brief-details.tsx'
 import { ChipMenu } from './chip.tsx'
+import { DesignSample, Swatches } from './design-sample.tsx'
 import type { ChipOption } from './chip.tsx'
 import { Button } from './ui/button.tsx'
+import { cn } from './ui/cn.ts'
 
 const text = deckText.workflow
 
@@ -53,6 +56,8 @@ interface Choice {
   readonly disabled?: boolean
   /** The words of the user that name this choice, beside a preselected choice. */
   readonly match?: string
+  /** The theme of the design system of this choice, for its sample slide and swatches. */
+  readonly sample?: DesignSystemView['theme']
   readonly toggle: () => void
 }
 
@@ -64,7 +69,12 @@ function isAnswerTopic(topic: string): topic is AnswerTopic {
  * The choices of a question. Sources, images and format use the choices of a deck request; the other topics give
  * an answer that the next request sends as a selection, not as typed text.
  */
-function choicesOf(question: Question, deck: DeckScreens, researchAvailable: boolean): readonly Choice[] {
+function choicesOf(
+  question: Question,
+  deck: DeckScreens,
+  researchAvailable: boolean,
+  designSystems: readonly DesignSystemView[] | undefined,
+): readonly Choice[] {
   if (question.topic === 'sources') {
     const boxes = [
       ['material', text.materialChip],
@@ -97,18 +107,28 @@ function choicesOf(question: Question, deck: DeckScreens, researchAvailable: boo
   }
   const topic = question.topic
   if (!isAnswerTopic(topic)) return []
-  return question.suggestions.map(suggestion => ({
-    key: suggestion,
-    label: suggestion,
-    ...(question.recommended?.value === suggestion ? { match: question.recommended.quote } : {}),
-    checked: deck.answers.get(topic) === suggestion,
-    toggle: () => deck.answer(topic, deck.answers.get(topic) === suggestion ? undefined : suggestion),
-  }))
+  return question.suggestions.map(suggestion => {
+    const named = topic === 'design-system' ? (designSystems ?? []).filter(item => item.name === suggestion) : []
+    const sample = named.length === 1 ? named[0]?.theme : undefined
+    return {
+      key: suggestion,
+      label: suggestion,
+      ...(question.recommended?.value === suggestion ? { match: question.recommended.quote } : {}),
+      ...(sample ? { sample } : {}),
+      checked: deck.answers.get(topic) === suggestion,
+      toggle: () => deck.answer(topic, deck.answers.get(topic) === suggestion ? undefined : suggestion),
+    }
+  })
 }
 
 /** The answer of a question that shows on its pill, or `undefined` while it has none. */
-function answerOf(question: Question, deck: DeckScreens, researchAvailable: boolean): string | undefined {
-  const chosen = choicesOf(question, deck, researchAvailable).filter(choice => choice.checked)
+function answerOf(
+  question: Question,
+  deck: DeckScreens,
+  researchAvailable: boolean,
+  designSystems: readonly DesignSystemView[] | undefined,
+): string | undefined {
+  const chosen = choicesOf(question, deck, researchAvailable, designSystems).filter(choice => choice.checked)
   return chosen.length ? chosen.map(choice => choice.label).join(', ') : undefined
 }
 
@@ -126,8 +146,10 @@ export function DeckWorkflow(props: {
   readonly researchAvailable: boolean
   readonly onWrite: () => void
   readonly onSkip: () => void
+  readonly onManageDesignSystems?: () => void
 }) {
   const { deck, researchAvailable } = props
+  const designSystems = useDesignSystemList()
   const [position, setPosition] = useState(0)
   const ids = useId()
   const interview = deck.interview
@@ -147,7 +169,7 @@ export function DeckWorkflow(props: {
   const looseBlockers = blockers.filter(blocker => !asked.has(blockerTopics[blocker.code] ?? ''))
   // The answered questions show as pills over the question; the names of the next questions show beside Next.
   const answered = questions.flatMap((question, index) => {
-    const answer = index === at ? undefined : answerOf(question, deck, researchAvailable)
+    const answer = index === at ? undefined : answerOf(question, deck, researchAvailable, designSystems)
     return answer ? [{ question, index, answer }] : []
   })
   const later = questions.slice(at + 1).map(question => text.topics[question.topic] ?? question.topic)
@@ -197,7 +219,7 @@ export function DeckWorkflow(props: {
         )}
         {questions.map((question, index) => {
           const promptId = `${ids}-${question.topic}`
-          const choices = choicesOf(question, deck, researchAvailable)
+          const choices = choicesOf(question, deck, researchAvailable, designSystems)
           const multiple = question.topic === 'sources'
           return (
             <div
@@ -232,9 +254,15 @@ export function DeckWorkflow(props: {
                       <span className="interview-mark" data-kind={multiple ? 'check' : 'radio'} aria-hidden>
                         {multiple && choice.checked && <Check size={12} strokeWidth={1.75} />}
                       </span>
+                      {choice.sample && <DesignSample theme={choice.sample} size="row" />}
                       {choice.label}
                       {choice.match && (
                         <span className="ml-auto text-xs/4 text-(--mut)">{text.matches(choice.match)}</span>
+                      )}
+                      {choice.sample && (
+                        <span className={cn('shrink-0', !choice.match && 'ml-auto')}>
+                          <Swatches theme={choice.sample} />
+                        </span>
                       )}
                     </button>
                   ))}
@@ -253,6 +281,16 @@ export function DeckWorkflow(props: {
                 </div>
               ) : (
                 <p className="interview-hint">{text.typeTopic}</p>
+              )}
+              {question.topic === 'design-system' && props.onManageDesignSystems && (
+                <Button
+                  type="button"
+                  variant="link"
+                  className="self-start px-2.5 text-xs/6 text-(--accent-text) underline-offset-2 hover:underline"
+                  onClick={props.onManageDesignSystems}
+                >
+                  {text.manageDesignSystems}
+                </Button>
               )}
               {noteOf(question.topic) && (
                 <p data-question-note className="interview-hint">

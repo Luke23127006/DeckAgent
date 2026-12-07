@@ -28,7 +28,7 @@ Read this file to learn the steps of Task 21, which shows a sample slide on each
 
 **Forbidden:** Do not change the accessible name of a choice. The sample and the swatches have `aria-hidden`. Do not change `hasAnswers` or `hasChosenAnswers`.
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 In `deck-screens.test.tsx`:
 - Add the optional props `designSystems?: readonly DesignSystemView[]` and `onManageDesignSystems?: () => void` to `mountWorkflow`. Put the element of `Harness` inside `<DesignSystemsContext value={props.designSystems}>`. Give `onManageDesignSystems` to `DeckWorkflow` only when the prop has a value.
@@ -70,12 +70,12 @@ it('shows a sample slide and swatches on each design system choice, and opens th
 
 When the file has no `act` import, add it from `@testing-library/react`.
 
-- [ ] **Step 2: Run the test and make sure that it fails**
+- [x] **Step 2: Run the test and make sure that it fails**
 
 Run: `corepack pnpm@11.28.5 test:web`
 Expected: FAIL. The choice `Acme Brand` has no element `[data-part="design-sample"]`.
 
-- [ ] **Step 3: Implement the sample on each choice**
+- [x] **Step 3: Implement the sample on each choice**
 
 - `Choice`: add `readonly sample?: ThemeValues`, with the comment `/** The theme of the design system of this choice, for its sample slide and swatches. */`.
 - `choicesOf`: add the parameter `designSystems: readonly DesignSystemView[] | undefined`. For the topic `design-system`, find the items of `designSystems` whose `name` equals the suggestion. When there is exactly one item, set `sample` to its `theme`. `answerOf` gives the same list to `choicesOf`.
@@ -84,7 +84,7 @@ Expected: FAIL. The choice `Acme Brand` has no element `[data-part="design-sampl
 - After the choices of the question with the topic `design-system`, when `props.onManageDesignSystems` has a value, render a `button` with `type="button"`, the classes `self-start px-2.5 text-xs/6 text-(--accent-text) underline-offset-2 hover:underline`, the text `text.manageDesignSystems`, and `onClick={props.onManageDesignSystems}`.
 - `chat-screen.tsx`: give `onManageDesignSystems` to `DeckWorkflow`. It calls the same `navigate` as the sidebar button of Task 20.
 
-- [ ] **Step 4: Run the tests and make sure that they pass**
+- [x] **Step 4: Run the tests and make sure that they pass**
 
 Run: `corepack pnpm@11.28.5 build && corepack pnpm@11.28.5 test:web`
 Expected: PASS. Exit code 0.
@@ -92,6 +92,6 @@ Expected: PASS. Exit code 0.
 Run: `corepack pnpm@11.28.5 check:ui-style && corepack pnpm@11.28.5 lint && corepack pnpm@11.28.5 check:boundaries && corepack pnpm@11.28.5 format:check`
 Expected: exit code 0.
 
-- [ ] **Step 5: Write the report file and stop**
+- [x] **Step 5: Write the report file and stop**
 
 Do the step `Write the report file and stop` of the Task protocol.

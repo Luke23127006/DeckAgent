@@ -15,6 +15,8 @@ export type {
   DeckEditRequest,
   DeckEditResult,
   DeckSnapshot,
+  DesignChangeRequest,
+  DesignChangeResult,
   ImageCredit,
   OutlineProposal,
   OutlineSnapshot,
@@ -128,6 +130,7 @@ export {
 } from './attachment-validation.ts'
 
 export { decodeBriefView } from './brief-validation.ts'
+export { decodeDesignChangeRequest, decodeDesignChangeResult } from './deck-design-validation.ts'
 export { decodeBoundProposal } from './outline-validation.ts'
 export { decodeGeneration } from './generation-validation.ts'
 

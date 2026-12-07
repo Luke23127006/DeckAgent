@@ -29,8 +29,11 @@ export type {
   ConfirmedDeckPlan,
   DeckChange,
   DeckReader,
+  DesignChangeInput,
+  DesignChangeResult,
   EditDeckInput,
   EditedDeckResult,
   EditedSlideResult,
   EditSlideInput,
+  ReplacedThemeValue,
 } from './deck-contracts.ts'

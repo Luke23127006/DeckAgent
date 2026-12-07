@@ -1,0 +1,138 @@
+// Checks the design systems library: the groups of the list, the sample slide of each card and the delete of a custom
+// design system only after the confirmation.
+// Runs in Vitest and jsdom. MSW replaces only the Host HTTP boundary. jsdom has no modal dialog, so the showModal and
+// close fakes only set the open attribute.
+// Run: corepack pnpm@11.28.5 test:web
+// Expected values source: docs/UCs/design-systems.md (FR-098.c, FR-112, FR-144).
+import '@testing-library/jest-dom/vitest'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { HttpResponse, http } from 'msw'
+import { setupServer } from 'msw/node'
+import { MemoryRouter } from 'react-router'
+import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest'
+import { configureApiClient } from '../src/api/client.ts'
+import { DesignSystemsDialog } from '../src/pages/design-systems/design-systems-page.tsx'
+
+const origin = 'http://localhost:4321'
+
+const theme = {
+  'color.background': '#FBFAF5',
+  'color.surface': '#F1F5F9',
+  'color.text': '#1E1B18',
+  'color.muted': '#6B625A',
+  'color.accent': '#2F6F4F',
+  'color.onAccent': '#FFFFFF',
+  'color.border': '#E8DDD3',
+  'font.heading': 'Georgia, serif',
+  'font.body': 'system-ui, sans-serif',
+  'type.display': 48,
+  'type.heading': 36,
+  'type.body': 24,
+  'type.caption': 16,
+  'space.unit': 8,
+  'type.lineHeight': 1.35,
+} as const
+
+const garden = {
+  id: 'custom-garden',
+  version: 2,
+  name: 'Garden Editorial',
+  origin: 'custom',
+  theme,
+  rules: ['Use generous white space.'],
+  brandAssets: [],
+  savedAt: '2026-11-12T09:00:00.000Z',
+} as const
+
+const neutral = {
+  ...garden,
+  id: 'deckagent-neutral',
+  version: 1,
+  name: 'DeckAgent Neutral',
+  origin: 'built-in',
+  savedAt: null,
+} as const
+
+const server = setupServer(
+  http.get(`${origin}/api/design-systems`, () => HttpResponse.json({ version: 3, designSystems: [neutral, garden] })),
+)
+
+beforeAll(() => {
+  server.listen({ onUnhandledRequest: 'error' })
+  HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
+    this.open = true
+  }
+  HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) {
+    this.open = false
+  }
+  Object.defineProperty(window, 'matchMedia', {
+    writable: true,
+    value: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }),
+  })
+})
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(new Date('2026-12-07T10:00:00.000Z'))
+})
+
+afterEach(() => {
+  vi.useRealTimers()
+  cleanup()
+  server.resetHandlers()
+})
+
+afterAll(() => {
+  server.close()
+})
+
+function mount() {
+  configureApiClient({ origin, token: 'test-token' })
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  return render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter initialEntries={[{ pathname: '/design-systems', state: { background: '/' } }]}>
+        <DesignSystemsDialog />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  )
+}
+
+it('lists the built-in and the custom design systems with a sample slide', async () => {
+  const { container } = mount()
+  const neutralCard = await screen.findByRole('article', { name: 'DeckAgent Neutral' })
+  const gardenCard = screen.getByRole('article', { name: 'Garden Editorial' })
+  expect(screen.getByRole('heading', { name: 'Design systems' })).toBeVisible()
+  expect(screen.getByRole('heading', { name: 'Built-in' })).toBeVisible()
+  expect(screen.getByRole('heading', { name: 'Yours' })).toBeVisible()
+  expect(within(neutralCard).getByText('Default')).toBeVisible()
+  expect(within(neutralCard).getByText('Built-in design system')).toBeVisible()
+  expect(within(neutralCard).queryByRole('button', { name: /^Actions/ })).toBeNull()
+  expect(within(gardenCard).getByText('Saved Nov 12')).toBeVisible()
+  expect(container.querySelectorAll('[data-part="design-sample"]')).toHaveLength(2)
+})
+
+it('deletes a custom design system only after the confirmation', async () => {
+  const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+  const bodies: unknown[] = []
+  server.use(
+    http.delete(`${origin}/api/design-systems/custom-garden`, async ({ request }) => {
+      bodies.push(await request.json())
+      return HttpResponse.json({ version: 4, designSystems: [neutral] })
+    }),
+  )
+  mount()
+  await user.click(await screen.findByRole('button', { name: 'Actions: Garden Editorial' }))
+  await user.click(screen.getByRole('menuitem', { name: 'Delete' }))
+  expect(screen.getByText('Each deck that uses Garden Editorial keeps its theme. You cannot undo this.')).toBeVisible()
+  await user.click(screen.getByRole('button', { name: 'Cancel' }))
+  expect(bodies).toEqual([])
+  await user.click(screen.getByRole('button', { name: 'Actions: Garden Editorial' }))
+  await user.click(screen.getByRole('menuitem', { name: 'Delete' }))
+  await user.click(screen.getByRole('button', { name: 'Delete Garden Editorial' }))
+  await waitFor(() => expect(screen.queryByRole('article', { name: 'Garden Editorial' })).toBeNull())
+  expect(bodies).toEqual([{ expectedVersion: 3 }])
+  expect(screen.getByText('Design systems that you save show here.')).toBeVisible()
+})

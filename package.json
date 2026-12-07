@@ -46,7 +46,7 @@
     "test:web": "corepack pnpm@11.28.5 --filter @deckagent/local-web exec vitest run --configLoader native",
     "test:direct-edit": "node --test --test-concurrency=1 apps/host/tests/direct-edit-http.test.mjs apps/host/tests/direct-edit-renderer.test.mjs apps/host/tests/direct-edit-performance.test.mjs packages/contracts/tests/direct-edit-validation.test.mjs packages/presentation/document/tests/slide-edit.test.mjs packages/presentation/html/tests/html-patch.test.mjs packages/presentation/pptx/tests/pptx-layout-solver.test.mjs packages/presentation/pptx/tests/pptx-adapter.test.mjs packages/presentation/deck/tests/deck-editing.test.mjs packages/presentation/deck/tests/pptx-direct-editing.test.mjs e2e/direct-edit-browser.test.mjs",
     "test:layouts": "node --test packages/presentation/html/tests/html-template-v3.test.mjs packages/presentation/html/tests/layout-quality.test.mjs e2e/layout-review.test.mjs e2e/layout-review-http.test.mjs",
-    "test:design-systems": "node --test apps/host/tests/design-systems.test.mjs e2e/design-systems-http.test.mjs e2e/design-systems-brief.test.mjs",
+    "test:design-systems": "node --test apps/host/tests/design-systems.test.mjs e2e/design-systems-http.test.mjs e2e/design-systems-brief.test.mjs packages/presentation/deck/tests/deck-design-change.test.mjs e2e/deck-design-change.test.mjs",
     "gallery:layouts": "node scripts/layout-gallery.mjs"
   },
   "devDependencies": {

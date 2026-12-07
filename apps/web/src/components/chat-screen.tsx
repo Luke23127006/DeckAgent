@@ -5,6 +5,7 @@ import {
   ChevronUp,
   History,
   Keyboard,
+  Palette,
   PanelLeft,
   SlidersHorizontal,
   Square,
@@ -19,6 +20,7 @@ import { usePanelResizer } from '../hooks/use-panel-resizer.ts'
 import type { PanelBounds } from '../hooks/use-panel-resizer.ts'
 import { requestLimit, sendBlocked, useConversation } from '../hooks/use-conversation.ts'
 import { DeckScreens, useDeckScreens } from '../hooks/use-deck-screens.ts'
+import { DesignSystemsContext, useDesignSystems } from '../hooks/use-design-systems.ts'
 import { useMotion } from '../hooks/use-motion.ts'
 import { useWorkspaces } from '../hooks/use-workspaces.ts'
 import { BackgroundControl } from './background-control.tsx'
@@ -479,6 +481,7 @@ export function ChatScreen(props: { readonly initialSessionId?: string; readonly
     missingChat: () => props.onMissingChat?.(),
   })
   const deck = useDeckScreens(conversation.deck)
+  const designSystems = useDesignSystems()
 
   useMotion(root)
 
@@ -539,148 +542,170 @@ export function ChatScreen(props: { readonly initialSessionId?: string; readonly
       researchAvailable={conversation.settings.research?.configured === true}
       onWrite={() => document.querySelector<HTMLTextAreaElement>('.composer textarea')?.focus()}
       onSkip={() => conversation.skipQuestions()}
+      onManageDesignSystems={() =>
+        navigate(
+          { pathname: '/design-systems', hash: place.current.hash },
+          { state: { background: place.current.pathname } },
+        )
+      }
     />
   )
   const label = collapsed ? conversationText.showList : conversationText.hideList
   return (
-    <main id="app" ref={root} data-nav={collapsed ? 'collapsed' : undefined}>
-      <aside ref={navigation} className="chat-navigation">
-        <div className="nav-top">
-          <div className="wordmark">
-            <span
-              aria-hidden
-              className="grid size-[26px] shrink-0 place-items-center rounded-[7px] bg-primary text-primary-foreground shadow-lift"
-            >
-              <AlignLeft size={15} strokeWidth={1.75} />
-            </span>
-            {conversationText.wordmark}
-          </div>
-          <button
-            type="button"
-            className="nav-toggle"
-            aria-expanded={collapsed ? 'false' : 'true'}
-            aria-label={label}
-            title={label}
-            onClick={() => setNavigation(!collapsed)}
-          >
-            <PanelLeft size={17} strokeWidth={1.75} aria-hidden />
-          </button>
-        </div>
-        <WorkspaceControls
-          busy={conversation.busy}
-          chats={{
-            open: openState,
-            onOpen: chat => openChat(conversation, chat),
-            onNewChat: () => startChat(conversation),
-          }}
-        />
-        <AccountMenu
-          onModelSettings={() => conversation.run(conversation.openSettings())}
-          onResearch={() => conversation.run(conversation.openSettings('research'))}
-          onReconnect={() => conversation.run(conversation.reconnect())}
-        />
-      </aside>
-      <div
-        ref={divider}
-        role="separator"
-        aria-orientation="vertical"
-        aria-label={conversationText.navigationResizer.label}
-        title={conversationText.navigationResizer.title}
-        className="group relative z-20 w-0 shrink-0 cursor-col-resize touch-none outline-none narrow:hidden rail:hidden"
-      >
-        <span aria-hidden className="absolute inset-y-0 -left-1 w-2" />
-        <span
-          aria-hidden
-          className="absolute top-1/2 -left-px h-8 w-[3px] -translate-y-1/2 rounded-sm bg-(--line-strong) opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100"
-        />
-      </div>
-      <section className="conversation" data-page={onPage ? 'true' : undefined}>
-        <header className="conversation-header" hidden={onPage}>
-          <div className="chat-heading">
-            <h1 title={conversation.chatTitle}>{conversation.chatTitle}</h1>
-            <small className="chat-state" aria-live="polite" data-waiting="false">
-              {activeId ? conversationText.working : working ? conversationText.sendingState : ''}
-            </small>
-          </div>
-          <div className="chat-heading-actions">
-            <button type="button" hidden={openDeckHidden} onClick={() => deck.showPublishedDeck()}>
-              {conversationText.openDeck}
-            </button>
+    <DesignSystemsContext value={designSystems.data?.designSystems}>
+      <main id="app" ref={root} data-nav={collapsed ? 'collapsed' : undefined}>
+        <aside ref={navigation} className="chat-navigation">
+          <div className="nav-top">
+            <div className="wordmark">
+              <span
+                aria-hidden
+                className="grid size-[26px] shrink-0 place-items-center rounded-[7px] bg-primary text-primary-foreground shadow-lift"
+              >
+                <AlignLeft size={15} strokeWidth={1.75} />
+              </span>
+              {conversationText.wordmark}
+            </div>
             <button
               type="button"
-              title={conversationText.startGenerationTitle}
-              hidden={continueHidden}
-              disabled={working}
-              onClick={() => conversation.continueDeck()}
+              className="nav-toggle"
+              aria-expanded={collapsed ? 'false' : 'true'}
+              aria-label={label}
+              title={label}
+              onClick={() => setNavigation(!collapsed)}
             >
-              {generation?.state === 'incomplete'
-                ? conversationText.continueGeneration
-                : conversationText.startGeneration}
+              <PanelLeft size={17} strokeWidth={1.75} aria-hidden />
             </button>
           </div>
-        </header>
-        <p
-          className="request-status"
-          role="status"
-          hidden={!status}
-          data-kind={status?.kind}
-          title={status?.title ?? ''}
+          <WorkspaceControls
+            busy={conversation.busy}
+            chats={{
+              open: openState,
+              onOpen: chat => openChat(conversation, chat),
+              onNewChat: () => startChat(conversation),
+            }}
+          />
+          <Button
+            type="button"
+            variant="ghost"
+            className="flex min-h-9 w-full items-center justify-start gap-2 rounded-lg px-3 text-left text-(length:--t-sm) font-normal text-(--ink) hover:bg-(--selected)"
+            onClick={() =>
+              navigate(
+                { pathname: '/design-systems', hash: place.current.hash },
+                { state: { background: place.current.pathname } },
+              )
+            }
+          >
+            <Palette size={16} strokeWidth={1.75} aria-hidden className="shrink-0" />
+            <span>{conversationText.designSystems}</span>
+          </Button>
+          <AccountMenu
+            onModelSettings={() => conversation.run(conversation.openSettings())}
+            onResearch={() => conversation.run(conversation.openSettings('research'))}
+            onReconnect={() => conversation.run(conversation.reconnect())}
+          />
+        </aside>
+        <div
+          ref={divider}
+          role="separator"
+          aria-orientation="vertical"
+          aria-label={conversationText.navigationResizer.label}
+          title={conversationText.navigationResizer.title}
+          className="group relative z-20 w-0 shrink-0 cursor-col-resize touch-none outline-none narrow:hidden rail:hidden"
         >
-          {status?.text ?? ''}
-        </p>
-        {onPage && workspace && <WorkspaceTitle workspace={workspace} />}
-        <ConversationMessages
-          records={conversation}
-          hidden={!welcomeHidden}
-          preview={item => conversation.run(conversation.previewAttachment(item))}
-          outlineActions={outlineActions}
-          actions={{
-            retry: text => conversation.retry(text),
-            settings: () => conversation.run(conversation.openSettings()),
-            draft: () => conversation.text,
-            approve: (requestId, approvalId, decision) => conversation.approve(requestId, approvalId, decision),
-          }}
-        />
-        <div className={cn('composer-dock', onPage && 'order-2 max-h-none!')}>
-          <OutlineDock proposal={conversation.currentProposal()} actions={outlineActions} />
-          {!onPage && interviewCard}
-          <Composer
-            conversation={conversation}
-            deck={deck}
-            onResearchInfo={() => conversation.run(conversation.openSettings('research'))}
-            markedRegions={markedRegions}
-            onRemoveMarkedRegion={toggleMarkedRegion}
-            onClearMarkedRegions={() => setMarkedRegions([])}
-            onResearchSources={() => research.current?.openSources()}
-            workspaceName={onPage ? workspace?.name : undefined}
+          <span aria-hidden className="absolute inset-y-0 -left-1 w-2" />
+          <span
+            aria-hidden
+            className="absolute top-1/2 -left-px h-8 w-[3px] -translate-y-1/2 rounded-sm bg-(--line-strong) opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100"
           />
         </div>
-        {onPage && interviewCard}
-        {onPage && workspace && !deck.active && (
-          <WorkspaceRecents
-            workspace={workspace}
-            open={openState}
-            locked={conversation.locked}
-            onOpen={chat => openChat(conversation, chat)}
+        <section className="conversation" data-page={onPage ? 'true' : undefined}>
+          <header className="conversation-header" hidden={onPage}>
+            <div className="chat-heading">
+              <h1 title={conversation.chatTitle}>{conversation.chatTitle}</h1>
+              <small className="chat-state" aria-live="polite" data-waiting="false">
+                {activeId ? conversationText.working : working ? conversationText.sendingState : ''}
+              </small>
+            </div>
+            <div className="chat-heading-actions">
+              <button type="button" hidden={openDeckHidden} onClick={() => deck.showPublishedDeck()}>
+                {conversationText.openDeck}
+              </button>
+              <button
+                type="button"
+                title={conversationText.startGenerationTitle}
+                hidden={continueHidden}
+                disabled={working}
+                onClick={() => conversation.continueDeck()}
+              >
+                {generation?.state === 'incomplete'
+                  ? conversationText.continueGeneration
+                  : conversationText.startGeneration}
+              </button>
+            </div>
+          </header>
+          <p
+            className="request-status"
+            role="status"
+            hidden={!status}
+            data-kind={status?.kind}
+            title={status?.title ?? ''}
+          >
+            {status?.text ?? ''}
+          </p>
+          {onPage && workspace && <WorkspaceTitle workspace={workspace} />}
+          <ConversationMessages
+            records={conversation}
+            hidden={!welcomeHidden}
+            preview={item => conversation.run(conversation.previewAttachment(item))}
+            outlineActions={outlineActions}
+            actions={{
+              retry: text => conversation.retry(text),
+              settings: () => conversation.run(conversation.openSettings()),
+              draft: () => conversation.text,
+              approve: (requestId, approvalId, decision) => conversation.approve(requestId, approvalId, decision),
+            }}
+          />
+          <div className={cn('composer-dock', onPage && 'order-2 max-h-none!')}>
+            <OutlineDock proposal={conversation.currentProposal()} actions={outlineActions} />
+            {!onPage && interviewCard}
+            <Composer
+              conversation={conversation}
+              deck={deck}
+              onResearchInfo={() => conversation.run(conversation.openSettings('research'))}
+              markedRegions={markedRegions}
+              onRemoveMarkedRegion={toggleMarkedRegion}
+              onClearMarkedRegions={() => setMarkedRegions([])}
+              onResearchSources={() => research.current?.openSources()}
+              workspaceName={onPage ? workspace?.name : undefined}
+            />
+          </div>
+          {onPage && interviewCard}
+          {onPage && workspace && !deck.active && (
+            <WorkspaceRecents
+              workspace={workspace}
+              open={openState}
+              locked={conversation.locked}
+              onOpen={chat => openChat(conversation, chat)}
+            />
+          )}
+        </section>
+        <SampleDeck open={deck.sampleOpen} onOpenChange={open => deck.setSampleOpen(open)} />
+        <PublishedDeck
+          model={deck.model}
+          open={deck.publishedOpen}
+          onClose={() => deck.setPublishedOpen(false)}
+          markedRegions={markedRegions}
+          onToggleMark={toggleMarkedRegion}
+        />
+        <ResearchDialog ref={research} chatId={conversation.currentId} />
+        {conversation.preview && (
+          <AttachmentPreviewDialog
+            key={conversation.preview.name}
+            preview={conversation.preview}
+            onClose={() => conversation.closePreview()}
           />
         )}
-      </section>
-      <SampleDeck open={deck.sampleOpen} onOpenChange={open => deck.setSampleOpen(open)} />
-      <PublishedDeck
-        model={deck.model}
-        open={deck.publishedOpen}
-        onClose={() => deck.setPublishedOpen(false)}
-        markedRegions={markedRegions}
-        onToggleMark={toggleMarkedRegion}
-      />
-      <ResearchDialog ref={research} chatId={conversation.currentId} />
-      {conversation.preview && (
-        <AttachmentPreviewDialog
-          key={conversation.preview.name}
-          preview={conversation.preview}
-          onClose={() => conversation.closePreview()}
-        />
-      )}
-    </main>
+      </main>
+    </DesignSystemsContext>
   )
 }
