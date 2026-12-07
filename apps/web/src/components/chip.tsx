@@ -2,16 +2,7 @@ import { Check, ChevronDown, ChevronUp } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { useMenu } from '../hooks/use-menu.ts'
 import { cn } from './ui/cn.ts'
-
-/** The look of every chip of the composer: one height, one radius, one hairline. */
-export const chipClass =
-  'inline-flex! min-h-[32px]! shrink-0 flex-row! items-center gap-1.5! rounded-[10px]! border! border-(--line)! bg-(--card)! px-2.5! py-0! text-[13px]/4 font-normal! whitespace-nowrap text-(--ink)! shadow-none! narrow:min-h-[44px]!'
-
-/** A quiet text button next to the chips: no border and no fill until the pointer is over it. */
-export const ghostClass =
-  'inline-flex min-h-[32px]! items-center gap-1.5 rounded-[10px]! border-transparent! bg-transparent! px-2! py-0! text-[13px]/4 font-normal! whitespace-nowrap text-(--mut)! shadow-none! hover:bg-(--hover)! hover:text-(--ink)! disabled:cursor-not-allowed narrow:min-h-[44px]!'
-
-const focusClass = 'outline-offset-2 focus-visible:outline-2 focus-visible:outline-(--legacy-accent)'
+import { Button } from './ui/button.tsx'
 
 export interface ChipOption {
   readonly value: string
@@ -46,7 +37,9 @@ export function ChipMenu(props: {
   const shown = selected?.short ?? selected?.label ?? ''
   return (
     <>
-      <button
+      <Button
+        variant={props.tinted ? 'chipActive' : 'chip'}
+        size="chip"
         type="button"
         data-choice={props.name}
         data-tinted={props.tinted ? 'true' : undefined}
@@ -55,25 +48,19 @@ export function ChipMenu(props: {
         title={props.title}
         disabled={props.disabled}
         {...menu.triggerProps}
-        className={cn(
-          chipClass,
-          focusClass,
-          'hover:bg-(--hover)! disabled:cursor-not-allowed disabled:bg-transparent! disabled:text-(--mut)!',
-          props.tinted && 'border-transparent! bg-(--accent-soft)! text-(--accent-text)!',
-          props.className,
-        )}
+        className={props.className}
       >
         {Icon && (
           <Icon
-            size={16}
-            strokeWidth={1.5}
+            size={15}
+            strokeWidth={1.75}
             aria-hidden
             className={cn('shrink-0', props.tinted ? 'text-current' : 'text-(--mut)')}
           />
         )}
         <span>{shown}</span>
-        <Chevron size={16} strokeWidth={1.5} aria-hidden className="shrink-0 text-(--mut)" />
-      </button>
+        <Chevron size={13} strokeWidth={1.75} aria-hidden className="shrink-0 text-(--mut)" />
+      </Button>
       <div
         {...menu.menuProps}
         role="menu"
@@ -101,14 +88,14 @@ export function ChipMenu(props: {
             >
               {OptionIcon && (
                 <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-(--fill) text-(--ink)">
-                  <OptionIcon size={16} strokeWidth={1.5} aria-hidden />
+                  <OptionIcon size={16} strokeWidth={1.75} aria-hidden />
                 </span>
               )}
               <span className="min-w-0 flex-1">
                 <span className="block text-sm/5 font-medium text-(--ink)">{option.label}</span>
                 {option.description && <span className="block text-xs/4 text-(--mut)">{option.description}</span>}
               </span>
-              {checked && <Check size={16} strokeWidth={1.5} aria-hidden className="shrink-0" />}
+              {checked && <Check size={16} strokeWidth={1.75} aria-hidden className="shrink-0" />}
             </button>
           )
         })}

@@ -591,7 +591,7 @@
     },
     {
       "files": [
-        "**/packages/host/contracts/src/**/*.{ts,tsx,mts,cts,js,mjs,cjs}"
+        "**/packages/contracts/src/**/*.{ts,tsx,mts,cts,js,mjs,cjs}"
       ],
       "rules": {
         "eslint/no-restricted-imports": [

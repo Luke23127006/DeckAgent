@@ -1,5 +1,6 @@
 import { DeckError } from '@deckagent/deck'
-import { assertValidationReport, buildValidationExpression } from './dom-validation.ts'
+import { buildValidationExpression, parseValidationReport } from './dom-validation.ts'
+import type { RenderCheckMode, RenderCheckResult } from './dom-validation.ts'
 import { disposeManagedBrowser, launchManagedBrowser } from './cdp-browser.ts'
 import type { ManagedBrowser } from './cdp-browser.ts'
 
@@ -9,7 +10,12 @@ const object = (v: unknown): v is Record<string, unknown> => !!v && typeof v ===
 let activeRenders = 0
 
 export interface ArtifactRenderer {
-  render(html: string, requiredText: readonly string[], caller: AbortSignal): Promise<void>
+  render(
+    html: string,
+    requiredText: readonly string[],
+    caller: AbortSignal,
+    mode?: RenderCheckMode,
+  ): Promise<RenderCheckResult>
   close(): Promise<void>
 }
 
@@ -28,7 +34,12 @@ class ManagedRenderer implements ArtifactRenderer {
     private readonly idleMs: number,
   ) {}
 
-  async render(html: string, requiredText: readonly string[], caller: AbortSignal): Promise<void> {
+  async render(
+    html: string,
+    requiredText: readonly string[],
+    caller: AbortSignal,
+    mode: RenderCheckMode = 'strict',
+  ): Promise<RenderCheckResult> {
     if (activeRenders >= 2) throw new DeckError('ARTIFACT_RENDERER_BUSY')
 
     activeRenders++
@@ -38,7 +49,9 @@ class ManagedRenderer implements ArtifactRenderer {
 
     try {
       const current = await this.acquireBrowser(signal)
-      if (await this.runIsolatedRender(current, html, requiredText, signal)) await this.recycle(current)
+      const outcome = await this.runIsolatedRender(current, html, requiredText, mode, signal)
+      if (outcome.poisoned) await this.recycle(current)
+      return outcome.result
     } catch (error) {
       if (caller.aborted) caller.throwIfAborted()
       throw error instanceof DeckError ? error : new DeckError('ARTIFACT_RENDERER_FAILED')
@@ -109,8 +122,9 @@ class ManagedRenderer implements ArtifactRenderer {
     current: ManagedBrowser,
     html: string,
     requiredText: readonly string[],
+    mode: RenderCheckMode,
     signal: AbortSignal,
-  ): Promise<boolean> {
+  ): Promise<{ readonly poisoned: boolean; readonly result: RenderCheckResult }> {
     const context = await current.cdp.call('Target.createBrowserContext', { disposeOnDetach: true }, { signal })
     if (!object(context) || typeof context.browserContextId !== 'string')
       throw new DeckError('ARTIFACT_RENDERER_FAILED')
@@ -119,6 +133,7 @@ class ManagedRenderer implements ArtifactRenderer {
     let targetId: string | undefined
     let poisoned = false
     let failure: unknown
+    let result: RenderCheckResult | undefined
 
     try {
       const target = await current.cdp.call('Target.createTarget', { url: 'about:blank', browserContextId }, { signal })
@@ -149,10 +164,10 @@ class ManagedRenderer implements ArtifactRenderer {
       await current.cdp.call('Page.setDocumentContent', { frameId: tree.frameTree.frame.id, html }, session)
       const report = await current.cdp.call(
         'Runtime.evaluate',
-        { expression: buildValidationExpression(requiredText), awaitPromise: true, returnByValue: true },
+        { expression: buildValidationExpression(requiredText, mode), awaitPromise: true, returnByValue: true },
         session,
       )
-      assertValidationReport(report)
+      result = parseValidationReport(report)
     } catch (error) {
       failure = error
     } finally {
@@ -170,8 +185,9 @@ class ManagedRenderer implements ArtifactRenderer {
       if (poisoned) await this.recycle(current)
       throw failure
     }
+    if (!result) throw new DeckError('ARTIFACT_RENDERER_FAILED')
 
-    return poisoned
+    return { poisoned, result }
   }
 }
 

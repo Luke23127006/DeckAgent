@@ -1,3 +1,5 @@
+import type { SlidePreviewPayload } from '@deckagent/host-contracts'
+
 /**
  * The slide CSP. It comes before the slide HTML in `srcdoc`, so the slide cannot load a network source. The `srcdoc`
  * document also keeps the CSP of the Host.
@@ -11,22 +13,41 @@ export const slideCsp = `<meta http-equiv="Content-Security-Policy" content="def
  */
 export function SlideFrame(props: {
   readonly html?: string | undefined
+  readonly preview?: SlidePreviewPayload | undefined
   readonly src?: string
   readonly title?: string
   readonly hidden?: boolean
   /** A thumbnail: hidden from assistive technology and from the tab order. */
   readonly decorative?: boolean
+  readonly interactive?: boolean
 }) {
+  if (props.preview?.kind === 'image') {
+    return (
+      <img
+        src={props.preview.dataUrl}
+        alt={props.decorative ? '' : (props.title ?? '')}
+        width={1280}
+        height={720}
+        draggable={false}
+        hidden={props.hidden}
+        aria-hidden={props.decorative ? 'true' : undefined}
+        className={props.interactive === false ? 'pointer-events-none' : undefined}
+      />
+    )
+  }
+
+  const effectiveHtml = props.preview?.kind === 'html' ? props.preview.html : props.html
   return (
     <iframe
       sandbox=""
       referrerPolicy="no-referrer"
       title={props.title}
       src={props.src}
-      srcDoc={props.html === undefined ? undefined : `${slideCsp}${props.html}`}
+      srcDoc={effectiveHtml === undefined ? undefined : `${slideCsp}${effectiveHtml}`}
       hidden={props.hidden}
       aria-hidden={props.decorative ? 'true' : undefined}
       tabIndex={props.decorative ? -1 : undefined}
+      className={props.interactive === false ? 'pointer-events-none' : undefined}
     />
   )
 }

@@ -214,22 +214,7 @@ Bảng ánh xạ lỗi sang HTTP status chia theo owner của lỗi. Error handl
 
 ## Trong lúc chuyển
 
-Layout cũ và layout đích cùng chạy cho tới khi Target Structure Refactor [[2]](#ref-2) xong. Mỗi folder cũ sở hữu đúng trách nhiệm của folder đích trong bảng dưới.
-
-| Folder cũ | Folder đích |
-| --- | --- |
-| `packages/host/contracts/` | `packages/contracts/` |
-
-Rule khi đặt và chuyển code:
-
-1. Code mới của một khu vực đã có code cũ đặt vào folder đích khi folder đích của khu vực đó đã có. Khi folder đích chưa có, code mới đặt cạnh code cũ của khu vực đó và theo trách nhiệm của folder đích. Revision chuyển khu vực đó mang cả code cũ và code mới sang folder đích *(review)*.
-2. Code Host của một khu vực mới, không có folder cũ trong bảng trên, đặt thẳng vào `apps/host/src/modules/<name>/` *(review)*.
-3. Chỉ một revision trong plan của Target Structure Refactor chuyển folder cũ, hoặc tạo folder đích cho một khu vực đã có code cũ *(review)*. Ngoại lệ duy nhất: revision của Phase 2 chuyển toàn bộ Node code trong `apps/web/src/` sang `apps/host/src/` và giữ tên file và tên folder (`features/`, `integrations/`). Phase 3 và Phase 4 chuyển các folder đó một lần nữa, sang folder đích trong bảng trên.
-4. Revision chuyển code sửa mọi caller trong cùng revision. Không để lại file re-export ở path cũ *(review)*.
-5. HTTP contract giữa Browser và Local Host giữ nguyên trong lúc chuyển: path, status code và JSON body chỉ đổi khi revision ghi rõ thay đổi đó *(test)*.
-6. Rule của `check:boundaries` cho một path cũ còn hiệu lực cho tới khi revision chuyển path đó thêm rule theo folder kèm negative fixture *(check-boundaries)*.
-
-Kiểm tra tương đương kiểu lúc compile (`tsc -b`) giữa `@deckagent/host-contracts`, `apps/host/src/db/` và `@deckagent/deck` nằm trong `apps/host/src/contract-sync.ts`.
+Các folder đích của Target Structure Refactor [[2]](#ref-2) đã hoàn tất, gồm `apps/host/`, `apps/web/`, `packages/contracts/` và `packages/presentation/`. Kiểm tra tương đương kiểu lúc compile (`tsc -b`) giữa `@deckagent/host-contracts`, `apps/host/src/db/` và `@deckagent/deck` nằm trong `apps/host/src/contract-sync.ts`.
 
 ## Enforcement
 
@@ -241,7 +226,7 @@ Cột "Chặn bởi" chỉ ghi công cụ đã có trong repo. Cột "Check mụ
 | Browser không import Node-only module | Browser build, `oxlint` (`no-restricted-imports`), `check:boundaries` (`browser-node-import`) | — |
 | Feature, integration, runtime và module không lộ private implementation | `check:boundaries` (`feature-private-import`, `integration-private-import`, `runtime-private-import`, `module-private-import`) | — |
 | Package graph, feature graph và module graph trong `apps/host/src/modules/` không có vòng | `check:boundaries` (`package-cycle`, `feature-cycle`, `module-cycle`) | — |
-| `host/contracts/` không import runtime implementation | `oxlint` (`no-restricted-imports`), `check:boundaries` (`contracts-runtime-import`) | Cùng rule cho `packages/contracts/` |
+| `packages/contracts/` không import runtime implementation | `oxlint` (`no-restricted-imports`), `check:boundaries` (`contracts-runtime-import`) | — |
 | `runs/` không import module, HTTP, Express, SQL driver, `db/`, tool, `@deckagent/deck` hoặc adapter trong `runtimes/` | `oxlint` (`no-restricted-imports`) cho `apps/host/src/runs/`, `check:boundaries` (`lifecycle-transport-import`) cho `apps/host/src/runs` | — |
 | `deck/` không import concrete adapter. Format adapter chỉ import contract của `design/` và `document/` | `check:boundaries` (`deck-concrete-adapter`, `format-adapter-dependency`) | — |
 | Package không import application. Domain package không import runtime implementation | `check:boundaries` (`package-app-dependency`, `domain-runtime-dependency`) | — |

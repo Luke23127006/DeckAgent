@@ -2,7 +2,8 @@ import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 
-const TARGET_PATTERN = /^(apps\/[^/]+|packages\/(?:[^/]+\/)*[^/]+)\/src\//
+const TARGET_PATTERN =
+  /^(?:(?:apps\/[^/]+|packages\/(?:[^/]+\/)*[^/]+)\/src\/|apps\/[^/]+\/mocks\/|docs\/design\/prototypes\/|config\/)/
 
 const TARGET_EXTENSIONS = ['.ts', '.tsx', '.mts', '.cts', '.js', '.mjs', '.cjs', '.css', '.html', '.json']
 
@@ -12,14 +13,17 @@ const VIETNAMESE = /[àáâãèéêìíòóôõùúýăđĩũơưÀÁÂÃÈÉÊ�
 export const RULE = 'source-language'
 
 export const MESSAGE =
-  'Vietnamese text is not permitted in production source. Write strings, messages and comments in English. For a message that a user or an agent reads, use the asd-ste100 skill. See docs/conventions/code.md.'
+  'Use English in application source, development mocks and display examples. Write strings, messages and comments in English. Use the asd-ste100 skill for messages. See docs/conventions/code.md.'
 
 const toPosix = value => value.replaceAll('\\', '/')
 
-/** Production source is each file under the src folder of an app or a package. Tests and scripts can contain Vietnamese sample data. */
+/** Check application copy and display examples. Tests can contain multilingual input and model output. */
 export const isSourceLanguageTarget = relativePath => {
   const normalized = toPosix(relativePath)
-  return TARGET_PATTERN.test(normalized) && TARGET_EXTENSIONS.some(extension => normalized.endsWith(extension))
+  return (
+    (TARGET_PATTERN.test(normalized) || normalized === 'scripts/lib/layout-fixtures.mjs') &&
+    TARGET_EXTENSIONS.some(extension => normalized.endsWith(extension))
+  )
 }
 
 /** Returns one finding for each line that contains a Vietnamese letter. */

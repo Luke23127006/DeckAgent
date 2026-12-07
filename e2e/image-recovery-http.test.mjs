@@ -246,7 +246,7 @@ test('a later image request resumes saved progress without restaging Brief or Ou
   const searched = f.searches()
   const sent = await f.call('requests', 'POST', {
     sessionId: f.id,
-    input: 'Tiếp tục hoàn thiện hai ảnh còn thiếu giúp tôi [workflow]',
+    input: 'Complete the two missing images [workflow]',
     deck: {
       action: 'revise',
       expectedBriefVersion: 1,
@@ -293,7 +293,7 @@ test('changing image provider resumes only missing positions and keeps the prepa
   const searches = f.searches()
   const sent = await f.call('requests', 'POST', {
     sessionId: f.id,
-    input: 'Dùng Wikimedia Commons để hoàn thiện phần còn thiếu [workflow]',
+    input: 'Use Wikimedia Commons to complete the missing content [workflow]',
     deck: {
       action: 'revise',
       expectedBriefVersion: 1,
@@ -329,7 +329,7 @@ test('changing image provider resumes only missing positions and keeps the prepa
   assert.deepEqual((await f.call(`sessions/${f.id}/research-sources`)).data, [])
   const stale = await f.call('requests', 'POST', {
     sessionId: f.id,
-    input: 'Tiếp tục phần ảnh',
+    input: 'Continue the image work',
     deck: {
       action: 'revise',
       expectedBriefVersion: 1,
@@ -370,7 +370,7 @@ test('questions do not search, recover or create revisions and Stop preserves th
   for (const action of ['question', 'clarify', 'revise']) {
     const sent = await f.call('requests', 'POST', {
       sessionId: f.id,
-      input: 'Ảnh nào đang thiếu và vì sao? [workflow]',
+      input: 'Which images are missing and why? [workflow]',
       deck: {
         action,
         expectedBriefVersion: 1,
@@ -389,7 +389,7 @@ test('questions do not search, recover or create revisions and Stop preserves th
   await writeFile(`${f.log}.workflow.json`, JSON.stringify({ resumeImages: true, pauseImageResume: true }))
   const stopped = await f.call('requests', 'POST', {
     sessionId: f.id,
-    input: 'Hoàn thiện ảnh còn thiếu bằng Commons [workflow]',
+    input: 'Complete the missing images using Commons [workflow]',
     deck: {
       action: 'revise',
       expectedBriefVersion: 1,
@@ -424,7 +424,7 @@ test('a stale image ID reports the current positions and cannot silently complet
     imageProviderChoice: 'commons',
   }
   const send = () =>
-    f.call('requests', 'POST', { sessionId: f.id, input: 'Đổi nguồn cho phần ảnh chưa xong [workflow]', deck })
+    f.call('requests', 'POST', { sessionId: f.id, input: 'Change the source for the unfinished images [workflow]', deck })
   const stale = await send()
   assert.equal(stale.status, 202)
   const errors = await finished(f.client, stale.data.requestId)

@@ -2,6 +2,7 @@ import type { ModelSelection, WebSettings } from '@deckagent/host-contracts'
 import type { CSSProperties, KeyboardEvent } from 'react'
 import { useEffect, useRef, useState } from 'react'
 import { modelPickerText } from '../text.ts'
+import { ChevronUp, Plus, SlidersHorizontal } from 'lucide-react'
 
 function optionValue(provider: string, model: string): string {
   return JSON.stringify({ provider, model })
@@ -153,6 +154,7 @@ export function ModelPicker(props: {
       >
         {selectedModel ??
           (providers.some(provider => provider.models.length) ? modelPickerText.choose : modelPickerText.none)}
+        <ChevronUp size={12} strokeWidth={1.75} aria-hidden className="ml-1 shrink-0" />
       </button>
       <div
         id="model-popover"
@@ -188,7 +190,7 @@ export function ModelPicker(props: {
               props.onAdd()
             }}
           >
-            +
+            <Plus size={18} strokeWidth={1.75} aria-hidden />
           </button>
           <button
             type="button"
@@ -199,7 +201,9 @@ export function ModelPicker(props: {
               close(false)
               props.onManage()
             }}
-          />
+          >
+            <SlidersHorizontal size={18} strokeWidth={1.75} aria-hidden />
+          </button>
         </header>
         <p className="model-note" hidden={!props.running}>
           {modelPickerText.running}

@@ -5,15 +5,18 @@ import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 
 /** Local, network-blocked Chrome session for layout measurements and standalone gallery screenshots. */
-export async function browserSession() {
+export async function browserSession(options = {}) {
   let executable
-  for (const path of [
-    process.env.CHROME_BIN,
-    'C:/Program Files/Google/Chrome/Application/chrome.exe',
-    'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
-    '/usr/bin/google-chrome',
-    '/usr/bin/chromium',
-  ].filter(Boolean)) {
+  for (const path of (options.executable
+    ? [options.executable]
+    : [
+        process.env.CHROME_BIN,
+        'C:/Program Files/Google/Chrome/Application/chrome.exe',
+        'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
+        '/usr/bin/google-chrome',
+        '/usr/bin/chromium',
+      ]
+  ).filter(Boolean)) {
     try {
       await access(path)
       executable = path
@@ -22,7 +25,12 @@ export async function browserSession() {
       /* Try the next installed browser. */
     }
   }
-  if (!executable) throw new Error('Chrome/Edge required; set CHROME_BIN')
+  if (!executable)
+    throw new Error(
+      options.executable
+        ? 'The selected browser is missing. Run node scripts/setup-visual-browser.mjs.'
+        : 'Chrome/Edge required; set CHROME_BIN',
+    )
   const profile = await mkdtemp(join(tmpdir(), 'deck-layout-browser-'))
   const child = spawn(
     executable,

@@ -13,16 +13,16 @@ const v3 = () => resolveDesign({ template: { id: 'html-basic', version: 3 } })
 const document = {
   schemaVersion: 1,
   slideId: 'forest',
-  title: 'Rừng',
+  title: 'Forests',
   layoutIntent: 'image-text',
   provenance: [],
   nodes: [
     {
       id: 'points',
       kind: 'bullets',
-      items: ['Rừng giữ đất, giữ nước và điều hòa khí hậu.', 'Rừng là nơi sinh sống của nhiều loài sinh vật.'],
+      items: ['Forests retain soil and water and regulate the climate.', 'Forests provide habitats for many species.'],
     },
-    { id: 'forest-image', kind: 'image', assetId: 'asset-forest', caption: 'Rừng xanh và sự sống' },
+    { id: 'forest-image', kind: 'image', assetId: 'asset-forest', caption: 'Green forests and life' },
   ],
 }
 
@@ -39,7 +39,7 @@ test('version 3 supplies controlled image composition without changing the effec
   const draft = html.context(context)
   const built = html.build(draft.starter, context)
   assert.equal(built.descriptor.policyVersion, 'html-layout-v3')
-  assert.match(built.preview, /Rừng giữ đất/)
+  assert.match(built.preview, /Forests retain soil/)
   assert.match(built.preview, /data:image\/png;base64,/)
   assert.throws(
     () =>
@@ -63,10 +63,10 @@ test('version 3 rejects excessive or incompatible content instead of offering un
   const ref = v3().template
   const fit = findCompatibleLayouts(
     {
-      title: 'Bảo vệ môi trường',
+      title: 'Protect the environment',
       blocks: [
-        { kind: 'lead', text: 'Bảo vệ môi trường là bảo vệ cuộc sống.' },
-        { kind: 'text', text: 'Mỗi người có thể bắt đầu từ những việc nhỏ và cụ thể mỗi ngày.' },
+        { kind: 'lead', text: 'Protecting the environment protects life.' },
+        { kind: 'text', text: 'Each person can start with small, practical actions every day.' },
       ],
     },
     ref,
@@ -77,7 +77,7 @@ test('version 3 rejects excessive or incompatible content instead of offering un
   )
   const excess = findCompatibleLayouts(
     {
-      title: 'Rừng',
+      title: 'Forests',
       blocks: [
         { kind: 'web-image', query: 'forest' },
         { kind: 'bullets', items: ['a'.repeat(141), 'b', 'c'] },
@@ -101,7 +101,7 @@ test('explicit optional image omissions use a bounded text variant without addin
   const built = html.build(source, context)
   assert.match(built.preview, /da3-title-body/)
   assert.equal(built.preview.includes('<img'), false)
-  assert.match(built.preview, /Rừng giữ đất/)
+  assert.match(built.preview, /Forests retain soil/)
 })
 
 test('an over-capacity v3 Outline cannot create a generation intent or lock the reviewed proposal', async t => {

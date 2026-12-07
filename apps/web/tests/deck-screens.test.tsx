@@ -3,7 +3,9 @@
 // Run: corepack pnpm@11.28.5 test:web
 // Expected values follow UC-004 (Brief and Outline), the deck routes of the Host and the preview security rule of
 // docs/build/refactor/web-react/web-rules.md (empty sandbox, slide CSP in srcdoc).
+// Phase 2 mutations: remove the confirmed overview and Brief assumptions. The affected assertions fail.
 import '@testing-library/jest-dom/vitest'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type {
   BriefRecord,
   BriefView,
@@ -55,10 +57,10 @@ function briefRecord(fields: Partial<BriefRecord['draft']> = {}): BriefRecord {
     version: 1,
     createdAt: '2026-11-01T00:00:00.000Z',
     draft: {
-      topic: 'Năng lượng mặt trời',
+      topic: 'Solar energy',
       requirements: [],
       answers: [],
-      assumptions: ['Người nghe là sinh viên'],
+      assumptions: ['The audience consists of students'],
       sources: { material: false, modelKnowledge: true, publicResearch: false, refs: [] },
       images: { mode: 'none', attachmentIds: [], unmetRequirements: [] },
       ...fields,
@@ -72,12 +74,12 @@ function interview(brief: Partial<BriefView> = {}, state: Partial<InterviewState
     brief: { sessionId: chatId, version: 0, current: null, locked: false, sourceStates: [], ...brief },
     state: {
       questions: [
-        { topic: 'audience', prompt: 'Ai sẽ nghe?', suggestions: ['Sinh viên', 'Giáo viên'], required: true },
+        { topic: 'audience', prompt: 'Who is the audience?', suggestions: ['Students', 'Teachers'], required: true },
       ],
       blockers: [],
       readyForOutline: false,
       skipAllowed: true,
-      notice: 'Cần trả lời',
+      notice: 'Answer required',
       ...state,
     },
   }
@@ -211,8 +213,8 @@ it('switches to the deck mode from the chip of the mode and sends the choices of
     'unconfigured research is off',
   ).toBeDisabled()
   // A suggestion is selected for the system: it writes no text, and the next collect request sends it.
-  fireEvent.click(within(screen.getByLabelText('Open questions')).getByRole('radio', { name: 'Giáo viên' }))
-  expect(screen.getByRole('radio', { name: 'Giáo viên' })).toHaveAttribute('aria-checked', 'true')
+  fireEvent.click(within(screen.getByLabelText('Open questions')).getByRole('radio', { name: 'Teachers' }))
+  expect(screen.getByRole('radio', { name: 'Teachers' })).toHaveAttribute('aria-checked', 'true')
   await openMenu()
   await userEvent.setup().click(screen.getByRole('menuitemcheckbox', { name: 'Model knowledge' }))
   expect(screen.getByRole('menuitemcheckbox', { name: 'Model knowledge' })).toBeChecked()
@@ -226,7 +228,7 @@ it('switches to the deck mode from the chip of the mode and sends the choices of
     sourceChoice: { material: false, modelKnowledge: true, publicResearch: false },
     imageChoice: 'public-research',
     imageProviderChoice: 'commons',
-    answers: [{ topic: 'audience', value: 'Giáo viên' }],
+    answers: [{ topic: 'audience', value: 'Teachers' }],
   })
   expect(deck.command(true, undefined), 'a skip sends no answer').not.toHaveProperty('answers')
   expect(deck.inputHint(undefined)).toBe('collect')
@@ -247,7 +249,8 @@ it('takes the source choices of a saved Brief and asks about the current Outline
   await openMenu()
   expect(screen.getByRole('menuitemcheckbox', { name: 'Model knowledge' })).toBeChecked()
   expect(root.querySelector('details summary')).toHaveTextContent('Current Brief - v1 and assumptions')
-  expect(root.querySelector('details')).toHaveTextContent('Assumption: Người nghe là sinh viên')
+  expect(screen.getByText('Assumptions', { selector: 'dt' })).toBeInTheDocument()
+  expect(root.querySelector('details')).toHaveTextContent('The audience consists of students')
   expect(screen.getByRole('menuitem', { name: 'Outline request type: Revise' })).toBeVisible()
   const skip = [...root.querySelectorAll('button')].find(
     button => button.textContent === 'Skip the remaining questions',
@@ -402,11 +405,16 @@ const twoQuestions = () =>
     {},
     {
       questions: [
-        { topic: 'audience', prompt: 'Ai sẽ nghe?', suggestions: ['Sinh viên', 'Giáo viên'], required: false },
-        { topic: 'duration', prompt: 'Trình bày bao lâu?', suggestions: ['5 minutes', '10 minutes'], required: false },
+        { topic: 'audience', prompt: 'Who is the audience?', suggestions: ['Students', 'Teachers'], required: false },
+        {
+          topic: 'duration',
+          prompt: 'How long is the presentation?',
+          suggestions: ['5 minutes', '10 minutes'],
+          required: false,
+        },
         {
           topic: 'sources',
-          prompt: 'Dùng nguồn nào?',
+          prompt: 'Which sources should we use?',
           suggestions: ['Documents that you sent', 'General knowledge of the model'],
           required: true,
         },
@@ -418,25 +426,25 @@ it('shows one question at a time; a single choice moves on, and an answered ques
   const user = userEvent.setup()
   const { deck } = mountWorkflow(twoQuestions())
   await deckMode(deck)
-  expect(screen.getByText('Ai sẽ nghe?')).toBeVisible()
-  expect(screen.getByText('Trình bày bao lâu?')).not.toBeVisible()
+  expect(screen.getByText('Who is the audience?')).toBeVisible()
+  expect(screen.getByText('How long is the presentation?')).not.toBeVisible()
   expect(screen.getByText('1 of 3')).toBeVisible()
   expect(screen.getByText('Next: Duration, Sources')).toBeVisible()
-  await user.click(screen.getByRole('radio', { name: 'Sinh viên' }))
-  expect(screen.getByText('Trình bày bao lâu?')).toBeVisible()
+  await user.click(screen.getByRole('radio', { name: 'Students' }))
+  expect(screen.getByText('How long is the presentation?')).toBeVisible()
   await waitFor(() => expect(screen.getByRole('radio', { name: '5 minutes' })).toHaveFocus())
-  const pill = screen.getByRole('button', { name: 'Audience: Sinh viên' })
+  const pill = screen.getByRole('button', { name: 'Audience: Students' })
   expect(screen.getByText('Next: Sources'), 'only the questions after the one that shows').toBeVisible()
   expect(screen.getByText('Press Send to give the selected answers to DeckAgent.')).toBeVisible()
   await user.click(pill)
-  expect(screen.getByText('Ai sẽ nghe?')).toBeVisible()
+  expect(screen.getByText('Who is the audience?')).toBeVisible()
   // A second press takes the answer back.
-  await user.click(screen.getByRole('radio', { name: 'Sinh viên' }))
+  await user.click(screen.getByRole('radio', { name: 'Students' }))
   expect(deck.hasAnswers()).toBe(false)
   await user.click(screen.getByRole('button', { name: 'Next' }))
-  expect(screen.getByText('Trình bày bao lâu?')).toBeVisible()
+  expect(screen.getByText('How long is the presentation?')).toBeVisible()
   await user.click(screen.getByRole('button', { name: 'Back' }))
-  expect(screen.getByText('Ai sẽ nghe?')).toBeVisible()
+  expect(screen.getByText('Who is the audience?')).toBeVisible()
 })
 
 it('answers the sources question with the same choices as the plus menu, never as text', async () => {
@@ -449,7 +457,7 @@ it('answers the sources question with the same choices as the plus menu, never a
   expect(screen.getByRole('checkbox', { name: 'Public sources' }), 'unconfigured research is off').toBeDisabled()
   await user.click(knowledge)
   expect(knowledge).toHaveAttribute('aria-checked', 'true')
-  expect(screen.getByText('Dùng nguồn nào?'), 'a choice of many does not move on').toBeVisible()
+  expect(screen.getByText('Which sources should we use?'), 'a choice of many does not move on').toBeVisible()
   await openMenu()
   expect(screen.getByRole('menuitemcheckbox', { name: 'Model knowledge' })).toBeChecked()
   const request = deck.command(false, undefined)
@@ -462,10 +470,10 @@ it('keeps selected answers until a request takes them, and forgets them in anoth
   const { deck, onWrite } = mountWorkflow(twoQuestions())
   await deckMode(deck)
   expect(deck.hasAnswers()).toBe(false)
-  await user.click(screen.getByRole('radio', { name: 'Giáo viên' }))
+  await user.click(screen.getByRole('radio', { name: 'Teachers' }))
   await user.click(screen.getByRole('radio', { name: '10 minutes' }))
   expect(deck.command(false, undefined)?.answers).toEqual([
-    { topic: 'audience', value: 'Giáo viên' },
+    { topic: 'audience', value: 'Teachers' },
     { topic: 'duration', value: '10 minutes' },
   ])
   expect(deck.hasAnswers()).toBe(true)
@@ -486,8 +494,8 @@ it('shows an item to resolve under the question that asks it, and only the other
     {},
     {
       questions: [
-        { topic: 'topic', prompt: 'Chủ đề là gì?', suggestions: [], required: true },
-        { topic: 'audience', prompt: 'Ai sẽ nghe?', suggestions: ['Sinh viên'], required: false },
+        { topic: 'topic', prompt: 'What is the topic?', suggestions: [], required: true },
+        { topic: 'audience', prompt: 'Who is the audience?', suggestions: ['Students'], required: false },
       ],
       blockers: [
         { code: 'TOPIC_REQUIRED', message: 'DeckAgent must know the topic before it makes an Outline.' },
@@ -594,20 +602,20 @@ function boundProposal(fields: Partial<OutlineProposal> = {}): OutlineProposal {
     requestId: 'req-2',
     version: 2,
     responseIndex: 1,
-    overview: 'Ba phần chính',
+    overview: 'Three main sections',
     status: 'current',
     brief: briefRecord(),
     slides: [
       {
         slideId: 's1',
-        title: 'Giới thiệu',
-        content: 'Mở đầu',
+        title: 'Introduction',
+        content: 'Opening',
         blocks: [
-          { kind: 'bullets', items: ['Mở đầu'] },
+          { kind: 'bullets', items: ['Opening'] },
           { kind: 'web-image', query: 'solar panel', required: true },
         ],
       },
-      { slideId: 's2', title: 'Kết luận', content: 'Tóm tắt' },
+      { slideId: 's2', title: 'Conclusion', content: 'Summary' },
     ],
     imageReview: [
       {
@@ -641,9 +649,10 @@ it('blocks the confirmation while a required image is missing and asks for anoth
     'You cannot confirm yet - required images not ready: 1',
   )
   const planned = card.querySelector('.planned-slide [aria-label="Planned content"]')
-  expect(planned?.textContent?.split('Mở đầu').length, 'structured content does not repeat the content paragraph').toBe(
-    2,
-  )
+  expect(
+    planned?.textContent?.split('Opening').length,
+    'structured content does not repeat the content paragraph',
+  ).toBe(2)
   const dock = container.querySelector('.outline-dock') as HTMLElement
   expect(dock.dataset.outlineId).toBe('out-2')
   expect(dock).toHaveTextContent('Outline v2 - 2 slides - Brief v1')
@@ -651,7 +660,7 @@ it('blocks the confirmation while a required image is missing and asks for anoth
   expect(within(dock).queryByRole('button', { name: 'Cancel the outline' })).toBeNull()
   fireEvent.click(within(card).getByRole('button', { name: 'Find a different image', hidden: true }))
   expect(handlers.revise).toHaveBeenCalledWith(
-    expect.stringContaining('Replace the image on slide 1 “Giới thiệu”, image position 2.'),
+    expect.stringContaining('Replace the image on slide 1 “Introduction”, image position 2.'),
   )
   fireEvent.click(within(dock).getByRole('button', { name: 'Ask for outline changes' }))
   expect(handlers.revise).toHaveBeenLastCalledWith()
@@ -680,11 +689,28 @@ function deckSnapshot(): DeckSnapshot {
     outlineId: 'out-2',
     version: 3,
     slides: [
-      { slideId: 'a', title: 'Giới thiệu', order: 0, revision: 1, status: 'published' },
-      { slideId: 'b', title: 'Kết luận', order: 1, revision: 0, status: 'pending' },
+      { slideId: 'a', title: 'Introduction', order: 0, revision: 1, status: 'published' },
+      { slideId: 'b', title: 'Conclusion', order: 1, revision: 0, status: 'pending' },
     ],
   }
 }
+
+it('shows confirmed slide titles and Brief rows while keeping slide content available', () => {
+  render(<OutlineCard proposal={boundProposal({ status: 'confirmed', imageReview: [] })} actions={actions()} />)
+  const overview = screen.getByRole('list', { name: 'Slide overview' })
+  expect(
+    within(overview)
+      .getAllByRole('listitem')
+      .map(item => item.textContent),
+  ).toEqual(['Introduction', 'Conclusion'])
+  expect(screen.getByText('Outline v2 - 2 slides - Brief v1')).toBeVisible()
+  fireEvent.click(screen.getByText('Brief of proposal v1'))
+  expect(screen.getByText('Topic', { selector: 'dt' })).toBeVisible()
+  expect(screen.getByText('Solar energy', { selector: 'dd' })).toBeVisible()
+  expect(screen.getByText('The audience consists of students', { selector: 'dd' })).toBeVisible()
+  fireEvent.click(screen.getByRole('button', { name: 'Show details' }))
+  expect(screen.getByText('Summary')).toBeVisible()
+})
 
 it('renders the saved slide in a sandboxed frame with the slide CSP and shows a pending slide as a placeholder', async () => {
   server.use(
@@ -700,7 +726,12 @@ it('renders the saved slide in a sandboxed frame with the slide CSP and shows a 
       await new Promise(resolve => signal.addEventListener('abort', resolve, { once: true }))
     },
   })
-  const { container } = render(<PublishedDeck model={model} open onClose={() => {}} />)
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const { container } = render(
+    <QueryClientProvider client={client}>
+      <PublishedDeck model={model} open onClose={() => {}} />
+    </QueryClientProvider>,
+  )
   act(() => model.open(chatId))
   const stageFrame = () => container.querySelector('.deck-stage iframe') as HTMLIFrameElement
   await waitFor(() => expect(stageFrame().getAttribute('srcdoc')).toBe(`${slideCsp}<h1>intro published</h1>`))
@@ -709,7 +740,7 @@ it('renders the saved slide in a sandboxed frame with the slide CSP and shows a 
   expect(container.querySelector('.deck-progress')).toHaveTextContent('1/2 slides saved')
   expect(screen.getByRole('button', { name: 'Previous' })).toBeDisabled()
   const list = container.querySelector('.deck-slide-list') as HTMLElement
-  expect(list.querySelector('[aria-current=true]')).toHaveAttribute('aria-label', '1. Giới thiệu - Version 1')
+  expect(list.querySelector('[aria-current=true]')).toHaveAttribute('aria-label', '1. Introduction - Version 1')
   await waitFor(() => expect(list.querySelector('.thumbnail iframe')?.getAttribute('srcdoc')).toContain('thumbnail'))
   expect(list.querySelector('.thumbnail iframe')).toHaveAttribute('sandbox', '')
   fireEvent.click(screen.getByRole('button', { name: 'Next' }))

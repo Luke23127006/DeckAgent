@@ -359,7 +359,7 @@ export const checkBoundaries = snapshot => {
         }
       }
 
-      if (isUnder(file.path, 'packages/host/contracts')) {
+      if (isUnder(file.path, 'packages/contracts')) {
         const importedPackage = packageSpecifier === null ? null : packageSpecifier.name
         if (
           isNodeBuiltin(specifier) ||

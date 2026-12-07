@@ -40,7 +40,7 @@ const server = setupServer(
   http.get(`${ORIGIN}/api/settings`, () => HttpResponse.json(emptySettings)),
   http.get(`${ORIGIN}/api/workspaces`, () =>
     HttpResponse.json({
-      workspaces: [{ id: 'default', name: 'Mặc định', folder: null, isDefault: true, folderStatus: 'none' }],
+      workspaces: [{ id: 'default', name: 'Default', folder: null, isDefault: true, folderStatus: 'none' }],
       selectedId: 'default',
       version: 0,
     }),

@@ -32,7 +32,7 @@ function MenuItem(props: {
         if (!props.disabled) props.onSelect()
       }}
     >
-      <Icon size={16} strokeWidth={1.5} aria-hidden className={cn('shrink-0', quiet && 'text-(--mut)')} />
+      <Icon size={16} strokeWidth={1.75} aria-hidden className={cn('shrink-0', quiet && 'text-(--mut)')} />
       <span>{props.label}</span>
     </button>
   )

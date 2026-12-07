@@ -5,7 +5,7 @@ import { ConfirmationClient } from './fixtures/browser-driver/index.mjs'
 import * as design from '@deckagent/design'
 
 const longBullet =
-  'Rừng và đại dương đều là những môi trường tự nhiên quan trọng, nuôi dưỡng sự sống và giữ cân bằng cho Trái Đất.'
+  'Forests and oceans are vital natural environments that sustain life and help maintain balance across our planet'
 
 test('confirmation preserves a layout rejection instead of reporting a connection failure', async t => {
   const server = createServer((req, res) => {
@@ -35,10 +35,10 @@ test('layout review identifies the 111-character image-pair bullet and keeps leg
   assert.equal([...longBullet].length, 111)
   const slides = [
     {
-      title: 'Rừng và đại dương',
+      title: 'Forests and oceans',
       blocks: [
-        { kind: 'web-image', query: 'forest', caption: 'Rừng', required: true },
-        { kind: 'web-image', query: 'ocean', caption: 'Đại dương', required: true },
+        { kind: 'web-image', query: 'forest', caption: 'Forests', required: true },
+        { kind: 'web-image', query: 'ocean', caption: 'Oceans', required: true },
         { kind: 'bullets', items: [longBullet] },
       ],
     },
@@ -51,7 +51,7 @@ test('layout review identifies the 111-character image-pair bullet and keeps leg
   assert.equal(issues[0].limit, 90)
   assert.equal(issues[0].layoutId, 'image-pair')
   const revised = structuredClone(slides)
-  revised[0].blocks[2].items[0] = 'Rừng và đại dương nuôi dưỡng sự sống, góp phần giữ cân bằng môi trường.'
+  revised[0].blocks[2].items[0] = 'Forests and oceans sustain life and help maintain environmental balance.'
   assert.deepEqual(design.reviewLayouts(revised, { id: 'html-basic', version: 3 }), [])
 })
 

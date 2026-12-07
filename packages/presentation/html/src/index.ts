@@ -1,16 +1,23 @@
 export { requiredSlideText } from '@deckagent/presentation-document'
 import { parseFragment } from 'parse5'
 import type { DefaultTreeAdapterMap } from 'parse5'
+import type { DesignSnapshot } from '@deckagent/design'
 import { decodeSlideDocument, documentText, FormatError } from '@deckagent/presentation-document'
 import type {
   FormatAdapter,
   FormatContext,
   FormatAsset,
+  FormatEditCapabilities,
   BuiltArtifact,
+  NodeBoxOverride,
+  NodeStyleOverrides,
   SlideNode,
 } from '@deckagent/presentation-document'
 import { compileArtifact, materializeArtifact, htmlCapabilities } from './policy.ts'
 import { controlledStarter, verifyControlledLayout } from './controlled-template.ts'
+import { patchHtmlSource } from './patch.ts'
+import { collectAllowedBoxOverrides, renderBoxDeclarations } from './box-overrides.ts'
+import { collectAllowedStyleOverrides, renderStyleDeclarations } from './style-overrides.ts'
 export { compileArtifact, materializeArtifact, htmlCapabilities } from './policy.ts'
 export { inspectControlledLayout } from './layout-inspection.ts'
 export { validateLegacySlideHtml } from './legacy-policy.ts'
@@ -33,8 +40,40 @@ const nodeText = (n: SlideNode): string =>
 
 const css = `.da-slide{height:100%;display:flex;flex-direction:column;gap:20px}.da-slide h1{margin:0}.da-body{min-height:0;display:flex;flex-direction:column;gap:16px}.da-body p,.da-body ul,.da-body figure{margin:0}.da-columns,.da-image-text,.da-image-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:28px;align-items:start}.da-images{min-width:0;display:grid;gap:16px}.da-image-pair .da-images{grid-template-columns:repeat(2,minmax(0,1fr))}.da-image-pair{display:flex;flex-direction:column}.da-images img{display:block;width:100%;height:240px;object-fit:contain}.da-images figcaption{font-size:var(--type-caption)}.da-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:24px}.da-metrics strong{font-size:var(--type-heading)}.da-cover{justify-content:center}.da-section{justify-content:center}`
 
-function nodeHtml(n: SlideNode): string {
-  const key = `data-node-id="${escapeHtml(n.id)}"`
+const escapeAttr = (v: string) =>
+  v.replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
+
+function renderNodeStyleAttr(
+  styleOverrides: NodeStyleOverrides | undefined,
+  boxOverride: NodeBoxOverride | undefined,
+  allowBoxOverrides: boolean,
+): string {
+  const parts = [
+    renderStyleDeclarations(styleOverrides),
+    allowBoxOverrides ? renderBoxDeclarations(boxOverride) : '',
+  ].filter(Boolean)
+  return parts.length > 0 ? ` style="${escapeAttr(parts.join(';'))}"` : ''
+}
+
+function mergeAllowedOverrides(
+  ...maps: readonly (ReadonlyMap<string, ReadonlyMap<string, string>> | undefined)[]
+): ReadonlyMap<string, ReadonlyMap<string, string>> | undefined {
+  const merged = new Map<string, Map<string, string>>()
+  for (const map of maps) {
+    if (!map) continue
+    for (const [nodeId, entries] of map) {
+      const existing = merged.get(nodeId) ?? new Map<string, string>()
+      for (const [property, value] of entries) {
+        existing.set(property, value)
+      }
+      merged.set(nodeId, existing)
+    }
+  }
+  return merged.size > 0 ? merged : undefined
+}
+
+function nodeHtml(n: SlideNode, allowBoxOverrides: boolean): string {
+  const key = `data-node-id="${escapeHtml(n.id)}"${renderNodeStyleAttr(n.styleOverrides, n.boxOverride, allowBoxOverrides)}`
   if (n.kind === 'image')
     return `<figure ${key}><img src="asset:${n.assetId}" alt="${escapeHtml(n.caption ?? 'Illustration')}">${n.caption ? `<figcaption>${escapeHtml(n.caption)}</figcaption>` : ''}</figure>`
   if (n.kind === 'bullets') return `<ul ${key}>${n.items.map(s => `<li>${escapeHtml(s)}</li>`).join('')}</ul>`
@@ -51,12 +90,13 @@ import type { HtmlTemplateBundle } from './contracts.ts'
 function starter(input: FormatContext, style = css): string {
   if (!input.document) return '<h1>Replace with the confirmed slide title</h1>'
   const d = decodeSlideDocument(input.document)
+  const allowBoxOverrides = input.allowUserBoxOverrides === true
   const images = d.nodes.filter(n => n.kind === 'image'),
     words = d.nodes.filter(n => n.kind !== 'image')
   const content = images.length
-    ? `<div class="${images.length > 1 ? 'da-image-pair' : 'da-image-text'}"><div class="da-body">${words.map(nodeHtml).join('')}</div><div class="da-images">${images.map(nodeHtml).join('')}</div></div>`
-    : `<div class="da-body">${d.nodes.map(nodeHtml).join('')}</div>`
-  return `<style>${style}</style><section class="da-slide da-${escapeHtml(input.layoutId)}"><h1 data-node-id="__title">${escapeHtml(d.title)}</h1>${content}</section>`
+    ? `<div class="${images.length > 1 ? 'da-image-pair' : 'da-image-text'}"><div class="da-body">${words.map(n => nodeHtml(n, allowBoxOverrides)).join('')}</div><div class="da-images">${images.map(n => nodeHtml(n, allowBoxOverrides)).join('')}</div></div>`
+    : `<div class="da-body">${d.nodes.map(n => nodeHtml(n, allowBoxOverrides)).join('')}</div>`
+  return `<style>${style}</style><section class="da-slide da-${escapeHtml(input.layoutId)}"><h1 data-node-id="__title"${renderNodeStyleAttr(d.titleStyleOverrides, d.titleBoxOverride, allowBoxOverrides)}>${escapeHtml(d.title)}</h1>${content}</section>`
 }
 
 function verifyContent(source: string, input: FormatContext): void {
@@ -152,6 +192,23 @@ export class HtmlFormatAdapter implements FormatAdapter {
   readonly id = 'html'
   constructor(private readonly template?: HtmlTemplateBundle) {}
 
+  capabilities(_design: DesignSnapshot): FormatEditCapabilities {
+    return {
+      text: true,
+      notes: true,
+      layoutSwitch: true,
+      nodeStyleOverrides: true,
+      freeformGeometry: true,
+    }
+  }
+
+  patch(previousSource: string, input: FormatContext): string {
+    const controlled =
+      !this.template && input.design.template.id === 'html-basic' && input.design.template.version === 3
+    if (controlled) return controlledStarter(input)
+    return patchHtmlSource(previousSource, input, ctx => starter(ctx, this.template?.style))
+  }
+
   context(input: FormatContext) {
     const controlled =
       !this.template && input.design.template.id === 'html-basic' && input.design.template.version === 3
@@ -180,7 +237,11 @@ export class HtmlFormatAdapter implements FormatAdapter {
       )
         throw new FormatError('FORMAT_TEMPLATE_UNAVAILABLE')
       verifyContent(source, input)
-      const html = compileArtifact(source, input.design, input.assets)
+      const allowedOverrides = mergeAllowedOverrides(
+        input.allowUserStyleOverrides ? collectAllowedStyleOverrides(input.document) : undefined,
+        input.allowUserBoxOverrides ? collectAllowedBoxOverrides(input.document) : undefined,
+      )
+      const html = compileArtifact(source, input.design, input.assets, allowedOverrides)
       if (!this.template && input.design.template.version === 3) verifyControlledLayout(source, input)
       return {
         bytes: new TextEncoder().encode(html),

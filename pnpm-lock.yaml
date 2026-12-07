@@ -25,7 +25,7 @@ importers:
         version: link:apps/host
       '@deckagent/host-contracts':
         specifier: workspace:*
-        version: link:packages/host/contracts
+        version: link:packages/contracts
       '@deckagent/html-format':
         specifier: workspace:*
         version: link:packages/presentation/html
@@ -64,10 +64,13 @@ importers:
         version: link:../../packages/presentation/design
       '@deckagent/host-contracts':
         specifier: workspace:*
-        version: link:../../packages/host/contracts
+        version: link:../../packages/contracts
       '@deckagent/html-format':
         specifier: workspace:*
         version: link:../../packages/presentation/html
+      '@deckagent/pptx-format':
+        specifier: workspace:*
+        version: link:../../packages/presentation/pptx
       '@deckagent/presentation-document':
         specifier: workspace:*
         version: link:../../packages/presentation/document
@@ -111,7 +114,7 @@ importers:
     dependencies:
       '@deckagent/host-contracts':
         specifier: workspace:*
-        version: link:../../packages/host/contracts
+        version: link:../../packages/contracts
       '@radix-ui/react-slot':
         specifier: 1.5.0
         version: 1.5.0(@types/react@19.3.3)(react@19.3.1)
@@ -183,11 +186,11 @@ importers:
         specifier: 5.1.2
         version: 5.1.2(@types/node@22.20.5)(jsdom@31.0.1(@napi-rs/canvas@1.1.1))(msw@3.0.8(@types/node@22.20.5)(typescript@6.0.3)(vite@8.4.0(@types/node@22.20.5)(jiti@2.7.0)))(vite@8.4.0(@types/node@22.20.5)(jiti@2.7.0))
 
-  packages/host/contracts:
+  packages/contracts:
     dependencies:
       '@deckagent/presentation-document':
         specifier: workspace:*
-        version: link:../../presentation/document
+        version: link:../presentation/document
       zod:
         specifier: 4.6.7
         version: 4.6.7

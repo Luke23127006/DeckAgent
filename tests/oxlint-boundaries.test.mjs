@@ -104,9 +104,9 @@ test('rejects node:fs/promises subpath import in apps/web/src', () => {
   assert.match(result.diagnostics[0].help, /Browser code must not import Node-only modules\./)
 })
 
-test('rejects node:http import inside packages/host/contracts/src', () => {
+test('rejects node:http import inside packages/contracts/src', () => {
   const result = lintFixture(
-    'packages/host/contracts/src/wire.ts',
+    'packages/contracts/src/wire.ts',
     "import { createServer } from 'node:http'\nconsole.log(createServer)\n",
   )
   assert.equal(result.status, 1)
@@ -115,9 +115,9 @@ test('rejects node:http import inside packages/host/contracts/src', () => {
   assert.match(result.diagnostics[0].help, /Host contracts must not import runtime implementations\./)
 })
 
-test('rejects @deckagent/host import inside packages/host/contracts/src', () => {
+test('rejects @deckagent/host import inside packages/contracts/src', () => {
   const result = lintFixture(
-    'packages/host/contracts/src/wire.ts',
+    'packages/contracts/src/wire.ts',
     "import { startHost } from '@deckagent/host'\nconsole.log(startHost)\n",
   )
   assert.equal(result.status, 1)

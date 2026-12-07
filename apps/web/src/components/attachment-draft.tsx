@@ -1,6 +1,8 @@
 import type { AttachmentView, ChatDraft } from '@deckagent/host-contracts'
 import { useEffect, useEffectEvent, useRef } from 'react'
+import { Check, FileImage, FileText, LoaderCircle, TriangleAlert, X } from 'lucide-react'
 import { attachmentText } from '../text.ts'
+import { Button } from './ui/button.tsx'
 
 function stateText(item: AttachmentView): string {
   if (item.state === 'preparing') return attachmentText.preparing
@@ -23,24 +25,55 @@ export function AttachmentDraft(props: {
       aria-live="polite"
       hidden={items.length === 0 && !props.busy}
     >
-      {items.map(item => (
-        <div
-          key={item.attachmentId}
-          className="attachment-row"
-          data-attachment-id={item.attachmentId}
-          data-state={item.state}
-        >
-          <span className="attachment-name">{item.name}</span>
-          <small>{stateText(item)}</small>
-          {item.preparation?.completeness === 'partial' && <small>{attachmentText.partialNote}</small>}
-          <button type="button" disabled={item.state !== 'ready'} onClick={() => props.onPreview(item)}>
-            {attachmentText.preview}
-          </button>
-          <button type="button" disabled={props.busy} onClick={() => props.onRemove(item.attachmentId)}>
-            {attachmentText.remove}
-          </button>
-        </div>
-      ))}
+      {items.map(item => {
+        const FileIcon =
+          item.detectedType?.startsWith('image/') || /\.(png|jpe?g)$/i.test(item.name) ? FileImage : FileText
+        const StateIcon =
+          item.state === 'preparing'
+            ? LoaderCircle
+            : item.state === 'rejected' || item.preparation?.completeness === 'partial'
+              ? TriangleAlert
+              : Check
+        return (
+          <div
+            key={item.attachmentId}
+            className="attachment-row flex flex-wrap items-center gap-2.5 rounded-md bg-muted px-3 py-2 text-sm"
+            data-attachment-id={item.attachmentId}
+            data-state={item.state}
+          >
+            <FileIcon size={16} strokeWidth={1.75} aria-hidden className="shrink-0 text-muted-foreground" />
+            <span className="attachment-name min-w-0 flex-1 wrap-anywhere">{item.name}</span>
+            <small className="text-xs text-muted-foreground">{attachmentText.size(item.byteSize)}</small>
+            <small className="inline-flex items-center gap-1.5 text-xs">
+              <StateIcon size={14} strokeWidth={1.75} aria-hidden className="shrink-0" />
+              {stateText(item)}
+            </small>
+            <Button
+              variant="ghost"
+              size="compact"
+              type="button"
+              disabled={item.state !== 'ready'}
+              onClick={() => props.onPreview(item)}
+            >
+              {attachmentText.preview}
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon"
+              type="button"
+              title={attachmentText.remove}
+              aria-label={attachmentText.remove}
+              disabled={props.busy}
+              onClick={() => props.onRemove(item.attachmentId)}
+            >
+              <X size={14} strokeWidth={1.75} aria-hidden />
+            </Button>
+            {item.preparation?.completeness === 'partial' && (
+              <small className="basis-full text-xs text-muted-foreground">{attachmentText.partialNote}</small>
+            )}
+          </div>
+        )
+      })}
       {props.busy && <p>{attachmentText.saving}</p>}
     </section>
   )

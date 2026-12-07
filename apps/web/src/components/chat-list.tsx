@@ -17,7 +17,7 @@ export function chatName(chat: WebSession): string {
 }
 
 const row =
-  'flex min-h-8.5! w-full items-center rounded-[10px]! border-transparent! bg-transparent! px-2.5! py-1! text-left font-normal! shadow-none!'
+  'flex min-h-7.5! w-full items-center rounded-[10px]! border-transparent! bg-transparent! px-2.5! py-1! text-left font-normal! shadow-none!'
 
 const chip =
   'flex min-h-9! shrink-0 items-center rounded-[10px]! border! border-(--line)! bg-(--card)! px-3! py-0! font-normal! shadow-none!'

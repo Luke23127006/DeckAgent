@@ -2,11 +2,17 @@
  * Tests: the look of apps/web stays the same as the approved screenshots, in the light and the dark theme and at the
  * widths of apps/web/DESIGN.md (390px and 900px) plus a desktop width of 1280px. Screens: the home page of the default
  * workspace with no chat, and the model settings dialog over it.
- * Environment: a real Local Host (startLocalWeb) with a new data folder and no provider, and headless Chrome or Edge
- * through scripts/lib/browser-session.mjs. Reduced motion is on, the backdrop is the static `none` gradient, the times
+ * Environment: a real Local Host (startLocalWeb) with a new data folder and no provider, and pinned headless Chrome
+ * through scripts/lib/browser-session.mjs. The test command caches the version from environment.json in
+ * .local/visual-browser/. It does not use the browser that the user installed. Reduced motion is on. The test pins
+ * reduced transparency to no-preference, so Windows accessibility settings do not change the approved scene.
+ * The approved Windows images use Cascadia Mono. Each page checks the application's declared monospace stack,
+ * then pins its rendered font to Cascadia Mono. Additional fonts installed on the machine cannot change the image.
+ * The backdrop is the static `none` gradient, the times
  * of the chat list are replaced by one fixed text, and focus is removed, so that a screenshot does not change between
  * runs. Each screenshot is taken again until two screenshots in a row are the same.
- * Run: corepack pnpm@11.28.5 build, then corepack pnpm@11.28.5 test:ui-visual. The Host serves apps/web/dist, so a
+ * Run: corepack pnpm@11.28.5 build, then corepack pnpm@11.28.5 test:ui-visual. The first run downloads the pinned
+ * browser. Later runs use the cache. The Host serves apps/web/dist, so a
  * stale build gives stale screenshots.
  * Expected values source: the PNG files in e2e/fixtures/ui-visual/<platform>/. A person approved each file by looking at
  * it. environment.json in the same folder records the browser and the OS that made them. Fonts and the blur render
@@ -21,6 +27,7 @@
  * --primary of apps/web/src/styles/app.css changed from #0066cc to #0075cc, no screenshot failed, because these two
  * screens do not use --primary. With a ready selector that matches nothing, each screen of it failed and left an
  * .error.png file. With each change removed and the Browser built again, all passed.
+ * Changing --mono to Arial before font normalization fails the declared-stack assertion.
  */
 import assert from 'node:assert/strict'
 import { existsSync } from 'node:fs'
@@ -32,6 +39,7 @@ import { fileURLToPath } from 'node:url'
 import test from 'node:test'
 import { startLocalWeb } from '@deckagent/host'
 import { browserSession } from '../scripts/lib/browser-session.mjs'
+import { visualBrowser } from '../scripts/lib/visual-browser.mjs'
 import { comparePixels, decodePng, encodePng } from '../scripts/lib/png.mjs'
 
 const UPDATE = process.env.UPDATE_UI_BASELINE === '1'
@@ -106,11 +114,15 @@ test('the web UI looks the same as the approved screenshots', { timeout: 120000 
     await rm(dir, { recursive: true, force: true, maxRetries: 25, retryDelay: 100 })
   })
   app = await startLocalWeb({ dataDir: join(dir, 'data') })
-  browser = await browserSession()
+  browser = await browserSession({ executable: visualBrowser().executable })
   await browser.call('Network.setBlockedURLs', { urls: [] })
   await browser.call('Emulation.setEmulatedMedia', {
-    features: [{ name: 'prefers-reduced-motion', value: 'reduce' }],
+    features: [
+      { name: 'prefers-reduced-motion', value: 'reduce' },
+      { name: 'prefers-reduced-transparency', value: 'no-preference' },
+    ],
   })
+  assert.equal(await browser.evaluate(`matchMedia('(prefers-reduced-transparency: reduce)').matches`), false)
 
   const environment = await environmentOf(browser)
   const environmentFile = join(BASELINE_DIR, 'environment.json')
@@ -148,7 +160,24 @@ test('the web UI looks the same as the approved screenshots', { timeout: 120000 
                 ),
               `${name} did not become ready`,
             )
-            shot = await stableScreenshot(browser)
+            const monoStack = await browser.evaluate(`(() => {
+              const declared = getComputedStyle(document.documentElement).getPropertyValue('--mono');
+              const style = document.createElement('span').style;
+              style.fontFamily = declared;
+              return style.fontFamily;
+            })()`)
+            assert.equal(monoStack, 'ui-monospace, "SF Mono", "Cascadia Mono", Consolas, monospace')
+            const inlineFont = await browser.evaluate(`(() => {
+              const style = document.documentElement.style;
+              const previous = { value: style.getPropertyValue('--mono'), priority: style.getPropertyPriority('--mono') };
+              style.setProperty('--mono', '"Cascadia Mono"');
+              return previous;
+            })()`)
+            try {
+              shot = await stableScreenshot(browser)
+            } finally {
+              await browser.evaluate(`document.documentElement.style.setProperty('--mono', ${JSON.stringify(inlineFont.value)}, ${JSON.stringify(inlineFont.priority)}); true`)
+            }
           } catch (error) {
             // Keep what the page showed, so that a failure that does not come again can still be examined.
             await mkdir(output, { recursive: true })

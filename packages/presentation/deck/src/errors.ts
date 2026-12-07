@@ -55,6 +55,8 @@ const failureMessages: Readonly<Record<string, string>> = {
   ARTIFACT_UNREADABLE: 'Some content is invisible or unreadable. Revise its layout or theme use and resubmit.',
   ARTIFACT_CORRUPT:
     'Published bytes are missing or changed. Keep a backup of the data folder and restore a known-good copy.',
+  DECK_STALE: 'The deck changed. Reload the latest deck version and retry your edit.',
+  EDIT_INVALID: 'The edit request is invalid or unsupported for this slide.',
 }
 
 export function deckFailureMessage(code: string): string | undefined {

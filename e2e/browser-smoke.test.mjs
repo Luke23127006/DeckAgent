@@ -1,3 +1,7 @@
+// Checks Browser workflows with a real Local Host, headless Chrome, and local provider fixtures.
+// Run: corepack pnpm@11.28.5 test:browser-smoke after build.
+// Phase 2 control names follow docs/build/merge/phase-2-ui-execution.md.
+// Removing the Previous accessible name makes the Deck Canvas test fail before navigation.
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { access, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
@@ -503,13 +507,13 @@ test('Outline review names its exact target, hides resolved interview questions 
   const chats = openSessionStore(join(database, 'sessions.sqlite'))
   await chats.bind('review-controls', { provider: 'fixture', model: 'review' })
   await chats.append('review-controls', [
-    { role: 'user', content: 'Lập Outline' },
-    { role: 'assistant', content: 'Bản đầu tiên' },
-    { role: 'user', content: 'Sửa phần giới thiệu' },
+    { role: 'user', content: 'Create an Outline' },
+    { role: 'assistant', content: 'First version' },
+    { role: 'user', content: 'Revise the introduction' },
     {
       role: 'assistant',
       content:
-        '# Đã cập nhật Outline\n\n**Hai việc cần làm**\n\n- Đọc tài liệu\n- Xem [nguồn](https://example.com/source)\n\n```html\n<script>window.__unsafeMessage=true</script>\n```\n\n<img src=x onerror="window.__unsafeMessage=true">\n\n[Không mở](javascript:alert(1))\n\n![Ảnh](https://example.com/image.png)',
+        '# Outline updated\n\n**Two tasks**\n\n- Read the document\n- See [source](https://example.com/source)\n\n```html\n<script>window.__unsafeMessage=true</script>\n```\n\n<img src=x onerror="window.__unsafeMessage=true">\n\n[Do not open](javascript:alert(1))\n\n![Image](https://example.com/image.png)',
     },
   ])
   chats.close()
@@ -570,7 +574,7 @@ test('Outline review names its exact target, hides resolved interview questions 
     1,
     'Assistant headings and lists should be readable rather than literal Markdown',
   )
-  assert.equal(await evaluate(`document.querySelector('.message.assistant strong')?.textContent`), 'Hai việc cần làm')
+  assert.equal(await evaluate(`document.querySelector('.message.assistant strong')?.textContent`), 'Two tasks')
   assert.equal(await evaluate(`document.querySelector('.message.assistant a')?.href`), 'https://example.com/source')
   assert.equal(
     await evaluate(`document.querySelectorAll('.message.assistant a').length`),
@@ -604,14 +608,14 @@ test('Outline review names its exact target, hides resolved interview questions 
   )
   await chooseInMenu(evaluate, 'action', 'question')
   await evaluate(`{
-    const input=document.querySelector('.composer textarea');input.value='Giữ bản nháp này';input.dispatchEvent(new Event('input'));
+    const input=document.querySelector('.composer textarea');input.value='Keep this draft';input.dispatchEvent(new Event('input'));
     [...document.querySelectorAll('.outline-dock button')].find(b=>b.textContent==='Ask for outline changes').click();
   } true`)
   assert.equal(
     await evaluate(`document.querySelector('[data-menu-item="action"]').getAttribute('aria-label')`),
     'Outline request type: Revise',
   )
-  assert.equal(await evaluate(`document.querySelector('.composer textarea').value`), 'Giữ bản nháp này')
+  assert.equal(await evaluate(`document.querySelector('.composer textarea').value`), 'Keep this draft')
   assert.equal(await evaluate(`document.activeElement===document.querySelector('.composer textarea')`), true)
   await protocol.call('Page.reload')
   await eventually(
@@ -675,7 +679,7 @@ test('Create deck UI collects missing answers, revises, confirms once, previews 
       'Request did not finish',
     )
   }
-  await send('Tạo bài giới thiệu [workflow]')
+  await send('Create an introduction [workflow]')
   await eventually(
     () => evaluate(`document.querySelector('.deck-workflow').textContent.includes('after the presentation')`),
     'Missing interview questions',
@@ -687,7 +691,7 @@ test('Create deck UI collects missing answers, revises, confirms once, previews 
     'Incomplete Brief must not offer confirmation',
   )
   await writeFile(`${log}.workflow.json`, JSON.stringify({ briefAttempts: [incomplete, incomplete, incomplete] }))
-  await send('Giữ yêu cầu hiện tại [workflow]')
+  await send('Keep the current request [workflow]')
   await eventually(
     () =>
       evaluate(
@@ -707,7 +711,7 @@ test('Create deck UI collects missing answers, revises, confirms once, previews 
     })),
   }
   await writeFile(`${log}.workflow.json`, JSON.stringify({ brief: draft, outline: plan }))
-  await send('Giải thích cho người mới [workflow]')
+  await send('Explain for beginners [workflow]')
   await eventually(
     () => evaluate(`!!document.querySelector('.outline-proposal[data-status=current]')`),
     'Outline not shown',
@@ -718,7 +722,7 @@ test('Create deck UI collects missing answers, revises, confirms once, previews 
   )
   const old = await evaluate(`document.querySelector('.outline-proposal[data-status=current]').dataset.outlineId`)
   await chooseInMenu(evaluate, 'action', 'question')
-  await send('Vì sao chia thành ba phần? [workflow]')
+  await send('Why divide this into three sections? [workflow]')
   assert.equal(
     await evaluate(`document.querySelector('.outline-proposal[data-status=current]').dataset.outlineId`),
     old,
@@ -729,7 +733,7 @@ test('Create deck UI collects missing answers, revises, confirms once, previews 
     `${log}.workflow.json`,
     JSON.stringify({ brief: draft, outline: { ...plan, overview: 'Revised three slides' } }),
   )
-  await send('Đồng ý nhưng sửa phần giới thiệu [workflow]')
+  await send('Agree but revise the introduction [workflow]')
   await eventually(
     () =>
       evaluate(
@@ -748,7 +752,7 @@ test('Create deck UI collects missing answers, revises, confirms once, previews 
   )
   // A mixed unsent draft cannot be silently discarded by confirmation.
   await evaluate(
-    `{const ta=document.querySelector('.composer textarea');ta.value='Thêm một slide nữa';ta.dispatchEvent(new Event('input'));[...document.querySelectorAll('.outline-dock button')].find(b=>b.textContent.includes('Confirm')).click()} true`,
+    `{const ta=document.querySelector('.composer textarea');ta.value='Add one more slide';ta.dispatchEvent(new Event('input'));[...document.querySelectorAll('.outline-dock button')].find(b=>b.textContent.includes('Confirm')).click()} true`,
   )
   assert.equal(await evaluate(`document.querySelector('.request-status').textContent.includes('did not send')`), true)
   await evaluate(
@@ -816,7 +820,7 @@ test('Create deck UI collects missing answers, revises, confirms once, previews 
   )
   await chooseOption(evaluate, 'mode', 'deck')
   await toggleMenuItem(evaluate, 'knowledge')
-  await send('Tạo deck mới [workflow]')
+  await send('Create a new deck [workflow]')
   await eventually(
     () => evaluate(`!!document.querySelector('.outline-proposal[data-status=current]')`),
     'Second Outline not shown',
@@ -1082,7 +1086,7 @@ test('web-image Outline completion clears request controls and history reopens a
   unknownLicence = false
   await writeFile(`${log}.workflow.json`, JSON.stringify({ resumeImages: true }))
   await evaluate(
-    `{const input=document.querySelector('.composer textarea');input.value='Hoàn thiện phần ảnh còn thiếu giúp tôi [workflow]';input.dispatchEvent(new Event('input'));document.querySelector('.composer').requestSubmit();}true`,
+    `{const input=document.querySelector('.composer textarea');input.value='Complete the missing images [workflow]';input.dispatchEvent(new Event('input'));document.querySelector('.composer').requestSubmit();}true`,
   )
   await eventually(
     () =>
@@ -1146,7 +1150,7 @@ test('saving a Custom API model ID from the input makes it available without a s
   await setField('Base URL', endpoint.baseUrl)
   await setField('Model ID', 'wizard-model')
   await evaluate(`document.querySelector('.settings-dialog form').requestSubmit();true`)
-  await eventually(() => evaluate(`document.querySelector('[role=status]')?.textContent.includes('is saved')`), 'Model save did not finish')
+  await eventually(() => evaluate(`document.querySelector('.settings-dialog[open] [role=status]')?.textContent.includes('is saved')`), 'Model save did not finish')
   await protocol.call('Page.reload')
   await eventually(() => evaluate(`location.pathname === '/settings' && document.querySelector('.settings-dialog nav')?.textContent.includes('Custom fixture')`), 'Settings reload lost authentication or the saved provider', {
     describe: () => evaluate(`({path:location.pathname,hasToken:location.hash.startsWith('#token='),text:document.body.innerText.slice(0,400)})`),
@@ -1398,11 +1402,11 @@ test('interactive composer: model choice, Send, live reply and Stop survive a re
   await setProviderField('Display name', 'Wizard API')
   await setProviderField('Base URL', 'http://127.0.0.1:1/v1')
   await evaluate(`document.querySelector('.settings-dialog form').requestSubmit();true`)
-  await eventually(() => evaluate(`document.querySelector('[role=alert]')?.textContent.includes('did not answer')`), 'A silent provider was not refused')
+  await eventually(() => evaluate(`document.querySelector('.settings-dialog[open] [role=alert]')?.textContent.includes('did not answer')`), 'A silent provider was not refused')
   await setProviderField('Base URL', endpoint.baseUrl)
   await setProviderField('Model ID', 'wizard-model')
   await evaluate(`document.querySelector('.settings-dialog form').requestSubmit();true`)
-  await eventually(() => evaluate(`document.querySelector('[role=status]')?.textContent.includes('is saved')`), 'Provider save did not finish')
+  await eventually(() => evaluate(`document.querySelector('.settings-dialog[open] [role=status]')?.textContent.includes('is saved')`), 'Provider save did not finish')
   await evaluate(`document.querySelector('[aria-label="Back to chat"]').click();true`)
   await eventually(() => evaluate(`document.querySelector('.composer select')?.textContent.includes('wizard-model')`), 'Saved model missing from chat')
   assert.equal(
@@ -1542,7 +1546,7 @@ test('Deck Canvas renders saved revisions, keeps selection and restores content 
   assert.equal(await evaluate(`document.querySelector('.published-deck-sidebar .deck-placeholder').hidden`), true)
   assert.equal(
     await evaluate(
-      `[...document.querySelectorAll('.published-deck-sidebar button')].find(button=>button.textContent==='Previous').disabled`,
+      `[...document.querySelectorAll('.published-deck-sidebar button')].find(button=>button.getAttribute('aria-label')==='Previous').disabled`,
     ),
     true,
     'Previous must be disabled at the first slide',
@@ -1569,7 +1573,7 @@ test('Deck Canvas renders saved revisions, keeps selection and restores content 
     '1. Introduction - Version 1',
   )
   await evaluate(
-    `[...document.querySelectorAll('.published-deck-sidebar button')].find(b=>b.textContent==='Next').click(); true`,
+    `[...document.querySelectorAll('.published-deck-sidebar button')].find(b=>b.getAttribute('aria-label')==='Next').click(); true`,
   )
   await eventually(
     () =>
@@ -1589,7 +1593,7 @@ test('Deck Canvas renders saved revisions, keeps selection and restores content 
     'Selecting pending must show a placeholder without old HTML',
   )
   await evaluate(
-    `[...document.querySelectorAll('.published-deck-sidebar button')].find(button=>button.textContent==='Previous').click(); true`,
+    `[...document.querySelectorAll('.published-deck-sidebar button')].find(button=>button.getAttribute('aria-label')==='Previous').click(); true`,
   )
   await eventually(
     () =>
@@ -2706,7 +2710,7 @@ test('A settings save after a change in another client gets PROVIDERS_STALE, rea
     };
     document.querySelector('.settings-dialog form').requestSubmit();
   } true`)
-  await eventually(() => evaluate(`document.querySelector('[role=status]')?.textContent.includes('The provider list changed')`), 'Stale notice missing')
+  await eventually(() => evaluate(`document.querySelector('.settings-dialog[open] [role=status]')?.textContent.includes('The provider list changed')`), 'Stale notice missing')
   assert.equal(await evaluate(`document.querySelector('[aria-label="Display name"]').value`), 'fixture')
   assert.equal(await evaluate(`[...document.querySelectorAll('.settings-dialog nav button')].some(button => button.textContent.startsWith('Other'))`), true)
   assert.equal(await evaluate('window.__providerWrites'), 1, 'The Browser must not retry a stale write')

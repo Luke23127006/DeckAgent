@@ -21,6 +21,16 @@ export type {
   ImageSourceCheck,
   OutlineImageReview,
   PreparedResearchImage,
+  RenderCheckMode,
+  RenderCheckResult,
 } from './generation-contracts.ts'
 
-export type { ConfirmedDeckPlan, DeckChange, DeckReader } from './deck-contracts.ts'
+export type {
+  ConfirmedDeckPlan,
+  DeckChange,
+  DeckReader,
+  EditDeckInput,
+  EditedDeckResult,
+  EditedSlideResult,
+  EditSlideInput,
+} from './deck-contracts.ts'

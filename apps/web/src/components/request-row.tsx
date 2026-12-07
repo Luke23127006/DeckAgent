@@ -7,6 +7,7 @@ import type {
   StoredRequest,
 } from '@deckagent/host-contracts'
 import { useEffect, useRef, useState } from 'react'
+import { TriangleAlert } from 'lucide-react'
 import { activityText, failureFeedback, failureOffersSettings, requestText } from '../text.ts'
 import { MessageContent } from './message-content.tsx'
 
@@ -219,7 +220,12 @@ export function RequestRow(props: {
         </span>
         <span className="activity-count">{requestText.activities(records.length)}</span>
       </summary>
-      <p className="request-feedback">{feedback.detail}</p>
+      <p className="request-feedback">
+        {(state === 'failed' || state === 'interrupted') && (
+          <TriangleAlert size={14} strokeWidth={1.75} aria-hidden className="mr-1.5 inline align-text-bottom" />
+        )}
+        {feedback.detail}
+      </p>
       {pending ? (
         <ApprovalCard key={pending.approvalId} pending={pending} actions={actions} />
       ) : (
