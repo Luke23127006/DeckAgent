@@ -52,6 +52,7 @@ Read this file to learn the goal, the decisions, the global constraints and the 
 - Do not use `any`, a type assertion or a non-null assertion to stop a type error.
 - Browser code obeys `docs/build/refactor/web-react/web-rules.md` and `apps/web/DESIGN.md`. Do not add CSS to `apps/web/src/styles/`. Each text that the user reads is in `apps/web/src/text.ts`.
 - Failures before Revision 3: the table of the report of Task 16. For these commands, Expected is the same fail count. Each other command gives `ℹ fail 0` or exit code 0.
+- A command that uses the CDP renderer runs with `TEMP` and `TMP` set to `C:\Users\THIEN DUC\AppData\Local\Temp`. The short path `THIEND~1` makes the renderer refuse its root (report of Task 16).
 - Error codes of Revision 3: `DESIGN_CHANGE_UNAVAILABLE` (409), `DESIGN_SYSTEM_UNCHANGED` (409), and `DESIGN_SYSTEM_NOT_FOUND` (404) from Revision 1.
 
 ### Task protocol
@@ -114,7 +115,7 @@ Each task obeys this protocol. A task file adds only its special conditions and 
 | 13 | Done | [Add the design system match](task-13-add-the-design-system-match.md) |
 | 14 | Done | [Connect the Host catalog](task-14-connect-the-host-catalog.md) |
 | 15 | Done | [Preselect the recommended answer](task-15-preselect-the-recommended-answer.md) |
-| 16 | Not started | [Record the Revision 3 decisions and the baseline](task-16-record-revision-3-decisions.md) |
+| 16 | Done ([report](../reports/task-16-record-revision-3-decisions.md)) | [Record the Revision 3 decisions and the baseline](task-16-record-revision-3-decisions.md) |
 | 17 | Not started | [Change the deck design in DeckStore](task-17-change-the-deck-design-in-deck-store.md) |
 | 18 | Not started | [Add the Host route of the deck design](task-18-add-the-deck-design-route.md) |
 | 19 | Not started | [Add the design system data to the Browser](task-19-add-the-design-system-data-to-the-browser.md) |

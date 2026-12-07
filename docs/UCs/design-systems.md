@@ -110,6 +110,8 @@ Mỗi design system có sẵn và mỗi design system tự tạo có một giá 
 | FR-135 | Hệ thống đọc lời và file thương hiệu mà người dùng đưa cho một design system bằng một model chọn được (BR-005) [[3]](#ref-3) | — | — | Product owner | Confirmed |
 | FR-135.b | Khi không có model chọn được nào hoặc model không trả lời, hệ thống không đề xuất gì, không lưu gì, giữ những gì người dùng đã đưa và báo lý do | — | — | Product owner | Confirmed |
 | FR-135.c | Phần thiết lập cho người dùng chọn model đọc trong các model chọn được (BR-005). Lựa chọn ban đầu là model đã chọn của chat đang mở. Khi không có chat nào đang mở, lựa chọn ban đầu là model đầu tiên của danh sách | — | — | Product owner | Confirmed |
+| FR-144 | Màn hình design systems hiển thị mỗi design system mà người dùng được phép chọn, với tên, một slide mẫu dựng từ theme, nhóm có sẵn hoặc tự tạo, và thời điểm lưu của design system tự tạo | — | — | Product owner (duyệt plan Revision 3) | Confirmed |
+| FR-144.b | Người dùng mở màn hình design systems từ thanh bên và từ câu hỏi design system của interview. Chat đang mở và draft của chat giữ như cũ | — | — | Product owner (duyệt plan Revision 3) | Confirmed |
 
 ## Gap analysis
 

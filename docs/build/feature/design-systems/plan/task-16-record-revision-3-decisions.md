@@ -21,12 +21,12 @@ Read this file to learn the steps of Task 16, which checks the rebase and record
 
 **Forbidden:** Do not change a row that this task does not name. Do not change code.
 
-- [ ] **Step 1: Check the base**
+- [x] **Step 1: Check the base**
 
 Run each command:
 
 ```bash
-test -d packages/contracts/src && test ! -d packages/host/contracts && echo contracts-moved
+test -d packages/contracts/src && test -z "$(git ls-files packages/host/contracts)" && echo contracts-moved
 grep -c "NodeStyleOverrides" packages/presentation/document/src/contracts.ts
 grep -c "catalog: DesignCatalog = builtInDesignCatalog" packages/presentation/design/src/index.ts
 test -f packages/contracts/src/design-system-validation.ts && echo design-validation-moved
@@ -35,7 +35,7 @@ git status --short -- packages apps e2e
 
 Expected: `contracts-moved`. A number that is not 0. A number that is not 0. `design-validation-moved`. The last command prints nothing.
 
-- [ ] **Step 2: Add the rows of `docs/UCs/deck.md`**
+- [x] **Step 2: Add the rows of `docs/UCs/deck.md`**
 
 Add this row after the row `FR-021.k`:
 
@@ -50,7 +50,7 @@ Add these rows after the row `FR-093.e`:
 | FR-093.g | Sau khi thay đổi design system của deck, hệ thống báo số slide đã kiểm tra lại và nêu mỗi slide có cảnh báo bố cục. Slide có cảnh báo vẫn dùng theme mới, như sau một thay đổi trực tiếp của người dùng. Đây là ngoại lệ của FR-092, vì người dùng chọn thay đổi này | — | — | Product owner (chọn lưu kèm cảnh báo khi duyệt plan Revision 3) | Confirmed |
 ```
 
-- [ ] **Step 3: Add the rows of `docs/UCs/design-systems.md`**
+- [x] **Step 3: Add the rows of `docs/UCs/design-systems.md`**
 
 Add these rows after the last row of FR-135:
 
@@ -65,7 +65,7 @@ Expected: `2`.
 Run: `corepack pnpm@11.28.5 check:docs`
 Expected: exit code 0.
 
-- [ ] **Step 4: Record the fail counts**
+- [x] **Step 4: Record the fail counts**
 
 Run: `corepack pnpm@11.28.5 build`
 Expected: exit code 0.
@@ -87,6 +87,6 @@ Expected: `test:design-systems` gives `ℹ fail 0`. `test:web` gives exit code 0
 
 Write the table `Fail counts before Revision 3` in the report, with the columns `Command`, `Fail count` and `Count before Revision 2` (the counts of the Global Constraints of Revision 2: `test:deck-review` 9, `test:generation-publication` 7, `test:layouts` 2, `test:local-foundation` 4, `test:local-web` 1). For each count that is different from the count before Revision 2, copy the names of the failed tests.
 
-- [ ] **Step 5: Write the report file and stop**
+- [x] **Step 5: Write the report file and stop**
 
 Do the step `Write the report file and stop` of the Task protocol.

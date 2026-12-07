@@ -19,3 +19,4 @@ Read this file to find the execution report of each task of the [Design Systems 
 | 13 | [Add the design system match](task-13-add-the-design-system-match.md) |
 | 14 | [Connect the Host catalog](task-14-connect-the-host-catalog.md) |
 | 15 | [Preselect the recommended answer](task-15-preselect-the-recommended-answer.md) |
+| 16 | [Record the Revision 3 decisions and the baseline](task-16-record-revision-3-decisions.md) |
