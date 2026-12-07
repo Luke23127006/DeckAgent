@@ -6,6 +6,7 @@ export interface DesignSystemRow {
   readonly version: number
   readonly name: string
   readonly payload: string
+  readonly savedAt: string
 }
 
 /** Durable SQLite store for the custom design systems in `web.sqlite`. It keeps only the latest version of each one. */
@@ -24,13 +25,14 @@ export class SqliteDesignSystemStore {
 
   rows(): readonly DesignSystemRow[] {
     return this.db
-      .prepare('SELECT id, version, name, payload FROM design_systems ORDER BY name COLLATE NOCASE, id')
+      .prepare('SELECT id, version, name, payload, saved_at FROM design_systems ORDER BY name COLLATE NOCASE, id')
       .all()
       .map(row => ({
         id: String(row.id),
         version: Number(row.version),
         name: String(row.name),
         payload: String(row.payload),
+        savedAt: String(row.saved_at),
       }))
   }
 

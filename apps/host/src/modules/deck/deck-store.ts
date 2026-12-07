@@ -1,4 +1,5 @@
 import { DeckStore } from '@deckagent/deck'
+import type { DesignCatalog } from '@deckagent/design'
 import { HtmlFormatAdapter, validateLegacySlideHtml } from '@deckagent/html-format'
 import type { PublishChange } from '@deckagent/host-contracts'
 import { PptxFormatAdapter } from '@deckagent/pptx-format'
@@ -14,6 +15,8 @@ export interface DeckStoreDependencies {
   readonly commonsImages: CommonsImages
   readonly publishChange: PublishChange
   readonly preparedImage: PreparedImageReader
+  /** The live design system catalog. Each Brief write reads it again. */
+  readonly designCatalog: () => DesignCatalog
   activeRequest(sessionId: string, requestId: string): boolean
 }
 
@@ -21,6 +24,7 @@ export interface DeckStoreDependencies {
 export function createDeckStore(deps: DeckStoreDependencies): DeckStore {
   return new DeckStore(deps.databasePath, {
     formats: [new HtmlFormatAdapter(), new PptxFormatAdapter({ 'system-ui, sans-serif': 'Arial' })],
+    designCatalog: deps.designCatalog,
     onDeckChanged: (key, version) => deps.publishChange({ topic: 'deck', key, version }),
     onBriefChanged: (key, version) => deps.publishChange({ topic: 'brief', key, version }),
     onOutlineChanged: (key, version) => deps.publishChange({ topic: 'outline', key, version }),

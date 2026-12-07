@@ -303,6 +303,8 @@ if (has('workflow') && existsSync(`${logFile}.workflow.json`)) {
     !config.agent.deckagent.prompt.includes(`"imageChoice":"${workflow.expectedImageChoice}"`)
   )
     throw new Error('Host image choice missing from workflow context')
+  if (workflow.forbiddenPromptText && config.agent.deckagent.prompt.includes(workflow.forbiddenPromptText))
+    throw new Error('Host workflow context contains forbidden text')
   const callWorkflow = async (name, value, attempt) => {
     const response = await fetch(bridge.url, {
       method: 'POST',

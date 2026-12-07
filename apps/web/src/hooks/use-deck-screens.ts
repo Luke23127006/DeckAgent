@@ -79,6 +79,8 @@ export class DeckScreens implements ConversationDeck {
   readonly choices: WorkflowChoices = { images: '', format: '', action: 'revise' }
   /** The interview answers that the user selected in the card. The next collect request sends them. */
   readonly answers = new Map<AnswerTopic, string>()
+  /** The answers that the Host recommended and the Browser selected. They do not block Skip until the user changes them. */
+  private readonly preselected = new Map<AnswerTopic, string>()
 
   sampleOpen: boolean
   publishedOpen = false
@@ -146,6 +148,7 @@ export class DeckScreens implements ConversationDeck {
     for (const box of [material, knowledge, research]) if (box) box.checked = false
     Object.assign(this.choices, { images: '', format: '', action: 'revise' })
     this.answers.clear()
+    this.preselected.clear()
     this.changed()
     await this.refreshWorkflow(sessionId)
   }
@@ -160,6 +163,14 @@ export class DeckScreens implements ConversationDeck {
     this.interview = next
 
     const sources = next.brief.current?.draft.sources
+    if (versionChanged)
+      for (const question of next.state.questions) {
+        const topic = question.topic
+        if (!question.recommended || !isAnswerTopic(topic) || this.answers.has(topic)) continue
+        this.answers.set(topic, question.recommended.value)
+        this.preselected.set(topic, question.recommended.value)
+      }
+
     if (versionChanged && sources) {
       if (this.controls.material) this.controls.material.checked = sources.material
       if (this.controls.knowledge) this.controls.knowledge.checked = sources.modelKnowledge
@@ -179,6 +190,7 @@ export class DeckScreens implements ConversationDeck {
   answer(topic: AnswerTopic, value: string | undefined): void {
     if (value) this.answers.set(topic, value)
     else this.answers.delete(topic)
+    this.preselected.delete(topic)
     this.changed()
   }
 
@@ -186,8 +198,13 @@ export class DeckScreens implements ConversationDeck {
     return this.preparingDeck && this.answers.size > 0
   }
 
+  hasChosenAnswers(): boolean {
+    return this.preparingDeck && [...this.answers].some(([topic, value]) => this.preselected.get(topic) !== value)
+  }
+
   clearAnswers(): void {
     this.answers.clear()
+    this.preselected.clear()
     this.changed()
   }
 
@@ -307,4 +324,8 @@ export function useDeckScreens(deck: DeckScreens): DeckScreens {
     return () => deck.dispose()
   }, [deck])
   return deck
+}
+
+function isAnswerTopic(topic: string): topic is AnswerTopic {
+  return (answerTopics as readonly string[]).includes(topic)
 }

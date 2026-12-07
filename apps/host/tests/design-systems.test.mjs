@@ -3,7 +3,7 @@
  * Environment: real SQLite files in temporary directories. No fake. Each test closes its databases in `t.after`;
  * the module hook `after` deletes the root folder at the end, because Windows cannot delete an open file.
  * Run: corepack pnpm@11.28.5 build && node --test apps/host/tests/design-systems.test.mjs
- * Expected values source: docs/UCs/design-systems.md (FR-098, FR-112.c), docs/architecture/30-decisions.md (ADR-004),
+ * Expected values source: docs/UCs/design-systems.md (FR-097.e, FR-098, FR-112.c), docs/architecture/30-decisions.md (ADR-004),
  * and the Decisions of docs/build/feature/design-systems/plan/README.md.
  */
 import assert from 'node:assert/strict'
@@ -85,8 +85,8 @@ test('A schema version 4 file opens again with its rows', async t => {
   new SettingsDatabase(path).close()
   const raw = new DatabaseSync(path)
   raw
-    .prepare('INSERT INTO design_systems (id, version, name, payload) VALUES (?, ?, ?, ?)')
-    .run('custom-a1', 2, 'Acme', '{}')
+    .prepare('INSERT INTO design_systems (id, version, name, payload, saved_at) VALUES (?, ?, ?, ?, ?)')
+    .run('custom-a1', 2, 'Acme', '{}', '2026-11-28T09:00:00.000Z')
   raw.close()
   const settings = new SettingsDatabase(path)
   t.after(() => settings.close())
@@ -198,4 +198,21 @@ test('A stored design system that breaks a rule makes the list and the catalog f
     assert.throws(() => service.list(), { code: 'DESIGN_SYSTEMS_UNREADABLE' }, payload)
     assert.throws(() => service.catalog(), { code: 'DESIGN_SYSTEMS_UNREADABLE' }, payload)
   }
+})
+
+test('The store and the list give the saved time of each custom design system', async t => {
+  const { store } = await seededStore(t, [
+    { id: 'custom-a1', version: 2, name: 'Acme', savedAt: '2026-11-28T09:30:00.000Z' },
+  ])
+  assert.deepEqual(
+    store.rows().map(row => [row.id, row.savedAt]),
+    [['custom-a1', '2026-11-28T09:30:00.000Z']],
+  )
+  assert.deepEqual(
+    new DesignSystemService(store).list().designSystems.map(item => [item.id, item.savedAt]),
+    [
+      ['deckagent-neutral', null],
+      ['custom-a1', '2026-11-28T09:30:00.000Z'],
+    ],
+  )
 })

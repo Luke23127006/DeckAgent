@@ -1,8 +1,9 @@
 import type { BriefDraft, InterviewTopic } from './brief-contracts.ts'
+import { decodeBriefDraft } from './brief.ts'
 import { validateBriefDraft } from './brief-store.ts'
 import type { InterviewState } from './brief-contracts.ts'
 import { DeckError } from './errors.ts'
-import { listTemplates } from '@deckagent/design'
+import { builtInDesignCatalog, listDesignSystems, listTemplates, type DesignCatalog } from '@deckagent/design'
 
 const questions: readonly [InterviewTopic, string, readonly string[]][] = [
   ['topic', 'What topic do you want to present?', []],
@@ -21,8 +22,17 @@ const questions: readonly [InterviewTopic, string, readonly string[]][] = [
   ['design-system', 'Which Design System do you want to use?', ['DeckAgent Neutral']],
 ]
 
-export function interviewState(input: unknown, unavailableSources = false): InterviewState {
-  const d = validateBriefDraft(input)
+export function interviewState(
+  input: unknown,
+  unavailableSources = false,
+  catalog: DesignCatalog = builtInDesignCatalog,
+): InterviewState {
+  const d = decodeBriefDraft(input)
+  const names = listDesignSystems(catalog)
+  const matched = liveMatch(d, catalog)
+  const designSystemNames = matched
+    ? [matched.name, ...names.filter(item => item.id !== matched.id).map(item => item.name)]
+    : names.map(item => item.name)
   const answered = (topic: InterviewTopic) => d.answers.some(a => a.topic === topic)
   const known: Record<InterviewTopic, boolean> = {
     topic: !!d.topic,
@@ -80,8 +90,11 @@ export function interviewState(input: unknown, unavailableSources = false): Inte
     .map(([topic, prompt, suggestions]) => ({
       topic,
       prompt,
-      suggestions,
+      suggestions: topic === 'design-system' ? designSystemNames : suggestions,
       required: ['topic', 'sources', 'format'].includes(topic),
+      ...(topic === 'design-system' && matched && d.designSystemMatch
+        ? { recommended: { value: matched.name, quote: d.designSystemMatch.quote } }
+        : {}),
     }))
   return {
     questions: missing,
@@ -94,9 +107,9 @@ export function interviewState(input: unknown, unavailableSources = false): Inte
 }
 
 /** Skip records uncertainty, and never enables a source choice or replaces an unsupported request. */
-export function skipInterview(input: unknown): BriefDraft {
-  const draft = validateBriefDraft(input)
-  const missing = interviewState(draft).questions
+export function skipInterview(input: unknown, catalog: DesignCatalog = builtInDesignCatalog): BriefDraft {
+  const draft = decodeBriefDraft(input)
+  const missing = interviewState(draft, false, catalog).questions
   const answers = [...draft.answers]
   const assumptions = [...draft.assumptions]
 
@@ -119,14 +132,25 @@ export function skipInterview(input: unknown): BriefDraft {
     templateRef = { id: defaultTemplate.id, version: defaultTemplate.version }
   }
 
-  return validateBriefDraft({
-    ...draft,
-    answers,
-    assumptions,
-    ...(!draft.generationFormat && (!draft.requestedFormat || draft.requestedFormat === 'html')
-      ? { generationFormat: 'html' }
-      : {}),
-    ...(templateRef ? { template: templateRef } : {}),
-    ...(!draft.designSystem ? { designSystem: { id: 'deckagent-neutral', version: 1 } } : {}),
-  })
+  const { designSystemMatch, ...unmatched } = draft
+  const fallback = (designSystemMatch && liveMatch(draft, catalog)) || { id: 'deckagent-neutral', version: 1 }
+  return validateBriefDraft(
+    {
+      ...unmatched,
+      answers,
+      assumptions,
+      ...(!draft.generationFormat && (!draft.requestedFormat || draft.requestedFormat === 'html')
+        ? { generationFormat: 'html' }
+        : {}),
+      ...(templateRef ? { template: templateRef } : {}),
+      ...(!draft.designSystem ? { designSystem: { id: fallback.id, version: fallback.version } } : {}),
+    },
+    catalog,
+  )
+}
+
+/** The catalog design system that `designSystemMatch` names, when the catalog still has that ID and version. */
+function liveMatch(draft: BriefDraft, catalog: DesignCatalog) {
+  const ref = draft.designSystemMatch?.designSystem
+  return ref && listDesignSystems(catalog).find(item => item.id === ref.id && item.version === ref.version)
 }

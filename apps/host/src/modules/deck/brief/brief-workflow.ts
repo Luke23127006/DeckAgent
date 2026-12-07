@@ -1,6 +1,6 @@
 import { DeckError, validateBriefDraft, interviewState } from '@deckagent/deck'
 import type { DeckStore, BriefDraft } from '@deckagent/deck'
-import { DesignError } from '@deckagent/design'
+import { DesignError, type DesignCatalog } from '@deckagent/design'
 import type { BriefView } from '@deckagent/host-contracts'
 import type { DeckAttachments, DeckChats, DeckRuns } from '../ports.ts'
 import { DeckWorkflowError, deckWorkflowErrorCode } from '../deck.errors.ts'
@@ -14,6 +14,11 @@ export class BriefWorkflow {
     private readonly attachments: DeckAttachments,
     private readonly runs: DeckRuns,
   ) {}
+
+  /** The live design system catalog of the deck store. */
+  catalog(): DesignCatalog {
+    return this.decks.designCatalog()
+  }
 
   private async chat(id: string) {
     if (!(await this.chats.getInfo(id))) throw new DeckWorkflowError('SESSION_NOT_FOUND')
@@ -55,6 +60,7 @@ export class BriefWorkflow {
     const state = interviewState(
       draft,
       brief.sourceStates.some(s => s.status === 'unavailable'),
+      this.catalog(),
     )
     const images = this.decks.imageBlockers(id)
     return {
@@ -120,7 +126,7 @@ export class BriefWorkflow {
     )
       throw new DeckWorkflowError('BRIEF_INVALID')
     try {
-      const draft = validateBriefDraft(value.draft)
+      const draft = validateBriefDraft(value.draft, this.catalog())
       this.verify(id, draft)
       this.decks.saveBrief(id, { expectedVersion: Number(value.expectedVersion), draft })
       return this.get(id)

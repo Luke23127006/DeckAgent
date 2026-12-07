@@ -2,7 +2,7 @@
 // published deck with its stage and filmstrip. Runs in Vitest and jsdom. MSW replaces only the Host HTTP boundary.
 // Run: corepack pnpm@11.28.5 test:web
 // Expected values follow UC-004 (Brief and Outline), the deck routes of the Host and the preview security rule of
-// docs/build/refactor/web-react/web-rules.md (empty sandbox, slide CSP in srcdoc).
+// docs/build/refactor/web-react/web-rules.md (empty sandbox, slide CSP in srcdoc), and docs/UCs/deck.md (FR-021.h, FR-021.i).
 // Phase 2 mutations: remove the confirmed overview and Brief assumptions. The affected assertions fail.
 import '@testing-library/jest-dom/vitest'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -770,4 +770,35 @@ it('opens the published deck once for each chat with a confirmed Outline and hid
   await deck.model.refresh()
   expect(deck.publishedOpen, 'a closed deck stays closed until the chat opens again').toBe(false)
   deck.dispose()
+})
+
+it('selects the design system that matches the words of the user, and the selection does not block Skip', async () => {
+  const user = userEvent.setup()
+  const { deck } = mountWorkflow(
+    interview(
+      { version: 1, current: briefRecord() },
+      {
+        questions: [
+          {
+            topic: 'design-system',
+            prompt: 'Which Design System do you want to use?',
+            suggestions: ['Acme Brand', 'DeckAgent Neutral'],
+            required: false,
+            recommended: { value: 'Acme Brand', quote: 'our Acme brand' },
+          },
+        ],
+      },
+    ),
+  )
+  // A Brief version above 0 opens the deck mode, so the test does not press the mode chip.
+  await act(() => deck.openWorkflow(chatId))
+  expect(screen.getByRole('button', { name: 'Conversation mode: Deck' })).toBeVisible()
+  expect(screen.getByRole('radio', { name: /^Acme Brand/ })).toHaveAttribute('aria-checked', 'true')
+  expect(screen.getByText('Matches “our Acme brand”')).toBeVisible()
+  expect(deck.command(false, undefined)?.answers).toEqual([{ topic: 'design-system', value: 'Acme Brand' }])
+  expect(deck.hasAnswers()).toBe(true)
+  expect(deck.hasChosenAnswers()).toBe(false)
+  await user.click(screen.getByRole('radio', { name: 'DeckAgent Neutral' }))
+  expect(deck.hasChosenAnswers()).toBe(true)
+  expect(deck.command(false, undefined)?.answers).toEqual([{ topic: 'design-system', value: 'DeckAgent Neutral' }])
 })

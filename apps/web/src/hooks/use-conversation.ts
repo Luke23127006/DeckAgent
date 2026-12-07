@@ -57,6 +57,8 @@ export interface ConversationDeck {
   command(skip: boolean, proposal: OutlineProposal | undefined): DeckRequest | undefined
   /** Whether the user selected interview answers that the next request sends. */
   hasAnswers(): boolean
+  /** Whether the user selected an answer that the Host did not preselect. Only these answers block Skip. */
+  hasChosenAnswers(): boolean
   /** Forgets the selected answers after a request took them. */
   clearAnswers(): void
 }
@@ -707,7 +709,7 @@ export class Conversation<D extends ConversationDeck = ConversationDeck> {
 
   skipQuestions(): void {
     // A skip sends no answer, so selected answers must be sent first, like typed text.
-    if (this.text.trim() || this.draft()?.attachments?.length || this.deck.hasAnswers()) {
+    if (this.text.trim() || this.draft()?.attachments?.length || this.deck.hasChosenAnswers()) {
       this.setStatus({ text: conversationText.sendBeforeSkip })
       return
     }

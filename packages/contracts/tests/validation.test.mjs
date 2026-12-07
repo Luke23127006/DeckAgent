@@ -3,7 +3,7 @@
  * Environment: compiled @deckagent/host-contracts lib/index.js in Node.js with zero external I/O.
  * Fault check: removing a schema constraint or cross-field guard lets invalid payloads pass without throwing the expected error code or message.
  * Run: node --test --test-reporter=tap packages/contracts/tests/validation.test.mjs
- * Expected values source: docs/UCs/design-systems.md (BR-017.V1), packages/contracts/src/request-validation.ts, brief-validation.ts, outline-validation.ts, generation-validation.ts, chat-list-validation.ts, deck-validation.ts.
+ * Expected values source: docs/UCs/design-systems.md (BR-017.V1), docs/UCs/deck.md (FR-021.h), packages/contracts/src/request-validation.ts, brief-validation.ts, outline-validation.ts, generation-validation.ts, chat-list-validation.ts, deck-validation.ts.
  */
 import assert from 'node:assert/strict'
 import test from 'node:test'
@@ -856,6 +856,7 @@ const neutralView = {
   },
   rules: ['Keep content readable with little decoration.'],
   brandAssets: [],
+  savedAt: null,
 }
 
 test('A design system delete body holds only the expected list version', () => {
@@ -888,4 +889,88 @@ test('A change notice of the design systems decodes', () => {
     key: 'host',
     version: 2,
   })
+})
+
+test('A design system view has a saved time only when it is custom', () => {
+  const acmeView = {
+    ...neutralView,
+    id: 'custom-a1',
+    name: 'Acme',
+    origin: 'custom',
+    savedAt: '2026-11-28T09:30:00.000Z',
+  }
+  assert.equal(
+    decodeDesignSystemList({ version: 1, designSystems: [neutralView, acmeView] }).designSystems[1].savedAt,
+    '2026-11-28T09:30:00.000Z',
+  )
+  for (const view of [
+    { ...neutralView, savedAt: '2026-11-28T09:30:00.000Z' },
+    { ...acmeView, savedAt: null },
+    { ...acmeView, savedAt: 'yesterday' },
+  ])
+    assert.throws(() => decodeDesignSystemList({ version: 1, designSystems: [view] }), { message: 'INVALID_RESPONSE' })
+})
+
+test('A Brief may hold a design system match with a quote of 1 to 200 characters', () => {
+  const draft = {
+    requirements: [],
+    answers: [],
+    assumptions: [],
+    sources: { material: false, modelKnowledge: false, publicResearch: false, refs: [] },
+    images: { mode: 'none', attachmentIds: [], unmetRequirements: [] },
+    designSystemMatch: { designSystem: { id: 'custom-a1', version: 2 }, quote: 'our Acme brand' },
+  }
+  const view = value => ({
+    sessionId: 'chat-1',
+    version: 1,
+    current: {
+      sessionId: 'chat-1',
+      briefId: 'brief-00000000-0000-4000-8000-000000000001',
+      version: 1,
+      createdAt: '2026-12-07T09:00:00.000Z',
+      draft: value,
+      design: null,
+    },
+    locked: false,
+    sourceStates: [],
+  })
+  assert.deepEqual(decodeBriefView(view(draft), 'chat-1').current.draft.designSystemMatch, draft.designSystemMatch)
+  for (const match of [
+    { ...draft.designSystemMatch, quote: 'x'.repeat(201) },
+    { designSystem: { id: 'custom-a1', version: 2 } },
+  ])
+    assert.throws(() => decodeBriefView(view({ ...draft, designSystemMatch: match }), 'chat-1'), {
+      message: 'INVALID_RESPONSE',
+    })
+})
+
+test('An interview question may recommend one of its suggestions with the quote of the user', () => {
+  const question = {
+    topic: 'design-system',
+    prompt: 'Which design system do you want to use?',
+    suggestions: ['Acme Brand', 'DeckAgent Neutral'],
+    required: false,
+  }
+  const view = item => ({
+    brief: { sessionId: 'chat-1', version: 0, current: null, locked: false, sourceStates: [] },
+    state: {
+      questions: [item],
+      blockers: [],
+      readyForOutline: false,
+      skipAllowed: true,
+      notice: 'Answer the questions.',
+    },
+  })
+  const recommended = { value: 'Acme Brand', quote: 'our Acme brand' }
+  assert.deepEqual(
+    decodeInterview(view({ ...question, recommended }), 'chat-1').state.questions[0].recommended,
+    recommended,
+  )
+  assert.equal(decodeInterview(view(question), 'chat-1').state.questions[0].recommended, undefined)
+  assert.throws(
+    () => decodeInterview(view({ ...question, recommended: { value: 'Garden', quote: 'garden' } }), 'chat-1'),
+    {
+      message: 'INVALID_RESPONSE',
+    },
+  )
 })

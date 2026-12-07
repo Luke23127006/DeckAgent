@@ -1,6 +1,6 @@
 export { DeckStore } from './deck-store.ts'
 export { DeckError, ImagePreparationError, deckFailureMessage } from './errors.ts'
-export { briefContractVersion, briefJsonSchema } from './brief.ts'
+export { briefContractVersion, briefJsonSchema, decodeBriefDraft } from './brief.ts'
 export { validateBriefDraft } from './brief-store.ts'
 export { interviewState, skipInterview } from './interview.ts'
 export { validateBoundOutline } from './bound-outline.ts'

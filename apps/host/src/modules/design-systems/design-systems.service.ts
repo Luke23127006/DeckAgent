@@ -29,9 +29,11 @@ export class DesignSystemService {
   }
 
   list(): DesignSystemList {
+    const savedAt = new Map(this.store.rows().map(row => [row.id, row.savedAt]))
     const designSystems: DesignSystemView[] = this.catalog().designSystems.map(item => ({
       ...item,
       origin: isBuiltIn(item.id) ? 'built-in' : 'custom',
+      savedAt: isBuiltIn(item.id) ? null : (savedAt.get(item.id) ?? null),
     }))
     return { version: this.store.version(), designSystems }
   }

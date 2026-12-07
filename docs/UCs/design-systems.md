@@ -94,8 +94,10 @@ Mỗi design system có sẵn và mỗi design system tự tạo có một giá 
 | FR-097.b | Khi lưu, hệ thống thêm một design system tự tạo mới với tên mà không design system nào khác có, hoặc giữ tên của design system tự tạo mà người dùng đã thay đổi | — | — | Product owner | Confirmed |
 | FR-097.c | Việc lưu không thay đổi deck nào và không thay đổi design system nào khác | — | — | Product owner | Confirmed |
 | FR-097.d | Khi lưu một design system tự tạo đã thay đổi, hệ thống giữ ID và tên, và tăng version của design system đó thêm 1. Mỗi deck đã dùng một version cũ giữ theme của version đó (FR-106) | — | — | Product owner | Confirmed |
+| FR-097.e | Hệ thống giữ thời điểm lưu version mới nhất của mỗi design system tự tạo | — | — | Product owner | Confirmed |
 | FR-098 | Hệ thống xoá một design system tự tạo khi người dùng yêu cầu | — | — | Product owner | Confirmed |
 | FR-098.b | Việc xoá một design system tự tạo không thay đổi deck nào và không thay đổi design system nào khác | — | — | Product owner | Confirmed |
+| FR-098.c | Trước khi xoá một design system tự tạo, hệ thống hỏi người dùng xác nhận, và nói rằng mỗi deck đã dùng design system đó giữ theme của deck (FR-106) | — | — | Product owner | Confirmed |
 | FR-099 | Khi người dùng đưa file thương hiệu, hệ thống lấy các giá trị theme, quy tắc bằng lời và file thương hiệu mà hệ thống tìm thấy trong các file đó (BR-017) | — | — | Product owner | Confirmed |
 | FR-099.b | Hệ thống nêu file mà mỗi thứ đến từ đó, và mỗi file hoặc phần mà hệ thống không dùng được, kèm lý do | — | — | Product owner | Confirmed |
 | FR-099.c | Hệ thống không bao giờ nói rằng đã tìm thấy mọi quy tắc trong các file | — | — | Product owner | Confirmed |

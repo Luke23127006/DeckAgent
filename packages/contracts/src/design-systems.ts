@@ -10,6 +10,7 @@ export interface DesignSystemView {
   readonly theme: ThemeValues
   readonly rules: readonly string[]
   readonly brandAssets: readonly string[]
+  readonly savedAt: string | null
 }
 
 export interface DesignSystemList {

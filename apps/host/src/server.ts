@@ -154,7 +154,7 @@ interface StorageLayer {
   readonly decks: DeckStore
   readonly settingsDb: SettingsDatabase
   readonly settingsStore: SqliteSettingsStore
-  readonly designSystemStore: SqliteDesignSystemStore
+  readonly designSystems: DesignSystemService
 }
 
 interface RuntimeLayer {
@@ -210,7 +210,8 @@ async function openStorageLayer(
     // Checked before any other database is created: app data never goes into a registered project folder.
     if (registry.overlapsFolder(layout.root)) throw new StorageError('STORAGE_INSIDE_WORKSPACE')
     let settingsStore: SqliteSettingsStore
-    let designSystemStore: SqliteDesignSystemStore
+    // Created after the deck store. The deck store reads the catalog only on a request, after start-up.
+    let designSystems: DesignSystemService | undefined
     try {
       sessions = openChatStorage(join(layout.databases, 'sessions.sqlite'), {
         onChatsChanged: version => changeFeed.publish({ topic: 'chats', key: 'host', version }),
@@ -222,6 +223,10 @@ async function openStorageLayer(
         renderer,
         commonsImages,
         publishChange: changeFeed.publish,
+        designCatalog: () => {
+          if (!designSystems) throw new StorageError('STORAGE_CORRUPT')
+          return designSystems.catalog()
+        },
         preparedImage: (id, attachmentId, signal) => {
           const service = getAttachments()
           if (!service) throw new AttachmentError('ATTACHMENT_UNREADABLE', 'The selected image is unavailable')
@@ -240,13 +245,16 @@ async function openStorageLayer(
       settingsStore = new SqliteSettingsStore(settingsDb.db, version =>
         changeFeed.publish({ topic: 'preferences', key: 'host', version }),
       )
-      designSystemStore = new SqliteDesignSystemStore(settingsDb.db, version =>
-        changeFeed.publish({ topic: 'design-systems', key: 'host', version }),
+      designSystems = new DesignSystemService(
+        new SqliteDesignSystemStore(settingsDb.db, version =>
+          changeFeed.publish({ topic: 'design-systems', key: 'host', version }),
+        ),
       )
     } catch {
       // A damaged or foreign file is kept unchanged; nothing is reset or recreated in its place.
       throw new StorageError('STORAGE_CORRUPT')
     }
+    if (!designSystems) throw new StorageError('STORAGE_CORRUPT')
     const store = sessions
     const presentation = decks
     // A request that was active when DeckAgent stopped did not finish; it is shown so and never started again (FR-019).
@@ -270,7 +278,7 @@ async function openStorageLayer(
       decks: presentation,
       settingsDb,
       settingsStore,
-      designSystemStore,
+      designSystems,
     }
   } catch (error) {
     try {
@@ -297,7 +305,7 @@ async function createRuntimeLayer(
   credentials: CredentialStore,
   changeFeed: ChangeFeed,
 ): Promise<RuntimeLayer> {
-  const { sessions, settingsDb, settingsStore, designSystemStore, decks, registry } = storage
+  const { sessions, settingsDb, settingsStore, designSystems, decks, registry } = storage
   const initial = options.selection ? { ...options.selection } : undefined
   const providers = new ProviderService(new SqliteProviderStore(settingsDb.db), credentials, {
     check:
@@ -367,7 +375,7 @@ async function createRuntimeLayer(
       attachmentLimits,
     ),
     settings,
-    designSystems: new DesignSystemService(designSystemStore),
+    designSystems,
     ...(options.generationRuntime ? { generationRuntime: options.generationRuntime } : {}),
   }
 }

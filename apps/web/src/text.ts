@@ -929,6 +929,8 @@ export const deckText = {
     other: 'Other…',
     typeTopic: 'Type the topic in the box below.',
     sendAnswers: 'Press Send to give the selected answers to DeckAgent.',
+    /** Beside the preselected choice: the words of the user that name this design system. */
+    matches: (quote: string) => 'Matches “' + quote + '”',
     /** The place of the question that shows, for a screen reader and for the eye. */
     progress: (position: number, count: number) => position + ' of ' + count,
     /** The topics of the questions after the one that shows, beside the Next button. */

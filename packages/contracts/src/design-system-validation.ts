@@ -25,15 +25,18 @@ const themeSchema = z.strictObject({
   'type.lineHeight': size,
 })
 
-const designSystemViewSchema = z.strictObject({
-  id: z.string().regex(/^[a-z0-9-]{1,100}$/),
-  version: z.number().int().min(1),
-  name: z.string().min(1).max(200),
-  origin: z.enum(['built-in', 'custom']),
-  theme: themeSchema,
-  rules: z.array(z.string()),
-  brandAssets: z.array(z.string()),
-})
+const designSystemViewSchema = z
+  .strictObject({
+    id: z.string().regex(/^[a-z0-9-]{1,100}$/),
+    version: z.number().int().min(1),
+    name: z.string().min(1).max(200),
+    origin: z.enum(['built-in', 'custom']),
+    theme: themeSchema,
+    rules: z.array(z.string()),
+    brandAssets: z.array(z.string()),
+    savedAt: z.iso.datetime().nullable(),
+  })
+  .refine(view => (view.origin === 'built-in') === (view.savedAt === null))
 
 const designSystemListSchema = z.strictObject({
   version: nonNegativeInt,

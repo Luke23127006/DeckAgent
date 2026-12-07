@@ -33,6 +33,8 @@ export interface BriefDraft {
   readonly generationFormat?: 'html'
   readonly template?: CatalogRef
   readonly designSystem?: CatalogRef
+  /** A catalog design system that the words of the user name, with those exact words. Not a choice of the user. */
+  readonly designSystemMatch?: { readonly designSystem: CatalogRef; readonly quote: string }
   readonly themeOverrides?: Partial<ThemeValues>
 }
 
@@ -51,6 +53,8 @@ export interface InterviewState {
     readonly prompt: string
     readonly suggestions: readonly string[]
     readonly required: boolean
+    /** The suggestion that the words of the user name, with those words. */
+    readonly recommended?: { readonly value: string; readonly quote: string }
   }[]
   readonly blockers: readonly { readonly code: string; readonly message: string }[]
   readonly readyForOutline: boolean

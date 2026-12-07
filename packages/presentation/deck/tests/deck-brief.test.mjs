@@ -1,9 +1,18 @@
+// Sources: docs/UCs/design-systems.md (FR-106), docs/UCs/deck.md (FR-021.g, FR-021.h, FR-021.j).
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { mkdtemp, rm, readFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { DeckStore, validateBriefDraft, briefJsonSchema } from '../lib/index.js'
+import {
+  DeckStore,
+  validateBriefDraft,
+  briefJsonSchema,
+  decodeBriefDraft,
+  interviewState,
+  skipInterview,
+} from '../lib/index.js'
+import { createDesignCatalog, listDesignSystems } from '@deckagent/design'
 import { DatabaseSync } from 'node:sqlite'
 
 import { brief } from './fixtures/brief.mjs'
@@ -214,4 +223,107 @@ test('persisted theme corruption is reported without repairing historical conten
     await rm(dir, { recursive: true, force: true })
   })
   assert.throws(() => deck.briefSnapshot('chat'), { code: 'DECK_CORRUPT' })
+})
+
+const acmeTheme = { ...listDesignSystems()[0].theme, 'color.accent': '#F26B1D' }
+
+const acme = {
+  id: 'custom-acme',
+  version: 2,
+  name: 'Acme Brand',
+  theme: acmeTheme,
+  rules: ['Put the logo in the bottom-right corner.'],
+  brandAssets: [],
+}
+
+const garden = {
+  ...acme,
+  id: 'custom-garden',
+  version: 1,
+  name: 'Garden Editorial',
+  theme: { ...acmeTheme, 'color.accent': '#2F6F4F' },
+}
+
+const acmeRef = { id: 'custom-acme', version: 2 }
+
+function withoutDesignSystem(fields = {}) {
+  const draft = { ...brief(), ...fields }
+  delete draft.designSystem
+  return draft
+}
+
+test('A brief with a custom design system saves with its theme and reads after the design system leaves the catalog', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'deckagent-brief-'))
+  let catalog = createDesignCatalog([acme])
+  const deck = new DeckStore(join(dir, 'decks.sqlite'), { designCatalog: () => catalog })
+  t.after(async () => {
+    deck.close()
+    await rm(dir, { recursive: true, force: true })
+  })
+  const draft = { ...brief(), designSystem: acmeRef }
+  assert.equal(deck.saveBrief('a', { expectedVersion: 0, draft }).design.theme['color.accent'], '#F26B1D')
+  catalog = createDesignCatalog([])
+  assert.deepEqual(deck.briefSnapshot('a').current.design.designSystem, { id: 'custom-acme', version: 2 })
+  assert.throws(() => deck.saveBrief('a', { expectedVersion: 1, draft }), { code: 'DESIGN_SYSTEM_NOT_FOUND' })
+})
+
+test('Only a write checks the live catalog; the structural decode and the interview accept each reference', () => {
+  const draft = { ...brief(), designSystem: acmeRef }
+  assert.throws(() => validateBriefDraft(draft, createDesignCatalog([])), { code: 'DESIGN_SYSTEM_NOT_FOUND' })
+  assert.deepEqual(validateBriefDraft(draft, createDesignCatalog([acme])).designSystem, {
+    id: 'custom-acme',
+    version: 2,
+  })
+  assert.deepEqual(decodeBriefDraft(draft).designSystem, { id: 'custom-acme', version: 2 })
+  assert.doesNotThrow(() => interviewState(draft))
+})
+
+test('The design system question suggests each design system of the catalog, the built-in one first', () => {
+  const draft = withoutDesignSystem()
+  const ask = catalog => interviewState(draft, false, catalog).questions.find(q => q.topic === 'design-system')
+  assert.deepEqual(ask(createDesignCatalog([acme, garden])).suggestions, [
+    'DeckAgent Neutral',
+    'Acme Brand',
+    'Garden Editorial',
+  ])
+  assert.deepEqual(ask(undefined).suggestions, ['DeckAgent Neutral'])
+})
+
+const acmeMatch = { designSystem: { id: 'custom-acme', version: 2 }, quote: 'our Acme brand' }
+
+test('A design system that the words of the user name comes first and is recommended with the quote', () => {
+  const catalog = createDesignCatalog([garden, acme])
+  const matched = withoutDesignSystem({ designSystemMatch: acmeMatch })
+  const question = interviewState(matched, false, catalog).questions.find(q => q.topic === 'design-system')
+  assert.deepEqual(question.suggestions, ['Acme Brand', 'DeckAgent Neutral', 'Garden Editorial'])
+  assert.deepEqual(question.recommended, { value: 'Acme Brand', quote: 'our Acme brand' })
+  assert.deepEqual(skipInterview(matched, catalog).designSystem, acmeRef)
+  const plain = withoutDesignSystem()
+  assert.equal(
+    interviewState(plain, false, catalog).questions.find(q => q.topic === 'design-system').recommended,
+    undefined,
+  )
+  assert.deepEqual(skipInterview(plain, catalog).designSystem, { id: 'deckagent-neutral', version: 1 })
+})
+
+test('A match outside the catalog is rejected when saved and gives no recommendation', () => {
+  const catalog = createDesignCatalog([acme])
+  const stale = withoutDesignSystem({
+    designSystemMatch: { designSystem: { id: 'custom-gone', version: 1 }, quote: 'the old brand' },
+  })
+  assert.throws(() => validateBriefDraft(stale, catalog), { code: 'DESIGN_SYSTEM_NOT_FOUND' })
+  assert.equal(
+    interviewState(stale, false, catalog).questions.find(q => q.topic === 'design-system').recommended,
+    undefined,
+  )
+  const skipped = skipInterview(stale, catalog)
+  assert.deepEqual(skipped.designSystem, { id: 'deckagent-neutral', version: 1 })
+  assert.equal(skipped.designSystemMatch, undefined)
+  assert.throws(
+    () =>
+      validateBriefDraft(withoutDesignSystem({ designSystemMatch: { ...acmeMatch, quote: 'x'.repeat(201) } }), catalog),
+    {
+      code: 'BRIEF_INVALID',
+    },
+  )
 })

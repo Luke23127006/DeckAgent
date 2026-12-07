@@ -26,11 +26,12 @@ export const acmePayload = JSON.stringify({
 export function insertDesignSystemRow(path, row) {
   const db = new DatabaseSync(path)
   try {
-    db.prepare('INSERT INTO design_systems (id, version, name, payload) VALUES (?, ?, ?, ?)').run(
+    db.prepare('INSERT INTO design_systems (id, version, name, payload, saved_at) VALUES (?, ?, ?, ?, ?)').run(
       row.id,
       row.version,
       row.name,
       row.payload,
+      row.savedAt ?? '2026-11-28T09:00:00.000Z',
     )
   } finally {
     db.close()

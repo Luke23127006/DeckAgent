@@ -8,7 +8,7 @@ import {
   validateBoundOutline,
 } from '@deckagent/deck'
 import type { BriefDraft, BoundOutlineDraft, DeckStore, OutlineImageReview } from '@deckagent/deck'
-import { reviewLayouts } from '@deckagent/design'
+import { reviewLayouts, type DesignCatalog } from '@deckagent/design'
 import type { RunTools, ToolResult, ToolSchema } from '../../../runs/ports.ts'
 import type { AgentRequest } from '@deckagent/host-contracts'
 import type { DeckToolRun } from '../ports.ts'
@@ -120,7 +120,11 @@ export async function createDeckImageReview(
     (!command.imageChoice || command.imageChoice === 'public-research') &&
     previousOutline?.slides.some(s => s.blocks?.some(b => b.kind === 'web-image'))
   const staged: BriefDraft | undefined =
-    command.action === 'skip' ? skipInterview(initial) : restored || resumeImages ? initial : undefined
+    command.action === 'skip'
+      ? skipInterview(initial, decks.designCatalog())
+      : restored || resumeImages
+        ? initial
+        : undefined
   const outline: BoundOutlineDraft | undefined =
     restored ??
     (resumeImages && previousOutline
@@ -218,7 +222,7 @@ async function dispatchStagingTool(
   if (imageTools.includes(name)) return executeImageTool(name, args, state, options.review.imageReview)
   if (name === 'stage_brief')
     return executeStageBrief(args, options.command, options.initial, options.sessionId, options.briefs, state)
-  return executeStageOutline(args, state, options.review.imageReview)
+  return executeStageOutline(args, state, options.review.imageReview, options.briefs.catalog())
 }
 
 async function executeImageTool(
@@ -255,7 +259,7 @@ function executeStageBrief(
   briefs: BriefWorkflow,
   state: DeckStagingState,
 ) {
-  const draft = withImageProvider(validateBriefDraft(decodeDeckToolArgs(args)), initial)
+  const draft = withImageProvider(validateBriefDraft(decodeDeckToolArgs(args), briefs.catalog()), initial)
   assertBriefChoices(draft, initial, command)
   if (command.action !== 'revise' && initial.requirements.some(r => !draft.requirements.includes(r)))
     throw new DeckError('BRIEF_REQUIREMENTS_LOST')
@@ -266,7 +270,7 @@ function executeStageBrief(
   state.outline = undefined
   state.rejected = false
 
-  return interviewState(draft)
+  return interviewState(draft, false, briefs.catalog())
 }
 
 function withImageProvider(draft: BriefDraft, initial: BriefDraft): BriefDraft {
@@ -277,9 +281,14 @@ function withImageProvider(draft: BriefDraft, initial: BriefDraft): BriefDraft {
   }
 }
 
-async function executeStageOutline(args: unknown, state: DeckStagingState, imageReview: ImageReviewRun | undefined) {
+async function executeStageOutline(
+  args: unknown,
+  state: DeckStagingState,
+  imageReview: ImageReviewRun | undefined,
+  catalog: DesignCatalog,
+) {
   const staged = state.staged
-  if (!staged || !interviewState(staged).readyForOutline) throw new DeckError('BRIEF_INCOMPLETE')
+  if (!staged || !interviewState(staged, false, catalog).readyForOutline) throw new DeckError('BRIEF_INCOMPLETE')
 
   const outline = validateBoundOutline(decodeDeckToolArgs(args))
   const layoutIssues = reviewLayouts(outline.slides, staged.template)

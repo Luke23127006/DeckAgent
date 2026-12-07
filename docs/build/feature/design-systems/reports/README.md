@@ -13,3 +13,9 @@ Read this file to find the execution report of each task of the [Design Systems 
 | 7 | [Add the design systems routes](task-07-add-design-systems-routes.md) |
 | 8 | [Diagnose the catalog callers](task-08-diagnose-catalog-callers.md) |
 | 9 | [Diagnose the run owner](task-09-diagnose-run-owner.md) |
+| 10 | [Record the Revision 2 decisions in the use cases](task-10-record-revision-2-decisions.md) |
+| 11 | [Add the saved time](task-11-add-the-saved-time.md) |
+| 12 | [Add the catalog to the brief path](task-12-add-the-catalog-to-the-brief-path.md) |
+| 13 | [Add the design system match](task-13-add-the-design-system-match.md) |
+| 14 | [Connect the Host catalog](task-14-connect-the-host-catalog.md) |
+| 15 | [Preselect the recommended answer](task-15-preselect-the-recommended-answer.md) |

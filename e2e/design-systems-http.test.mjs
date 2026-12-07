@@ -57,6 +57,10 @@ test('GET /api/design-systems lists the built-in design system first, then the c
       ['custom-a1', 2, 'custom'],
     ],
   )
+  assert.deepEqual(
+    list.designSystems.map(item => item.savedAt),
+    [null, '2026-11-28T09:00:00.000Z'],
+  )
 })
 
 test('DELETE removes a custom design system and adds 1 to the list version', async t => {

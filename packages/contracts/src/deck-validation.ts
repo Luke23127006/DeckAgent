@@ -323,7 +323,18 @@ export function decodeInterview(value: unknown, sessionId: string): InterviewVie
       return invalidResponse()
     const topic = interviewTopics.find(known => known === q.topic)
     if (!topic) return invalidResponse()
-    return { topic, prompt: q.prompt, suggestions: q.suggestions.filter(wellFormed), required: q.required }
+    const suggestions = q.suggestions.filter(wellFormed)
+    if (q.recommended === undefined) return { topic, prompt: q.prompt, suggestions, required: q.required }
+    const r = q.recommended
+    if (!record(r) || !wellFormed(r.value) || !wellFormed(r.quote) || !suggestions.includes(r.value))
+      return invalidResponse()
+    return {
+      topic,
+      prompt: q.prompt,
+      suggestions,
+      required: q.required,
+      recommended: { value: r.value, quote: r.quote },
+    }
   })
   const blockers = s.blockers.map((b: unknown) => {
     if (!record(b) || !wellFormed(b.code) || !wellFormed(b.message)) return invalidResponse()

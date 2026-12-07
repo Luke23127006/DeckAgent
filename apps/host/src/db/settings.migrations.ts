@@ -58,11 +58,11 @@ export function migrateSettingsDatabase(db: DatabaseSync): void {
     // Added after schema version 1 shipped: created on demand so existing data files keep working.
     db.exec('CREATE TABLE IF NOT EXISTS preferences (key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT')
     db.exec(
-      'CREATE TABLE IF NOT EXISTS design_systems (id TEXT PRIMARY KEY, version INTEGER NOT NULL CHECK (version >= 1), name TEXT NOT NULL, payload TEXT NOT NULL) STRICT',
+      'CREATE TABLE IF NOT EXISTS design_systems (id TEXT PRIMARY KEY, version INTEGER NOT NULL CHECK (version >= 1), name TEXT NOT NULL, payload TEXT NOT NULL, saved_at TEXT NOT NULL) STRICT',
     )
     db.prepare('SELECT id, payload FROM providers LIMIT 0').all()
     db.prepare('SELECT topic, key, version FROM change_versions LIMIT 0').all()
-    db.prepare('SELECT id, version, name, payload FROM design_systems LIMIT 0').all()
+    db.prepare('SELECT id, version, name, payload, saved_at FROM design_systems LIMIT 0').all()
     if (db.prepare('PRAGMA quick_check').get()?.quick_check !== 'ok')
       throw new DatabaseError('SETTINGS_STORAGE', 'Settings database failed its integrity check')
     db.exec('COMMIT')

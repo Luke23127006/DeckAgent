@@ -1,13 +1,13 @@
 import { randomUUID } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
-import { decodeDesignSnapshot, resolveDesign, DesignError } from '@deckagent/design'
-import { DeckError, validId } from './errors.ts'
+import { decodeDesignSnapshot, resolveDesign, DesignError, type DesignCatalog } from '@deckagent/design'
+import { DeckError, isRecord, validId } from './errors.ts'
 import type { BriefDraft, BriefRecord, BriefSnapshot } from './brief-contracts.ts'
 import { decodeBriefDraft } from './brief.ts'
 import type { ValidationIssue } from '@deckagent/presentation-document'
 
-/** Shared structural contract; catalog availability remains a Host policy check. */
-export function validateBriefDraft(value: unknown): BriefDraft {
+/** Structural contract plus a check of each catalog reference against the given catalog. Use it only where the model or the user makes a new choice. */
+export function validateBriefDraft(value: unknown, catalog: DesignCatalog): BriefDraft {
   let draft: BriefDraft | undefined
   const issues: ValidationIssue[] = []
 
@@ -23,7 +23,7 @@ export function validateBriefDraft(value: unknown): BriefDraft {
   const check = (selection: unknown, path: string) => {
     if (rejected(path)) return
     try {
-      resolveDesign(selection)
+      resolveDesign(selection, catalog)
     } catch (error) {
       if (!(error instanceof DesignError)) throw error
       issues.push({
@@ -40,6 +40,8 @@ export function validateBriefDraft(value: unknown): BriefDraft {
     if ('template' in value && value.template !== undefined) check({ template: value.template }, 'template')
     if ('designSystem' in value && value.designSystem !== undefined)
       check({ designSystem: value.designSystem }, 'designSystem')
+    if ('designSystemMatch' in value && isRecord(value.designSystemMatch) && !rejected('designSystemMatch'))
+      check({ designSystem: value.designSystemMatch.designSystem }, 'designSystemMatch.designSystem')
     if (
       'themeOverrides' in value &&
       value.themeOverrides &&
@@ -63,7 +65,10 @@ export function validateBriefDraft(value: unknown): BriefDraft {
 
 /** Internal implementation; DeckStore owns all transactions. */
 export class BriefStorage {
-  constructor(private readonly db: DatabaseSync) {}
+  constructor(
+    private readonly db: DatabaseSync,
+    private readonly catalog: () => DesignCatalog,
+  ) {}
 
   snapshot(sessionId: string): BriefSnapshot {
     const row = this.db
@@ -95,18 +100,22 @@ export class BriefStorage {
     if (previous.locked) throw new DeckError('BRIEF_LOCKED')
     if (previous.version !== input.expectedVersion) throw new DeckError('BRIEF_STALE')
 
-    const draft = validateBriefDraft(input.draft)
+    const catalog = this.catalog()
+    const draft = validateBriefDraft(input.draft, catalog)
     const briefId = previous.current?.briefId ?? `brief-${randomUUID()}`
     const version = previous.version + 1
     const createdAt = new Date().toISOString()
     const design =
       draft.generationFormat === 'html'
-        ? resolveDesign({
-            format: 'html',
-            ...(draft.template ? { template: draft.template } : {}),
-            ...(draft.designSystem ? { designSystem: draft.designSystem } : {}),
-            ...(draft.themeOverrides ? { overrides: draft.themeOverrides } : {}),
-          })
+        ? resolveDesign(
+            {
+              format: 'html',
+              ...(draft.template ? { template: draft.template } : {}),
+              ...(draft.designSystem ? { designSystem: draft.designSystem } : {}),
+              ...(draft.themeOverrides ? { overrides: draft.themeOverrides } : {}),
+            },
+            catalog,
+          )
         : null
 
     this.db
@@ -124,7 +133,7 @@ export class BriefStorage {
 
   private decode(row: Record<string, unknown>): BriefRecord {
     try {
-      const draft = validateBriefDraft(JSON.parse(String(row.payload)))
+      const draft = decodeBriefDraft(JSON.parse(String(row.payload)))
       const design = row.design === null ? null : decodeDesignSnapshot(JSON.parse(String(row.design)))
       if ((draft.generationFormat === 'html') !== (design !== null)) throw new DeckError('DECK_CORRUPT')
       return {

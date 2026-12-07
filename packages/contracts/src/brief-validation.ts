@@ -77,6 +77,16 @@ const shape = z.strictObject({
   generationFormat: z.literal('html').optional(),
   template: reference.optional(),
   designSystem: reference.optional(),
+  designSystemMatch: z
+    .strictObject({
+      designSystem: reference,
+      quote: z
+        .string()
+        .min(1)
+        .max(200)
+        .refine(s => !!s.trim() && s.isWellFormed()),
+    })
+    .optional(),
   themeOverrides: overrides.optional(),
   proposedSlideCount: positiveInt.optional(),
   requirements: texts,

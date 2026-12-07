@@ -51,6 +51,8 @@ interface Choice {
   readonly label: string
   readonly checked: boolean
   readonly disabled?: boolean
+  /** The words of the user that name this choice, beside a preselected choice. */
+  readonly match?: string
   readonly toggle: () => void
 }
 
@@ -98,6 +100,7 @@ function choicesOf(question: Question, deck: DeckScreens, researchAvailable: boo
   return question.suggestions.map(suggestion => ({
     key: suggestion,
     label: suggestion,
+    ...(question.recommended?.value === suggestion ? { match: question.recommended.quote } : {}),
     checked: deck.answers.get(topic) === suggestion,
     toggle: () => deck.answer(topic, deck.answers.get(topic) === suggestion ? undefined : suggestion),
   }))
@@ -230,6 +233,9 @@ export function DeckWorkflow(props: {
                         {multiple && choice.checked && <Check size={12} strokeWidth={1.75} />}
                       </span>
                       {choice.label}
+                      {choice.match && (
+                        <span className="ml-auto text-xs/4 text-(--mut)">{text.matches(choice.match)}</span>
+                      )}
                     </button>
                   ))}
                   {!multiple && isAnswerTopic(question.topic) && (

@@ -1,4 +1,4 @@
-import type { ContentBlock, DeckFormat, DesignSnapshot, WebImageIntent } from '@deckagent/design'
+import type { ContentBlock, DeckFormat, DesignCatalog, DesignSnapshot, WebImageIntent } from '@deckagent/design'
 import type {
   ContentOrigin,
   EditableRegion,
@@ -70,6 +70,8 @@ export interface DeckOptions {
     mode?: RenderCheckMode,
   ) => Promise<RenderCheckResult | void>
   readonly preparedImage?: (sessionId: string, attachmentId: string, signal: AbortSignal) => Promise<PreparedImageAsset>
+  /** The live design system catalog. Brief writes check their references against it. The default is the built-in catalog. */
+  readonly designCatalog?: () => DesignCatalog
 }
 
 export interface PreparedImageAsset {

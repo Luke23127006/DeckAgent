@@ -13,7 +13,7 @@ import {
   parsePreparedRecord,
 } from './artifact-fs.ts'
 import type { PreparedRecord } from './artifact-fs.ts'
-import { validateBriefDraft } from './brief-store.ts'
+import { decodeBriefDraft } from './brief.ts'
 import { validateBoundOutline } from './bound-outline.ts'
 
 /** Identity includes context and policy; a query alone never identifies a slide image. */
@@ -83,7 +83,7 @@ export class PreparedImageStore {
     signal: AbortSignal,
     resolver?: ImageResolver,
   ): Promise<object> {
-    const brief = validateBriefDraft(input.draft)
+    const brief = decodeBriefDraft(input.draft)
     const outline = input.outline ? validateBoundOutline(input.outline) : undefined
     const needs = brief.template?.version === 1 || !outline ? [] : outlineImageNeeds(outline)
     if (needs.length && brief.images.mode !== 'public-research') throw new DeckError('IMAGE_CHOICE_REQUIRED')

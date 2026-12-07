@@ -26,6 +26,12 @@ const text = z
   .min(1)
   .refine(s => !!s.trim() && s.isWellFormed(), 'Use nonempty, well-formed text.')
 
+const quote = z
+  .string()
+  .min(1)
+  .max(200)
+  .refine(s => !!s.trim() && s.isWellFormed(), 'Use nonempty, well-formed text.')
+
 const texts = z.array(text)
 const positive = z.number().positive()
 const integer = z.number().int().positive()
@@ -101,6 +107,12 @@ const shape = z
     generationFormat: z.literal('html').optional(),
     template: reference.optional(),
     designSystem: reference.optional(),
+    designSystemMatch: z
+      .strictObject({ designSystem: reference, quote })
+      .optional()
+      .describe(
+        'A design system of the supplied catalog that the words of the user name or describe. quote is the exact words of the user. Keep designSystem unset until the user selects a design system answer.',
+      ),
     themeOverrides: overrides.optional(),
     proposedSlideCount: integer.optional(),
     requirements: texts,
@@ -189,6 +201,7 @@ function normalizeBriefDraft(data: z.infer<typeof shape>): BriefDraft {
     ...(data.generationFormat !== undefined ? { generationFormat: data.generationFormat } : {}),
     ...(data.template !== undefined ? { template: data.template } : {}),
     ...(data.designSystem !== undefined ? { designSystem: data.designSystem } : {}),
+    ...(data.designSystemMatch !== undefined ? { designSystemMatch: data.designSystemMatch } : {}),
     ...(data.themeOverrides !== undefined ? { themeOverrides: theme } : {}),
     ...(data.proposedSlideCount !== undefined ? { proposedSlideCount: data.proposedSlideCount } : {}),
     requirements: data.requirements,

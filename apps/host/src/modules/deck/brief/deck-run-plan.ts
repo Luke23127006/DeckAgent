@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
-import { DeckError, interviewState, skipInterview, validateBriefDraft } from '@deckagent/deck'
+import { DeckError, decodeBriefDraft, interviewState, skipInterview } from '@deckagent/deck'
 import type { DeckStore, BriefDraft, BoundOutlineDraft } from '@deckagent/deck'
+import { listDesignSystems, type DesignCatalog } from '@deckagent/design'
 import { composeAnswerInput } from '@deckagent/host-contracts'
 import type { AgentRequest, ModelSelection } from '@deckagent/host-contracts'
 import type { RunPlan, RunResult, ToolSet } from '../../../runs/index.ts'
@@ -65,13 +66,16 @@ export async function createDeckRunPlan(
   const restored = command.action === 'restore' ? restoreTarget : undefined
   if (command.action === 'restore' && !restored?.brief)
     throw new DeckWorkflowError('OUTLINE_NOT_FOUND', undefined, 'restore-outline-missing')
-  const base = restored?.brief?.draft ?? snapshot.current?.draft ?? emptyBriefDraft()
+  const catalog = deps.briefs.catalog()
+  const stored = restored?.brief?.draft ?? snapshot.current?.draft ?? emptyBriefDraft()
+  // A design system that left the catalog is asked again; a restore keeps its Brief (FR-021.k).
+  const base = snapshot.locked || restored ? stored : withoutStaleDesignSystem(stored, catalog)
   const choice = command.sourceChoice ?? {
     material: base.sources.material || !!request.attachmentIds?.length,
     modelKnowledge: base.sources.modelKnowledge,
     publicResearch: request.publicResearch === true || base.sources.publicResearch,
   }
-  const initial = validateBriefDraft({
+  const initial = decodeBriefDraft({
     ...base,
     ...(command.formatChoice ? { requestedFormat: 'html', generationFormat: 'html' } : {}),
     sources: { ...base.sources, ...choice },
@@ -107,7 +111,8 @@ export async function createDeckRunPlan(
     },
     stepLimit: 8,
     skipRuntime:
-      !!restoredDraft || (command.action === 'skip' && !interviewState(skipInterview(initial)).readyForOutline),
+      !!restoredDraft ||
+      (command.action === 'skip' && !interviewState(skipInterview(initial, catalog), false, catalog).readyForOutline),
     async beforeRun(ctx) {
       run = {
         requestId: ctx.requestId,
@@ -129,7 +134,7 @@ export async function createDeckRunPlan(
       )
 
       const expected = outlines.proposals.find(p => p.outlineId === command.expectedOutline?.outlineId) ?? null
-      const context = buildDeckWorkflowContext(command, initial, previous, review, expected)
+      const context = buildDeckWorkflowContext(command, initial, previous, review, expected, catalog)
       instructions = buildDeckInstructions(context)
 
       runTools = createDeckRunTools({
@@ -212,7 +217,7 @@ export async function createDeckRunPlan(
       }
 
       if (!readOnly && (!state.staged || state.rejected)) return failed(result, 'BRIEF_PROPOSAL_REQUIRED')
-      if (!readOnly && state.staged && interviewState(state.staged).readyForOutline && !state.outline)
+      if (!readOnly && state.staged && interviewState(state.staged, false, catalog).readyForOutline && !state.outline)
         return failed(result, 'OUTLINE_PROPOSAL_REQUIRED')
 
       if (!readOnly && state.staged) {
@@ -280,7 +285,7 @@ async function commitProposal(
     }
     run.signal.throwIfAborted()
     deps.decks.commitBriefProposal(request.sessionId, proposal, preparation)
-    const state = interviewState(staged)
+    const state = interviewState(staged, false, deps.briefs.catalog())
     const current = deps.decks.outlineSnapshot(request.sessionId).proposals.at(-1)
     await run.emit({
       kind: 'text',
@@ -296,5 +301,17 @@ async function commitProposal(
     return undefined
   } catch (error) {
     return { status: 'failed', errorCode: error instanceof DeckError ? error.code : 'BRIEF_NOT_SAVED' }
+  }
+}
+
+/** Removes the design system and the match that the live catalog no longer has, so that the interview asks again. */
+function withoutStaleDesignSystem(draft: BriefDraft, catalog: DesignCatalog): BriefDraft {
+  const live = (ref: { readonly id: string; readonly version: number } | undefined) =>
+    !!ref && listDesignSystems(catalog).some(item => item.id === ref.id && item.version === ref.version)
+  const { designSystem, designSystemMatch, ...rest } = draft
+  return {
+    ...rest,
+    ...(designSystem && live(designSystem) ? { designSystem } : {}),
+    ...(designSystemMatch && live(designSystemMatch.designSystem) ? { designSystemMatch } : {}),
   }
 }

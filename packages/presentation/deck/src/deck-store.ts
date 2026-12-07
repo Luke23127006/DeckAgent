@@ -1,6 +1,7 @@
 import { mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
+import { builtInDesignCatalog, type DesignCatalog } from '@deckagent/design'
 import type { ArtifactDescriptor, SlideDocument } from '@deckagent/presentation-document'
 import { ArtifactFileStore } from './artifact-fs.ts'
 import { ArtifactReadback } from './artifact-readback.ts'
@@ -90,7 +91,7 @@ export class DeckStore implements DeckReader {
       db = new DatabaseSync(path)
       initialize(db)
       this.db = db
-      this.briefs = new BriefStorage(db)
+      this.briefs = new BriefStorage(db, () => this.designCatalog())
       this.outlines = new OutlineStorage(db, this.briefs)
       this.generations = new GenerationStorage(db)
       const formats = options.formats ?? []
@@ -173,6 +174,11 @@ export class DeckStore implements DeckReader {
 
   outlineSnapshot(sessionId: string): OutlineSnapshot {
     return this.authoring.outlineSnapshot(sessionId)
+  }
+
+  /** The design system catalog that Brief writes use now. */
+  designCatalog(): DesignCatalog {
+    return this.options.designCatalog?.() ?? builtInDesignCatalog
   }
 
   briefSnapshot(sessionId: string): BriefSnapshot {
