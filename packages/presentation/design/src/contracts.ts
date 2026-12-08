@@ -21,6 +21,28 @@ export interface ThemeValues {
   readonly 'type.lineHeight': number
 }
 
+export type ThemeRole = keyof ThemeValues
+
+/** `kept`: the value of the starting design system. `words`: a value that the brand rules of the user set. */
+export type ThemeValueSource = 'kept' | 'words'
+
+export type NotUsedRule =
+  | { readonly kind: 'font'; readonly role: 'font.heading' | 'font.body'; readonly value: string }
+  | { readonly kind: 'other'; readonly text: string; readonly reason: string }
+
+export interface RuleConflict {
+  readonly subject: string
+  readonly values: readonly string[]
+}
+
+export interface BrandReading {
+  readonly theme: ThemeValues
+  readonly sources: Readonly<Record<ThemeRole, ThemeValueSource>>
+  readonly rules: readonly string[]
+  readonly notUsed: readonly NotUsedRule[]
+  readonly conflicts: readonly RuleConflict[]
+}
+
 export interface DesignSystem extends CatalogRef {
   readonly name: string
   readonly theme: ThemeValues

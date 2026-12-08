@@ -12,10 +12,12 @@ import type {
   LayoutIssue,
 } from './contracts.ts'
 
+export { applyBrandReading, normalizeDesignSystemName, sameDesignSystemName } from './brand-reading.ts'
 export { DesignError } from './contracts.ts'
 export type { WebImageIntent } from './contracts.ts'
 
 export type {
+  BrandReading,
   CatalogRef,
   ContentBlock,
   DeckFormat,
@@ -27,6 +29,10 @@ export type {
   Template,
   ThemeValues,
   LayoutIssue,
+  NotUsedRule,
+  RuleConflict,
+  ThemeRole,
+  ThemeValueSource,
 } from './contracts.ts'
 
 function immutable<T>(value: T): T {

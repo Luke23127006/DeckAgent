@@ -1,5 +1,18 @@
-import { builtInDesignCatalog, createDesignCatalog, DesignError, type DesignCatalog } from '@deckagent/design'
-import type { DesignSystemList, DesignSystemView } from '@deckagent/host-contracts'
+import { randomUUID } from 'node:crypto'
+import {
+  builtInDesignCatalog,
+  createDesignCatalog,
+  DesignError,
+  normalizeDesignSystemName,
+  sameDesignSystemName,
+  type DesignCatalog,
+} from '@deckagent/design'
+import type {
+  DesignSystemList,
+  DesignSystemProposal,
+  DesignSystemSaveResult,
+  DesignSystemView,
+} from '@deckagent/host-contracts'
 import { DesignSystemError } from './design-systems.errors.ts'
 import type { SqliteDesignSystemStore } from './design-systems.store.ts'
 
@@ -38,10 +51,43 @@ export class DesignSystemService {
     return { version: this.store.version(), designSystems }
   }
 
+  /** Saves a proposal as a new custom design system, or as the next version of the custom design system it changes. */
+  save(proposal: DesignSystemProposal, name: string | null, expectedVersion: number): DesignSystemSaveResult {
+    if (proposal.conflicts.length > 0) throw new DesignSystemError('DESIGN_PROPOSAL_CONFLICT')
+    const payload = JSON.stringify({ theme: proposal.theme, rules: proposal.rules, brandAssets: [] })
+    if (proposal.target) {
+      if (name !== null) throw new DesignSystemError('DESIGN_SYSTEM_NAME_INVALID')
+      const { id, version } = proposal.target
+      this.store.saveDesignSystem({
+        id,
+        name: proposal.target.name,
+        payload,
+        expectedVersion,
+        previousVersion: version,
+      })
+      return { saved: { id, version: version + 1 }, list: this.list() }
+    }
+    const savedName = savedNameOf(name)
+    const holder = this.catalog().designSystems.find(item => sameDesignSystemName(item.name, savedName))
+    if (holder) throw new DesignSystemError('DESIGN_SYSTEM_NAME_TAKEN', { designSystemId: holder.id })
+    const id = `ds-${randomUUID()}`
+    this.store.saveDesignSystem({ id, name: savedName, payload, expectedVersion, previousVersion: null })
+    return { saved: { id, version: 1 }, list: this.list() }
+  }
+
   deleteDesignSystem(id: string, expectedVersion: number): DesignSystemList {
     if (isBuiltIn(id)) throw new DesignSystemError('DESIGN_SYSTEM_BUILT_IN')
     this.store.deleteDesignSystem(id, expectedVersion)
     return this.list()
+  }
+}
+
+function savedNameOf(name: string | null): string {
+  try {
+    return normalizeDesignSystemName(name)
+  } catch (error) {
+    if (error instanceof DesignError) throw new DesignSystemError('DESIGN_SYSTEM_NAME_INVALID')
+    throw error
   }
 }
 

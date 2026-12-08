@@ -68,6 +68,7 @@ import {
   DesignSystemService,
   SqliteDesignSystemStore,
   createDesignSystemRoutes,
+  DesignSystemProposals,
   mapDesignSystemError,
 } from './modules/design-systems/index.ts'
 import {
@@ -131,16 +132,17 @@ function openChatStorage(path: string, options?: ChatStoreOptions) {
   const attachments = new SqliteAttachmentStore(db)
   const runs = new SqliteRunStore(db, {
     beforeAdmit: input => {
+      if (input.owner.kind !== 'chat') return { historyStart: 0 }
       chats.requireSessionInTx(input.owner.id)
       const ready = attachments.validateReadyInTx(input.owner.id, input.attachmentIds ?? [])
       return chats.admitUserMessageInTx(input.owner.id, input.input, ready)
     },
     afterAdmit: (input, messageSequence) => {
-      if (input.attachmentIds?.length)
+      if (input.owner.kind === 'chat' && input.attachmentIds?.length)
         attachments.linkToRequestInTx(input.requestId, messageSequence, input.attachmentIds)
     },
     onSettle: (owner, status, text) => {
-      chats.appendAssistantMessageInTx(owner.id, text, status !== 'completed')
+      if (owner.kind === 'chat') chats.appendAssistantMessageInTx(owner.id, text, status !== 'completed')
     },
   })
   return { db, chats, attachments, runs, close: () => db.close() }
@@ -419,7 +421,10 @@ function createHostOptions(
   const overrideSelections = new Set<string>()
   const runs = new RunController({
     store: sessions.runs,
-    admit: (input, persist) => runtime.inputs.admitDraft({ ...input, sessionId: input.owner.id }, persist),
+    admit: (input, persist) =>
+      input.owner.kind === 'chat'
+        ? runtime.inputs.admitDraft({ ...input, sessionId: input.owner.id }, persist)
+        : persist(input),
     runtime: runtime.runtime,
     providers: {
       resolve: async selected => {
@@ -434,6 +439,11 @@ function createHostOptions(
     },
     contributions: [createConversationContribution(id => sessions.chats.read(id)), sourceToolsContribution],
     hasTools: true,
+  })
+  const proposals = new DesignSystemProposals({
+    runs,
+    selectable: selection => runtime.providers.selectable(selection),
+    catalog: () => runtime.designSystems.catalog(),
   })
   let requests: ChatRequestService | undefined
   const deck = new DeckService({
@@ -499,7 +509,7 @@ function createHostOptions(
       createAttachmentRoutes(runtime.inputs),
       createResearchRoutes(runtime.research),
       createSettingsRoutes(runtime.settings),
-      createDesignSystemRoutes(runtime.designSystems),
+      createDesignSystemRoutes(runtime.designSystems, proposals),
       (context: HostRouteContext) => createDeckRoutes(deck, context),
       (context: HostRouteContext) => createChatRequestRoutes(requests, runtime.inputs.maxFiles, context.streams),
     ],

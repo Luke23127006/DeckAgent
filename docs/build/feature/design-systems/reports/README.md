@@ -26,3 +26,12 @@ Read this file to find the execution report of each task of the [Design Systems 
 | 20 | [Add the design systems library](task-20-add-the-design-systems-library.md) |
 | 21 | [Show the sample slide in the interview](task-21-show-the-sample-slide-in-the-interview.md) |
 | 22 | [Change the design system from the deck panel](task-22-change-the-design-system-from-the-deck-panel.md) |
+| 23 | [Record the Revision 4 decisions and the baseline](task-23-record-revision-4-decisions.md) |
+| 24 | [Add the brand reading and the name rules](task-24-add-the-brand-reading-and-name-rules.md) |
+| 25 | [Add the setup contracts](task-25-add-the-setup-contracts.md) |
+| 26 | [Add the reading run](task-26-add-the-reading-run.md) |
+| 27 | [Save a design system](task-27-save-a-design-system.md) |
+| 28 | [Add the setup start and brand rules](task-28-add-the-setup-start-and-brand-rules.md) |
+| 29 | [Stop and fail the reading](task-29-stop-and-fail-the-reading.md) |
+| 30 | [Add the review and the save](task-30-add-the-review-and-the-save.md) |
+| 31 | [Add the setup entries to the library](task-31-add-the-setup-entries-to-the-library.md) |

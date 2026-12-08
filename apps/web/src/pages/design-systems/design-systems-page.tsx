@@ -1,10 +1,12 @@
 import type { DesignSystemView } from '@deckagent/host-contracts'
-import { Ellipsis, Trash2, X } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
-import { useLocation, useNavigate } from 'react-router'
+import { Check, Copy, Ellipsis, Pencil, Plus, Trash2 } from 'lucide-react'
+import { useState } from 'react'
 import { DesignSample, Swatches } from '../../components/design-sample.tsx'
 import { Button } from '../../components/ui/button.tsx'
 import { Dialog } from '../../components/ui/dialog.tsx'
+import { MenuSurface } from '../../components/ui/menu-surface.tsx'
+import { InfoTip } from './info-tip.tsx'
+import { PageBar, pageClass } from './page-bar.tsx'
 import {
   designSystemsError as errorCode,
   useDeleteDesignSystem,
@@ -12,19 +14,9 @@ import {
 } from '../../hooks/use-design-systems.ts'
 import { useMenu } from '../../hooks/use-menu.ts'
 import { designSystemsText as text, errorText } from '../../text.ts'
-import { settingsBackground } from '../settings/settings-page.tsx'
+import { DesignSystemSetup, type SetupStart } from './design-system-setup.tsx'
 
-const grid = 'grid grid-cols-[repeat(auto-fill,minmax(240px,1fr))] gap-4'
-
-function hasBackground(state: unknown): boolean {
-  return typeof state === 'object' && state !== null && 'background' in state && state.background !== undefined
-}
-
-function historyIndex(): number | undefined {
-  const state: unknown = window.history.state
-  if (typeof state !== 'object' || state === null || !('idx' in state)) return undefined
-  return typeof state.idx === 'number' ? state.idx : undefined
-}
+const grid = 'grid grid-cols-[repeat(auto-fill,minmax(280px,1fr))] gap-4'
 
 /** The date of a save, as the list of chats shows a date. */
 function shortDate(iso: string): string {
@@ -39,27 +31,14 @@ function shortDate(iso: string): string {
   }).format(date)
 }
 
-/** The library of design systems, as a dialog over the screen that opened it (FR-144, FR-144.b). */
-export function DesignSystemsDialog() {
-  const navigate = useNavigate()
-  const location = useLocation()
+/** The library of design systems, a page in the frame of the chat screen that opened it (FR-144, FR-144.b). */
+export function DesignSystemsPage(props: { readonly background: string }) {
   const designSystems = useDesignSystems()
-  const [closing, setClosing] = useState(false)
   const [target, setTarget] = useState<DesignSystemView | undefined>()
-  const left = useRef(false)
-
-  // The dialog goes back in the history when the chat opened it, so Back does not open it again.
-  useEffect(() => {
-    if (!closing || left.current) return
-    left.current = true
-    const index = historyIndex()
-    if (hasBackground(location.state) && index !== undefined && index > 0) navigate(-1)
-    else navigate({ pathname: settingsBackground(location.state), hash: location.hash }, { replace: true })
-  }, [closing, location, navigate])
-
-  if (closing) return null
+  const [setup, setSetup] = useState<SetupStart | undefined>()
 
   const data = designSystems.data
+  const neutral = data?.designSystems.find(item => item.id === 'deckagent-neutral')
   let body
   if (designSystems.isPending)
     body = (
@@ -78,26 +57,50 @@ export function DesignSystemsDialog() {
         </Button>
       </div>
     )
+  else if (setup)
+    return (
+      <section className={pageClass}>
+        <DesignSystemSetup
+          start={setup}
+          designSystems={data.designSystems}
+          listVersion={data.version}
+          background={props.background}
+          onDone={() => setSetup(undefined)}
+        />
+      </section>
+    )
   else {
     const builtIn = data.designSystems.filter(item => item.origin === 'built-in')
     const custom = data.designSystems.filter(item => item.origin === 'custom')
     body = (
       <>
         <section className="grid gap-3">
-          <h3 className="m-0 text-(length:--t-sm) font-semibold text-(--mut)">{text.builtIn}</h3>
+          <div className="flex items-center gap-1.5">
+            <h3 className="m-0 text-(length:--t-sm) font-semibold text-(--mut)">{text.builtIn}</h3>
+            <InfoTip text={text.builtInNote} />
+          </div>
           <div className={grid}>
             {builtIn.map(item => (
-              <DesignSystemCard key={item.id} item={item} />
+              <DesignSystemCard
+                key={item.id}
+                item={item}
+                onNewFrom={() => setSetup({ from: item, change: false, chooseStart: false })}
+              />
             ))}
           </div>
-          <p className="m-0 text-xs text-(--mut)">{text.builtInNote}</p>
         </section>
         <section className="grid gap-3">
           <h3 className="m-0 text-(length:--t-sm) font-semibold text-(--mut)">{text.yours}</h3>
           {custom.length ? (
             <div className={grid}>
               {custom.map(item => (
-                <DesignSystemCard key={item.id} item={item} onDelete={() => setTarget(item)} />
+                <DesignSystemCard
+                  key={item.id}
+                  item={item}
+                  onEdit={() => setSetup({ from: item, change: true, chooseStart: false })}
+                  onNewFrom={() => setSetup({ from: item, change: false, chooseStart: false })}
+                  onDelete={() => setTarget(item)}
+                />
               ))}
             </div>
           ) : (
@@ -109,28 +112,31 @@ export function DesignSystemsDialog() {
   }
 
   return (
-    <>
-      <Dialog open className="design-systems-dialog w-[min(960px,calc(100vw-32px))]" onClose={() => setClosing(true)}>
-        <div className="grid gap-6 p-6">
+    <section className={pageClass}>
+      <PageBar>
+        <span className="font-medium">{text.title}</span>
+      </PageBar>
+      <div className="min-h-0 flex-1 overflow-auto">
+        <div className="mx-auto grid w-full max-w-252 gap-8 px-6 py-8">
           <header className="flex items-start gap-4">
-            <div className="grid flex-1 gap-1">
-              <h2 className="m-0 text-xl font-semibold">{text.title}</h2>
-              <p className="m-0 max-w-[60ch] text-(length:--t-sm) text-(--mut)">{text.intro}</p>
+            <div className="flex flex-1 items-center gap-2">
+              <h2 className="m-0 text-2xl font-semibold">{text.title}</h2>
+              <InfoTip text={text.intro} />
             </div>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              aria-label={text.close}
-              title={text.close}
-              onClick={() => setClosing(true)}
-            >
-              <X size={17} strokeWidth={1.75} aria-hidden />
-            </Button>
+            {neutral && (
+              <Button
+                type="button"
+                variant="primary"
+                onClick={() => setSetup({ from: neutral, change: false, chooseStart: true })}
+              >
+                <Plus size={16} strokeWidth={1.75} aria-hidden />
+                {text.newDesignSystem}
+              </Button>
+            )}
           </header>
           {body}
         </div>
-      </Dialog>
+      </div>
       {target && data && (
         <DeleteConfirmation
           item={target}
@@ -139,23 +145,31 @@ export function DesignSystemsDialog() {
           onDone={() => setTarget(undefined)}
         />
       )}
-    </>
+    </section>
   )
 }
 
-function DesignSystemCard(props: { readonly item: DesignSystemView; readonly onDelete?: () => void }) {
+function DesignSystemCard(props: {
+  readonly item: DesignSystemView
+  readonly onEdit?: () => void
+  readonly onNewFrom: () => void
+  readonly onDelete?: () => void
+}) {
   const { item } = props
   return (
-    <article aria-label={item.name} className="grid gap-2.5 rounded-lg border border-(--line) bg-(--card) p-3">
+    <article aria-label={item.name} className="grid gap-2.5 rounded-[20px] border border-(--line) bg-(--card) p-3.5">
       <DesignSample theme={item.theme} size="card" />
       <div className="flex items-center gap-2">
         <h4 className="m-0 min-w-0 flex-1 truncate text-(length:--t-sm) font-semibold">{item.name}</h4>
         {item.id === 'deckagent-neutral' && (
-          <span className="rounded-full border border-(--line) px-2 text-xs text-(--mut)">{text.defaultBadge}</span>
+          <span className="flex items-center gap-1 rounded-full bg-(--accent-soft) px-2 text-xs/5 font-medium text-(--accent-text)">
+            <Check size={12} strokeWidth={2} aria-hidden />
+            {text.defaultBadge}
+          </span>
         )}
-        {props.onDelete && <CardMenu name={item.name} onDelete={props.onDelete} />}
+        <CardMenu name={item.name} onEdit={props.onEdit} onNewFrom={props.onNewFrom} onDelete={props.onDelete} />
       </div>
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex items-center gap-2.5">
         <Swatches theme={item.theme} />
         <span className="text-xs text-(--mut)">
           {item.savedAt === null ? text.builtInMeta : text.saved(shortDate(item.savedAt))}
@@ -165,8 +179,14 @@ function DesignSystemCard(props: { readonly item: DesignSystemView; readonly onD
   )
 }
 
-function CardMenu(props: { readonly name: string; readonly onDelete: () => void }) {
+function CardMenu(props: {
+  readonly name: string
+  readonly onEdit: (() => void) | undefined
+  readonly onNewFrom: () => void
+  readonly onDelete: (() => void) | undefined
+}) {
   const menu = useMenu({ width: 200 })
+  const { onEdit, onDelete } = props
   return (
     <>
       <Button
@@ -180,26 +200,50 @@ function CardMenu(props: { readonly name: string; readonly onDelete: () => void 
       >
         <Ellipsis size={16} strokeWidth={1.75} aria-hidden />
       </Button>
-      <div
-        {...menu.menuProps}
-        role="menu"
-        aria-label={text.actions(props.name)}
-        className="fixed z-50 grid gap-0.5 overflow-auto rounded-2xl border border-(--edge) bg-(--card) p-1 text-(length:--t-sm) text-(--ink) shadow-(--pop) transition-[opacity,transform] duration-150 ease-(--ease-out) data-[side=above]:origin-bottom-right data-[side=below]:origin-top-right starting:scale-95 starting:opacity-0 motion-reduce:transition-none"
-      >
+      <MenuSurface {...menu.menuProps} role="menu" aria-label={text.actions(props.name)}>
+        {onEdit && (
+          <Button
+            type="button"
+            variant="menu"
+            role="menuitem"
+            onClick={() => {
+              menu.close(true)
+              onEdit()
+            }}
+          >
+            <Pencil size={16} strokeWidth={1.75} aria-hidden className="shrink-0" />
+            <span>{text.edit}</span>
+          </Button>
+        )}
         <Button
           type="button"
           variant="menu"
           role="menuitem"
-          className="text-(--err)"
           onClick={() => {
             menu.close(true)
-            props.onDelete()
+            props.onNewFrom()
           }}
         >
-          <Trash2 size={16} strokeWidth={1.75} aria-hidden className="shrink-0" />
-          <span>{text.delete}</span>
+          <Copy size={16} strokeWidth={1.75} aria-hidden className="shrink-0" />
+          <span>{text.newFrom}</span>
         </Button>
-      </div>
+        {onDelete && <div role="separator" className="my-0.5 h-px bg-(--line)" />}
+        {onDelete && (
+          <Button
+            type="button"
+            variant="menu"
+            role="menuitem"
+            className="text-(--err)"
+            onClick={() => {
+              menu.close(true)
+              onDelete()
+            }}
+          >
+            <Trash2 size={16} strokeWidth={1.75} aria-hidden className="shrink-0" />
+            <span>{text.delete}</span>
+          </Button>
+        )}
+      </MenuSurface>
     </>
   )
 }

@@ -8,7 +8,7 @@ import type {
   TerminalStatus,
 } from '@deckagent/host-contracts'
 
-export type RunOwnerKind = 'chat'
+export type RunOwnerKind = 'chat' | 'design-system'
 
 export const summarizedNotice = 'CONVERSATION_SUMMARIZED'
 

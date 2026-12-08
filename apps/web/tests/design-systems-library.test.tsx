@@ -13,7 +13,7 @@ import { setupServer } from 'msw/node'
 import { MemoryRouter } from 'react-router'
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest'
 import { configureApiClient } from '../src/api/client.ts'
-import { DesignSystemsDialog } from '../src/pages/design-systems/design-systems-page.tsx'
+import { DesignSystemsPage } from '../src/pages/design-systems/design-systems-page.tsx'
 
 const origin = 'http://localhost:4321'
 
@@ -94,7 +94,7 @@ function mount() {
   return render(
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[{ pathname: '/design-systems', state: { background: '/' } }]}>
-        <DesignSystemsDialog />
+        <DesignSystemsPage background="/" />
       </MemoryRouter>
     </QueryClientProvider>,
   )
@@ -109,7 +109,7 @@ it('lists the built-in and the custom design systems with a sample slide', async
   expect(screen.getByRole('heading', { name: 'Yours' })).toBeVisible()
   expect(within(neutralCard).getByText('Default')).toBeVisible()
   expect(within(neutralCard).getByText('Built-in design system')).toBeVisible()
-  expect(within(neutralCard).queryByRole('button', { name: /^Actions/ })).toBeNull()
+  expect(within(neutralCard).getByRole('button', { name: 'Actions: DeckAgent Neutral' })).toBeVisible()
   expect(within(gardenCard).getByText('Saved Nov 12')).toBeVisible()
   expect(container.querySelectorAll('[data-part="design-sample"]')).toHaveLength(2)
 })
@@ -135,4 +135,38 @@ it('deletes a custom design system only after the confirmation', async () => {
   await waitFor(() => expect(screen.queryByRole('article', { name: 'Garden Editorial' })).toBeNull())
   expect(bodies).toEqual([{ expectedVersion: 3 }])
   expect(screen.getByText('Design systems that you save show here.')).toBeVisible()
+})
+
+it('opens the setup from the button New design system and from the menu of each card', async () => {
+  const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+  server.use(
+    http.get(`${origin}/api/settings`, () =>
+      HttpResponse.json({
+        providers: [],
+        builtIns: [],
+        providersVersion: 3,
+        preferencesVersion: 2,
+        persistentKeys: true,
+        runtime: { available: true },
+      }),
+    ),
+    http.get(`${origin}/api/sessions`, () => HttpResponse.json([])),
+  )
+  mount()
+  await user.click(await screen.findByRole('button', { name: 'New design system' }))
+  expect(screen.getByRole('heading', { name: 'Where should the new design system start?' })).toBeVisible()
+  expect(screen.getByRole('radio', { name: /DeckAgent Neutral/ })).toBeChecked()
+  await user.click(screen.getByRole('button', { name: 'Cancel' }))
+
+  await user.click(await screen.findByRole('button', { name: 'Actions: Garden Editorial' }))
+  expect(screen.getAllByRole('menuitem').map(item => item.textContent)).toEqual(['Edit', 'New from this', 'Delete'])
+  await user.click(screen.getByRole('menuitem', { name: 'Edit' }))
+  expect(screen.getByRole('heading', { name: 'Change Garden Editorial' })).toBeVisible()
+  await user.click(screen.getByRole('button', { name: 'Back' }))
+
+  await user.click(await screen.findByRole('button', { name: 'Actions: DeckAgent Neutral' }))
+  expect(screen.getAllByRole('menuitem').map(item => item.textContent)).toEqual(['New from this'])
+  await user.click(screen.getByRole('menuitem', { name: 'New from this' }))
+  expect(screen.getByRole('heading', { name: 'Tell DeckAgent about the brand' })).toBeVisible()
+  expect(screen.getByText('Starts from DeckAgent Neutral')).toBeVisible()
 })

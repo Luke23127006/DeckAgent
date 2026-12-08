@@ -2,7 +2,7 @@
 // Environment: Vitest with jsdom and Testing Library. MSW replaces the Host HTTP API; there is no real Host, no fake clock and no browser.
 // How to run: corepack pnpm@11.28.5 --filter @deckagent/local-web exec vitest run --configLoader native tests/app-shell-routes.test.tsx
 // Expected result: both tests pass. The notice text is the shell copy that appText owns in src/text.ts.
-// Expected values source of the dialog tests: docs/UCs/design-systems.md (FR-144.b).
+// Expected values source of the page and dialog tests: docs/UCs/design-systems.md (FR-144.b).
 import '@testing-library/jest-dom/vitest'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
@@ -37,7 +37,37 @@ const emptyChat = {
   hasDraft: false,
 }
 
+const neutralDesignSystem = {
+  id: 'deckagent-neutral',
+  version: 1,
+  name: 'DeckAgent Neutral',
+  origin: 'built-in',
+  theme: {
+    'color.background': '#FFFFFF',
+    'color.surface': '#F1F5F9',
+    'color.text': '#0F172A',
+    'color.muted': '#475569',
+    'color.accent': '#2563EB',
+    'color.onAccent': '#FFFFFF',
+    'color.border': '#CBD5E1',
+    'font.heading': 'system-ui, sans-serif',
+    'font.body': 'system-ui, sans-serif',
+    'type.display': 48,
+    'type.heading': 36,
+    'type.body': 24,
+    'type.caption': 16,
+    'space.unit': 8,
+    'type.lineHeight': 1.35,
+  },
+  rules: [],
+  brandAssets: [],
+  savedAt: null,
+}
+
 const server = setupServer(
+  http.get(`${ORIGIN}/api/design-systems`, () =>
+    HttpResponse.json({ designSystems: [neutralDesignSystem], version: 0 }),
+  ),
   http.get(`${ORIGIN}/api/settings`, () => HttpResponse.json(emptySettings)),
   http.get(`${ORIGIN}/api/workspaces`, () =>
     HttpResponse.json({
@@ -56,6 +86,16 @@ const server = setupServer(
   ),
   http.get(`${ORIGIN}/api/sessions/:id/brief`, ({ params }) =>
     HttpResponse.json({ sessionId: String(params.id), brief: null, version: 0 }),
+  ),
+  http.get(`${ORIGIN}/api/sessions/:id/outline`, ({ params }) =>
+    HttpResponse.json({
+      sessionId: String(params.id),
+      active: false,
+      version: 0,
+      currentId: null,
+      confirmedId: null,
+      proposals: [],
+    }),
   ),
   http.get(`${ORIGIN}/api/sessions/:id/outlines`, ({ params }) =>
     HttpResponse.json({ sessionId: String(params.id), version: 0, proposals: [] }),
@@ -125,7 +165,7 @@ describe('AppRoutes', () => {
     rendered.unmount()
   })
 
-  it('shows the design systems as a dialog over the screen that opened them', async () => {
+  it('shows the design systems as a page in the frame of the screen that opened them', async () => {
     configureApiClient({ origin: ORIGIN, token: 'route-token' })
     const rendered = render(
       <QueryClientProvider client={new QueryClient()}>
@@ -135,12 +175,13 @@ describe('AppRoutes', () => {
       </QueryClientProvider>,
     )
     const page = rendered.container
-    await waitFor(() => expect(page.querySelector('dialog.design-systems-dialog[open]')).not.toBeNull())
     await waitFor(() => expect(page.querySelector('#app .chat-navigation')).not.toBeNull())
-    const behind = page.querySelector('#app')
-    within(page).getByRole('button', { name: 'Close design systems' }).click()
-    await waitFor(() => expect(page.querySelector('dialog.design-systems-dialog')).toBeNull())
-    expect(page.querySelector('#app')).toBe(behind)
+    const app = page.querySelector<HTMLElement>('#app')
+    if (!app) throw new Error('The chat screen is not mounted.')
+    expect(await within(app).findByRole('heading', { name: 'Design systems' })).toBeVisible()
+    expect(page.querySelector('dialog.design-systems-dialog')).toBeNull()
+    expect(app.querySelector('section.conversation')).toHaveAttribute('hidden')
+    expect(within(app).getByRole('button', { name: 'Design systems' })).toHaveAttribute('aria-current', 'page')
     rendered.unmount()
   })
 })

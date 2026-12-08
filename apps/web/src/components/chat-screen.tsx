@@ -13,14 +13,14 @@ import {
   X,
 } from 'lucide-react'
 import type { CSSProperties } from 'react'
-import { useEffect, useRef, useState } from 'react'
+import { useContext, useEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router'
 import type { Conversation } from '../hooks/use-conversation.ts'
 import { usePanelResizer } from '../hooks/use-panel-resizer.ts'
 import type { PanelBounds } from '../hooks/use-panel-resizer.ts'
 import { requestLimit, sendBlocked, useConversation } from '../hooks/use-conversation.ts'
 import { DeckScreens, useDeckScreens } from '../hooks/use-deck-screens.ts'
-import { DesignSystemsContext, useDesignSystems } from '../hooks/use-design-systems.ts'
+import { DesignSystemsContext, LibrarySlotContext, useDesignSystems } from '../hooks/use-design-systems.ts'
 import { useMotion } from '../hooks/use-motion.ts'
 import { useWorkspaces } from '../hooks/use-workspaces.ts'
 import { BackgroundControl } from './background-control.tsx'
@@ -482,6 +482,7 @@ export function ChatScreen(props: { readonly initialSessionId?: string; readonly
   })
   const deck = useDeckScreens(conversation.deck)
   const designSystems = useDesignSystems()
+  const library = useContext(LibrarySlotContext)
 
   useMotion(root)
 
@@ -576,28 +577,39 @@ export function ChatScreen(props: { readonly initialSessionId?: string; readonly
               <PanelLeft size={17} strokeWidth={1.75} aria-hidden />
             </button>
           </div>
-          <WorkspaceControls
-            busy={conversation.busy}
-            chats={{
-              open: openState,
-              onOpen: chat => openChat(conversation, chat),
-              onNewChat: () => startChat(conversation),
-            }}
-          />
           <Button
             type="button"
             variant="ghost"
-            className="flex min-h-9 w-full items-center justify-start gap-2 rounded-lg px-3 text-left text-(length:--t-sm) font-normal text-(--ink) hover:bg-(--selected)"
-            onClick={() =>
+            className={cn(
+              'flex min-h-9 w-full items-center justify-start gap-2 rounded-lg px-3 text-left text-(length:--t-sm) font-normal text-(--ink) hover:bg-(--selected)',
+              library && 'bg-(--selected)',
+            )}
+            aria-current={library ? 'page' : undefined}
+            onClick={() => {
+              if (library) return
               navigate(
                 { pathname: '/design-systems', hash: place.current.hash },
                 { state: { background: place.current.pathname } },
               )
-            }
+            }}
           >
             <Palette size={16} strokeWidth={1.75} aria-hidden className="shrink-0" />
             <span>{conversationText.designSystems}</span>
           </Button>
+          <WorkspaceControls
+            busy={conversation.busy}
+            chats={{
+              open: openState,
+              onOpen: chat => {
+                library?.leave()
+                return openChat(conversation, chat)
+              },
+              onNewChat: () => {
+                library?.leave()
+                return startChat(conversation)
+              },
+            }}
+          />
           <AccountMenu
             onModelSettings={() => conversation.run(conversation.openSettings())}
             onResearch={() => conversation.run(conversation.openSettings('research'))}
@@ -618,7 +630,7 @@ export function ChatScreen(props: { readonly initialSessionId?: string; readonly
             className="absolute top-1/2 -left-px h-8 w-[3px] -translate-y-1/2 rounded-sm bg-(--line-strong) opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100"
           />
         </div>
-        <section className="conversation" data-page={onPage ? 'true' : undefined}>
+        <section className="conversation" data-page={onPage ? 'true' : undefined} hidden={!!library}>
           <header className="conversation-header" hidden={onPage}>
             <div className="chat-heading">
               <h1 title={conversation.chatTitle}>{conversation.chatTitle}</h1>
@@ -689,6 +701,7 @@ export function ChatScreen(props: { readonly initialSessionId?: string; readonly
             />
           )}
         </section>
+        {library?.page}
         <SampleDeck open={deck.sampleOpen} onOpenChange={open => deck.setSampleOpen(open)} />
         <PublishedDeck
           model={deck.model}

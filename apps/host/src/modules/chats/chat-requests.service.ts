@@ -111,7 +111,7 @@ export class ChatRequestService {
 
   get(requestId: string): RequestSnapshot {
     try {
-      return toChatRequest(this.deps.runs.get(requestId))
+      return toChatRequest(this.chatRun(requestId))
     } catch (error) {
       if (error instanceof Error && 'code' in error && error.code === 'SESSION_CORRUPT')
         throw new ChatError('CHAT_UNREADABLE')
@@ -125,6 +125,7 @@ export class ChatRequestService {
 
   events(requestId: string, after: number): readonly RequestEvent[] {
     try {
+      this.chatRun(requestId)
       return this.deps.runs.events(requestId, after)
     } catch (error) {
       if (error instanceof Error && 'code' in error && error.code === 'SESSION_CORRUPT')
@@ -135,12 +136,20 @@ export class ChatRequestService {
 
   stop(requestId: string): RequestSnapshot {
     try {
+      this.chatRun(requestId)
       return toChatRequest(this.deps.runs.stop(requestId))
     } catch (error) {
       if (error instanceof Error && 'code' in error && error.code === 'SESSION_CORRUPT')
         throw new ChatError('CHAT_UNREADABLE')
       throw error
     }
+  }
+
+  /** A run of another owner, for example a design system setup, is not a chat request. */
+  private chatRun(requestId: string): RunSnapshot {
+    const run = this.deps.runs.get(requestId)
+    if (run.owner.kind !== 'chat') throw new RunFailure('REQUEST_NOT_FOUND')
+    return run
   }
 
   subscribe(listener: (event: RequestEvent) => void): () => void {

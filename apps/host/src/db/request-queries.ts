@@ -10,8 +10,9 @@ export const activeRequestFilter = "status IN ('active','waiting_approval')"
 export const summarizedNotice = 'CONVERSATION_SUMMARIZED'
 
 function readOwner(row: Record<string, unknown>): RunOwner {
-  if (row.owner_kind !== 'chat') throw new DatabaseError('SESSION_CORRUPT', 'Stored request has an unknown owner kind')
-  return { kind: 'chat', id: String(row.owner_id) }
+  if (row.owner_kind !== 'chat' && row.owner_kind !== 'design-system')
+    throw new DatabaseError('SESSION_CORRUPT', 'Stored request has an unknown owner kind')
+  return { kind: row.owner_kind, id: String(row.owner_id) }
 }
 
 export function readRequest(db: DatabaseSync, requestId: string): RequestRecord | undefined {

@@ -305,6 +305,8 @@ if (has('workflow') && existsSync(`${logFile}.workflow.json`)) {
     throw new Error('Host image choice missing from workflow context')
   if (workflow.forbiddenPromptText && config.agent.deckagent.prompt.includes(workflow.forbiddenPromptText))
     throw new Error('Host workflow context contains forbidden text')
+  if (workflow.requiredPromptText && !config.agent.deckagent.prompt.includes(workflow.requiredPromptText))
+    throw new Error('Host workflow context misses required text')
   const callWorkflow = async (name, value, attempt) => {
     const response = await fetch(bridge.url, {
       method: 'POST',
@@ -389,6 +391,8 @@ if (has('workflow') && existsSync(`${logFile}.workflow.json`)) {
     }
   } else {
     let attempt = 0
+    for (const value of workflow.designSystemReadings ?? [])
+      await callWorkflow('propose_design_system', value, attempt++)
     for (const value of workflow.briefAttempts ?? (workflow.brief === undefined ? [] : [workflow.brief])) {
       const result = await callWorkflow('stage_brief', value, attempt++)
       if (workflow.repairBrief && result.isError) {
@@ -541,4 +545,4 @@ event('text', { id: 'prt_text', type: 'text', text })
 event('text', { id: 'prt_text', type: 'text', text })
 if (has('incomplete')) process.exit(0)
 event('step_finish', { id: 'prt_finish', type: 'step-finish', reason: 'stop', tokens: { input: 10, output: 5 } })
-process.exit(0)
+process.exitCode = 0

@@ -65,7 +65,7 @@ stateDiagram-v2
     DaLuu: Đã lưu
 ```
 
-Mỗi design system có sẵn và mỗi design system tự tạo có một giá trị cho mỗi vai trò có tên (BR-017.V1). Mỗi giá trị theme có một vai trò; một màu hoặc font mà người dùng đặt vào theme của một deck thay cho một giá trị có vai trò. Một bài thuyết trình tham khảo là một file thương hiệu, và design system không lấy nội dung nào của bài thuyết trình đó. Design system không có Required Rule hay Preferred Rule; quy tắc bằng lời của design system bao gồm quy tắc về mật độ nội dung, tiêu đề, thứ bậc, biểu đồ và ảnh. Một design system mới luôn bắt đầu từ một design system đầy đủ, nên mọi design system có đủ mọi giá trị theme. Diện mạo của một deck trước đó là design system mà deck đó đã dùng: người dùng chọn lại design system đó cho deck mới, hoặc tạo design system mới từ theme của deck đó (UC-010.A11). Người dùng chọn model đọc quy tắc thương hiệu trong phần thiết lập (FR-135.c). Các điểm sau chưa được quyết: [khi nào hai tên design system là cùng một tên (OQ-031)](../open-questions.md#oq-031) và [quy tắc về loại, số lượng và kích thước của file thương hiệu (OQ-032)](../open-questions.md#oq-032).
+Mỗi design system có sẵn và mỗi design system tự tạo có một giá trị cho mỗi vai trò có tên (BR-017.V1). Mỗi giá trị theme có một vai trò; một màu hoặc font mà người dùng đặt vào theme của một deck thay cho một giá trị có vai trò. Một bài thuyết trình tham khảo là một file thương hiệu, và design system không lấy nội dung nào của bài thuyết trình đó. Design system không có Required Rule hay Preferred Rule; quy tắc bằng lời của design system bao gồm quy tắc về mật độ nội dung, tiêu đề, thứ bậc, biểu đồ và ảnh. Một design system mới luôn bắt đầu từ một design system đầy đủ, nên mọi design system có đủ mọi giá trị theme. Diện mạo của một deck trước đó là design system mà deck đó đã dùng: người dùng chọn lại design system đó cho deck mới, hoặc tạo design system mới từ theme của deck đó (UC-010.A11). Người dùng chọn model đọc quy tắc thương hiệu trong phần thiết lập (FR-135.c). Điểm sau chưa được quyết: [quy tắc về loại, số lượng và kích thước của file thương hiệu (OQ-032)](../open-questions.md#oq-032).
 
 | ID | Điều kiện | Phản hồi người dùng thấy | Nguồn | Trạng thái |
 | --- | --- | --- | --- | --- |
@@ -95,6 +95,8 @@ Mỗi design system có sẵn và mỗi design system tự tạo có một giá 
 | FR-097.c | Việc lưu không thay đổi deck nào và không thay đổi design system nào khác | — | — | Product owner | Confirmed |
 | FR-097.d | Khi lưu một design system tự tạo đã thay đổi, hệ thống giữ ID và tên, và tăng version của design system đó thêm 1. Mỗi deck đã dùng một version cũ giữ theme của version đó (FR-106) | — | — | Product owner | Confirmed |
 | FR-097.e | Hệ thống giữ thời điểm lưu version mới nhất của mỗi design system tự tạo | — | — | Product owner | Confirmed |
+| FR-097.f | Hai tên design system là cùng một tên khi chúng giống nhau sau khi bỏ khoảng trắng ở đầu và ở cuối, thay mỗi chuỗi khoảng trắng bằng một dấu cách, chuẩn hoá Unicode NFC và đổi sang chữ thường. Tên của design system có sẵn cũng được so sánh. Hệ thống lưu tên đã bỏ khoảng trắng ở đầu và ở cuối, với một dấu cách cho mỗi chuỗi khoảng trắng | — | Khi lưu | Người dùng (chọn cho OQ-031 khi duyệt plan Revision 4) | Confirmed |
+| FR-097.g | Tên của một design system có từ 1 đến 200 ký tự, đếm sau khi áp dụng FR-097.f | 1 đến 200 ký tự | Khi lưu | Người dùng (chọn giới hạn của contract danh sách design system cho OQ-033 khi duyệt plan Revision 4) | Confirmed |
 | FR-098 | Hệ thống xoá một design system tự tạo khi người dùng yêu cầu | — | — | Product owner | Confirmed |
 | FR-098.b | Việc xoá một design system tự tạo không thay đổi deck nào và không thay đổi design system nào khác | — | — | Product owner | Confirmed |
 | FR-098.c | Trước khi xoá một design system tự tạo, hệ thống hỏi người dùng xác nhận, và nói rằng mỗi deck đã dùng design system đó giữ theme của deck (FR-106) | — | — | Product owner | Confirmed |
@@ -110,8 +112,10 @@ Mỗi design system có sẵn và mỗi design system tự tạo có một giá 
 | FR-135 | Hệ thống đọc lời và file thương hiệu mà người dùng đưa cho một design system bằng một model chọn được (BR-005) [[3]](#ref-3) | — | — | Product owner | Confirmed |
 | FR-135.b | Khi không có model chọn được nào hoặc model không trả lời, hệ thống không đề xuất gì, không lưu gì, giữ những gì người dùng đã đưa và báo lý do | — | — | Product owner | Confirmed |
 | FR-135.c | Phần thiết lập cho người dùng chọn model đọc trong các model chọn được (BR-005). Lựa chọn ban đầu là model đã chọn của chat đang mở. Khi không có chat nào đang mở, lựa chọn ban đầu là model đầu tiên của danh sách | — | — | Product owner | Confirmed |
+| FR-135.d | Lời mà người dùng đưa cho một lần đọc quy tắc thương hiệu dài tối đa 16.000 ký tự, bằng giới hạn của draft chat | 16.000 ký tự | Khi bắt đầu đọc | Product owner (duyệt plan Revision 4) | Confirmed |
 | FR-144 | Màn hình design systems hiển thị mỗi design system mà người dùng được phép chọn, với tên, một slide mẫu dựng từ theme, nhóm có sẵn hoặc tự tạo, và thời điểm lưu của design system tự tạo | — | — | Product owner (duyệt plan Revision 3) | Confirmed |
 | FR-144.b | Người dùng mở màn hình design systems từ thanh bên và từ câu hỏi design system của interview. Chat đang mở và draft của chat giữ như cũ | — | — | Product owner (duyệt plan Revision 3) | Confirmed |
+| FR-144.c | Mỗi design system trong màn hình design systems có lệnh bắt đầu một design system mới từ design system đó. Design system tự tạo có thêm lệnh thay đổi và lệnh xoá | — | — | Product owner (duyệt plan Revision 4) | Confirmed |
 
 ## Gap analysis
 
@@ -120,7 +124,7 @@ Baseline độc lập là bộ use case mà một subagent viết cho vùng này
 | ID | Gap | Baseline | Quyết định | Trạng thái |
 | --- | --- | --- | --- | --- |
 | GAP-01 | Không rule nào nêu loại, số lượng và kích thước của file thương hiệu | [BL-DS-01 1b, 1c](../build/refactor/UCs/baseline/design-systems.md) | [Giới hạn của file thương hiệu (OQ-032)](../open-questions.md#oq-032) | Open |
-| GAP-02 | Không rule nào giới hạn độ dài tên design system | [BL-DS-01 3b](../build/refactor/UCs/baseline/design-systems.md) | [Độ dài tên design system (OQ-033)](../open-questions.md#oq-033) | Open |
+| GAP-02 | Không rule nào giới hạn độ dài tên design system | [BL-DS-01 3b](../build/refactor/UCs/baseline/design-systems.md) | FR-097.g | Closed |
 | GAP-03 | Hệ thống không cảnh báo khi màu chữ và màu nền có độ tương phản thấp | [BL-DS-02 4a](../build/refactor/UCs/baseline/design-systems.md) | [Độ tương phản của design system (OQ-034)](../open-questions.md#oq-034) | Open |
 | GAP-04 | Không rule nào nói kết quả khi font của design system không có trên máy | [BL-DS-01 5a](../build/refactor/UCs/baseline/design-systems.md) | [Font không có trên máy (OQ-035)](../open-questions.md#oq-035) | Open |
 | GAP-05 | Không có design system mặc định riêng cho từng workspace | [BL-DS-05](../build/refactor/UCs/baseline/design-systems.md) | Rủi ro được chấp nhận: người dùng không đặt design system khác làm design system mặc định (BR-003.V1) [[1]](#ref-1) | Accepted |

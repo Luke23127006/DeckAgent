@@ -168,10 +168,27 @@ export {
 } from './preferences-validation.ts'
 
 export type {
+  DesignSystemConflict,
   DesignSystemDeleteBody,
   DesignSystemList,
+  DesignSystemNotUsed,
   DesignSystemOrigin,
+  DesignSystemProposal,
+  DesignSystemProposalStart,
+  DesignSystemProposalStatus,
+  DesignSystemProposalView,
+  DesignSystemRef,
+  DesignSystemSaveBody,
+  DesignSystemSaveResult,
+  DesignSystemThemeRole,
   DesignSystemView,
 } from './design-systems.ts'
 
-export { decodeDesignSystemDeleteBody, decodeDesignSystemList } from './design-system-validation.ts'
+export {
+  decodeDesignSystemDeleteBody,
+  decodeDesignSystemList,
+  decodeDesignSystemProposalStart,
+  decodeDesignSystemProposalView,
+  decodeDesignSystemSaveBody,
+  decodeDesignSystemSaveResult,
+} from './design-system-validation.ts'

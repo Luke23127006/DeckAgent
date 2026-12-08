@@ -36,6 +36,47 @@ export class SqliteDesignSystemStore {
       }))
   }
 
+  /**
+   * Saves a new custom design system (`previousVersion: null`, version 1) or the next version of one that exists.
+   * Returns the new list version.
+   */
+  saveDesignSystem(input: {
+    readonly id: string
+    readonly name: string
+    readonly payload: string
+    readonly expectedVersion: number
+    readonly previousVersion: number | null
+  }): number {
+    this.db.exec('BEGIN IMMEDIATE')
+    let version: number
+    try {
+      if (this.version() !== input.expectedVersion) throw new DesignSystemError('DESIGN_SYSTEMS_STALE')
+      const savedAt = new Date().toISOString()
+      if (input.previousVersion === null) {
+        this.db
+          .prepare('INSERT INTO design_systems (id, version, name, payload, saved_at) VALUES (?, 1, ?, ?, ?)')
+          .run(input.id, input.name, input.payload, savedAt)
+      } else {
+        const row = this.db.prepare('SELECT version FROM design_systems WHERE id = ?').get(input.id)
+        if (!row) throw new DesignSystemError('DESIGN_SYSTEM_NOT_FOUND')
+        if (Number(row.version) !== input.previousVersion) throw new DesignSystemError('DESIGN_SYSTEMS_STALE')
+        this.db
+          .prepare('UPDATE design_systems SET version = ?, payload = ?, saved_at = ? WHERE id = ? AND version = ?')
+          .run(input.previousVersion + 1, input.payload, savedAt, input.id, input.previousVersion)
+      }
+      this.db
+        .prepare("UPDATE change_versions SET version = version + 1 WHERE topic = 'design-systems' AND key = 'host'")
+        .run()
+      version = this.version()
+      this.db.exec('COMMIT')
+    } catch (error) {
+      this.db.exec('ROLLBACK')
+      throw error
+    }
+    this.onChanged?.(version)
+    return version
+  }
+
   deleteDesignSystem(id: string, expectedVersion: number): number {
     this.db.exec('BEGIN IMMEDIATE')
     let version: number
