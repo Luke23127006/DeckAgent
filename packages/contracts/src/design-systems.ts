@@ -38,9 +38,30 @@ export interface DesignSystemProposalStart {
 
 export type DesignSystemThemeRole = keyof ThemeValues
 
+export type BrandFileState = 'ready' | 'rejected'
+
+export interface BrandFileView {
+  readonly fileId: string
+  readonly name: string
+  readonly byteSize: number
+  readonly state: BrandFileState
+  readonly rejectionCode: string | null
+  readonly read: boolean
+}
+
+export interface BrandFileList {
+  readonly setupId: string
+  readonly files: readonly BrandFileView[]
+}
+
+export interface BrandSource {
+  readonly file: string
+  readonly location: string
+}
+
 export type DesignSystemNotUsed =
   | { readonly kind: 'font'; readonly role: 'font.heading' | 'font.body'; readonly value: string }
-  | { readonly kind: 'other'; readonly text: string; readonly reason: string }
+  | { readonly kind: 'other'; readonly text: string; readonly reason: string; readonly from: BrandSource | null }
 
 export interface DesignSystemConflict {
   readonly subject: string
@@ -51,7 +72,9 @@ export interface DesignSystemProposal {
   readonly from: DesignSystemRef & { readonly name: string }
   readonly target: (DesignSystemRef & { readonly name: string }) | null
   readonly theme: ThemeValues
-  readonly sources: Readonly<Record<DesignSystemThemeRole, 'kept' | 'words'>>
+  readonly sources: Readonly<Record<DesignSystemThemeRole, 'kept' | 'words' | 'file'>>
+  readonly fileSources: Readonly<Partial<Record<DesignSystemThemeRole, BrandSource>>>
+  readonly ruleSources: readonly (BrandSource | null)[]
   readonly rules: readonly string[]
   readonly notUsed: readonly DesignSystemNotUsed[]
   readonly conflicts: readonly DesignSystemConflict[]

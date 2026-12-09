@@ -14,7 +14,7 @@ import { MemoryCredentials, startApp, waitFor } from '../apps/host/tests/fixture
 import { acmePayload, insertDesignSystemRow } from '../apps/host/tests/fixtures/design-system-rows.mjs'
 
 const neutral = { id: 'deckagent-neutral', version: 1 }
-const empty = { theme: {}, rules: [], notUsed: [], conflicts: [] }
+const empty = { theme: {}, rules: [], notUsed: [], conflicts: [], fileSources: {}, ruleSources: [] }
 
 async function setup(t, row) {
   const dir = await mkdtemp(join(tmpdir(), 'design-system-save-'))
@@ -66,7 +66,12 @@ test('A save refuses a conflict, a taken name and a stale list, and saves a new 
   let response = await save({ requestId: conflicted.requestId, name: 'Acme Brand', expectedVersion: await version() })
   assert.deepEqual([response.status, response.data.error.code], [409, 'DESIGN_PROPOSAL_CONFLICT'])
 
-  const valid = await read('setup-2', { ...empty, theme: { 'color.accent': '#F26B1D' }, rules: ['One idea per slide.'] })
+  const valid = await read('setup-2', {
+    ...empty,
+    theme: { 'color.accent': '#F26B1D' },
+    rules: ['One idea per slide.'],
+    ruleSources: [null],
+  })
   const listVersion = await version()
   response = await save({ requestId: valid.requestId, name: ' deckagent   NEUTRAL ', expectedVersion: listVersion })
   assert.deepEqual(
@@ -98,7 +103,12 @@ test('A save refuses a conflict, a taken name and a stale list, and saves a new 
 
 test('A change of a custom design system keeps its ID and name and adds 1 to the version', async t => {
   const { read, save, version } = await setup(t, { id: 'custom-a1', version: 2, name: 'Acme', payload: acmePayload })
-  const reading = { ...empty, theme: { 'color.accent': '#E4572E' }, rules: ['One idea per slide.'] }
+  const reading = {
+    ...empty,
+    theme: { 'color.accent': '#E4572E' },
+    rules: ['One idea per slide.'],
+    ruleSources: [null],
+  }
   const view = await read('setup-1', reading, { id: 'custom-a1', version: 2 }, true)
   assert.deepEqual(view.proposal.target, { id: 'custom-a1', version: 2, name: 'Acme' })
   const listVersion = await version()

@@ -23,12 +23,17 @@ export interface ThemeValues {
 
 export type ThemeRole = keyof ThemeValues
 
-/** `kept`: the value of the starting design system. `words`: a value that the brand rules of the user set. */
-export type ThemeValueSource = 'kept' | 'words'
+/** `kept`: the value of the starting design system. `words`: a value that the brand rules of the user set. `file`: a value that a brand file sets. */
+export type ThemeValueSource = 'kept' | 'words' | 'file'
+
+export interface BrandSource {
+  readonly file: string
+  readonly location: string
+}
 
 export type NotUsedRule =
   | { readonly kind: 'font'; readonly role: 'font.heading' | 'font.body'; readonly value: string }
-  | { readonly kind: 'other'; readonly text: string; readonly reason: string }
+  | { readonly kind: 'other'; readonly text: string; readonly reason: string; readonly from: BrandSource | null }
 
 export interface RuleConflict {
   readonly subject: string
@@ -41,6 +46,8 @@ export interface BrandReading {
   readonly rules: readonly string[]
   readonly notUsed: readonly NotUsedRule[]
   readonly conflicts: readonly RuleConflict[]
+  readonly fileSources: Readonly<Partial<Record<ThemeRole, BrandSource>>>
+  readonly ruleSources: readonly (BrandSource | null)[]
 }
 
 export interface DesignSystem extends CatalogRef {

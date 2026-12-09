@@ -1,4 +1,6 @@
 import {
+  decodeBrandFileList,
+  decodeBrandFileView,
   decodeDesignSystemList,
   decodeDesignSystemProposalView,
   decodeDesignSystemSaveResult,
@@ -58,4 +60,26 @@ export function saveDesignSystem(body: DesignSystemSaveBody) {
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(body),
   })
+}
+
+const setupPath = (setupId: string) => `/api/design-systems/setups/${encodeURIComponent(setupId)}`
+
+/** Adds one brand file to a setup. The Host reads it and answers with its state. */
+export function uploadBrandFile(setupId: string, file: File) {
+  const body = new FormData()
+  body.append('expectedRevision', '0')
+  body.append('file', file)
+  return apiJson(`${setupPath(setupId)}/files`, decodeBrandFileView, { method: 'POST', body })
+}
+
+/** Deletes one brand file of a setup and returns the files that stay. */
+export function removeBrandFile(setupId: string, fileId: string) {
+  return apiJson(`${setupPath(setupId)}/files/${encodeURIComponent(fileId)}`, decodeBrandFileList, {
+    method: 'DELETE',
+  })
+}
+
+/** Deletes each brand file of a setup. */
+export function clearBrandFiles(setupId: string) {
+  return apiJson(setupPath(setupId), decodeBrandFileList, { method: 'DELETE' })
 }

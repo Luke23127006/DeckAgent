@@ -65,7 +65,7 @@ stateDiagram-v2
     DaLuu: Đã lưu
 ```
 
-Mỗi design system có sẵn và mỗi design system tự tạo có một giá trị cho mỗi vai trò có tên (BR-017.V1). Mỗi giá trị theme có một vai trò; một màu hoặc font mà người dùng đặt vào theme của một deck thay cho một giá trị có vai trò. Một bài thuyết trình tham khảo là một file thương hiệu, và design system không lấy nội dung nào của bài thuyết trình đó. Design system không có Required Rule hay Preferred Rule; quy tắc bằng lời của design system bao gồm quy tắc về mật độ nội dung, tiêu đề, thứ bậc, biểu đồ và ảnh. Một design system mới luôn bắt đầu từ một design system đầy đủ, nên mọi design system có đủ mọi giá trị theme. Diện mạo của một deck trước đó là design system mà deck đó đã dùng: người dùng chọn lại design system đó cho deck mới, hoặc tạo design system mới từ theme của deck đó (UC-010.A11). Người dùng chọn model đọc quy tắc thương hiệu trong phần thiết lập (FR-135.c). Điểm sau chưa được quyết: [quy tắc về loại, số lượng và kích thước của file thương hiệu (OQ-032)](../open-questions.md#oq-032).
+Mỗi design system có sẵn và mỗi design system tự tạo có một giá trị cho mỗi vai trò có tên (BR-017.V1). Mỗi giá trị theme có một vai trò; một màu hoặc font mà người dùng đặt vào theme của một deck thay cho một giá trị có vai trò. Một bài thuyết trình tham khảo là một file thương hiệu, và design system không lấy nội dung nào của bài thuyết trình đó. Design system không có Required Rule hay Preferred Rule; quy tắc bằng lời của design system bao gồm quy tắc về mật độ nội dung, tiêu đề, thứ bậc, biểu đồ và ảnh. Một design system mới luôn bắt đầu từ một design system đầy đủ, nên mọi design system có đủ mọi giá trị theme. Diện mạo của một deck trước đó là design system mà deck đó đã dùng: người dùng chọn lại design system đó cho deck mới, hoặc tạo design system mới từ theme của deck đó (UC-010.A11). Người dùng chọn model đọc quy tắc thương hiệu trong phần thiết lập (FR-135.c).
 
 | ID | Điều kiện | Phản hồi người dùng thấy | Nguồn | Trạng thái |
 | --- | --- | --- | --- | --- |
@@ -85,6 +85,9 @@ Mỗi design system có sẵn và mỗi design system tự tạo có một giá 
 | BR-017 | Mỗi design system có các giá trị theme của rule này và chỉ chứa các loại file thương hiệu của rule này | — | — | Product owner | Confirmed |
 | BR-017.V1 | Giá trị theme là danh sách đóng các vai trò có tên. Màu: `color.background`, `color.surface`, `color.text`, `color.muted`, `color.accent`, `color.onAccent`, `color.border`. Họ font: `font.heading`, `font.body`. Cỡ chữ: `type.display`, `type.heading`, `type.body`, `type.caption`. Đơn vị khoảng cách: `space.unit`. Chiều cao dòng: `type.lineHeight` | — | — | Product owner | Confirmed |
 | BR-017.V2 | Loại file thương hiệu mà design system chứa là danh sách đóng: logo, file font | — | — | Product owner | Confirmed |
+| BR-017.V3 | File thương hiệu mà người dùng đưa vào lúc thiết lập có loại thuộc danh sách đóng: `.txt`, `.md`, `.pdf`, `.docx`, `.pptx`, `.zip`, `.png`, `.jpg`, `.jpeg`, `.svg`, `.ttf`, `.otf`, `.woff2` | 13 loại | Khi thêm file | Người dùng (chọn cho OQ-032 khi duyệt plan Revision 5) | Confirmed |
+| BR-017.V4 | Một lần thiết lập nhận tối đa 10 file thương hiệu. File bị từ chối vẫn được tính cho đến khi người dùng bỏ nó | 10 file | Khi thêm file | Người dùng (chọn cho OQ-032 khi duyệt plan Revision 5) | Confirmed |
+| BR-017.V5 | Mỗi file thương hiệu có kích thước tối đa 20 MiB (20 × 1.048.576 byte), bằng giới hạn của file đính kèm trong request (BR-001.V3) | 20 MiB | Khi thêm file | Người dùng (chọn cho OQ-032 khi duyệt plan Revision 5) | Confirmed |
 | FR-096 | Trước khi một design system được lưu, hệ thống hiển thị mỗi giá trị theme, mỗi quy tắc bằng lời và mỗi file thương hiệu của design system đề xuất (BR-017), cùng một slide mẫu làm bằng design system đó | — | — | Product owner | Confirmed |
 | FR-096.b | Hệ thống nêu mỗi quy tắc mà hệ thống không dùng được, kèm lý do | — | — | Product owner | Confirmed |
 | FR-096.c | Hệ thống nêu mỗi cặp quy tắc không thống nhất đến từ hai file thương hiệu, hoặc từ lời người dùng, kèm nơi mỗi quy tắc đến từ đó, và không chọn quy tắc nào trong hai quy tắc đó | — | — | Product owner | Confirmed |
@@ -103,6 +106,8 @@ Mỗi design system có sẵn và mỗi design system tự tạo có một giá 
 | FR-099 | Khi người dùng đưa file thương hiệu, hệ thống lấy các giá trị theme, quy tắc bằng lời và file thương hiệu mà hệ thống tìm thấy trong các file đó (BR-017) | — | — | Product owner | Confirmed |
 | FR-099.b | Hệ thống nêu file mà mỗi thứ đến từ đó, và mỗi file hoặc phần mà hệ thống không dùng được, kèm lý do | — | — | Product owner | Confirmed |
 | FR-099.c | Hệ thống không bao giờ nói rằng đã tìm thấy mọi quy tắc trong các file | — | — | Product owner | Confirmed |
+| FR-099.d | Lời quy tắc thương hiệu có thể để trống khi có ít nhất một file mà hệ thống đọc được. Khi không có lời và không có file đọc được, hệ thống không bắt đầu việc đọc | — | Khi bắt đầu đọc | Product owner (duyệt plan Revision 5) | Confirmed |
+| FR-099.e | Hệ thống đọc chữ trong file `.txt`, `.md`, `.pdf`, `.docx`, `.pptx` và `.zip`. Hệ thống nhận file ảnh, `.svg` và file font nhưng chưa đọc và chưa lưu chúng; hệ thống nêu mỗi file đó trong danh sách quy tắc không dùng, với lý do `DeckAgent does not read or save logo and font files in this version.` | — | Khi đọc | Người dùng (chọn cho OQ-032 khi duyệt plan Revision 5) | Confirmed |
 | FR-106 | Việc thay đổi hoặc xoá một design system tự tạo không thay đổi deck nào. Mỗi deck đã dùng design system đó giữ theme của deck, và được hiển thị và thay đổi như trước, kể cả khi design system đó không còn tồn tại | — | — | Product owner | Confirmed |
 | FR-106.b | Một deck chỉ nhận design system đã thay đổi khi một request sau chọn design system đó cho deck | — | — | Product owner | Confirmed |
 | FR-112 | Hệ thống không bao giờ thay đổi hoặc xoá một design system có sẵn | — | — | Product owner | Confirmed |
@@ -123,7 +128,7 @@ Baseline độc lập là bộ use case mà một subagent viết cho vùng này
 
 | ID | Gap | Baseline | Quyết định | Trạng thái |
 | --- | --- | --- | --- | --- |
-| GAP-01 | Không rule nào nêu loại, số lượng và kích thước của file thương hiệu | [BL-DS-01 1b, 1c](../build/refactor/UCs/baseline/design-systems.md) | [Giới hạn của file thương hiệu (OQ-032)](../open-questions.md#oq-032) | Open |
+| GAP-01 | Không rule nào nêu loại, số lượng và kích thước của file thương hiệu | [BL-DS-01 1b, 1c](../build/refactor/UCs/baseline/design-systems.md) | BR-017.V3, BR-017.V4, BR-017.V5 | Closed |
 | GAP-02 | Không rule nào giới hạn độ dài tên design system | [BL-DS-01 3b](../build/refactor/UCs/baseline/design-systems.md) | FR-097.g | Closed |
 | GAP-03 | Hệ thống không cảnh báo khi màu chữ và màu nền có độ tương phản thấp | [BL-DS-02 4a](../build/refactor/UCs/baseline/design-systems.md) | [Độ tương phản của design system (OQ-034)](../open-questions.md#oq-034) | Open |
 | GAP-04 | Không rule nào nói kết quả khi font của design system không có trên máy | [BL-DS-01 5a](../build/refactor/UCs/baseline/design-systems.md) | [Font không có trên máy (OQ-035)](../open-questions.md#oq-035) | Open |

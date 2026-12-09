@@ -8,17 +8,20 @@ import type {
   WebSettings,
 } from '@deckagent/host-contracts'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { createContext, type ReactNode, useCallback, useContext, useState } from 'react'
+import { createContext, type ReactNode, useCallback, useContext, useRef, useState } from 'react'
 import { ApiClientError, CLIENT_ERROR_CODES, type ClientErrorCode } from '../api/client.ts'
 import { changeDeckDesignSystem } from '../api/deck.ts'
 import {
+  clearBrandFiles,
   deleteDesignSystem,
   designSystemKeys,
   readDesignSystemProposal,
   readDesignSystems,
+  removeBrandFile,
   saveDesignSystem,
   startDesignSystemProposal,
   stopDesignSystemProposal,
+  uploadBrandFile,
 } from '../api/design-systems.ts'
 import { deckText } from '../text.ts'
 
@@ -145,4 +148,104 @@ export function useDeckDesignChange() {
     }
   }, [])
   return { running, change }
+}
+
+const BRAND_FILE_LIMIT = 10
+const BRAND_FILE_MAX_BYTES = 20 * 1024 * 1024
+
+export interface BrandFileRow {
+  readonly key: string
+  readonly name: string
+  readonly byteSize: number
+  readonly state: 'uploading' | 'ready' | 'rejected' | 'failed'
+  readonly code: string | null
+  readonly fileId: string | null
+  readonly read: boolean
+}
+
+export interface BrandFiles {
+  readonly rows: readonly BrandFileRow[]
+  readonly uploading: boolean
+  readonly readable: boolean
+  add(files: readonly File[]): void
+  remove(key: string): void
+  discard(): void
+}
+
+/**
+ * The brand files of one setup. A file over 20 MiB and an 11th file fail here, before a request. The uploads of one
+ * `add` run one after the other, so the Host lists the files in the order of the user.
+ */
+export function useBrandFiles(setupId: string): BrandFiles {
+  const [rows, setRows] = useState<readonly BrandFileRow[]>([])
+  const current = useRef<readonly BrandFileRow[]>([])
+  const queue = useRef<Promise<void>>(Promise.resolve())
+  const counter = useRef(0)
+  const uploaded = useRef(false)
+
+  const commit = useCallback((next: readonly BrandFileRow[]) => {
+    current.current = next
+    setRows(next)
+  }, [])
+  const patch = useCallback(
+    (key: string, change: Partial<BrandFileRow>) =>
+      commit(current.current.map(row => (row.key === key ? { ...row, ...change } : row))),
+    [commit],
+  )
+
+  const add = useCallback(
+    (files: readonly File[]) => {
+      let used = current.current.filter(row => row.state !== 'failed').length
+      const fresh: BrandFileRow[] = []
+      const jobs: { readonly key: string; readonly file: File }[] = []
+      for (const file of files) {
+        counter.current += 1
+        const key = `file-${counter.current}`
+        const row = { key, name: file.name, byteSize: file.size, code: null, fileId: null, read: false }
+        if (used >= BRAND_FILE_LIMIT) fresh.push({ ...row, state: 'failed', code: 'BRAND_FILE_COUNT_EXCEEDED' })
+        else if (file.size > BRAND_FILE_MAX_BYTES) fresh.push({ ...row, state: 'failed', code: 'ATTACHMENT_TOO_LARGE' })
+        else {
+          used += 1
+          fresh.push({ ...row, state: 'uploading' })
+          jobs.push({ key, file })
+        }
+      }
+      commit([...current.current, ...fresh])
+      for (const job of jobs)
+        queue.current = queue.current.then(async () => {
+          try {
+            const view = await uploadBrandFile(setupId, job.file)
+            uploaded.current = true
+            patch(job.key, { state: view.state, code: view.rejectionCode, fileId: view.fileId, read: view.read })
+          } catch (error) {
+            patch(job.key, { state: 'failed', code: designSystemsError(error) })
+          }
+        })
+    },
+    [commit, patch, setupId],
+  )
+
+  const remove = useCallback(
+    (key: string) => {
+      const row = current.current.find(item => item.key === key)
+      if (!row || row.state === 'uploading') return
+      const drop = () => commit(current.current.filter(item => item.key !== key))
+      if (row.fileId === null) drop()
+      else removeBrandFile(setupId, row.fileId).then(drop, () => {})
+    },
+    [commit, setupId],
+  )
+
+  const discard = useCallback(() => {
+    if (uploaded.current) clearBrandFiles(setupId).catch(() => {})
+  }, [setupId])
+
+  return {
+    rows,
+    uploading: rows.some(row => row.state === 'uploading'),
+    readable: rows.some(row => row.state === 'ready' && row.read),
+    add,
+    remove,
+    discard,
+  }
 }

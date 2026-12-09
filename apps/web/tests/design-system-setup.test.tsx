@@ -96,6 +96,8 @@ const proposal = {
   rules: ['One idea per slide.'],
   notUsed: [],
   conflicts: [],
+  fileSources: {},
+  ruleSources: [null],
 }
 
 const view = (status: string, extra: Record<string, unknown> = {}) => ({
@@ -267,4 +269,111 @@ it('stops a reading that runs when the user leaves the setup', async () => {
   await user.click(screen.getByRole('button', { name: 'Design systems' }))
   await waitFor(() => expect(onDone).toHaveBeenCalledTimes(1))
   expect(stops).toBe(1)
+})
+
+const fileView = (name: string, fileId: string, extra: Record<string, unknown> = {}) => ({
+  fileId,
+  name,
+  byteSize: 3,
+  state: 'ready',
+  rejectionCode: null,
+  read: true,
+  ...extra,
+})
+
+const uploadAnswers = {
+  'brand.md': fileView('brand.md', 'bf-brand'),
+  'logo.svg': fileView('logo.svg', 'bf-logo', { read: false }),
+  'run.exe': fileView('run.exe', 'bf-run', {
+    state: 'rejected',
+    rejectionCode: 'ATTACHMENT_TYPE_UNSUPPORTED',
+    read: false,
+  }),
+} as const
+
+/** Answers each upload with the answer of the next name in `names`, and keeps the setup ID of each request. */
+function answerUploads(names: readonly (keyof typeof uploadAnswers)[]) {
+  const seen: string[] = []
+  server.use(
+    http.post(`${origin}/api/design-systems/setups/:setupId/files`, ({ params }) => {
+      seen.push(String(params.setupId))
+      const name = names[seen.length - 1]
+      return HttpResponse.json(name ? uploadAnswers[name] : uploadAnswers['brand.md'], { status: 201 })
+    }),
+  )
+  return seen
+}
+
+it('adds a brand file and reads with the file and no words', async () => {
+  const user = userEvent.setup()
+  const bodies: unknown[] = []
+  const setups = answerUploads(['brand.md'])
+  server.use(
+    http.post(`${origin}/api/design-systems/proposals`, async ({ request }) => {
+      bodies.push(await request.json())
+      return HttpResponse.json(view('reading'), { status: 202 })
+    }),
+    http.get(`${origin}/api/design-systems/proposals/req-1`, () => HttpResponse.json(view('reading'))),
+  )
+  mount({ from: neutral, change: false, chooseStart: false })
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Read brand rules' })).toBeDisabled())
+  await user.upload(screen.getByLabelText('Choose brand files'), new File(['abc'], 'brand.md'))
+  const row = await screen.findByText('brand.md')
+  expect(row).toBeVisible()
+  expect(await screen.findByText('Ready')).toBeVisible()
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Read brand rules' })).toBeEnabled())
+  await user.click(screen.getByRole('button', { name: 'Read brand rules' }))
+  await screen.findByRole('heading', { name: 'Reading your brand rules' })
+  expect(bodies).toEqual([expect.objectContaining({ words: '', setupId: setups[0] })])
+})
+
+it('shows a file that DeckAgent does not read and a rejected file, and removes a file', async () => {
+  const user = userEvent.setup({ applyAccept: false })
+  answerUploads(['logo.svg', 'run.exe'])
+  let removed = ''
+  server.use(
+    http.delete(`${origin}/api/design-systems/setups/:setupId/files/:fileId`, ({ params }) => {
+      removed = String(params.fileId)
+      return HttpResponse.json({ setupId: 'setup-1', files: [] })
+    }),
+  )
+  mount({ from: neutral, change: false, chooseStart: false })
+  await user.upload(screen.getByLabelText('Choose brand files'), [
+    new File(['<svg/>'], 'logo.svg'),
+    new File(['x'], 'run.exe'),
+  ])
+  expect(await screen.findByText('Ready. DeckAgent does not read this type in this version.')).toBeVisible()
+  expect(await screen.findByText('This file format is not supported')).toBeVisible()
+  expect(screen.getByRole('button', { name: 'Read brand rules' })).toBeDisabled()
+  await user.click(screen.getByRole('button', { name: 'Remove run.exe' }))
+  await waitFor(() => expect(screen.queryByText('run.exe')).toBeNull())
+  expect(removed).toBe('bf-run')
+})
+
+it('sends the delete of the setup when the user leaves after an upload', async () => {
+  const user = userEvent.setup()
+  const onDone = vi.fn()
+  const setups = answerUploads(['brand.md'])
+  const cleared: string[] = []
+  server.use(
+    http.delete(`${origin}/api/design-systems/setups/:setupId`, ({ params }) => {
+      cleared.push(String(params.setupId))
+      return HttpResponse.json({ setupId: String(params.setupId), files: [] })
+    }),
+  )
+  mount({ from: neutral, change: false, chooseStart: false }, '/', onDone)
+  await user.upload(screen.getByLabelText('Choose brand files'), new File(['abc'], 'brand.md'))
+  await screen.findByText('Ready')
+  await user.click(screen.getByRole('button', { name: 'Back' }))
+  await waitFor(() => expect(onDone).toHaveBeenCalledTimes(1))
+  await waitFor(() => expect(cleared).toEqual([setups[0]]))
+})
+
+it('shows the title Brand files with a tooltip and no helper paragraph', () => {
+  mount({ from: neutral, change: false, chooseStart: false })
+  const note =
+    'Optional. DeckAgent reads the text of TXT, MD, PDF, DOCX, PPTX and ZIP files. It accepts PNG, JPG, SVG, TTF, OTF and WOFF2 files, but it does not read or save them in this version. A setup takes up to 10 files of up to 20 MiB each.'
+  expect(screen.getByRole('heading', { name: 'Brand files' })).toBeVisible()
+  expect(screen.getByRole('img', { name: note })).toBeVisible()
+  expect(screen.queryByText(note)).toBeNull()
 })

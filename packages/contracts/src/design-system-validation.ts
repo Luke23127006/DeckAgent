@@ -1,5 +1,7 @@
 import { z } from 'zod'
 import type {
+  BrandFileList,
+  BrandFileView,
   DesignSystemDeleteBody,
   DesignSystemList,
   DesignSystemProposalStart,
@@ -78,16 +80,20 @@ const selectionSchema = z.strictObject({ provider: z.string().min(1), model: z.s
 const proposalStartSchema = z.strictObject({
   setupId: wordId,
   selection: selectionSchema,
-  words: z.string().refine(words => words.trim().length > 0 && [...words].length <= WORDS_LIMIT),
+  words: z.string().refine(words => [...words].length <= WORDS_LIMIT),
   from: designSystemRefSchema,
   change: z.boolean(),
 })
+
+const brandSourceSchema = z.strictObject({ file: z.string().min(1).max(255), location: z.string().min(1).max(100) })
 
 const proposalSchema = z.strictObject({
   from: namedRefSchema,
   target: namedRefSchema.nullable(),
   theme: themeSchema,
-  sources: z.record(themeSchema.keyof(), z.enum(['kept', 'words'])),
+  sources: z.record(themeSchema.keyof(), z.enum(['kept', 'words', 'file'])),
+  fileSources: z.partialRecord(themeSchema.keyof(), brandSourceSchema),
+  ruleSources: z.array(brandSourceSchema.nullable()),
   rules: z.array(z.string().min(1)),
   notUsed: z.array(
     z.discriminatedUnion('kind', [
@@ -96,7 +102,12 @@ const proposalSchema = z.strictObject({
         role: z.enum(['font.heading', 'font.body']),
         value: z.string().min(1),
       }),
-      z.strictObject({ kind: z.literal('other'), text: z.string().min(1), reason: z.string().min(1) }),
+      z.strictObject({
+        kind: z.literal('other'),
+        text: z.string().min(1),
+        reason: z.string().min(1),
+        from: brandSourceSchema.nullable(),
+      }),
     ]),
   ),
   conflicts: z.array(z.strictObject({ subject: z.string().min(1), values: z.array(z.string().min(1)).min(2) })),
@@ -116,6 +127,21 @@ const proposalViewSchema = z
       (view.status === 'proposed') === (view.proposal !== null) &&
       (view.status === 'failed') === (view.errorCode !== null),
   )
+
+const brandFileSchema = z
+  .strictObject({
+    fileId: z.string().regex(/^bf-[\w-]{1,100}$/),
+    name: z.string().min(1).max(255),
+    byteSize: nonNegativeInt,
+    state: z.enum(['ready', 'rejected']),
+    rejectionCode: z.string().min(1).nullable(),
+    read: z.boolean(),
+  })
+  .refine(
+    file => (file.state === 'rejected') === (file.rejectionCode !== null) && !(file.state === 'rejected' && file.read),
+  )
+
+const brandFileListSchema = z.strictObject({ setupId: wordId, files: z.array(brandFileSchema) })
 
 const saveBodySchema = z.strictObject({
   requestId: wordId,
@@ -147,6 +173,18 @@ export function decodeDesignSystemProposalView(value: unknown): DesignSystemProp
 
 export function decodeDesignSystemSaveResult(value: unknown): DesignSystemSaveResult {
   const parsed = saveResultSchema.safeParse(value)
+  if (!parsed.success) return invalidResponse()
+  return parsed.data
+}
+
+export function decodeBrandFileView(value: unknown): BrandFileView {
+  const parsed = brandFileSchema.safeParse(value)
+  if (!parsed.success) return invalidResponse()
+  return parsed.data
+}
+
+export function decodeBrandFileList(value: unknown): BrandFileList {
+  const parsed = brandFileListSchema.safeParse(value)
   if (!parsed.success) return invalidResponse()
   return parsed.data
 }

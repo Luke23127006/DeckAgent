@@ -35,3 +35,11 @@ Read this file to find the execution report of each task of the [Design Systems 
 | 29 | [Stop and fail the reading](task-29-stop-and-fail-the-reading.md) |
 | 30 | [Add the review and the save](task-30-add-the-review-and-the-save.md) |
 | 31 | [Add the setup entries to the library](task-31-add-the-setup-entries-to-the-library.md) |
+| 32 | [Record the Revision 5 decisions and the baseline](task-32-record-revision-5-decisions.md) |
+| 33 | [Add the brand file contracts](task-33-add-the-brand-file-contracts.md) |
+| 34 | [Read the file sources in the brand reading](task-34-read-the-file-sources-in-the-brand-reading.md) |
+| 35 | [Add the brand file store and routes](task-35-add-the-brand-file-store-and-routes.md) |
+| 36 | [Add the files to the reading run](task-36-add-the-files-to-the-reading-run.md) |
+| 37 | [Add the brand file data to the Browser](task-37-add-the-brand-file-data-to-the-browser.md) |
+| 38 | [Add the brand files area to the setup](task-38-add-the-brand-files-area-to-the-setup.md) |
+| 39 | [Show the file sources in the review](task-39-show-the-file-sources-in-the-review.md) |

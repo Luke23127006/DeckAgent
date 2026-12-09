@@ -8,6 +8,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
+  decodeBrandFileList,
+  decodeBrandFileView,
   decodeDesignSystemProposalStart,
   decodeDesignSystemProposalView,
   decodeDesignSystemSaveBody,
@@ -50,10 +52,19 @@ const proposal = {
   sources,
   rules: ['One idea per slide.'],
   notUsed: [
-    { kind: 'other', text: 'Animate each chart.', reason: 'Slides have no motion.' },
+    { kind: 'other', text: 'Animate each chart.', reason: 'Slides have no motion.', from: null },
     { kind: 'font', role: 'font.heading', value: 'Bahnschrift SemiBold' },
   ],
   conflicts: [],
+  fileSources: {},
+  ruleSources: [null],
+}
+
+const fileProposal = {
+  ...proposal,
+  sources: { ...sources, 'color.accent': 'file' },
+  fileSources: { 'color.accent': { file: 'brand.pdf', location: 'p. 3' } },
+  ruleSources: [{ file: 'brand.pdf', location: 'p. 4' }],
 }
 
 const view = {
@@ -70,8 +81,8 @@ const refused = error => error instanceof RequestValidationError && error.code =
 test('A reading start has a setup ID, a model, words of at most 16000 characters and a starting design system', () => {
   assert.deepEqual(decodeDesignSystemProposalStart(start), start)
   assert.equal(decodeDesignSystemProposalStart({ ...start, words: 'a'.repeat(16000) }).words.length, 16000)
+  assert.equal(decodeDesignSystemProposalStart({ ...start, words: '   ' }).words, '   ')
   for (const value of [
-    { ...start, words: '   ' },
     { ...start, words: 'a'.repeat(16001) },
     { ...start, setupId: 'setup 1' },
     { ...start, from: { id: 'Acme', version: 1 } },
@@ -108,7 +119,6 @@ test('A proposal view has a proposal only when it is proposed, and an error code
     { ...view, status: 'reading' },
     { ...view, status: 'failed', proposal: null },
     { ...view, errorCode: 'HOST_ERROR' },
-    { ...view, proposal: { ...proposal, sources: { ...sources, 'color.accent': 'file' } } },
     { ...view, proposal: { ...proposal, notUsed: [{ kind: 'font', role: 'color.accent', value: 'x' }] } },
     { ...view, proposal: { ...proposal, conflicts: [{ subject: 'color.accent', values: ['#F26B1D'] }] } },
   ])
@@ -136,4 +146,51 @@ test('A save result has the saved reference and the list', () => {
   }
   assert.deepEqual(decodeDesignSystemSaveResult(result), result)
   assert.throws(() => decodeDesignSystemSaveResult({ ...result, saved: { id: 'ds-1' } }), /INVALID_RESPONSE/)
+})
+
+const file = { fileId: 'bf-1', name: 'brand.pdf', byteSize: 2048, state: 'ready', rejectionCode: null, read: true }
+
+const rejectedFile = {
+  ...file,
+  fileId: 'bf-2',
+  name: 'a.exe',
+  state: 'rejected',
+  rejectionCode: 'ATTACHMENT_TYPE_UNSUPPORTED',
+  read: false,
+}
+
+test('A brand file has an ID, a name, a size, a state and a rejection code only when it is rejected', () => {
+  assert.deepEqual(decodeBrandFileView(file), file)
+  assert.deepEqual(decodeBrandFileView(rejectedFile), rejectedFile)
+  for (const value of [
+    { ...file, fileId: 'file-1' },
+    { ...file, name: '' },
+    { ...file, byteSize: -1 },
+    { ...file, state: 'rejected' },
+    { ...rejectedFile, rejectionCode: null },
+    { ...rejectedFile, read: true },
+    { ...file, extra: true },
+  ])
+    assert.throws(() => decodeBrandFileView(value), /INVALID_RESPONSE/)
+})
+
+test('A brand file list has the setup ID and the files', () => {
+  const list = { setupId: 'setup-1', files: [file, rejectedFile] }
+  assert.deepEqual(decodeBrandFileList(list), list)
+  assert.throws(() => decodeBrandFileList({ setupId: 'setup 1', files: [] }), /INVALID_RESPONSE/)
+  assert.throws(() => decodeBrandFileList({ setupId: 'setup-1', files: [{ ...file, extra: 1 }] }), /INVALID_RESPONSE/)
+})
+
+test('A proposal names the file and the location of each value and rule that a file gives', () => {
+  const result = decodeDesignSystemProposalView({ ...view, proposal: fileProposal })
+  assert.deepEqual(result.proposal.fileSources, { 'color.accent': { file: 'brand.pdf', location: 'p. 3' } })
+  assert.deepEqual(result.proposal.ruleSources, [{ file: 'brand.pdf', location: 'p. 4' }])
+  assert.equal(result.proposal.sources['color.accent'], 'file')
+  for (const bad of [
+    { ...fileProposal, fileSources: { 'color.accent': { file: '', location: 'p. 3' } } },
+    { ...fileProposal, fileSources: { 'color.unknown': { file: 'brand.pdf', location: 'p. 3' } } },
+    { ...fileProposal, ruleSources: [{ file: 'brand.pdf' }] },
+    { ...fileProposal, sources: { ...sources, 'color.accent': 'brand' } },
+  ])
+    assert.throws(() => decodeDesignSystemProposalView({ ...view, proposal: bad }), /INVALID_RESPONSE/)
 })

@@ -10,6 +10,9 @@ export type DesignSystemErrorCode =
   | 'DESIGN_PROPOSAL_CONFLICT'
   | 'DESIGN_SYSTEM_NAME_TAKEN'
   | 'DESIGN_SYSTEM_NAME_INVALID'
+  | 'BRAND_FILE_COUNT_EXCEEDED'
+  | 'BRAND_FILE_NOT_FOUND'
+  | 'DESIGN_RULES_EMPTY'
 
 export class DesignSystemError extends Error {
   constructor(
@@ -31,6 +34,9 @@ const designSystemStatus: Readonly<Record<DesignSystemErrorCode, number>> = {
   DESIGN_PROPOSAL_CONFLICT: 409,
   DESIGN_SYSTEM_NAME_TAKEN: 409,
   DESIGN_SYSTEM_NAME_INVALID: 400,
+  BRAND_FILE_COUNT_EXCEEDED: 409,
+  BRAND_FILE_NOT_FOUND: 404,
+  DESIGN_RULES_EMPTY: 400,
 }
 
 export function mapDesignSystemError(error: unknown): HttpFailureResponse | undefined {

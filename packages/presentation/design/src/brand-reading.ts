@@ -1,6 +1,7 @@
 import { DesignError } from './contracts.ts'
 import type {
   BrandReading,
+  BrandSource,
   DesignSystem,
   NotUsedRule,
   RuleConflict,
@@ -12,6 +13,7 @@ import type {
 const FONT_ROLES = ['font.heading', 'font.body'] as const
 const SYSTEM_FONT = 'system-ui, sans-serif'
 const NAME_LIMIT = 200
+const LOCATION_LIMIT = 100
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   !!value && typeof value === 'object' && !Array.isArray(value)
@@ -55,6 +57,19 @@ function eachRole<T>(pick: (role: ThemeRole) => T): Record<ThemeRole, T> {
   }
 }
 
+function source(value: unknown, files: readonly string[]): BrandSource {
+  if (!isRecord(value) || !exactly(value, ['file', 'location'])) return invalid()
+  const file = value.file
+  if (typeof file !== 'string' || !files.includes(file)) return invalid()
+  const location = trimmed(value.location)
+  if ([...location].length > LOCATION_LIMIT) return invalid()
+  return { file, location }
+}
+
+function optionalSource(value: unknown, files: readonly string[]): BrandSource | null {
+  return value === null ? null : source(value, files)
+}
+
 function readValue(role: ThemeRole, value: unknown): string | number {
   if (role.startsWith('color.')) {
     if (typeof value !== 'string' || !/^#[0-9a-f]{6}$/i.test(value)) return invalid()
@@ -70,8 +85,13 @@ function readValue(role: ThemeRole, value: unknown): string | number {
 }
 
 /** Applies the reading of the brand rules of a user to the theme and the rules of the starting design system. */
-export function applyBrandReading(from: DesignSystem, reading: unknown): BrandReading {
-  if (!isRecord(reading) || !exactly(reading, ['theme', 'rules', 'notUsed', 'conflicts']) || !isRecord(reading.theme))
+export function applyBrandReading(from: DesignSystem, reading: unknown, files: readonly string[]): BrandReading {
+  if (
+    !isRecord(reading) ||
+    !exactly(reading, ['theme', 'rules', 'notUsed', 'conflicts', 'fileSources', 'ruleSources']) ||
+    !isRecord(reading.theme) ||
+    !isRecord(reading.fileSources)
+  )
     return invalid()
 
   const theme: ThemeValues = { ...from.theme }
@@ -88,10 +108,24 @@ export function applyBrandReading(from: DesignSystem, reading: unknown): BrandRe
     changed.add(key)
   }
 
+  const fileSources: Partial<Record<ThemeRole, BrandSource>> = {}
+  for (const [key, entry] of Object.entries(reading.fileSources)) {
+    if (!isRole(from.theme, key) || !Object.hasOwn(reading.theme, key)) return invalid()
+    const found = source(entry, files)
+    if (changed.has(key)) fileSources[key] = found
+  }
+
   const rules = list(reading.rules, trimmed)
+  const ruleSources = list(reading.ruleSources, item => optionalSource(item, files))
+  if (ruleSources.length !== rules.length) return invalid()
   const other = list(reading.notUsed, (item): NotUsedRule => {
-    if (!isRecord(item) || !exactly(item, ['text', 'reason'])) return invalid()
-    return { kind: 'other', text: trimmed(item.text), reason: trimmed(item.reason) }
+    if (!isRecord(item) || !exactly(item, ['text', 'reason', 'from'])) return invalid()
+    return {
+      kind: 'other',
+      text: trimmed(item.text),
+      reason: trimmed(item.reason),
+      from: optionalSource(item.from, files),
+    }
   })
   const conflicts = list(reading.conflicts, (item): RuleConflict => {
     if (!isRecord(item) || !exactly(item, ['subject', 'values'])) return invalid()
@@ -106,10 +140,14 @@ export function applyBrandReading(from: DesignSystem, reading: unknown): BrandRe
 
   return {
     theme,
-    sources: eachRole((role): ThemeValueSource => (changed.has(role) ? 'words' : 'kept')),
+    sources: eachRole(
+      (role): ThemeValueSource => (changed.has(role) ? (Object.hasOwn(fileSources, role) ? 'file' : 'words') : 'kept'),
+    ),
     rules,
     notUsed: [...other, ...unusedFonts],
     conflicts,
+    fileSources,
+    ruleSources,
   }
 }
 

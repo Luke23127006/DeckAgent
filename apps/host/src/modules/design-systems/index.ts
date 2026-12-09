@@ -1,5 +1,7 @@
 export { SqliteDesignSystemStore } from './design-systems.store.ts'
 export { DesignSystemService } from './design-systems.service.ts'
+export { BrandFileStore } from './brand-files.store.ts'
+export type { BrandFileParser, BrandTextFile } from './brand-files.store.ts'
 export { DesignSystemProposals } from './design-systems.proposals.ts'
 export { createDesignSystemRoutes } from './design-systems.routes.ts'
 export { mapDesignSystemError } from './design-systems.errors.ts'

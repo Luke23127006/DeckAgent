@@ -1,5 +1,5 @@
 import type { DesignSystemView } from '@deckagent/host-contracts'
-import { Check, Copy, Ellipsis, Pencil, Plus, Trash2 } from 'lucide-react'
+import { Check, Ellipsis, Pencil, Plus, Trash2 } from 'lucide-react'
 import { useState } from 'react'
 import { DesignSample, Swatches } from '../../components/design-sample.tsx'
 import { Button } from '../../components/ui/button.tsx'
@@ -157,7 +157,18 @@ function DesignSystemCard(props: {
 }) {
   const { item } = props
   return (
-    <article aria-label={item.name} className="grid gap-2.5 rounded-[20px] border border-(--line) bg-(--card) p-3.5">
+    <article
+      aria-label={item.name}
+      className="relative grid gap-2.5 rounded-[20px] border border-(--line) bg-(--card) p-3.5"
+    >
+      <Button
+        type="button"
+        variant="thumbnail"
+        aria-label={text.newFrom(item.name)}
+        title={text.newFrom(item.name)}
+        className="absolute inset-0 rounded-[20px] active:not-disabled:scale-100"
+        onClick={props.onNewFrom}
+      />
       <DesignSample theme={item.theme} size="card" />
       <div className="flex items-center gap-2">
         <h4 className="m-0 min-w-0 flex-1 truncate text-(length:--t-sm) font-semibold">{item.name}</h4>
@@ -167,7 +178,9 @@ function DesignSystemCard(props: {
             {text.defaultBadge}
           </span>
         )}
-        <CardMenu name={item.name} onEdit={props.onEdit} onNewFrom={props.onNewFrom} onDelete={props.onDelete} />
+        {props.onEdit && props.onDelete && (
+          <CardMenu name={item.name} onEdit={props.onEdit} onDelete={props.onDelete} />
+        )}
       </div>
       <div className="flex items-center gap-2.5">
         <Swatches theme={item.theme} />
@@ -179,12 +192,7 @@ function DesignSystemCard(props: {
   )
 }
 
-function CardMenu(props: {
-  readonly name: string
-  readonly onEdit: (() => void) | undefined
-  readonly onNewFrom: () => void
-  readonly onDelete: (() => void) | undefined
-}) {
+function CardMenu(props: { readonly name: string; readonly onEdit: () => void; readonly onDelete: () => void }) {
   const menu = useMenu({ width: 200 })
   const { onEdit, onDelete } = props
   return (
@@ -194,6 +202,7 @@ function CardMenu(props: {
         variant="ghost"
         size="icon"
         aria-haspopup="menu"
+        className="relative"
         aria-label={text.actions(props.name)}
         title={text.actions(props.name)}
         {...menu.triggerProps}
@@ -201,48 +210,32 @@ function CardMenu(props: {
         <Ellipsis size={16} strokeWidth={1.75} aria-hidden />
       </Button>
       <MenuSurface {...menu.menuProps} role="menu" aria-label={text.actions(props.name)}>
-        {onEdit && (
-          <Button
-            type="button"
-            variant="menu"
-            role="menuitem"
-            onClick={() => {
-              menu.close(true)
-              onEdit()
-            }}
-          >
-            <Pencil size={16} strokeWidth={1.75} aria-hidden className="shrink-0" />
-            <span>{text.edit}</span>
-          </Button>
-        )}
         <Button
           type="button"
           variant="menu"
           role="menuitem"
           onClick={() => {
             menu.close(true)
-            props.onNewFrom()
+            onEdit()
           }}
         >
-          <Copy size={16} strokeWidth={1.75} aria-hidden className="shrink-0" />
-          <span>{text.newFrom}</span>
+          <Pencil size={16} strokeWidth={1.75} aria-hidden className="shrink-0" />
+          <span>{text.edit}</span>
         </Button>
-        {onDelete && <div role="separator" className="my-0.5 h-px bg-(--line)" />}
-        {onDelete && (
-          <Button
-            type="button"
-            variant="menu"
-            role="menuitem"
-            className="text-(--err)"
-            onClick={() => {
-              menu.close(true)
-              onDelete()
-            }}
-          >
-            <Trash2 size={16} strokeWidth={1.75} aria-hidden className="shrink-0" />
-            <span>{text.delete}</span>
-          </Button>
-        )}
+        <div role="separator" className="my-0.5 h-px bg-(--line)" />
+        <Button
+          type="button"
+          variant="menu"
+          role="menuitem"
+          className="text-(--err)"
+          onClick={() => {
+            menu.close(true)
+            onDelete()
+          }}
+        >
+          <Trash2 size={16} strokeWidth={1.75} aria-hidden className="shrink-0" />
+          <span>{text.delete}</span>
+        </Button>
       </MenuSurface>
     </>
   )

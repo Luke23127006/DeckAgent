@@ -12,6 +12,7 @@ import {
   nameTakenBy,
   proposalError,
   readerSelection,
+  useBrandFiles,
   useDesignSystemProposal,
   useSaveDesignSystem,
   useStartDesignSystemProposal,
@@ -19,6 +20,7 @@ import {
 } from '../../hooks/use-design-systems.ts'
 import { useSettings } from '../../hooks/use-settings.ts'
 import { designSystemSetupText as text, designSystemsText, errorText } from '../../text.ts'
+import { BrandFilesArea } from './brand-files.tsx'
 import { InfoTip } from './info-tip.tsx'
 import { PageBar } from './page-bar.tsx'
 
@@ -67,6 +69,7 @@ export function DesignSystemSetup(props: {
   const reading = useStartDesignSystemProposal()
   const proposal = useDesignSystemProposal(requestId)
   const stop = useStopDesignSystemProposal()
+  const files = useBrandFiles(setupId)
 
   const status = requestId === undefined ? undefined : proposal.data?.status
   if (status === 'stopped' || status === 'failed') {
@@ -89,9 +92,13 @@ export function DesignSystemSetup(props: {
     setRequestId(undefined)
     setStage('review')
   }
+  const done = () => {
+    files.discard()
+    props.onDone()
+  }
   const cancel = () => {
-    if (requestId !== undefined && status === 'reading') stop.mutate(requestId, { onSettled: props.onDone })
-    else props.onDone()
+    if (requestId !== undefined && status === 'reading') stop.mutate(requestId, { onSettled: done })
+    else done()
   }
   const cancelButton = (
     <Button type="button" variant="ghost" onClick={cancel}>
@@ -108,7 +115,7 @@ export function DesignSystemSetup(props: {
         designSystems={props.designSystems}
         listVersion={props.listVersion}
         onBack={() => setStage('review')}
-        onDone={props.onDone}
+        onDone={done}
       />
     )
   else if (requestId !== undefined && reviewed)
@@ -242,6 +249,7 @@ export function DesignSystemSetup(props: {
                   onChange={event => setWords(event.target.value)}
                 />
               </div>
+              <BrandFilesArea files={files} />
               {ended?.kind === 'stopped' && (
                 <p role="status" className="m-0 text-(length:--t-sm) text-(--mut)">
                   {text.stopped}
@@ -306,7 +314,13 @@ export function DesignSystemSetup(props: {
           <Button
             type="button"
             variant="primary"
-            disabled={!words.trim() || !selection || options.length === 0 || reading.isPending}
+            disabled={
+              (!words.trim() && !files.readable) ||
+              files.uploading ||
+              !selection ||
+              options.length === 0 ||
+              reading.isPending
+            }
             onClick={() => {
               if (!selection) return
               setEnded(undefined)
@@ -408,6 +422,12 @@ function ProposalBody(props: { readonly proposal: DesignSystemProposal }) {
   const kept = text.keptFrom(proposal.from.name)
   const words = new Map(Object.entries(proposal.sources))
   const conflicted = new Set(proposal.conflicts.map(conflict => conflict.subject))
+  const fromText = (role: string) => {
+    const source = words.get(role)
+    if (source === 'kept') return kept
+    const file = source === 'file' ? new Map(Object.entries(proposal.fileSources)).get(role) : undefined
+    return file ? text.fromFile(file.file, file.location) : text.yourRules
+  }
   return (
     <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,400px)_minmax(0,1fr)]">
       <div className="grid gap-4">
@@ -418,9 +438,17 @@ function ProposalBody(props: { readonly proposal: DesignSystemProposal }) {
         <section className="grid gap-1.5">
           <h3 className="m-0 text-(length:--t-sm) font-semibold text-(--mut)">{text.rulesInWords}</h3>
           <ul className="m-0 grid list-none gap-1.5 p-0 text-(length:--t-sm)">
-            {proposal.rules.map(rule => (
-              <li key={rule}>{rule}</li>
-            ))}
+            {proposal.rules.map((rule, index) => {
+              const from = proposal.ruleSources[index]
+              return (
+                <li key={`${index}-${rule}`}>
+                  {rule}
+                  {from && (
+                    <span className="ml-1.5 text-xs text-(--mut)">{text.fromFile(from.file, from.location)}</span>
+                  )}
+                </li>
+              )
+            })}
           </ul>
         </section>
       </div>
@@ -459,9 +487,7 @@ function ProposalBody(props: { readonly proposal: DesignSystemProposal }) {
                           <span>{shown}</span>
                         </span>
                       </td>
-                      <td className={cn('h-7', words.get(role) !== 'words' && 'text-(--mut)')}>
-                        {words.get(role) === 'words' ? text.yourRules : kept}
-                      </td>
+                      <td className={cn('h-7', words.get(role) === 'kept' && 'text-(--mut)')}>{fromText(role)}</td>
                     </tr>
                   )
                 })}
@@ -477,7 +503,7 @@ function ProposalBody(props: { readonly proposal: DesignSystemProposal }) {
                 item.kind === 'font' ? (
                   <li key={item.role + item.value}>{text.notUsedFont(item.role, item.value)}</li>
                 ) : (
-                  <li key={item.text}>{text.notUsedOther(item.text, item.reason)}</li>
+                  <li key={item.text}>{text.notUsedOther(item.text, item.reason, item.from)}</li>
                 ),
               )}
             </ul>

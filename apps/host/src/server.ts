@@ -65,6 +65,7 @@ import {
   mapSettingsError,
 } from './modules/settings/index.ts'
 import {
+  BrandFileStore,
   DesignSystemService,
   SqliteDesignSystemStore,
   createDesignSystemRoutes,
@@ -168,6 +169,8 @@ interface RuntimeLayer {
   readonly inputs: AttachmentService
   readonly settings: SettingsService
   readonly designSystems: DesignSystemService
+  readonly brandParser: AttachmentParser
+  readonly brandFiles: BrandFileStore
   readonly generationRuntime?: GenerationRuntimeOverride
 }
 
@@ -308,6 +311,7 @@ async function createRuntimeLayer(
   changeFeed: ChangeFeed,
 ): Promise<RuntimeLayer> {
   const { sessions, settingsDb, settingsStore, designSystems, decks, registry } = storage
+  const brandParser = new AttachmentParser()
   const initial = options.selection ? { ...options.selection } : undefined
   const providers = new ProviderService(new SqliteProviderStore(settingsDb.db), credentials, {
     check:
@@ -378,6 +382,8 @@ async function createRuntimeLayer(
     ),
     settings,
     designSystems,
+    brandParser,
+    brandFiles: new BrandFileStore(brandParser),
     ...(options.generationRuntime ? { generationRuntime: options.generationRuntime } : {}),
   }
 }
@@ -444,6 +450,7 @@ function createHostOptions(
     runs,
     selectable: selection => runtime.providers.selectable(selection),
     catalog: () => runtime.designSystems.catalog(),
+    files: runtime.brandFiles,
   })
   let requests: ChatRequestService | undefined
   const deck = new DeckService({
@@ -509,7 +516,7 @@ function createHostOptions(
       createAttachmentRoutes(runtime.inputs),
       createResearchRoutes(runtime.research),
       createSettingsRoutes(runtime.settings),
-      createDesignSystemRoutes(runtime.designSystems, proposals),
+      createDesignSystemRoutes(runtime.designSystems, proposals, runtime.brandFiles),
       (context: HostRouteContext) => createDeckRoutes(deck, context),
       (context: HostRouteContext) => createChatRequestRoutes(requests, runtime.inputs.maxFiles, context.streams),
     ],
@@ -555,6 +562,7 @@ export async function startLocalWeb(options: LocalWebOptions = {}) {
     () => opened?.decks.close(),
     () => runtime?.providers.close(),
     () => runtime?.inputs.close(),
+    () => runtime?.brandParser.close(),
     () => runtime?.images.close(),
     () => commonsImages.close(),
     () => renderer.close(),

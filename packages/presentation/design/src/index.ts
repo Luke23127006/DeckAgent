@@ -29,6 +29,7 @@ export type {
   Template,
   ThemeValues,
   LayoutIssue,
+  BrandSource,
   NotUsedRule,
   RuleConflict,
   ThemeRole,

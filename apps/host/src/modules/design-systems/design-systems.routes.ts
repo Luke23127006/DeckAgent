@@ -3,9 +3,21 @@ import {
   decodeDesignSystemProposalStart,
   decodeDesignSystemSaveBody,
   RequestValidationError,
+  type BrandFileList,
+  type BrandFileView,
 } from '@deckagent/host-contracts'
 import { Router } from 'express'
-import { HttpError, json, param, params, readJson, route, WORD_ID } from '../../http/route-helpers.ts'
+import {
+  HttpError,
+  json,
+  param,
+  params,
+  readJson,
+  receiveAttachment,
+  route,
+  WORD_ID,
+} from '../../http/route-helpers.ts'
+import type { AttachmentUploadTarget } from '../../http/route-helpers.ts'
 import type { DesignSystemProposals } from './design-systems.proposals.ts'
 import type { DesignSystemService } from './design-systems.service.ts'
 
@@ -19,7 +31,19 @@ async function readBody<T>(req: Parameters<typeof readJson>[0], decode: (value: 
   }
 }
 
-export function createDesignSystemRoutes(designSystems: DesignSystemService, proposals: DesignSystemProposals): Router {
+/** The operations of the brand files of a setup. `BrandFileStore` implements them. */
+interface BrandFileOperations extends AttachmentUploadTarget {
+  upload(input: Parameters<AttachmentUploadTarget['upload']>[0]): Promise<BrandFileView>
+  list(setupId: string): BrandFileList
+  remove(setupId: string, fileId: string): BrandFileList
+  clear(setupId: string): BrandFileList
+}
+
+export function createDesignSystemRoutes(
+  designSystems: DesignSystemService,
+  proposals: DesignSystemProposals,
+  files: BrandFileOperations,
+): Router {
   const router = Router({ caseSensitive: true, strict: true })
   router.get(
     '/api/design-systems',
@@ -62,6 +86,34 @@ export function createDesignSystemRoutes(designSystems: DesignSystemService, pro
     params({ requestId: WORD_ID }),
     route(async (req, res) => {
       json(res, 200, proposals.stop(param(req, 'requestId')))
+    }),
+  )
+  router.post(
+    '/api/design-systems/setups/:setupId/files',
+    params({ setupId: WORD_ID }),
+    route(async (req, res) => {
+      json(res, 201, await receiveAttachment(req, param(req, 'setupId'), files))
+    }),
+  )
+  router.get(
+    '/api/design-systems/setups/:setupId/files',
+    params({ setupId: WORD_ID }),
+    route(async (req, res) => {
+      json(res, 200, files.list(param(req, 'setupId')))
+    }),
+  )
+  router.delete(
+    '/api/design-systems/setups/:setupId/files/:fileId',
+    params({ setupId: WORD_ID, fileId: WORD_ID }),
+    route(async (req, res) => {
+      json(res, 200, files.remove(param(req, 'setupId'), param(req, 'fileId')))
+    }),
+  )
+  router.delete(
+    '/api/design-systems/setups/:setupId',
+    params({ setupId: WORD_ID }),
+    route(async (req, res) => {
+      json(res, 200, files.clear(param(req, 'setupId')))
     }),
   )
   return router

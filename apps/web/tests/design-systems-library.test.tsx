@@ -109,7 +109,9 @@ it('lists the built-in and the custom design systems with a sample slide', async
   expect(screen.getByRole('heading', { name: 'Yours' })).toBeVisible()
   expect(within(neutralCard).getByText('Default')).toBeVisible()
   expect(within(neutralCard).getByText('Built-in design system')).toBeVisible()
-  expect(within(neutralCard).getByRole('button', { name: 'Actions: DeckAgent Neutral' })).toBeVisible()
+  expect(within(neutralCard).getByRole('button', { name: 'New design system from DeckAgent Neutral' })).toBeVisible()
+  expect(within(neutralCard).queryByRole('button', { name: 'Actions: DeckAgent Neutral' })).toBeNull()
+  expect(within(gardenCard).getByRole('button', { name: 'Actions: Garden Editorial' })).toBeVisible()
   expect(within(gardenCard).getByText('Saved Nov 12')).toBeVisible()
   expect(container.querySelectorAll('[data-part="design-sample"]')).toHaveLength(2)
 })
@@ -137,7 +139,7 @@ it('deletes a custom design system only after the confirmation', async () => {
   expect(screen.getByText('Design systems that you save show here.')).toBeVisible()
 })
 
-it('opens the setup from the button New design system and from the menu of each card', async () => {
+it('opens the setup from the button New design system, from a click on a card and from the menu Edit', async () => {
   const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
   server.use(
     http.get(`${origin}/api/settings`, () =>
@@ -159,14 +161,17 @@ it('opens the setup from the button New design system and from the menu of each 
   await user.click(screen.getByRole('button', { name: 'Cancel' }))
 
   await user.click(await screen.findByRole('button', { name: 'Actions: Garden Editorial' }))
-  expect(screen.getAllByRole('menuitem').map(item => item.textContent)).toEqual(['Edit', 'New from this', 'Delete'])
+  expect(screen.getAllByRole('menuitem').map(item => item.textContent)).toEqual(['Edit', 'Delete'])
   await user.click(screen.getByRole('menuitem', { name: 'Edit' }))
   expect(screen.getByRole('heading', { name: 'Change Garden Editorial' })).toBeVisible()
   await user.click(screen.getByRole('button', { name: 'Back' }))
 
-  await user.click(await screen.findByRole('button', { name: 'Actions: DeckAgent Neutral' }))
-  expect(screen.getAllByRole('menuitem').map(item => item.textContent)).toEqual(['New from this'])
-  await user.click(screen.getByRole('menuitem', { name: 'New from this' }))
+  await user.click(await screen.findByRole('button', { name: 'New design system from DeckAgent Neutral' }))
   expect(screen.getByRole('heading', { name: 'Tell DeckAgent about the brand' })).toBeVisible()
   expect(screen.getByText('Starts from DeckAgent Neutral')).toBeVisible()
+  await user.click(screen.getByRole('button', { name: 'Back' }))
+
+  await user.click(await screen.findByRole('button', { name: 'New design system from Garden Editorial' }))
+  expect(screen.getByRole('heading', { name: 'Tell DeckAgent about the brand' })).toBeVisible()
+  expect(screen.getByText('Starts from Garden Editorial')).toBeVisible()
 })

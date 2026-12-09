@@ -135,10 +135,12 @@ const proposal = (extra: Record<string, unknown> = {}) => ({
   sources,
   rules: ['One idea per slide.'],
   notUsed: [
-    { kind: 'other', text: 'Animate each chart.', reason: 'Slides have no motion.' },
+    { kind: 'other', text: 'Animate each chart.', reason: 'Slides have no motion.', from: null },
     { kind: 'font', role: 'font.heading', value: 'Bahnschrift SemiBold' },
   ],
   conflicts: [],
+  fileSources: {},
+  ruleSources: [null],
   ...extra,
 })
 
@@ -238,4 +240,41 @@ it('saves a change with the old name and the next version', async () => {
   expect(screen.queryByRole('textbox', { name: 'Name' })).toBeNull()
   await user.click(screen.getByRole('button', { name: 'Save design system' }))
   await waitFor(() => expect(bodies).toEqual([{ requestId: 'req-1', name: null, expectedVersion: 3 }]))
+})
+
+const fileProposal = () =>
+  proposal({
+    sources: { ...sources, 'color.accent': 'file' },
+    fileSources: { 'color.accent': { file: 'brand.pdf', location: 'p. 3' } },
+    ruleSources: [{ file: 'brand.pdf', location: 'p. 4' }],
+    notUsed: [
+      {
+        kind: 'other',
+        text: 'logo.svg',
+        reason: 'DeckAgent does not read or save logo and font files in this version.',
+        from: null,
+      },
+      {
+        kind: 'other',
+        text: 'Animate each chart.',
+        reason: 'Slides have no motion.',
+        from: { file: 'brand.pdf', location: 'p. 9' },
+      },
+    ],
+  })
+
+it('shows the file of each value and the note that rules can be missed', async () => {
+  await review(fileProposal(), { from: neutral, change: false, chooseStart: false }, vi.fn())
+  const accent = within(screen.getByRole('row', { name: /color\.accent/ }))
+  expect(accent.getByText('brand.pdf, p. 3')).toBeVisible()
+  expect(
+    within(screen.getByRole('row', { name: /color\.background/ })).getByText('Kept from DeckAgent Neutral'),
+  ).toBeVisible()
+  expect(screen.getByText('One idea per slide.')).toBeVisible()
+  expect(screen.getByText('brand.pdf, p. 4')).toBeVisible()
+  expect(
+    screen.getByText('logo.svg · DeckAgent does not read or save logo and font files in this version.'),
+  ).toBeVisible()
+  expect(screen.getByText('Animate each chart. · Slides have no motion. · brand.pdf, p. 9')).toBeVisible()
+  expect(screen.getByRole('img', { name: 'DeckAgent may not have found every rule in your text.' })).toBeVisible()
 })
