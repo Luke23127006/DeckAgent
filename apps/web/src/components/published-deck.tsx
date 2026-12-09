@@ -17,6 +17,7 @@ import { createPortal } from 'react-dom'
 import { useDeckEditor, useSlideContent } from '../hooks/use-deck-editor.ts'
 import type { DeckModel, DeckViewState } from '../hooks/use-deck-model.ts'
 import { useDeckModel } from '../hooks/use-deck-model.ts'
+import { useBrandFontCss } from '../hooks/use-brand-assets.ts'
 import { designSystemName, useDesignSystemList } from '../hooks/use-design-systems.ts'
 import { usePanelResizer } from '../hooks/use-panel-resizer.ts'
 import { usePresentation } from '../hooks/use-presentation.ts'
@@ -65,6 +66,7 @@ function SlideButton(props: {
   readonly slide: DeckSnapshot['slides'][number]
   readonly selected: boolean
   readonly preview: SlidePreview | undefined
+  readonly fontCss: string
   readonly draggable?: boolean
   readonly dragging?: boolean
   readonly dropTarget?: boolean
@@ -131,7 +133,7 @@ function SlideButton(props: {
       <span className={preview ? 'thumbnail has-preview' : 'thumbnail'} aria-hidden="true">
         <i />
         <i />
-        {preview && <SlideFrame html={preview.html} preview={preview.preview} decorative />}
+        {preview && <SlideFrame html={preview.html} preview={preview.preview} fontCss={props.fontCss} decorative />}
       </span>
       <span className="thumbnail-label">{text.slideShort(slide.order + 1, pending)}</span>
     </Button>
@@ -451,6 +453,7 @@ export function PublishedDeck(props: {
   const { model } = props
   const state = useDeckModel(model)
   const designSystems = useDesignSystemList()
+  const fontCss = useBrandFontCss(state.snapshot?.design?.brandAssets ?? [])
   const [designOutcome, setDesignOutcome] = useState<DesignOutcome | undefined>()
   const snapshot = state.snapshot
   const slides = snapshot?.slides ?? []
@@ -636,7 +639,14 @@ export function PublishedDeck(props: {
           <div className="deck-viewer">
             <div ref={setToolbarHost} className="flex-none" />
             <div ref={stage} className="deck-stage">
-              <SlideFrame title={text.frame} html={html} preview={preview} hidden={!hasSlide} interactive={!editMode} />
+              <SlideFrame
+                title={text.frame}
+                html={html}
+                preview={preview}
+                fontCss={fontCss}
+                hidden={!hasSlide}
+                interactive={!editMode}
+              />
               <div className="deck-placeholder" role="status" hidden={hasSlide}>
                 {placeholderText(state, selected?.status === 'pending')}
               </div>
@@ -718,6 +728,7 @@ export function PublishedDeck(props: {
                 slide={slide}
                 selected={slide.slideId === selectedId}
                 preview={previews.get(slide.slideId)}
+                fontCss={fontCss}
                 draggable={editMode && slides.length > 1}
                 dragging={draggedSlideId === slide.slideId}
                 dropTarget={dropTargetId === slide.slideId && draggedSlideId !== slide.slideId}

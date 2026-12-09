@@ -36,8 +36,11 @@ export function pxToPoints(px: number): number {
   return Number((px * 0.75).toFixed(2))
 }
 
+/** The theme value of an embedded font: PPTX does not embed it and uses the face of the system font. */
+const EMBEDDED_FONT = /^"da-[0-9a-f]{16}", system-ui, sans-serif$/
+
 export function resolveFontFace(themeFont: string, fonts: Readonly<Record<string, string>>): string {
-  const face = fonts[themeFont]
+  const face = fonts[EMBEDDED_FONT.test(themeFont) ? 'system-ui, sans-serif' : themeFont]
   if (!face || !/^[\w -]{1,100}$/.test(face)) {
     throw new FormatError('FORMAT_FONT_MAPPING_REQUIRED')
   }

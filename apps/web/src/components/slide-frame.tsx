@@ -4,7 +4,7 @@ import type { SlidePreviewPayload } from '@deckagent/host-contracts'
  * The slide CSP. It comes before the slide HTML in `srcdoc`, so the slide cannot load a network source. The `srcdoc`
  * document also keeps the CSP of the Host.
  */
-export const slideCsp = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">`
+export const slideCsp = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; font-src data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">`
 
 /**
  * The only owner of a deck preview iframe. Slide HTML never joins the document of the app: it renders in an iframe
@@ -20,6 +20,8 @@ export function SlideFrame(props: {
   /** A thumbnail: hidden from assistive technology and from the tab order. */
   readonly decorative?: boolean
   readonly interactive?: boolean
+  /** The `@font-face` rules of the fonts of the deck design system (FR-099.f). */
+  readonly fontCss?: string
 }) {
   if (props.preview?.kind === 'image') {
     return (
@@ -43,7 +45,11 @@ export function SlideFrame(props: {
       referrerPolicy="no-referrer"
       title={props.title}
       src={props.src}
-      srcDoc={effectiveHtml === undefined ? undefined : `${slideCsp}${effectiveHtml}`}
+      srcDoc={
+        effectiveHtml === undefined
+          ? undefined
+          : `${slideCsp}${props.fontCss ? `<style>${props.fontCss}</style>` : ''}${effectiveHtml}`
+      }
       hidden={props.hidden}
       aria-hidden={props.decorative ? 'true' : undefined}
       tabIndex={props.decorative ? -1 : undefined}

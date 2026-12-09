@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import type {
   BrandFileList,
+  BrandFileUseBody,
   BrandFileView,
   DesignSystemDeleteBody,
   DesignSystemList,
@@ -34,6 +35,25 @@ const themeSchema = z.strictObject({
   'type.lineHeight': size,
 })
 
+const brandAssetSchema = z
+  .strictObject({
+    id: z.string().regex(/^ba-[0-9a-f]{64}$/),
+    kind: z.enum(['logo', 'font']),
+    name: z.string().min(1).max(255),
+    mediaType: z.enum(['image/png', 'image/jpeg', 'image/svg+xml', 'font/ttf', 'font/otf', 'font/woff2']),
+    role: z.enum(['font.heading', 'font.body']).nullable(),
+  })
+  .refine(asset =>
+    asset.kind === 'logo'
+      ? asset.role === null && asset.mediaType.startsWith('image/')
+      : asset.role !== null && asset.mediaType.startsWith('font/'),
+  )
+
+/** The logo and fonts of a design system: at most one logo and at most one font for each role (BR-017.V7). */
+export const brandAssetsSchema = z
+  .array(brandAssetSchema)
+  .refine(assets => new Set(assets.map(asset => asset.role ?? 'logo')).size === assets.length)
+
 const designSystemViewSchema = z
   .strictObject({
     id: z.string().regex(/^[a-z0-9-]{1,100}$/),
@@ -42,7 +62,7 @@ const designSystemViewSchema = z
     origin: z.enum(['built-in', 'custom']),
     theme: themeSchema,
     rules: z.array(z.string()),
-    brandAssets: z.array(z.string()),
+    brandAssets: brandAssetsSchema,
     savedAt: z.iso.datetime().nullable(),
   })
   .refine(view => (view.origin === 'built-in') === (view.savedAt === null))
@@ -111,6 +131,7 @@ const proposalSchema = z.strictObject({
     ]),
   ),
   conflicts: z.array(z.strictObject({ subject: z.string().min(1), values: z.array(z.string().min(1)).min(2) })),
+  brandAssets: brandAssetsSchema,
 })
 
 const proposalViewSchema = z
@@ -136,10 +157,26 @@ const brandFileSchema = z
     state: z.enum(['ready', 'rejected']),
     rejectionCode: z.string().min(1).nullable(),
     read: z.boolean(),
+    kind: z.enum(['text', 'image', 'font']).nullable(),
+    use: z.enum(['logo', 'font.heading', 'font.body']).nullable(),
   })
   .refine(
-    file => (file.state === 'rejected') === (file.rejectionCode !== null) && !(file.state === 'rejected' && file.read),
+    file =>
+      (file.state === 'rejected') === (file.rejectionCode !== null) &&
+      !(file.state === 'rejected' && file.read) &&
+      (file.kind === null) === (file.rejectionCode === 'ATTACHMENT_TYPE_UNSUPPORTED') &&
+      (file.use === null ||
+        (file.state === 'ready' && (file.use === 'logo' ? file.kind === 'image' : file.kind === 'font'))),
   )
+
+const useBodySchema = z.strictObject({ use: z.enum(['logo', 'font.heading', 'font.body']).nullable() })
+
+/** Decodes the use of a brand file. */
+export function decodeBrandFileUseBody(value: unknown): BrandFileUseBody {
+  const parsed = useBodySchema.safeParse(value)
+  if (!parsed.success) throw new RequestValidationError('INVALID_REQUEST', 'Request payload is invalid')
+  return parsed.data
+}
 
 const brandFileListSchema = z.strictObject({ setupId: wordId, files: z.array(brandFileSchema) })
 

@@ -67,6 +67,7 @@ import {
 import {
   BrandFileStore,
   DesignSystemService,
+  SqliteBrandAssetStore,
   SqliteDesignSystemStore,
   createDesignSystemRoutes,
   DesignSystemProposals,
@@ -158,6 +159,7 @@ interface StorageLayer {
   readonly settingsDb: SettingsDatabase
   readonly settingsStore: SqliteSettingsStore
   readonly designSystems: DesignSystemService
+  readonly brandAssets: SqliteBrandAssetStore
 }
 
 interface RuntimeLayer {
@@ -217,6 +219,7 @@ async function openStorageLayer(
     let settingsStore: SqliteSettingsStore
     // Created after the deck store. The deck store reads the catalog only on a request, after start-up.
     let designSystems: DesignSystemService | undefined
+    let brandAssets: SqliteBrandAssetStore | undefined
     try {
       sessions = openChatStorage(join(layout.databases, 'sessions.sqlite'), {
         onChatsChanged: version => changeFeed.publish({ topic: 'chats', key: 'host', version }),
@@ -232,6 +235,7 @@ async function openStorageLayer(
           if (!designSystems) throw new StorageError('STORAGE_CORRUPT')
           return designSystems.catalog()
         },
+        brandAsset: id => brandAssets?.read(id),
         preparedImage: (id, attachmentId, signal) => {
           const service = getAttachments()
           if (!service) throw new AttachmentError('ATTACHMENT_UNREADABLE', 'The selected image is unavailable')
@@ -255,11 +259,12 @@ async function openStorageLayer(
           changeFeed.publish({ topic: 'design-systems', key: 'host', version }),
         ),
       )
+      brandAssets = new SqliteBrandAssetStore(settingsDb.db)
     } catch {
       // A damaged or foreign file is kept unchanged; nothing is reset or recreated in its place.
       throw new StorageError('STORAGE_CORRUPT')
     }
-    if (!designSystems) throw new StorageError('STORAGE_CORRUPT')
+    if (!designSystems || !brandAssets) throw new StorageError('STORAGE_CORRUPT')
     const store = sessions
     const presentation = decks
     // A request that was active when DeckAgent stopped did not finish; it is shown so and never started again (FR-019).
@@ -284,6 +289,7 @@ async function openStorageLayer(
       settingsDb,
       settingsStore,
       designSystems,
+      brandAssets,
     }
   } catch (error) {
     try {
@@ -451,6 +457,7 @@ function createHostOptions(
     selectable: selection => runtime.providers.selectable(selection),
     catalog: () => runtime.designSystems.catalog(),
     files: runtime.brandFiles,
+    assets: storage.brandAssets,
   })
   let requests: ChatRequestService | undefined
   const deck = new DeckService({
@@ -516,7 +523,7 @@ function createHostOptions(
       createAttachmentRoutes(runtime.inputs),
       createResearchRoutes(runtime.research),
       createSettingsRoutes(runtime.settings),
-      createDesignSystemRoutes(runtime.designSystems, proposals, runtime.brandFiles),
+      createDesignSystemRoutes(runtime.designSystems, proposals, runtime.brandFiles, storage.brandAssets),
       (context: HostRouteContext) => createDeckRoutes(deck, context),
       (context: HostRouteContext) => createChatRequestRoutes(requests, runtime.inputs.maxFiles, context.streams),
     ],

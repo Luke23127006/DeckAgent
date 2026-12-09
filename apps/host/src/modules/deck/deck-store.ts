@@ -1,6 +1,6 @@
 import { DeckStore } from '@deckagent/deck'
 import type { DesignCatalog } from '@deckagent/design'
-import { HtmlFormatAdapter, validateLegacySlideHtml } from '@deckagent/html-format'
+import { HtmlFormatAdapter, validateLegacySlideHtml, type BrandAssetReader } from '@deckagent/html-format'
 import type { PublishChange } from '@deckagent/host-contracts'
 import { PptxFormatAdapter } from '@deckagent/pptx-format'
 import type { CommonsImages } from './images/index.ts'
@@ -17,13 +17,18 @@ export interface DeckStoreDependencies {
   readonly preparedImage: PreparedImageReader
   /** The live design system catalog. Each Brief write reads it again. */
   readonly designCatalog: () => DesignCatalog
+  /** Reads the bytes of a font of a design system, for the render check of a slide. */
+  readonly brandAsset: BrandAssetReader
   activeRequest(sessionId: string, requestId: string): boolean
 }
 
 /** Creates the durable `DeckStore` with Host HTML rendering, image lookup and change notices. */
 export function createDeckStore(deps: DeckStoreDependencies): DeckStore {
   return new DeckStore(deps.databasePath, {
-    formats: [new HtmlFormatAdapter(), new PptxFormatAdapter({ 'system-ui, sans-serif': 'Arial' })],
+    formats: [
+      new HtmlFormatAdapter(undefined, deps.brandAsset),
+      new PptxFormatAdapter({ 'system-ui, sans-serif': 'Arial' }),
+    ],
     designCatalog: deps.designCatalog,
     onDeckChanged: (key, version) => deps.publishChange({ topic: 'deck', key, version }),
     onBriefChanged: (key, version) => deps.publishChange({ topic: 'brief', key, version }),

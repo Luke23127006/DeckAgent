@@ -1,7 +1,7 @@
 export { requiredSlideText } from '@deckagent/presentation-document'
 import { parseFragment } from 'parse5'
 import type { DefaultTreeAdapterMap } from 'parse5'
-import type { DesignSnapshot } from '@deckagent/design'
+import { brandFontFamily, type DesignSnapshot } from '@deckagent/design'
 import { decodeSlideDocument, documentText, FormatError } from '@deckagent/presentation-document'
 import type {
   FormatAdapter,
@@ -13,7 +13,7 @@ import type {
   NodeStyleOverrides,
   SlideNode,
 } from '@deckagent/presentation-document'
-import { compileArtifact, materializeArtifact, htmlCapabilities } from './policy.ts'
+import { compileArtifact, materializeArtifact, htmlCapabilities, type EmbeddedFont } from './policy.ts'
 import { controlledStarter, verifyControlledLayout } from './controlled-template.ts'
 import { patchHtmlSource } from './patch.ts'
 import { collectAllowedBoxOverrides, renderBoxDeclarations } from './box-overrides.ts'
@@ -188,9 +188,27 @@ function verifyContent(source: string, input: FormatContext): void {
     ])
 }
 
+/** Reads the bytes of a logo or font asset of a design system. */
+export type BrandAssetReader = (id: string) => { readonly mediaType: string; readonly bytes: Uint8Array } | undefined
+
 export class HtmlFormatAdapter implements FormatAdapter {
   readonly id = 'html'
-  constructor(private readonly template?: HtmlTemplateBundle) {}
+
+  constructor(
+    private readonly template?: HtmlTemplateBundle,
+    private readonly readAsset?: BrandAssetReader,
+  ) {}
+
+  /** The fonts of the design snapshot, for the preview that the render check measures (FR-099.f). */
+  private fonts(design: FormatContext['design']): EmbeddedFont[] {
+    return design.brandAssets
+      .filter(asset => asset.kind === 'font')
+      .map(asset => {
+        const found = this.readAsset?.(asset.id)
+        if (!found) throw new FormatError('ARTIFACT_ASSET_INVALID')
+        return { family: brandFontFamily(asset), mediaType: found.mediaType, bytes: found.bytes }
+      })
+  }
 
   capabilities(_design: DesignSnapshot): FormatEditCapabilities {
     return {
@@ -245,7 +263,7 @@ export class HtmlFormatAdapter implements FormatAdapter {
       if (!this.template && input.design.template.version === 3) verifyControlledLayout(source, input)
       return {
         bytes: new TextEncoder().encode(html),
-        preview: materializeArtifact(html, input.assets),
+        preview: materializeArtifact(html, input.assets, this.fonts(input.design)),
         descriptor: {
           format: 'html',
           mediaType: 'text/html',

@@ -54,7 +54,7 @@ export class DesignSystemService {
   /** Saves a proposal as a new custom design system, or as the next version of the custom design system it changes. */
   save(proposal: DesignSystemProposal, name: string | null, expectedVersion: number): DesignSystemSaveResult {
     if (proposal.conflicts.length > 0) throw new DesignSystemError('DESIGN_PROPOSAL_CONFLICT')
-    const payload = JSON.stringify({ theme: proposal.theme, rules: proposal.rules, brandAssets: [] })
+    const payload = JSON.stringify({ theme: proposal.theme, rules: proposal.rules, brandAssets: proposal.brandAssets })
     if (proposal.target) {
       if (name !== null) throw new DesignSystemError('DESIGN_SYSTEM_NAME_INVALID')
       const { id, version } = proposal.target

@@ -43,3 +43,11 @@ Read this file to find the execution report of each task of the [Design Systems 
 | 37 | [Add the brand file data to the Browser](task-37-add-the-brand-file-data-to-the-browser.md) |
 | 38 | [Add the brand files area to the setup](task-38-add-the-brand-files-area-to-the-setup.md) |
 | 39 | [Show the file sources in the review](task-39-show-the-file-sources-in-the-review.md) |
+| 40 | [Record the Revision 6 decisions and the baseline](task-40-record-revision-6-decisions.md) |
+| 41 | [Add the brand asset contracts](task-41-add-the-brand-asset-contracts.md) |
+| 42 | [Add brand assets to the design package](task-42-add-brand-assets-to-the-design-package.md) |
+| 43 | [Keep logo and font files in the setup](task-43-keep-logo-and-font-files-in-the-setup.md) |
+| 44 | [Save the assets of a proposal](task-44-save-the-assets-of-a-proposal.md) |
+| 45 | [Embed fonts in the slides](task-45-embed-fonts-in-the-slides.md) |
+| 46 | [Add the asset data to the Browser](task-46-add-the-asset-data-to-the-browser.md) |
+| 47 | [Show the uses and the assets in the setup](task-47-show-the-uses-and-the-assets-in-the-setup.md) |

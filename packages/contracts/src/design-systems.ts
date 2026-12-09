@@ -10,7 +10,7 @@ export interface DesignSystemView {
   readonly origin: DesignSystemOrigin
   readonly theme: ThemeValues
   readonly rules: readonly string[]
-  readonly brandAssets: readonly string[]
+  readonly brandAssets: readonly BrandAssetView[]
   readonly savedAt: string | null
 }
 
@@ -40,6 +40,25 @@ export type DesignSystemThemeRole = keyof ThemeValues
 
 export type BrandFileState = 'ready' | 'rejected'
 
+/** The use that the user gives to a logo or font file. */
+export type BrandFileUse = 'logo' | 'font.heading' | 'font.body'
+
+/** The kind of a brand file: read for its text, or kept as an image or a font. */
+export type BrandFileKind = 'text' | 'image' | 'font'
+
+/** A logo or font that a design system keeps. The Host keeps the bytes under the ID (`ba-` and the SHA-256 hex). */
+export interface BrandAssetView {
+  readonly id: string
+  readonly kind: 'logo' | 'font'
+  readonly name: string
+  readonly mediaType: 'image/png' | 'image/jpeg' | 'image/svg+xml' | 'font/ttf' | 'font/otf' | 'font/woff2'
+  readonly role: 'font.heading' | 'font.body' | null
+}
+
+export interface BrandFileUseBody {
+  readonly use: BrandFileUse | null
+}
+
 export interface BrandFileView {
   readonly fileId: string
   readonly name: string
@@ -47,6 +66,8 @@ export interface BrandFileView {
   readonly state: BrandFileState
   readonly rejectionCode: string | null
   readonly read: boolean
+  readonly kind: BrandFileKind | null
+  readonly use: BrandFileUse | null
 }
 
 export interface BrandFileList {
@@ -78,6 +99,7 @@ export interface DesignSystemProposal {
   readonly rules: readonly string[]
   readonly notUsed: readonly DesignSystemNotUsed[]
   readonly conflicts: readonly DesignSystemConflict[]
+  readonly brandAssets: readonly BrandAssetView[]
 }
 
 export type DesignSystemProposalStatus = 'reading' | 'proposed' | 'failed' | 'stopped'

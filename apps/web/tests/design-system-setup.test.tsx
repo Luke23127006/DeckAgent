@@ -98,6 +98,7 @@ const proposal = {
   conflicts: [],
   fileSources: {},
   ruleSources: [null],
+  brandAssets: [],
 }
 
 const view = (status: string, extra: Record<string, unknown> = {}) => ({
@@ -278,12 +279,15 @@ const fileView = (name: string, fileId: string, extra: Record<string, unknown> =
   state: 'ready',
   rejectionCode: null,
   read: true,
+  kind: extra.rejectionCode === 'ATTACHMENT_TYPE_UNSUPPORTED' ? null : 'text',
+  use: null,
   ...extra,
 })
 
 const uploadAnswers = {
   'brand.md': fileView('brand.md', 'bf-brand'),
-  'logo.svg': fileView('logo.svg', 'bf-logo', { read: false }),
+  'logo.svg': fileView('logo.svg', 'bf-logo', { read: false, kind: 'image', use: 'logo' }),
+  'Head.ttf': fileView('Head.ttf', 'bf-head', { read: false, kind: 'font', use: 'font.heading' }),
   'run.exe': fileView('run.exe', 'bf-run', {
     state: 'rejected',
     rejectionCode: 'ATTACHMENT_TYPE_UNSUPPORTED',
@@ -327,7 +331,7 @@ it('adds a brand file and reads with the file and no words', async () => {
   expect(bodies).toEqual([expect.objectContaining({ words: '', setupId: setups[0] })])
 })
 
-it('shows a file that DeckAgent does not read and a rejected file, and removes a file', async () => {
+it('shows a logo file with its use and a rejected file, and removes a file', async () => {
   const user = userEvent.setup({ applyAccept: false })
   answerUploads(['logo.svg', 'run.exe'])
   let removed = ''
@@ -342,9 +346,10 @@ it('shows a file that DeckAgent does not read and a rejected file, and removes a
     new File(['<svg/>'], 'logo.svg'),
     new File(['x'], 'run.exe'),
   ])
-  expect(await screen.findByText('Ready. DeckAgent does not read this type in this version.')).toBeVisible()
+  expect(await screen.findByRole('combobox', { name: 'Use of logo.svg' })).toHaveDisplayValue('Logo')
   expect(await screen.findByText('This file format is not supported')).toBeVisible()
-  expect(screen.getByRole('button', { name: 'Read brand rules' })).toBeDisabled()
+  // A logo with a use is enough to start a reading (FR-099.d).
+  expect(screen.getByRole('button', { name: 'Read brand rules' })).toBeEnabled()
   await user.click(screen.getByRole('button', { name: 'Remove run.exe' }))
   await waitFor(() => expect(screen.queryByText('run.exe')).toBeNull())
   expect(removed).toBe('bf-run')
@@ -372,8 +377,31 @@ it('sends the delete of the setup when the user leaves after an upload', async (
 it('shows the title Brand files with a tooltip and no helper paragraph', () => {
   mount({ from: neutral, change: false, chooseStart: false })
   const note =
-    'Optional. DeckAgent reads the text of TXT, MD, PDF, DOCX, PPTX and ZIP files. It accepts PNG, JPG, SVG, TTF, OTF and WOFF2 files, but it does not read or save them in this version. A setup takes up to 10 files of up to 20 MiB each.'
+    'Optional. DeckAgent reads the text of TXT, MD, PDF, DOCX, PPTX and ZIP files. Choose a use for each PNG, JPG, SVG, TTF, OTF or WOFF2 file: the logo, the heading font or the body font. A setup takes up to 10 files of up to 20 MiB each. A logo or font file can be up to 2 MiB.'
   expect(screen.getByRole('heading', { name: 'Brand files' })).toBeVisible()
   expect(screen.getByRole('img', { name: note })).toBeVisible()
   expect(screen.queryByText(note)).toBeNull()
+})
+
+it('sets the use of a font file from its row', async () => {
+  const user = userEvent.setup()
+  answerUploads(['Head.ttf'])
+  const bodies: unknown[] = []
+  server.use(
+    http.put(`${origin}/api/design-systems/setups/:setupId/files/bf-head/use`, async ({ request }) => {
+      bodies.push(await request.json())
+      return HttpResponse.json({
+        setupId: 'setup-1',
+        files: [fileView('Head.ttf', 'bf-head', { kind: 'font', use: 'font.body' })],
+      })
+    }),
+  )
+  mount({ from: neutral, change: false, chooseStart: false })
+  await user.upload(screen.getByLabelText('Choose brand files'), new File(['abc'], 'Head.ttf'))
+  const use = await screen.findByRole('combobox', { name: 'Use of Head.ttf' })
+  expect(use).toHaveDisplayValue('Heading font')
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Read brand rules' })).toBeEnabled())
+  await user.selectOptions(use, 'Body font')
+  await waitFor(() => expect(use).toHaveDisplayValue('Body font'))
+  expect(bodies).toEqual([{ use: 'font.body' }])
 })

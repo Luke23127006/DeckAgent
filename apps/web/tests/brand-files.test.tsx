@@ -31,6 +31,8 @@ const view = (name: string, extra: Record<string, unknown> = {}) => ({
   state: 'ready',
   rejectionCode: null,
   read: true,
+  kind: extra.rejectionCode === 'ATTACHMENT_TYPE_UNSUPPORTED' ? null : 'text',
+  use: null,
   ...extra,
 })
 
@@ -138,4 +140,32 @@ it('sends the delete of the setup only after an upload that succeeded', async ()
   await waitFor(() => expect(result.current.uploading).toBe(false))
   act(() => result.current.discard())
   await waitFor(() => expect(deletes).toBe(1))
+})
+
+it('sets the use of a file and keeps the uses of the Host list', async () => {
+  answerUploads([
+    view('a.ttf', { kind: 'font', use: 'font.heading' }),
+    view('b.ttf', { kind: 'font', use: 'font.body' }),
+  ])
+  let refuse = false
+  server.use(
+    http.put(`${files}/bf-b/use`, () =>
+      refuse
+        ? HttpResponse.json({ error: { code: 'BRAND_FILE_USE_INVALID', message: 'no' } }, { status: 400 })
+        : HttpResponse.json({
+            setupId: 'setup-1',
+            files: [view('a.ttf', { kind: 'font', use: null }), view('b.ttf', { kind: 'font', use: 'font.heading' })],
+          }),
+    ),
+  )
+  const { result } = renderHook(() => useBrandFiles('setup-1'))
+  act(() => result.current.add([file('a.ttf'), file('b.ttf')]))
+  await waitFor(() => expect(result.current.uploading).toBe(false))
+  const key = result.current.rows[1]?.key ?? ''
+  act(() => result.current.setUse(key, 'font.heading'))
+  await waitFor(() => expect(result.current.rows.map(row => row.use)).toEqual([null, 'font.heading']))
+  refuse = true
+  act(() => result.current.setUse(key, 'font.body'))
+  await new Promise(resolve => setTimeout(resolve, 50))
+  expect(result.current.rows.map(row => row.use)).toEqual([null, 'font.heading'])
 })

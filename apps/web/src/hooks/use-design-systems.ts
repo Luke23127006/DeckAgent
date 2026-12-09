@@ -1,4 +1,6 @@
 import type {
+  BrandFileKind,
+  BrandFileUse,
   DesignChangeRequest,
   DesignSystemProposalStart,
   DesignSystemSaveBody,
@@ -19,6 +21,7 @@ import {
   readDesignSystems,
   removeBrandFile,
   saveDesignSystem,
+  setBrandFileUse,
   startDesignSystemProposal,
   stopDesignSystemProposal,
   uploadBrandFile,
@@ -161,6 +164,8 @@ export interface BrandFileRow {
   readonly code: string | null
   readonly fileId: string | null
   readonly read: boolean
+  readonly kind: BrandFileKind | null
+  readonly use: BrandFileUse | null
 }
 
 export interface BrandFiles {
@@ -169,6 +174,7 @@ export interface BrandFiles {
   readonly readable: boolean
   add(files: readonly File[]): void
   remove(key: string): void
+  setUse(key: string, use: BrandFileUse | null): void
   discard(): void
 }
 
@@ -201,7 +207,16 @@ export function useBrandFiles(setupId: string): BrandFiles {
       for (const file of files) {
         counter.current += 1
         const key = `file-${counter.current}`
-        const row = { key, name: file.name, byteSize: file.size, code: null, fileId: null, read: false }
+        const row = {
+          key,
+          name: file.name,
+          byteSize: file.size,
+          code: null,
+          fileId: null,
+          read: false,
+          kind: null,
+          use: null,
+        }
         if (used >= BRAND_FILE_LIMIT) fresh.push({ ...row, state: 'failed', code: 'BRAND_FILE_COUNT_EXCEEDED' })
         else if (file.size > BRAND_FILE_MAX_BYTES) fresh.push({ ...row, state: 'failed', code: 'ATTACHMENT_TOO_LARGE' })
         else {
@@ -216,7 +231,14 @@ export function useBrandFiles(setupId: string): BrandFiles {
           try {
             const view = await uploadBrandFile(setupId, job.file)
             uploaded.current = true
-            patch(job.key, { state: view.state, code: view.rejectionCode, fileId: view.fileId, read: view.read })
+            patch(job.key, {
+              state: view.state,
+              code: view.rejectionCode,
+              fileId: view.fileId,
+              read: view.read,
+              kind: view.kind,
+              use: view.use,
+            })
           } catch (error) {
             patch(job.key, { state: 'failed', code: designSystemsError(error) })
           }
@@ -236,6 +258,25 @@ export function useBrandFiles(setupId: string): BrandFiles {
     [commit, setupId],
   )
 
+  const setUse = useCallback(
+    (key: string, use: BrandFileUse | null) => {
+      const row = current.current.find(item => item.key === key)
+      if (!row?.fileId) return
+      setBrandFileUse(setupId, row.fileId, use).then(
+        list => {
+          const uses = new Map(list.files.map(file => [file.fileId, file.use]))
+          commit(
+            current.current.map(item =>
+              item.fileId !== null && uses.has(item.fileId) ? { ...item, use: uses.get(item.fileId) ?? null } : item,
+            ),
+          )
+        },
+        () => {},
+      )
+    },
+    [commit, setupId],
+  )
+
   const discard = useCallback(() => {
     if (uploaded.current) clearBrandFiles(setupId).catch(() => {})
   }, [setupId])
@@ -246,6 +287,7 @@ export function useBrandFiles(setupId: string): BrandFiles {
     readable: rows.some(row => row.state === 'ready' && row.read),
     add,
     remove,
+    setUse,
     discard,
   }
 }

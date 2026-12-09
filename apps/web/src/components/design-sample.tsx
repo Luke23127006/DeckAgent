@@ -1,4 +1,5 @@
-import type { DesignSystemView } from '@deckagent/host-contracts'
+import type { BrandAssetView, DesignSystemView } from '@deckagent/host-contracts'
+import { useBrandAssets } from '../hooks/use-brand-assets.ts'
 import { designSystemsText } from '../text.ts'
 import { cn } from './ui/cn.ts'
 
@@ -6,8 +7,26 @@ type ThemeValues = DesignSystemView['theme']
 
 const swatchRoles = ['color.accent', 'color.text', 'color.muted', 'color.surface', 'color.border'] as const
 
-/** A small slide drawn from the theme values of a design system. */
-export function DesignSample(props: { readonly theme: ThemeValues; readonly size: 'card' | 'row' }) {
+/** The logo of a design system on its sample slide. It also loads the fonts of the design system into the page. */
+function SampleLogo(props: { readonly assets: readonly BrandAssetView[] }) {
+  const { logoUrl } = useBrandAssets(props.assets)
+  if (!logoUrl) return null
+  return (
+    <img
+      data-part="sample-logo"
+      alt=""
+      src={logoUrl}
+      className="absolute top-[8%] right-[6%] h-[14%] w-auto object-contain"
+    />
+  )
+}
+
+/** A small slide drawn from the theme values of a design system, with its logo and fonts (FR-099.f). */
+export function DesignSample(props: {
+  readonly theme: ThemeValues
+  readonly size: 'card' | 'row'
+  readonly assets?: readonly BrandAssetView[]
+}) {
   const { theme } = props
   return (
     <div
@@ -37,6 +56,7 @@ export function DesignSample(props: { readonly theme: ThemeValues; readonly size
       >
         {designSystemsText.sampleBody}
       </p>
+      {props.assets && props.assets.length > 0 && <SampleLogo assets={props.assets} />}
     </div>
   )
 }

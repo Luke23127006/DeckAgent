@@ -169,7 +169,7 @@ function DesignSystemCard(props: {
         className="absolute inset-0 rounded-[20px] active:not-disabled:scale-100"
         onClick={props.onNewFrom}
       />
-      <DesignSample theme={item.theme} size="card" />
+      <DesignSample theme={item.theme} size="card" assets={item.brandAssets} />
       <div className="flex items-center gap-2">
         <h4 className="m-0 min-w-0 flex-1 truncate text-(length:--t-sm) font-semibold">{item.name}</h4>
         {item.id === 'deckagent-neutral' && (

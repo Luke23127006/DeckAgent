@@ -12,6 +12,8 @@ export type DesignSystemErrorCode =
   | 'DESIGN_SYSTEM_NAME_INVALID'
   | 'BRAND_FILE_COUNT_EXCEEDED'
   | 'BRAND_FILE_NOT_FOUND'
+  | 'BRAND_FILE_USE_INVALID'
+  | 'BRAND_ASSET_NOT_FOUND'
   | 'DESIGN_RULES_EMPTY'
 
 export class DesignSystemError extends Error {
@@ -36,6 +38,8 @@ const designSystemStatus: Readonly<Record<DesignSystemErrorCode, number>> = {
   DESIGN_SYSTEM_NAME_INVALID: 400,
   BRAND_FILE_COUNT_EXCEEDED: 409,
   BRAND_FILE_NOT_FOUND: 404,
+  BRAND_FILE_USE_INVALID: 400,
+  BRAND_ASSET_NOT_FOUND: 404,
   DESIGN_RULES_EMPTY: 400,
 }
 

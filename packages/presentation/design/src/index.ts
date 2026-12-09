@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import { DesignError } from './contracts.ts'
 import type {
+  BrandAsset,
   CatalogRef,
   ContentBlock,
   DesignCatalog,
@@ -12,11 +13,21 @@ import type {
   LayoutIssue,
 } from './contracts.ts'
 
-export { applyBrandReading, normalizeDesignSystemName, sameDesignSystemName } from './brand-reading.ts'
+export {
+  applyBrandReading,
+  brandFontFamily,
+  brandFontValue,
+  normalizeDesignSystemName,
+  sameDesignSystemName,
+  withBrandAssets,
+} from './brand-reading.ts'
+
+import { brandFontValue } from './brand-reading.ts'
 export { DesignError } from './contracts.ts'
 export type { WebImageIntent } from './contracts.ts'
 
 export type {
+  BrandAsset,
   BrandReading,
   CatalogRef,
   ContentBlock,
@@ -169,14 +180,15 @@ function validDesignSystem(value: unknown): DesignSystem {
     !value.name.trim() ||
     !Array.isArray(value.rules) ||
     !value.rules.every(text) ||
-    !Array.isArray(value.brandAssets) ||
-    value.brandAssets.length !== 0
+    !Array.isArray(value.brandAssets)
   )
     return invalid()
 
+  const brandAssets = validBrandAssets(value.brandAssets)
+  if (!brandAssets) return invalid()
   let theme: ThemeValues
   try {
-    theme = validateTheme(value.theme)
+    theme = validateTheme(value.theme, brandAssets)
   } catch (error) {
     if (error instanceof DesignError) return invalid()
     throw error
@@ -187,7 +199,7 @@ function validDesignSystem(value: unknown): DesignSystem {
     name: value.name,
     theme,
     rules: value.rules.map(String),
-    brandAssets: [],
+    brandAssets,
   }
 }
 
@@ -210,7 +222,7 @@ function selectedDesignSystem(value: unknown, catalog: DesignCatalog): DesignSys
   return found
 }
 
-export function validateTheme(value: unknown): ThemeValues {
+export function validateTheme(value: unknown, assets: readonly BrandAsset[] = []): ThemeValues {
   if (!isRecord(value) || Object.keys(value).length !== Object.keys(system.theme).length)
     throw new DesignError('DESIGN_THEME_INVALID')
   const result = { ...system.theme }
@@ -220,7 +232,11 @@ export function validateTheme(value: unknown): ThemeValues {
     if (role.startsWith('color.')) {
       if (typeof item !== 'string' || !/^#[a-f0-9]{6}$/i.test(item)) throw new DesignError('DESIGN_THEME_INVALID')
     } else if (role.startsWith('font.')) {
-      if (item !== 'system-ui, sans-serif') throw new DesignError('DESIGN_FONT_UNAVAILABLE')
+      if (
+        item !== 'system-ui, sans-serif' &&
+        !assets.some(asset => asset.kind === 'font' && asset.role === role && brandFontValue(asset) === item)
+      )
+        throw new DesignError('DESIGN_FONT_UNAVAILABLE')
     } else if (typeof item !== 'number' || !Number.isFinite(item) || item <= 0)
       throw new DesignError('DESIGN_THEME_INVALID')
     Object.assign(result, { [role]: item })
@@ -244,14 +260,17 @@ export function resolveDesign(value: unknown = {}, catalog: DesignCatalog = buil
   )
     throw new DesignError('DESIGN_THEME_INVALID')
 
-  const theme = validateTheme({ ...chosenSystem.theme, ...(isRecord(value.overrides) ? value.overrides : {}) })
+  const theme = validateTheme(
+    { ...chosenSystem.theme, ...(isRecord(value.overrides) ? value.overrides : {}) },
+    chosenSystem.brandAssets,
+  )
   const snapshot = {
     format: 'html' as const,
     designSystem: { id: chosenSystem.id, version: chosenSystem.version },
     template: { id: chosenTemplate.id, version: chosenTemplate.version },
     theme,
     rules: [...chosenSystem.rules],
-    brandAssets: [],
+    brandAssets: chosenSystem.brandAssets.map(asset => ({ ...asset })),
     viewport: { width: 1280 as const, height: 720 as const },
   }
   return immutable({ ...snapshot, fingerprint: createHash('sha256').update(JSON.stringify(snapshot)).digest('hex') })
@@ -274,10 +293,19 @@ export function decodeDesignSnapshot(value: unknown): DesignSnapshot {
     !only(value.viewport, ['width', 'height']) ||
     !Array.isArray(value.rules) ||
     !value.rules.every(text) ||
-    !Array.isArray(value.brandAssets) ||
-    value.brandAssets.length !== 0
+    !Array.isArray(value.brandAssets)
   )
     return invalid()
+
+  const brandAssets = validBrandAssets(value.brandAssets) ?? invalid()
+  let theme: ThemeValues
+  try {
+    theme = validateTheme(value.theme, brandAssets)
+  } catch (error) {
+    if (error instanceof DesignError && error.code === 'DESIGN_FONT_UNAVAILABLE' && brandAssets.length > 0)
+      return invalid()
+    throw error
+  }
 
   const ref = (v: Record<string, unknown>): CatalogRef => {
     if (
@@ -294,15 +322,47 @@ export function decodeDesignSnapshot(value: unknown): DesignSnapshot {
     format: 'html' as const,
     designSystem: ref(value.designSystem),
     template: ref(value.template),
-    theme: validateTheme(value.theme),
+    theme,
     rules: value.rules.map(String),
-    brandAssets: [],
+    brandAssets,
     viewport: { width: 1280 as const, height: 720 as const },
   }
   const fingerprint = createHash('sha256').update(JSON.stringify(snapshot)).digest('hex')
   if (value.fingerprint !== fingerprint) return invalid()
 
   return immutable({ ...snapshot, fingerprint })
+}
+
+const MEDIA_TYPES = ['image/png', 'image/jpeg', 'image/svg+xml', 'font/ttf', 'font/otf', 'font/woff2'] as const
+
+/** Checks the logo and fonts of a design system: at most one logo and one font for each role (BR-017.V7). */
+function validBrandAssets(value: readonly unknown[]): BrandAsset[] | undefined {
+  const assets: BrandAsset[] = []
+  for (const item of value) {
+    if (
+      !isRecord(item) ||
+      !only(item, ['id', 'kind', 'name', 'mediaType', 'role']) ||
+      typeof item.id !== 'string' ||
+      !/^ba-[0-9a-f]{64}$/.test(item.id) ||
+      typeof item.name !== 'string' ||
+      item.name.length < 1 ||
+      item.name.length > 255 ||
+      !MEDIA_TYPES.some(type => type === item.mediaType)
+    )
+      return undefined
+    const mediaType = String(item.mediaType) as BrandAsset['mediaType']
+    if (item.kind === 'logo' && item.role === null && mediaType.startsWith('image/'))
+      assets.push({ id: item.id, kind: 'logo', name: item.name, mediaType, role: null })
+    else if (
+      item.kind === 'font' &&
+      (item.role === 'font.heading' || item.role === 'font.body') &&
+      mediaType.startsWith('font/')
+    )
+      assets.push({ id: item.id, kind: 'font', name: item.name, mediaType, role: item.role })
+    else return undefined
+  }
+  if (new Set(assets.map(asset => asset.role ?? 'logo')).size !== assets.length) return undefined
+  return assets
 }
 
 const only = (value: Record<string, unknown>, keys: readonly string[]) =>

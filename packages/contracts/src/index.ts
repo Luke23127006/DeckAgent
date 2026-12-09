@@ -168,8 +168,12 @@ export {
 } from './preferences-validation.ts'
 
 export type {
+  BrandAssetView,
+  BrandFileKind,
   BrandFileList,
   BrandFileState,
+  BrandFileUse,
+  BrandFileUseBody,
   BrandFileView,
   BrandSource,
   DesignSystemConflict,
@@ -190,6 +194,7 @@ export type {
 
 export {
   decodeBrandFileList,
+  decodeBrandFileUseBody,
   decodeBrandFileView,
   decodeDesignSystemDeleteBody,
   decodeDesignSystemList,

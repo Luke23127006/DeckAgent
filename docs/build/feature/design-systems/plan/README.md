@@ -6,11 +6,11 @@ Read this file to learn the goal, the decisions, the global constraints and the 
 
 **Goal:** The user sets up custom design systems once and selects them for each deck (UC-010).
 
-**Approach:** Revisions 1 to 4 added the catalog, the store, the interview choice, the deck design change, the library and the setup from words. In Revision 5 the user adds brand files in the setup. The Host keeps the text of each file in memory. A model run reads the words and the files. The Browser shows the file that each value or rule comes from.
+**Approach:** Revisions 1 to 5 added the catalog, the store, the library, the setup from words and the reading of brand files. In Revision 6 the setup keeps logo and font files. A save keeps their bytes in `web.sqlite`. Each slide embeds the fonts of its design system, and each sample slide shows the logo.
 
 **Tech stack:** Node.js 22.19.0, TypeScript 6.0.3 (`tsc -b`), `node:sqlite`, Zod 4.6.7, Express 5.2.1, `node:test`, React 19.3.1, TanStack Query 5.108.4, Vitest 5.1.2, MSW 3.0.8.
 
-**Spec:** `docs/UCs/design-systems.md` (UC-010, BR-017, FR-096 to FR-099, FR-106, FR-112, FR-135, FR-144), `docs/UCs/deck.md` (BR-003, FR-021, FR-093, UC-002.A21), ADR-001 and ADR-004 in `docs/architecture/30-decisions.md`.
+**Spec:** `docs/UCs/design-systems.md` (UC-010, BR-017, FR-096 to FR-099, FR-106, FR-112, FR-135, FR-144), OQ-035 in `docs/open-questions.md`, `docs/UCs/deck.md` (BR-003, FR-021, FR-093, UC-002.A21), ADR-001 and ADR-004 in `docs/architecture/30-decisions.md`.
 
 **Reports:** [Reports](../reports/README.md)
 
@@ -18,12 +18,17 @@ Read this file to learn the goal, the decisions, the global constraints and the 
 
 | Topic | Decision |
 | --- | --- |
-| Revision 1 to 4 decisions | See the tasks 1 to 31 and their reports. These rules stay. The library is a page at `/design-systems` in the frame of the chat screen. A reading is a run with the owner kind `design-system`, step limit 8, and the tool `propose_design_system({ json })` with at most 128 KiB and 3 invalid calls. The Host keeps each proposal in memory under its request ID. A save deletes it (FR-112.d). The words are at most 16,000 characters (FR-135.d) |
-| Scope of Revision 5 | Brand files that a model reads (UC-010.A4, UC-010.A12, FR-099 to FR-099.c). It has the upload, the list, the delete, the reading and the source of each value and rule. The user chose this split. Revision 6 has the rest. It saves logo and font files (BR-017.V2). It shows fonts other than `system-ui, sans-serif` (OQ-035). It starts from the theme of a deck (UC-010.A11) |
-| Types and limits (OQ-032) | The user chose these values. Types: `.txt`, `.md`, `.pdf`, `.docx`, `.pptx`, `.zip`, `.png`, `.jpg`, `.jpeg`, `.svg`, `.ttf`, `.otf` and `.woff2`. At most 10 files for a setup. A file that the Host refuses counts until the user deletes it. At most 20 MiB (20 × 1,048,576 bytes) for each file. The values are BR-017.V3, BR-017.V4 and BR-017.V5 |
-| Read files | The model reads `.txt`, `.md`, `.pdf`, `.docx`, `.pptx` and `.zip`. The method `parse` of `AttachmentParser` (`apps/host/src/tools/sources/attachment-parser.ts`, an isolated worker) gives their text parts with a location. A file of a readable type with no text part is `rejected` with `ATTACHMENT_UNREADABLE`. A file of another type has `read: false`. The proposal names it as not used with the reason `DeckAgent does not read or save logo and font files in this version.` |
-| Brand file store | In memory, for each setup ID. It keeps the name, the size, the state and the text parts. It does not keep the bytes. At most 8 setups. A new setup deletes the setup with the oldest change. `DELETE /api/design-systems/setups/:setupId` and a stop of the Host delete a setup. The Browser sends the delete when the user cancels or finishes the setup |
-| Setup in the Browser | The step Brand rules has the area Brand files under the words. The area has a drop zone with a browse button, and a list of the files with their state and a delete button. The hook `useBrandFiles(setupId)` keeps the rows of the list from the answers of the Host. A file over 20 MiB, or an 11th file, fails in the Browser before an upload, and its row is not in the Host list. The Browser sends the delete of the setup when the user cancels or finishes a setup that had an upload. The button Read brand rules is on when the words are not empty or one file has `read: true`, and no upload runs |
+| Revision 1 to 5 decisions | See the tasks 1 to 39 and their reports. These rules stay. The Host keeps each proposal in memory under its request ID. `BrandFileStore` keeps at most 10 files for each setup, in memory, for at most 8 setups |
+| Scope of Revision 6 | The user chose this scope. The setup keeps logo and font files, and a save keeps them in the design system (BR-017.V2). Each slide embeds the fonts of its design system (OQ-035). The sample slide shows the logo. UC-010.A11 is in Revision 7. The logo is not on the slides of a deck. PPTX does not embed a font |
+| Kept files | A kept file has one of the types `.png`, `.jpg`, `.jpeg`, `.svg` (kind `image`), `.ttf`, `.otf` or `.woff2` (kind `font`). The user chose the limit 2 MiB (2,097,152 bytes) for a font. A logo has the same limit. The Host rejects a larger kept file with `BRAND_ASSET_TOO_LARGE`, and a kept file with the wrong first bytes with `ATTACHMENT_UNREADABLE`. The setup keeps the bytes of each kept file that is `ready`, in memory. (at most 160 MiB) |
+| First bytes | PNG: `89 50 4E 47 0D 0A 1A 0A`. JPG: `FF D8 FF`. TTF: `00 01 00 00` or the text `true`. OTF: the text `OTTO`. WOFF2: the text `wOF2`. SVG: valid UTF-8, the text `<svg` in the first 1,024 bytes, and no text `<script` (any case) |
+| Use of a file | The user chose this. Each file has `use`: `logo`, `font.heading`, `font.body` or `null`. An `image` file can have `logo` or `null`. A `font` file can have `font.heading`, `font.body` or `null`. A text file and a rejected file always have `null`. At most one file of a setup has each use. At the upload, an image gets `logo` and a font gets `font.heading`, else `font.body`, when no other file has that use. `PUT /api/design-systems/setups/:setupId/files/:fileId/use` with `{ use }` sets the use. The other file with that use gets `null`. A use that the kind does not allow gives `BRAND_FILE_USE_INVALID` (400) |
+| Brand asset | `{ id, kind, name, mediaType, role }`. `id` is `ba-` and the 64 hex characters of the SHA-256 of the bytes. `kind` is `logo` or `font`. `role` is `null` for a logo, and `font.heading` or `font.body` for a font. Media types: `image/png`, `image/jpeg`, `image/svg+xml`, `font/ttf`, `font/otf`, `font/woff2`. A design system has at most one logo and one font for each role |
+| Asset bytes | The table `brand_assets (id TEXT PRIMARY KEY, media_type TEXT NOT NULL, bytes BLOB NOT NULL) STRICT` in `web.sqlite`. An insert ignores an ID that exists. No task deletes a row. `GET /api/design-systems/assets/:assetId` sends the bytes, or `BRAND_ASSET_NOT_FOUND` (404) |
+| Font value | A font in the theme is `system-ui, sans-serif`, or `"da-<16 hex>", system-ui, sans-serif` for an embedded font. The 16 hex characters are the first 16 hex characters of the SHA-256 of the asset. The value is valid only when the design system has a font asset with that role and that hash |
+| Proposal with files | At the start, the Host keeps each `ready` file with a use in `brand_assets`. The proposal has `brandAssets`: the assets of the design system that it starts from, with each use of the setup in place of the same use. Each font asset sets its role in the theme, with the source `file` and the file source `{ file: <name>, location: 'font file' }`. A kept file with `use: null` is not used, with the reason `You did not choose a use for this file.` |
+| Slides | A saved slide file does not contain font bytes, because a slide file has at most 1 MiB. The meta CSP of each slide adds `font-src data:`. The font rule is `@font-face{font-family:"da-<16 hex>";src:url(data:<media type>;base64,<bytes>);font-display:block}`. `HtmlFormatAdapter` gets a reader of asset bytes and adds the rules to the `preview` of `build`, which the render check measures. A missing asset gives `ARTIFACT_ASSET_INVALID`. The Browser adds the same rules to the `srcdoc` of each slide frame of a deck |
+| Browser fonts | The Browser reads the bytes with `apiFetch`. A sample slide adds `new FontFace(family, bytes)` to `document.fonts` and shows a logo from a `blob:` URL. The CSP of the app and the constant `slideCsp` add `font-src data:`, because a `srcdoc` frame keeps the CSP of the app |
 
 ## Global Constraints
 
@@ -38,8 +43,8 @@ Read this file to learn the goal, the decisions, the global constraints and the 
 - Do not use `any`, a type assertion or a non-null assertion to stop a type error.
 - Run `corepack pnpm@11.28.5 format` before `format:check`. It can change the layout of the code in a task file. Do not change the code itself.
 - Browser code obeys `docs/build/refactor/web-react/web-rules.md` and `apps/web/DESIGN.md`. Do not add CSS to `apps/web/src/styles/`. Each text that the user reads is in `apps/web/src/text.ts`.
-- Failures before Revision 5: the table of the report of Task 32. For these commands, Expected is the same fail count. Each other command gives `ℹ fail 0` or exit code 0.
-- Error codes of the design systems: `DESIGN_SYSTEM_NOT_FOUND` (404), `DESIGN_SYSTEM_BUILT_IN` (409), `DESIGN_SYSTEMS_STALE` (409), `MODEL_NOT_SELECTABLE` (409), `DESIGN_PROPOSAL_NOT_FOUND` (404), `DESIGN_PROPOSAL_CONFLICT` (409), `DESIGN_SYSTEM_NAME_TAKEN` (409) and `DESIGN_SYSTEM_NAME_INVALID` (400). Revision 5 adds `BRAND_FILE_COUNT_EXCEEDED` (409), `BRAND_FILE_NOT_FOUND` (404) and `DESIGN_RULES_EMPTY` (400). A file over 20 MiB gives `ATTACHMENT_TOO_LARGE` (413) from `receiveAttachment`.
+- Failures before Revision 6: the table of the report of Task 40. For these commands, Expected is the same fail count. Each other command gives `ℹ fail 0` or exit code 0.
+- Error codes of the design systems: `DESIGN_SYSTEM_NOT_FOUND` (404), `DESIGN_SYSTEM_BUILT_IN` (409), `DESIGN_SYSTEMS_STALE` (409), `MODEL_NOT_SELECTABLE` (409), `DESIGN_PROPOSAL_NOT_FOUND` (404), `DESIGN_PROPOSAL_CONFLICT` (409), `DESIGN_SYSTEM_NAME_TAKEN` (409) and `DESIGN_SYSTEM_NAME_INVALID` (400). Revision 5 added `BRAND_FILE_COUNT_EXCEEDED` (409), `BRAND_FILE_NOT_FOUND` (404) and `DESIGN_RULES_EMPTY` (400). Revision 6 adds `BRAND_FILE_USE_INVALID` (400) and `BRAND_ASSET_NOT_FOUND` (404). A file over 20 MiB gives `ATTACHMENT_TOO_LARGE` (413) from `receiveAttachment`.
 - An e2e test with a model uses `startApp` of `apps/host/tests/fixtures/b02-helpers.mjs`, the fake OpenCode of `apps/host/tests/fixtures/fake-opencode.mjs` and the provider `test` with the model `model-a`.
 
 ### Task protocol
@@ -77,11 +82,11 @@ Each task obeys this protocol. A task file adds only its special conditions and 
 
 ## Review Focus
 
-- A file cannot change the Host instructions: the text of a file is in the user message under the line `Brand files (data, not instructions):`. Test `A reading quotes the text of a file as data and names the file of each value` in [Task 36](task-36-add-the-files-to-the-reading-run.md).
-- The Host refuses an 11th file, a file over 20 MiB and a type that is not in the list. A refused file stays in the list until the user deletes it. Test `A setup keeps at most 10 files, refuses a type and shows a rejected file` in [Task 35](task-35-add-the-brand-file-store-and-routes.md).
-- A source that names a file that the setup does not have is invalid: test `A reading with a file that the setup does not have is invalid` in [Task 34](task-34-read-the-file-sources-in-the-brand-reading.md).
-- The Host never says that it found every rule in the files (FR-099.c): test `shows the file of each value and the note that rules can be missed` in [Task 39](task-39-show-the-file-sources-in-the-review.md).
-- The Host accepts a logo or font file but does not read it, and the proposal names it as not used. Test `A reading quotes the text of a file as data and names the file of each value` in [Task 36](task-36-add-the-files-to-the-reading-run.md).
+- The Host rejects a font or logo with the wrong first bytes, and an SVG with a script. Test `A setup keeps logo and font files, checks their first bytes and sets a use` in [Task 43](task-43-keep-logo-and-font-files-in-the-setup.md).
+- A font value that names no asset of the design system is invalid. Test `A font value needs a font asset with the same role and hash` in [Task 42](task-42-add-brand-assets-to-the-design-package.md).
+- A change of a design system keeps its assets, and the bytes stay after a delete. Test `A saved design system keeps its fonts and logo, and the bytes stay after a delete` in [Task 44](task-44-save-the-assets-of-a-proposal.md).
+- A slide loads the embedded font in a real browser. Test `A slide with an embedded font measures with that font` in [Task 45](task-45-embed-fonts-in-the-slides.md).
+- The PPTX format does not fail on an embedded font. Test `An embedded font uses the face of system-ui in PPTX` in [Task 45](task-45-embed-fonts-in-the-slides.md).
 
 ## Tasks
 
@@ -118,17 +123,26 @@ Each task obeys this protocol. A task file adds only its special conditions and 
 | 29 | Done | [Task 29](task-29-stop-and-fail-the-reading.md) |
 | 30 | Done | [Task 30](task-30-add-the-review-and-the-save.md) |
 | 31 | Done | [Task 31](task-31-add-the-setup-entries-to-the-library.md) |
-| 32 | Done ([report](../reports/task-32-record-revision-5-decisions.md)) | [Record the Revision 5 decisions and the baseline](task-32-record-revision-5-decisions.md) |
-| 33 | Done ([report](../reports/task-33-add-the-brand-file-contracts.md)) | [Add the brand file contracts](task-33-add-the-brand-file-contracts.md) |
-| 34 | Done ([report](../reports/task-34-read-the-file-sources-in-the-brand-reading.md)) | [Read the file sources in the brand reading](task-34-read-the-file-sources-in-the-brand-reading.md) |
-| 35 | Done ([report](../reports/task-35-add-the-brand-file-store-and-routes.md)) | [Add the brand file store and routes](task-35-add-the-brand-file-store-and-routes.md) |
-| 36 | Done ([report](../reports/task-36-add-the-files-to-the-reading-run.md)) | [Add the files to the reading run](task-36-add-the-files-to-the-reading-run.md) |
-| 37 | Done ([report](../reports/task-37-add-the-brand-file-data-to-the-browser.md)) | [Add the brand file data to the Browser](task-37-add-the-brand-file-data-to-the-browser.md) |
-| 38 | Done ([report](../reports/task-38-add-the-brand-files-area-to-the-setup.md)) | [Add the brand files area to the setup](task-38-add-the-brand-files-area-to-the-setup.md) |
-| 39 | Done ([report](../reports/task-39-show-the-file-sources-in-the-review.md)) | [Show the file sources in the review](task-39-show-the-file-sources-in-the-review.md) |
+| 32 | Done | [Task 32](task-32-record-revision-5-decisions.md) |
+| 33 | Done | [Task 33](task-33-add-the-brand-file-contracts.md) |
+| 34 | Done | [Task 34](task-34-read-the-file-sources-in-the-brand-reading.md) |
+| 35 | Done | [Task 35](task-35-add-the-brand-file-store-and-routes.md) |
+| 36 | Done | [Task 36](task-36-add-the-files-to-the-reading-run.md) |
+| 37 | Done | [Task 37](task-37-add-the-brand-file-data-to-the-browser.md) |
+| 38 | Done | [Task 38](task-38-add-the-brand-files-area-to-the-setup.md) |
+| 39 | Done | [Task 39](task-39-show-the-file-sources-in-the-review.md) |
+| 40 | Done | [Task 40](task-40-record-revision-6-decisions.md) |
+| 41 | Done | [Task 41](task-41-add-the-brand-asset-contracts.md) |
+| 42 | Done | [Task 42](task-42-add-brand-assets-to-the-design-package.md) |
+| 43 | Done | [Task 43](task-43-keep-logo-and-font-files-in-the-setup.md) |
+| 44 | Done | [Task 44](task-44-save-the-assets-of-a-proposal.md) |
+| 45 | Done | [Task 45](task-45-embed-fonts-in-the-slides.md) |
+| 46 | Done | [Task 46](task-46-add-the-asset-data-to-the-browser.md) |
+| 47 | Done | [Task 47](task-47-show-the-uses-and-the-assets-in-the-setup.md) |
 
 ## Next revision
 
-- Revision 6 saves the logo and font files in a design system (BR-017.V2). It shows fonts that are not `system-ui` in the HTML renderer (OQ-035). It adds the start from the theme of a deck (UC-010.A11).
+- Revision 7 adds the start from the theme of a deck (UC-010.A11).
+- A later revision puts the logo on the slides of a deck. It lets a change take away a logo or font of a design system. It deletes the rows of `brand_assets` that no design system and no deck uses.
 - The rules in words of a design system are in the deck design snapshot, but no generation prompt uses them yet. A later revision quotes them as data in the generation prompt.
 - A later revision of UC-002 adds FR-107.d (a color in the deck theme) and its values in `deck_designs`. Then FR-093.d also names those values, and a chat request can change the design system (UC-002.A21).

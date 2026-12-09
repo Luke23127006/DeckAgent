@@ -1,5 +1,6 @@
 import { DesignError } from './contracts.ts'
 import type {
+  BrandAsset,
   BrandReading,
   BrandSource,
   DesignSystem,
@@ -148,6 +149,55 @@ export function applyBrandReading(from: DesignSystem, reading: unknown, files: r
     conflicts,
     fileSources,
     ruleSources,
+  }
+}
+
+/** The font family of a font asset: `da-` and the first 16 hex characters of its hash. */
+export function brandFontFamily(asset: BrandAsset): string {
+  return `da-${asset.id.slice(3, 19)}`
+}
+
+/** The theme value of a font asset. The system font is the fallback (FR-099.f). */
+export function brandFontValue(asset: BrandAsset): string {
+  return `"${brandFontFamily(asset)}", ${SYSTEM_FONT}`
+}
+
+const assetOrder = (asset: BrandAsset) => (asset.kind === 'logo' ? 0 : asset.role === 'font.heading' ? 1 : 2)
+
+/**
+ * Adds the logo and font files that the user gave a use to the reading. Each use takes the place of the asset of the
+ * same kind and role of the starting design system. Each font sets its theme role (FR-099.e, FR-099.f).
+ */
+export function withBrandAssets(
+  from: DesignSystem,
+  reading: BrandReading,
+  uses: readonly BrandAsset[],
+): { readonly reading: BrandReading; readonly brandAssets: readonly BrandAsset[] } {
+  const slot = (asset: BrandAsset) => asset.role ?? 'logo'
+  const replaced = new Set(uses.map(slot))
+  const brandAssets = [...from.brandAssets.filter(asset => !replaced.has(slot(asset))), ...uses].toSorted(
+    (a, b) => assetOrder(a) - assetOrder(b),
+  )
+  const theme: ThemeValues = { ...reading.theme }
+  const sources = { ...reading.sources }
+  const fileSources = { ...reading.fileSources }
+  const fontRoles = new Set<string>()
+  for (const asset of uses) {
+    if (asset.kind !== 'font' || asset.role === null) continue
+    fontRoles.add(asset.role)
+    Object.assign(theme, { [asset.role]: brandFontValue(asset) })
+    sources[asset.role] = 'file'
+    fileSources[asset.role] = { file: asset.name, location: 'font file' }
+  }
+  return {
+    reading: {
+      ...reading,
+      theme,
+      sources,
+      fileSources,
+      notUsed: reading.notUsed.filter(item => item.kind !== 'font' || !fontRoles.has(item.role)),
+    },
+    brandAssets,
   }
 }
 

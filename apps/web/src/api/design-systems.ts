@@ -4,10 +4,11 @@ import {
   decodeDesignSystemList,
   decodeDesignSystemProposalView,
   decodeDesignSystemSaveResult,
+  type BrandFileUse,
   type DesignSystemProposalStart,
   type DesignSystemSaveBody,
 } from '@deckagent/host-contracts'
-import { apiJson } from './client.ts'
+import { apiFetch, apiJson, readApiError } from './client.ts'
 
 export const designSystemKeys = {
   list: ['design-systems'] as const,
@@ -82,4 +83,20 @@ export function removeBrandFile(setupId: string, fileId: string) {
 /** Deletes each brand file of a setup. */
 export function clearBrandFiles(setupId: string) {
   return apiJson(setupPath(setupId), decodeBrandFileList, { method: 'DELETE' })
+}
+
+/** Sets the use of a logo or font file and returns the files with their uses. */
+export function setBrandFileUse(setupId: string, fileId: string, use: BrandFileUse | null) {
+  return apiJson(`${setupPath(setupId)}/files/${encodeURIComponent(fileId)}/use`, decodeBrandFileList, {
+    method: 'PUT',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ use }),
+  })
+}
+
+/** Reads the bytes of a logo or font of a design system. */
+export async function readBrandAsset(assetId: string): Promise<ArrayBuffer> {
+  const response = await apiFetch(`/api/design-systems/assets/${encodeURIComponent(assetId)}`)
+  if (!response.ok) throw await readApiError(response)
+  return response.arrayBuffer()
 }

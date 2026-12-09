@@ -1,9 +1,11 @@
 import {
+  decodeBrandFileUseBody,
   decodeDesignSystemDeleteBody,
   decodeDesignSystemProposalStart,
   decodeDesignSystemSaveBody,
   RequestValidationError,
   type BrandFileList,
+  type BrandFileUse,
   type BrandFileView,
 } from '@deckagent/host-contracts'
 import { Router } from 'express'
@@ -18,6 +20,7 @@ import {
   WORD_ID,
 } from '../../http/route-helpers.ts'
 import type { AttachmentUploadTarget } from '../../http/route-helpers.ts'
+import { DesignSystemError } from './design-systems.errors.ts'
 import type { DesignSystemProposals } from './design-systems.proposals.ts'
 import type { DesignSystemService } from './design-systems.service.ts'
 
@@ -36,13 +39,20 @@ interface BrandFileOperations extends AttachmentUploadTarget {
   upload(input: Parameters<AttachmentUploadTarget['upload']>[0]): Promise<BrandFileView>
   list(setupId: string): BrandFileList
   remove(setupId: string, fileId: string): BrandFileList
+  setUse(setupId: string, fileId: string, use: BrandFileUse | null): BrandFileList
   clear(setupId: string): BrandFileList
+}
+
+/** Reads the bytes of a logo or font of a design system. `SqliteBrandAssetStore` implements it. */
+interface BrandAssetReader {
+  read(id: string): { readonly mediaType: string; readonly bytes: Uint8Array } | undefined
 }
 
 export function createDesignSystemRoutes(
   designSystems: DesignSystemService,
   proposals: DesignSystemProposals,
   files: BrandFileOperations,
+  assets: BrandAssetReader,
 ): Router {
   const router = Router({ caseSensitive: true, strict: true })
   router.get(
@@ -107,6 +117,28 @@ export function createDesignSystemRoutes(
     params({ setupId: WORD_ID, fileId: WORD_ID }),
     route(async (req, res) => {
       json(res, 200, files.remove(param(req, 'setupId'), param(req, 'fileId')))
+    }),
+  )
+  router.get(
+    '/api/design-systems/assets/:assetId',
+    route(async (req, res) => {
+      const asset = assets.read(String(req.params.assetId))
+      if (!asset) throw new DesignSystemError('BRAND_ASSET_NOT_FOUND')
+      res.writeHead(200, {
+        'content-type': asset.mediaType,
+        'x-content-type-options': 'nosniff',
+        'cache-control': 'private, max-age=31536000, immutable',
+        'content-security-policy': "sandbox; default-src 'none'",
+      })
+      res.end(asset.bytes)
+    }),
+  )
+  router.put(
+    '/api/design-systems/setups/:setupId/files/:fileId/use',
+    params({ setupId: WORD_ID, fileId: WORD_ID }),
+    route(async (req, res) => {
+      const body = await readBody(req, decodeBrandFileUseBody)
+      json(res, 200, files.setUse(param(req, 'setupId'), param(req, 'fileId'), body.use))
     }),
   )
   router.delete(

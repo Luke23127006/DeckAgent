@@ -32,12 +32,24 @@ const parsers = {
 
 const fake = { parse: async ({ name }) => (parsers[name] ?? (() => ({ parts: [text('x', { kind: 'lines' })] })))() }
 
+const PNG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]
+
 async function* body(size = 3) {
   yield new Uint8Array(size)
 }
 
+async function* bytesOf(values) {
+  yield Uint8Array.from(values)
+}
+
 const upload = (store, setupId, name) =>
-  store.upload({ sessionId: setupId, name, expectedRevision: 0, bytes: body(), signal: new AbortController().signal })
+  store.upload({
+    sessionId: setupId,
+    name,
+    expectedRevision: 0,
+    bytes: name.endsWith('.png') ? bytesOf(PNG) : body(),
+    signal: new AbortController().signal,
+  })
 
 test('A setup keeps at most 10 files, refuses a type and shows a rejected file', async () => {
   const store = new BrandFileStore(fake)

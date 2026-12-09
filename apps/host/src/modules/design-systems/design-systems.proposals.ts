@@ -2,6 +2,8 @@ import {
   applyBrandReading,
   builtInDesignCatalog,
   DesignError,
+  withBrandAssets,
+  type BrandAsset,
   type BrandReading,
   type DesignCatalog,
   type DesignSystem,
@@ -17,6 +19,7 @@ import type { RunController } from '../../runs/index.ts'
 import type { ToolExecutor, ToolResult } from '../../runs/ports.ts'
 import { DesignSystemError } from './design-systems.errors.ts'
 import type { BrandFileStore } from './brand-files.store.ts'
+import type { SqliteBrandAssetStore } from './brand-assets.store.ts'
 import {
   designSystemReadingInput,
   designSystemReadingInstructions,
@@ -28,13 +31,14 @@ const TOOL_ARGS_LIMIT = 128 * 1024
 const REPAIR_LIMIT = 3
 const READING_STEP_LIMIT = 8
 const CUT_REASON = 'DeckAgent read only a part of this file.'
-const UNREAD_REASON = 'DeckAgent does not read or save logo and font files in this version.'
+const UNREAD_REASON = 'You did not choose a use for this file.'
 
 export interface DesignSystemProposalsOptions {
   readonly runs: Pick<RunController, 'start' | 'get' | 'stop'>
   readonly selectable: (selection: ModelSelection) => boolean
   readonly catalog: () => DesignCatalog
-  readonly files: Pick<BrandFileStore, 'readFiles' | 'list'>
+  readonly files: Pick<BrandFileStore, 'readFiles' | 'list' | 'keptFiles'>
+  readonly assets: Pick<SqliteBrandAssetStore, 'put'>
 }
 
 interface HeldProposal {
@@ -44,6 +48,7 @@ interface HeldProposal {
   readonly change: boolean
   readonly extraNotUsed: readonly DesignSystemNotUsed[]
   reading?: BrandReading
+  brandAssets?: readonly BrandAsset[]
 }
 
 function toolResult(isError: boolean, value: unknown): ToolResult {
@@ -90,12 +95,21 @@ export class DesignSystemProposals {
     if (body.change && isBuiltIn(from.id)) throw new DesignSystemError('DESIGN_SYSTEM_BUILT_IN')
 
     const files = this.options.files.readFiles(body.setupId)
-    if (body.words.trim() === '' && files.length === 0) throw new DesignSystemError('DESIGN_RULES_EMPTY')
+    const kept = this.options.files.keptFiles(body.setupId)
+    if (body.words.trim() === '' && files.length === 0 && kept.length === 0)
+      throw new DesignSystemError('DESIGN_RULES_EMPTY')
+    const uses: BrandAsset[] = kept.map(file => ({
+      id: this.options.assets.put(file.bytes, file.mediaType),
+      kind: file.use === 'logo' ? 'logo' : 'font',
+      name: file.name,
+      mediaType: file.mediaType,
+      role: file.use === 'logo' ? null : file.use,
+    }))
     const input = designSystemReadingInput(body.words, files)
     const names = files.map(file => file.name)
     const unread = this.options.files
       .list(body.setupId)
-      .files.filter(file => file.state === 'ready' && !file.read)
+      .files.filter(file => file.state === 'ready' && !file.read && file.use === null)
       .map(file => file.name)
     const extraNotUsed: DesignSystemNotUsed[] = [
       ...input.cut.map(name => ({ kind: 'other' as const, text: name, reason: CUT_REASON, from: null })),
@@ -114,7 +128,9 @@ export class DesignSystemProposals {
         if (name !== proposeDesignSystemSchema.name) return toolResult(true, { code: 'TOOL_NOT_ALLOWED' })
         if (failures >= REPAIR_LIMIT) return toolResult(true, { code: 'DESIGN_READING_REPAIR_LIMIT' })
         try {
-          entry.reading = applyBrandReading(from, decodeToolJson(args), names)
+          const result = withBrandAssets(from, applyBrandReading(from, decodeToolJson(args), names), uses)
+          entry.reading = result.reading
+          entry.brandAssets = result.brandAssets
           return toolResult(false, { proposed: true })
         } catch (error) {
           if (!(error instanceof DesignError)) throw error
@@ -167,6 +183,7 @@ export class DesignSystemProposals {
           target: entry.change ? from : null,
           ...entry.reading,
           notUsed: [...entry.reading.notUsed, ...entry.extraNotUsed],
+          brandAssets: entry.brandAssets ?? [],
         },
       }
     }

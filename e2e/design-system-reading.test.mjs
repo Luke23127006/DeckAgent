@@ -114,6 +114,17 @@ async function addFile(f, setupId, name, content) {
   return { status: response.status, data: await response.json() }
 }
 
+/** Uploads a logo and sets its use to null, so the reading names it as not used. */
+async function addUnusedLogo(f, setupId) {
+  const logo = await addFile(f, setupId, 'logo.svg', '<svg/>')
+  const response = await fetch(`${f.app.origin}/api/design-systems/setups/${setupId}/files/${logo.data.fileId}/use`, {
+    method: 'PUT',
+    headers: { authorization: `Bearer ${f.app.token}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ use: null }),
+  })
+  assert.equal(response.status, 200)
+}
+
 async function lastPrompt(f) {
   const lines = (await readFile(f.log, 'utf8')).split('\n').filter(Boolean)
   return lines
@@ -125,7 +136,7 @@ async function lastPrompt(f) {
 test('A reading quotes the text of a file as data and names the file of each value', async t => {
   const f = await setup(t)
   await addFile(f, 'setup-1', 'brand.md', 'Accent is #F26B1D.')
-  await addFile(f, 'setup-1', 'logo.svg', '<svg/>')
+  await addUnusedLogo(f, 'setup-1')
   const source = { file: 'brand.md', location: 'lines 1-1' }
   const reading = {
     ...base,
@@ -152,7 +163,7 @@ test('A reading quotes the text of a file as data and names the file of each val
     {
       kind: 'other',
       text: 'logo.svg',
-      reason: 'DeckAgent does not read or save logo and font files in this version.',
+      reason: 'You did not choose a use for this file.',
       from: null,
     },
   ])
@@ -177,7 +188,7 @@ test('A reading with no words and no read file is refused', async t => {
   const f = await setup(t)
   const refused = await f.call('design-systems/proposals', 'POST', start(''))
   assert.deepEqual([refused.status, refused.data.error.code], [400, 'DESIGN_RULES_EMPTY'])
-  await addFile(f, 'setup-1', 'logo.svg', '<svg/>')
+  await addUnusedLogo(f, 'setup-1')
   const logoOnly = await f.call('design-systems/proposals', 'POST', start('  '))
   assert.deepEqual([logoOnly.status, logoOnly.data.error.code], [400, 'DESIGN_RULES_EMPTY'])
   await addFile(f, 'setup-1', 'brand.md', 'Accent is #F26B1D. [workflow]')

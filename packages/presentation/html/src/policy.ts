@@ -185,15 +185,23 @@ export function compileArtifact(
       design.template.id === 'html-basic' && design.template.version === 3
         ? '<meta name="deckagent-layout-policy" content="html-layout-v3">'
         : ''
-    return `<!doctype html><html><head><meta charset="utf-8">${layoutPolicy}<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"><style>${theme}</style></head><body>${serialize(root)}</body></html>`
+    return `<!doctype html><html><head><meta charset="utf-8">${layoutPolicy}<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; font-src data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"><style>${theme}</style></head><body>${serialize(root)}</body></html>`
   } catch (error) {
     throw error instanceof DeckError ? error : new DeckError('ARTIFACT_UNSAFE_HTML')
   }
 }
 
+/** A font that a slide embeds: the family of the theme value and the bytes of the font asset. */
+export interface EmbeddedFont {
+  readonly family: string
+  readonly mediaType: string
+  readonly bytes: Uint8Array
+}
+
 export function materializeArtifact(
   document: string,
   assets: readonly { readonly assetId: string; readonly bytes: Uint8Array }[],
+  fonts: readonly EmbeddedFont[] = [],
 ): string {
   const root = parse(document)
   visit(root, node => {
@@ -203,5 +211,14 @@ export function materializeArtifact(
     if (!src || !asset) throw new DeckError('ARTIFACT_ASSET_INVALID')
     src.value = `data:image/png;base64,${Buffer.from(asset.bytes).toString('base64')}`
   })
-  return serialize(root)
+  const html = serialize(root)
+  if (fonts.length === 0) return html
+  const faces = fonts
+    .map(
+      font =>
+        `@font-face{font-family:"${font.family}";src:url(data:${font.mediaType};base64,${Buffer.from(font.bytes).toString('base64')});font-display:block}`,
+    )
+    .join('')
+  const at = html.indexOf('<style>')
+  return at < 0 ? html : `${html.slice(0, at)}<style>${faces}</style>${html.slice(at)}`
 }

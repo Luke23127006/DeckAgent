@@ -4,10 +4,11 @@
 // propose_design_system with the reading of `<log>.workflow.json`. A seeded row gives a custom design system.
 // Run: corepack pnpm@11.28.5 build && node --test e2e/design-system-save.test.mjs
 // Expected values source: docs/UCs/design-systems.md (UC-010 step 4, UC-010.A2, UC-010.A7, UC-010.A10, FR-097.b to
-// FR-097.g) and the Decisions of docs/build/feature/design-systems/plan/README.md.
+// FR-097.g, FR-099.f) and the Decisions of docs/build/feature/design-systems/plan/README.md.
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { MemoryCredentials, startApp, waitFor } from '../apps/host/tests/fixtures/b02-helpers.mjs'
@@ -56,7 +57,7 @@ async function setup(t, row) {
   }
   const save = body => f.call('design-systems', 'POST', body)
   const version = async () => (await f.call('design-systems')).data.version
-  return { read, save, version }
+  return { read, save, version, f }
 }
 
 test('A save refuses a conflict, a taken name and a stale list, and saves a new design system once', async t => {
@@ -124,4 +125,59 @@ test('A change of a custom design system keeps its ID and name and adds 1 to the
   assert.equal(custom[0].theme['color.accent'], '#E4572E')
   assert.deepEqual(custom[0].rules, ['One idea per slide.'])
   assert.notEqual(custom[0].savedAt, '2026-11-28T09:00:00.000Z')
+})
+
+const fontPath = createRequire(new URL('../apps/host/package.json', import.meta.url)).resolve(
+  'pdfjs-dist/standard_fonts/LiberationSans-Regular.ttf',
+)
+
+test('A saved design system keeps its fonts and logo, and the bytes stay after a delete', async t => {
+  const { read, save, version, f } = await setup(t)
+  const font = await readFile(fontPath)
+  const png = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4])
+  for (const [name, bytes] of [['Head.ttf', font], ['logo.png', png]]) {
+    const body = new FormData()
+    body.append('expectedRevision', '0')
+    body.append('file', new Blob([bytes]), name)
+    const response = await fetch(`${f.app.origin}/api/design-systems/setups/setup-a/files`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${f.app.token}` },
+      body,
+    })
+    assert.equal(response.status, 201)
+  }
+  const proposed = await read('setup-a', empty)
+  const assets = proposed.proposal.brandAssets
+  assert.deepEqual(assets.map(item => [item.kind, item.name, item.mediaType, item.role]), [
+    ['logo', 'logo.png', 'image/png', null],
+    ['font', 'Head.ttf', 'font/ttf', 'font.heading'],
+  ])
+  const fontId = assets[1].id
+  assert.match(fontId, /^ba-[0-9a-f]{64}$/)
+  assert.equal(proposed.proposal.theme['font.heading'], `"da-${fontId.slice(3, 19)}", system-ui, sans-serif`)
+  assert.equal(proposed.proposal.sources['font.heading'], 'file')
+  assert.deepEqual(proposed.proposal.fileSources['font.heading'], { file: 'Head.ttf', location: 'font file' })
+
+  const saved = await save({ requestId: proposed.requestId, name: 'Font Brand', expectedVersion: await version() })
+  assert.equal(saved.status, 200)
+  const listed = saved.data.list.designSystems.find(item => item.id === saved.data.saved.id)
+  assert.deepEqual(listed.brandAssets, assets)
+
+  const changed = await read('setup-b', empty, saved.data.saved, true)
+  assert.deepEqual(changed.proposal.brandAssets, assets)
+
+  const deleted = await f.call(`design-systems/${saved.data.saved.id}`, 'DELETE', {
+    expectedVersion: await version(),
+  })
+  assert.equal(deleted.status, 200)
+  const response = await fetch(`${f.app.origin}/api/design-systems/assets/${fontId}`, {
+    headers: { authorization: `Bearer ${f.app.token}` },
+  })
+  assert.equal(response.status, 200)
+  assert.equal(response.headers.get('content-type'), 'font/ttf')
+  assert.deepEqual(Buffer.from(await response.arrayBuffer()), font)
+  const missing = await fetch(`${f.app.origin}/api/design-systems/assets/ba-${'0'.repeat(64)}`, {
+    headers: { authorization: `Bearer ${f.app.token}` },
+  })
+  assert.equal(missing.status, 404)
 })

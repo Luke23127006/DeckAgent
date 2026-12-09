@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import type { BrandFileList, BrandFileView } from '@deckagent/host-contracts'
+import type { BrandFileKind, BrandFileList, BrandFileUse, BrandFileView } from '@deckagent/host-contracts'
 import { DesignSystemError } from './design-systems.errors.ts'
 
 const MAX_FILES = 10
@@ -7,7 +7,63 @@ const MAX_SETUPS = 8
 const MAX_BYTES = 20 * 1024 * 1024
 const NAME_LIMIT = 255
 const READ_TYPES = new Set(['txt', 'md', 'pdf', 'docx', 'pptx', 'zip'])
-const KEPT_TYPES = new Set(['png', 'jpg', 'jpeg', 'svg', 'ttf', 'otf', 'woff2'])
+const KEPT_MAX_BYTES = 2 * 1024 * 1024
+const SVG_HEAD = 1024
+
+type KeptMediaType = BrandKeptFile['mediaType']
+
+const KEPT_TYPES: ReadonlyMap<string, { readonly kind: 'image' | 'font'; readonly mediaType: KeptMediaType }> = new Map(
+  [
+    ['png', { kind: 'image', mediaType: 'image/png' }],
+    ['jpg', { kind: 'image', mediaType: 'image/jpeg' }],
+    ['jpeg', { kind: 'image', mediaType: 'image/jpeg' }],
+    ['svg', { kind: 'image', mediaType: 'image/svg+xml' }],
+    ['ttf', { kind: 'font', mediaType: 'font/ttf' }],
+    ['otf', { kind: 'font', mediaType: 'font/otf' }],
+    ['woff2', { kind: 'font', mediaType: 'font/woff2' }],
+  ],
+)
+
+/** A logo or font file of a setup with a use. A save keeps its bytes. */
+export interface BrandKeptFile {
+  readonly name: string
+  readonly use: BrandFileUse
+  readonly mediaType: 'image/png' | 'image/jpeg' | 'image/svg+xml' | 'font/ttf' | 'font/otf' | 'font/woff2'
+  readonly bytes: Uint8Array
+}
+
+const startsWith = (bytes: Uint8Array, head: readonly number[]) => head.every((byte, index) => bytes[index] === byte)
+const ascii = (text: string) => [...text].map(char => char.charCodeAt(0))
+
+/** Checks the first bytes of a logo or font file (the Decisions of the plan, First bytes). */
+function firstBytesMatch(mediaType: KeptMediaType, bytes: Uint8Array): boolean {
+  switch (mediaType) {
+    case 'image/png':
+      return startsWith(bytes, [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
+    case 'image/jpeg':
+      return startsWith(bytes, [0xff, 0xd8, 0xff])
+    case 'font/ttf':
+      return startsWith(bytes, [0x00, 0x01, 0x00, 0x00]) || startsWith(bytes, ascii('true'))
+    case 'font/otf':
+      return startsWith(bytes, ascii('OTTO'))
+    case 'font/woff2':
+      return startsWith(bytes, ascii('wOF2'))
+    case 'image/svg+xml': {
+      let text: string
+      try {
+        text = new TextDecoder('utf-8', { fatal: true }).decode(bytes)
+      } catch {
+        return false
+      }
+      return text.slice(0, SVG_HEAD).includes('<svg') && !/<script/i.test(text)
+    }
+  }
+}
+
+function kindOf(type: string): BrandFileKind | null {
+  if (READ_TYPES.has(type)) return 'text'
+  return KEPT_TYPES.get(type)?.kind ?? null
+}
 
 interface PartLocation {
   readonly kind: 'lines' | 'page' | 'slide' | 'image'
@@ -31,8 +87,9 @@ export interface BrandTextFile {
 }
 
 interface StoredFile {
-  readonly view: BrandFileView
+  view: BrandFileView
   readonly parts: BrandTextFile['parts']
+  readonly kept?: { readonly mediaType: KeptMediaType; readonly bytes: Uint8Array }
 }
 
 interface Setup {
@@ -74,8 +131,8 @@ function failureCode(error: unknown): string {
 }
 
 /**
- * Holds the brand files of each setup in memory: the name, the size, the state and the text parts, never the bytes.
- * A save of a design system does not use it, so a setup that nobody deletes goes when the ninth setup arrives.
+ * Holds the brand files of each setup in memory: the name, the size, the state, the text parts, and the bytes of a
+ * logo or font file. A setup that nobody deletes goes when the ninth setup arrives.
  */
 export class BrandFileStore {
   readonly maxBytes = MAX_BYTES
@@ -96,17 +153,24 @@ export class BrandFileStore {
       throw new DesignSystemError('BRAND_FILE_COUNT_EXCEEDED')
     const name = cleanName(input.name)
     const type = extensionOf(name)
+    const keptType = KEPT_TYPES.get(type)
     const chunks: Uint8Array[] = []
     let byteSize = 0
     for await (const chunk of input.bytes) {
       byteSize += chunk.byteLength
-      if (READ_TYPES.has(type)) chunks.push(chunk)
+      if (READ_TYPES.has(type) || (keptType && byteSize <= KEPT_MAX_BYTES)) chunks.push(chunk)
     }
 
     let state: BrandFileView['state'] = 'ready'
     let rejectionCode: string | null = null
     let parts: BrandTextFile['parts'] = []
-    if (READ_TYPES.has(type)) {
+    let kept: StoredFile['kept']
+    if (keptType) {
+      const bytes = new Uint8Array(Buffer.concat(chunks))
+      if (byteSize > KEPT_MAX_BYTES) rejectionCode = 'BRAND_ASSET_TOO_LARGE'
+      else if (!firstBytesMatch(keptType.mediaType, bytes)) rejectionCode = 'ATTACHMENT_UNREADABLE'
+      else kept = { mediaType: keptType.mediaType, bytes }
+    } else if (READ_TYPES.has(type)) {
       try {
         const parsed = await this.parser.parse({ name, bytes: Buffer.concat(chunks), signal: input.signal })
         parts = parsed.parts.flatMap(part =>
@@ -117,10 +181,11 @@ export class BrandFileStore {
         if (input.signal.aborted) throw error
         rejectionCode = failureCode(error)
       }
-    } else if (!KEPT_TYPES.has(type)) rejectionCode = 'ATTACHMENT_TYPE_UNSUPPORTED'
+    } else rejectionCode = 'ATTACHMENT_TYPE_UNSUPPORTED'
     if (rejectionCode !== null) {
       state = 'rejected'
       parts = []
+      kept = undefined
     }
 
     await input.complete
@@ -132,12 +197,17 @@ export class BrandFileStore {
       state,
       rejectionCode,
       read: state === 'ready' && parts.length > 0,
+      kind: kindOf(type),
+      use: null,
     }
     const setup = this.open(input.sessionId)
     if (setup.files.length >= MAX_FILES) throw new DesignSystemError('BRAND_FILE_COUNT_EXCEEDED')
-    setup.files.push({ view, parts })
+    const use = kept
+      ? this.firstFreeUse(setup, keptType?.kind === 'image' ? ['logo'] : ['font.heading', 'font.body'])
+      : null
+    setup.files.push({ view: { ...view, use }, parts, ...(kept ? { kept } : {}) })
     setup.changed = ++this.clock
-    return view
+    return { ...view, use }
   }
 
   list(setupId: string): BrandFileList {
@@ -153,6 +223,31 @@ export class BrandFileStore {
     return this.list(setupId)
   }
 
+  /** Sets the use of a logo or font file. Another file with the same use gets `null`. */
+  setUse(setupId: string, fileId: string, use: BrandFileUse | null): BrandFileList {
+    const setup = this.setups.get(setupId)
+    const file = setup?.files.find(item => item.view.fileId === fileId)
+    if (!setup || !file) throw new DesignSystemError('BRAND_FILE_NOT_FOUND')
+    if (use !== null) {
+      const allowed =
+        file.view.state === 'ready' && (use === 'logo' ? file.view.kind === 'image' : file.view.kind === 'font')
+      if (!allowed) throw new DesignSystemError('BRAND_FILE_USE_INVALID')
+      for (const other of setup.files) if (other.view.use === use) other.view = { ...other.view, use: null }
+    }
+    file.view = { ...file.view, use }
+    setup.changed = ++this.clock
+    return this.list(setupId)
+  }
+
+  /** The logo and font files with a use, in the upload order. */
+  keptFiles(setupId: string): readonly BrandKeptFile[] {
+    return (this.setups.get(setupId)?.files ?? []).flatMap(file =>
+      file.kept && file.view.state === 'ready' && file.view.use !== null
+        ? [{ name: file.view.name, use: file.view.use, mediaType: file.kept.mediaType, bytes: file.kept.bytes }]
+        : [],
+    )
+  }
+
   clear(setupId: string): BrandFileList {
     this.setups.delete(setupId)
     return { setupId, files: [] }
@@ -163,6 +258,10 @@ export class BrandFileStore {
     return (this.setups.get(setupId)?.files ?? [])
       .filter(file => file.view.read)
       .map(file => ({ name: file.view.name, parts: file.parts }))
+  }
+
+  private firstFreeUse(setup: Setup, uses: readonly BrandFileUse[]): BrandFileUse | null {
+    return uses.find(use => !setup.files.some(file => file.view.use === use)) ?? null
   }
 
   private open(setupId: string): Setup {

@@ -1,4 +1,5 @@
 export { SqliteDesignSystemStore } from './design-systems.store.ts'
+export { SqliteBrandAssetStore } from './brand-assets.store.ts'
 export { DesignSystemService } from './design-systems.service.ts'
 export { BrandFileStore } from './brand-files.store.ts'
 export type { BrandFileParser, BrandTextFile } from './brand-files.store.ts'

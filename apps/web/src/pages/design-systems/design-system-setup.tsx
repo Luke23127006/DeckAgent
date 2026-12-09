@@ -315,7 +315,9 @@ export function DesignSystemSetup(props: {
             type="button"
             variant="primary"
             disabled={
-              (!words.trim() && !files.readable) ||
+              (!words.trim() &&
+                !files.readable &&
+                !files.rows.some(row => row.state === 'ready' && row.use !== null)) ||
               files.uploading ||
               !selection ||
               options.length === 0 ||
@@ -432,7 +434,7 @@ function ProposalBody(props: { readonly proposal: DesignSystemProposal }) {
     <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,400px)_minmax(0,1fr)]">
       <div className="grid gap-4">
         <figure className="m-0 grid gap-1.5">
-          <DesignSample theme={proposal.theme} size="card" />
+          <DesignSample theme={proposal.theme} size="card" assets={proposal.brandAssets} />
           <figcaption className="text-xs text-(--mut)">{text.sampleCaption}</figcaption>
         </figure>
         <section className="grid gap-1.5">
@@ -451,6 +453,25 @@ function ProposalBody(props: { readonly proposal: DesignSystemProposal }) {
             })}
           </ul>
         </section>
+        {proposal.brandAssets.length > 0 && (
+          <section className="grid gap-1.5">
+            <h3 className="m-0 text-(length:--t-sm) font-semibold text-(--mut)">{text.assetsTitle}</h3>
+            <ul className="m-0 grid list-none gap-1.5 p-0 text-(length:--t-sm)">
+              {proposal.brandAssets.map(asset => (
+                <li key={asset.id}>
+                  {text.assetLine(
+                    asset.kind === 'logo'
+                      ? text.logoRole
+                      : asset.role === 'font.heading'
+                        ? text.headingFontRole
+                        : text.bodyFontRole,
+                    asset.name,
+                  )}
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
       </div>
       <div className="grid gap-4">
         <section className="grid gap-1.5">

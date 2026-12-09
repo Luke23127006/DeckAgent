@@ -9,7 +9,9 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
   decodeBrandFileList,
+  decodeBrandFileUseBody,
   decodeBrandFileView,
+  decodeDesignSystemList,
   decodeDesignSystemProposalStart,
   decodeDesignSystemProposalView,
   decodeDesignSystemSaveBody,
@@ -58,6 +60,7 @@ const proposal = {
   conflicts: [],
   fileSources: {},
   ruleSources: [null],
+  brandAssets: [],
 }
 
 const fileProposal = {
@@ -148,7 +151,16 @@ test('A save result has the saved reference and the list', () => {
   assert.throws(() => decodeDesignSystemSaveResult({ ...result, saved: { id: 'ds-1' } }), /INVALID_RESPONSE/)
 })
 
-const file = { fileId: 'bf-1', name: 'brand.pdf', byteSize: 2048, state: 'ready', rejectionCode: null, read: true }
+const file = {
+  fileId: 'bf-1',
+  name: 'brand.pdf',
+  byteSize: 2048,
+  state: 'ready',
+  rejectionCode: null,
+  read: true,
+  kind: 'text',
+  use: null,
+}
 
 const rejectedFile = {
   ...file,
@@ -157,6 +169,8 @@ const rejectedFile = {
   state: 'rejected',
   rejectionCode: 'ATTACHMENT_TYPE_UNSUPPORTED',
   read: false,
+  kind: null,
+  use: null,
 }
 
 test('A brand file has an ID, a name, a size, a state and a rejection code only when it is rejected', () => {
@@ -193,4 +207,72 @@ test('A proposal names the file and the location of each value and rule that a f
     { ...fileProposal, sources: { ...sources, 'color.accent': 'brand' } },
   ])
     assert.throws(() => decodeDesignSystemProposalView({ ...view, proposal: bad }), /INVALID_RESPONSE/)
+})
+
+const hash = 'a'.repeat(64)
+const logo = { id: `ba-${hash}`, kind: 'logo', name: 'logo.svg', mediaType: 'image/svg+xml', role: null }
+
+const heading = {
+  id: `ba-${'b'.repeat(64)}`,
+  kind: 'font',
+  name: 'Head.woff2',
+  mediaType: 'font/woff2',
+  role: 'font.heading',
+}
+
+test('A brand file has a kind and a use that the kind allows', () => {
+  const font = { ...file, fileId: 'bf-3', name: 'Head.ttf', kind: 'font', use: 'font.heading' }
+  const image = { ...file, fileId: 'bf-4', name: 'logo.png', kind: 'image', use: 'logo' }
+  assert.deepEqual(decodeBrandFileView(font), font)
+  assert.deepEqual(decodeBrandFileView(image), image)
+  assert.deepEqual(decodeBrandFileView({ ...image, use: null }), { ...image, use: null })
+  for (const value of [
+    { ...file, use: 'logo' },
+    { ...image, use: 'font.body' },
+    { ...font, use: 'logo' },
+    { ...font, state: 'rejected', rejectionCode: 'BRAND_ASSET_TOO_LARGE', read: false },
+    { ...file, kind: null },
+    { ...file, kind: 'video' },
+  ])
+    assert.throws(() => decodeBrandFileView(value), /INVALID_RESPONSE/)
+  const tooLarge = { ...font, state: 'rejected', rejectionCode: 'BRAND_ASSET_TOO_LARGE', read: false, use: null }
+  assert.deepEqual(decodeBrandFileView(tooLarge), tooLarge)
+})
+
+test('A use body has one of the three uses or null', () => {
+  assert.deepEqual(decodeBrandFileUseBody({ use: 'font.body' }), { use: 'font.body' })
+  assert.deepEqual(decodeBrandFileUseBody({ use: null }), { use: null })
+  for (const value of [{ use: 'icon' }, {}, { use: null, extra: 1 }])
+    assert.throws(() => decodeBrandFileUseBody(value), RequestValidationError)
+})
+
+test('A design system and a proposal have at most one logo and one font for each role', () => {
+  const system = {
+    id: 'ds-1',
+    version: 1,
+    name: 'Acme',
+    origin: 'custom',
+    theme,
+    rules: [],
+    brandAssets: [logo, heading],
+    savedAt: '2026-12-09T00:00:00.000Z',
+  }
+  assert.deepEqual(decodeDesignSystemList({ version: 1, designSystems: [system] }).designSystems[0].brandAssets, [
+    logo,
+    heading,
+  ])
+  const proposed = decodeDesignSystemProposalView({ ...view, proposal: { ...proposal, brandAssets: [logo] } })
+  assert.deepEqual(proposed.proposal.brandAssets, [logo])
+  for (const brandAssets of [
+    [logo, { ...logo, id: `ba-${'c'.repeat(64)}` }],
+    [heading, { ...heading, id: `ba-${'c'.repeat(64)}` }],
+    [{ ...logo, role: 'font.body' }],
+    [{ ...heading, role: null }],
+    [{ ...heading, mediaType: 'image/png' }],
+    [{ ...logo, id: 'ba-1' }],
+  ])
+    assert.throws(
+      () => decodeDesignSystemList({ version: 1, designSystems: [{ ...system, brandAssets }] }),
+      /INVALID_RESPONSE/,
+    )
 })

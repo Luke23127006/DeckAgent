@@ -50,11 +50,20 @@ export interface BrandReading {
   readonly ruleSources: readonly (BrandSource | null)[]
 }
 
+/** A logo or font that a design system keeps. The Host keeps the bytes under the ID: `ba-` and the SHA-256 hex. */
+export interface BrandAsset {
+  readonly id: string
+  readonly kind: 'logo' | 'font'
+  readonly name: string
+  readonly mediaType: 'image/png' | 'image/jpeg' | 'image/svg+xml' | 'font/ttf' | 'font/otf' | 'font/woff2'
+  readonly role: 'font.heading' | 'font.body' | null
+}
+
 export interface DesignSystem extends CatalogRef {
   readonly name: string
   readonly theme: ThemeValues
   readonly rules: readonly string[]
-  readonly brandAssets: readonly string[]
+  readonly brandAssets: readonly BrandAsset[]
 }
 
 export interface DesignCatalog {
@@ -81,7 +90,7 @@ export interface DesignSnapshot {
   readonly template: CatalogRef
   readonly theme: ThemeValues
   readonly rules: readonly string[]
-  readonly brandAssets: readonly string[]
+  readonly brandAssets: readonly BrandAsset[]
   readonly viewport: { readonly width: 1280; readonly height: 720 }
   readonly fingerprint: string
 }

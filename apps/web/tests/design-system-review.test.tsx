@@ -141,6 +141,7 @@ const proposal = (extra: Record<string, unknown> = {}) => ({
   conflicts: [],
   fileSources: {},
   ruleSources: [null],
+  brandAssets: [],
   ...extra,
 })
 
@@ -277,4 +278,24 @@ it('shows the file of each value and the note that rules can be missed', async (
   ).toBeVisible()
   expect(screen.getByText('Animate each chart. · Slides have no motion. · brand.pdf, p. 9')).toBeVisible()
   expect(screen.getByRole('img', { name: 'DeckAgent may not have found every rule in your text.' })).toBeVisible()
+})
+
+it('lists the logo and the fonts of the proposal', async () => {
+  server.use(
+    http.get(
+      `${origin}/api/design-systems/assets/:assetId`,
+      () => new HttpResponse(new Uint8Array([1]), { headers: { 'content-type': 'font/ttf' } }),
+    ),
+  )
+  vi.stubGlobal('FontFace', function FontFace() {})
+  Object.defineProperty(document, 'fonts', { configurable: true, value: { add: vi.fn() } })
+  vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: () => 'blob:logo', revokeObjectURL: vi.fn() }))
+  const brandAssets = [
+    { id: `ba-${'f'.repeat(64)}`, kind: 'logo', name: 'logo.png', mediaType: 'image/png', role: null },
+    { id: `ba-${'a'.repeat(64)}`, kind: 'font', name: 'Head.ttf', mediaType: 'font/ttf', role: 'font.heading' },
+  ]
+  await review(proposal({ brandAssets }), { from: neutral, change: false, chooseStart: false }, vi.fn())
+  expect(screen.getByRole('heading', { name: 'Logo and fonts' })).toBeVisible()
+  expect(screen.getByText('Logo · logo.png')).toBeVisible()
+  expect(screen.getByText('Heading font · Head.ttf')).toBeVisible()
 })

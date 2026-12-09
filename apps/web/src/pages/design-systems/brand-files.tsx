@@ -2,16 +2,52 @@ import { FileText, Image, LoaderCircle, TriangleAlert, Upload, X } from 'lucide-
 import { useRef } from 'react'
 import { Button } from '../../components/ui/button.tsx'
 import { cn } from '../../components/ui/cn.ts'
+import type { BrandFileUse } from '@deckagent/host-contracts'
 import { type BrandFileRow, type BrandFiles, proposalError } from '../../hooks/use-design-systems.ts'
 import { attachmentText, designSystemSetupText as text, errorText } from '../../text.ts'
 import { InfoTip } from './info-tip.tsx'
 
 const ACCEPT = '.txt,.md,.pdf,.docx,.pptx,.zip,.png,.jpg,.jpeg,.svg,.ttf,.otf,.woff2'
 
+/** The same field look as the select of `Read with` in the setup. */
+const field =
+  'rounded-md border border-(--line) bg-(--card) px-2 py-1 text-(length:--t-sm) text-(--ink) focus-visible:outline-2 focus-visible:outline-(--ring)'
+
+const imageUses = [{ value: 'logo', label: text.logoRole }] as const
+
+const fontUses = [
+  { value: 'font.heading', label: text.headingFontRole },
+  { value: 'font.body', label: text.bodyFontRole },
+] as const
+
 function stateText(row: BrandFileRow): string {
   if (row.state === 'uploading') return text.fileAdding
-  if (row.state === 'ready') return row.read ? text.fileReady : text.fileNotRead
+  if (row.state === 'ready') return text.fileReady
   return errorText[proposalError(row.code)]
+}
+
+/** The use of a ready logo or font file: the logo, a font role or no use (FR-099.e). */
+function UseSelect(props: { readonly row: BrandFileRow; readonly files: BrandFiles }) {
+  const { row } = props
+  const uses = row.kind === 'image' ? imageUses : fontUses
+  return (
+    <select
+      aria-label={text.fileUseLabel(row.name)}
+      className={field}
+      value={row.use ?? ''}
+      onChange={event => {
+        const value = event.target.value
+        props.files.setUse(row.key, value === '' ? null : (value as BrandFileUse))
+      }}
+    >
+      {uses.map(choice => (
+        <option key={choice.value} value={choice.value}>
+          {choice.label}
+        </option>
+      ))}
+      <option value="">{text.noUse}</option>
+    </select>
+  )
 }
 
 function RowIcon(props: { readonly row: BrandFileRow }) {
@@ -74,6 +110,9 @@ export function BrandFilesArea(props: { readonly files: BrandFiles }) {
               <small className={cn('text-xs', (row.state === 'rejected' || row.state === 'failed') && 'text-(--err)')}>
                 {stateText(row)}
               </small>
+              {row.state === 'ready' && (row.kind === 'image' || row.kind === 'font') && (
+                <UseSelect row={row} files={files} />
+              )}
               <Button
                 type="button"
                 variant="ghost"

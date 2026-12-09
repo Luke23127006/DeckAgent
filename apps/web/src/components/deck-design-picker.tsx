@@ -83,7 +83,7 @@ export function DeckDesignPicker(props: {
                 if (!unchanged) void choose(item)
               }}
             >
-              <DesignSample theme={item.theme} size="row" />
+              <DesignSample theme={item.theme} size="row" assets={item.brandAssets} />
               <span className="min-w-0 flex-1 truncate">{item.name}</span>
               {newer && <span className="text-xs text-(--mut)">{text.newerVersion(item.version)}</span>}
               <Swatches theme={item.theme} />
