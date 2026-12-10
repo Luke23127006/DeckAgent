@@ -391,6 +391,7 @@ if (has('workflow') && existsSync(`${logFile}.workflow.json`)) {
     }
   } else {
     let attempt = 0
+    for (const value of workflow.designChanges ?? []) await callWorkflow('change_design_system', value, attempt++)
     for (const value of workflow.designSystemReadings ?? [])
       await callWorkflow('propose_design_system', value, attempt++)
     for (const value of workflow.briefAttempts ?? (workflow.brief === undefined ? [] : [workflow.brief])) {

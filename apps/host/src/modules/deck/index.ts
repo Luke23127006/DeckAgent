@@ -1,6 +1,7 @@
 export { DeckService } from './deck.service.ts'
 export { createDeckStore } from './deck-store.ts'
 export { createDeckRoutes } from './deck.routes.ts'
+export { createDesignFollowUp } from './follow-up/design-follow-up.ts'
 export { DeckWorkflowError, mapDeckError } from './deck.errors.ts'
 export type { DeckAttachments, DeckChats } from './ports.ts'
 export { CommonsImages, PublicImageReader, WebImageResearch } from './images/index.ts'

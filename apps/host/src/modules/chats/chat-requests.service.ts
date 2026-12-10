@@ -5,7 +5,7 @@ import type {
   RequestEvent,
   RequestSnapshot,
 } from '@deckagent/host-contracts'
-import type { RunPlan, RunSnapshot, RunStartOptions } from '../../runs/ports.ts'
+import type { RunContribution, RunPlan, RunSnapshot, RunStartOptions } from '../../runs/ports.ts'
 import { RunFailure } from '../../runs/ports.ts'
 import { ChatError } from './chats.errors.ts'
 import { toChatRequest, type ChatHistoryMessage } from './chats.service.ts'
@@ -39,6 +39,8 @@ export interface ChatRequestDependencies {
   }
   readonly runs: ChatRunOperations
   readonly deckPlanner: DeckRunPlanner
+  /** Contributions of the plain chat run, for example the design change of a generated deck (UC-002.A21). */
+  readonly followUps?: readonly RunContribution[]
   preflightResearch(selected: boolean): Promise<void>
 }
 
@@ -89,7 +91,7 @@ export class ChatRequestService {
                 sourceKinds: ['workspace-files', 'attachments', 'research'] as const,
               },
               stepLimit: 8,
-              contributions: [],
+              contributions: this.deps.followUps ?? [],
             },
           }
     await this.deps.preflightResearch(prepared.plan.grants.publicResearch)

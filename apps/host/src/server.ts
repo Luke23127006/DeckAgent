@@ -37,6 +37,7 @@ import {
   artifactRenderer,
   createDeckRoutes,
   createDeckStore,
+  createDesignFollowUp,
   mapDeckError,
   type ArtifactRenderer,
   type GenerationRuntimeOverride,
@@ -508,6 +509,7 @@ function createHostOptions(
       await runtime.research.prepare(selected)
     },
     deckPlanner: { prepare: (request, selected) => deck.prepareRun(request, selected) },
+    followUps: [createDesignFollowUp({ decks, catalog: () => runtime.designSystems.catalog() })],
   })
 
   return {
