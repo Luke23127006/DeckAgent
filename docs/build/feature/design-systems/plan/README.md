@@ -158,7 +158,7 @@ Each task obeys this protocol. A task file adds only its special conditions and 
 | 64 | Done | [Task 64](task-64-add-the-frame-to-the-design-package.md), [report](../reports/task-64-add-the-frame-to-the-design-package.md) |
 | 65 | Done | [Task 65](task-65-find-the-slide-frame.md), [report](../reports/task-65-find-the-slide-frame.md) |
 | 66 | Done | [Task 66](task-66-read-the-shapes-and-the-style-of-a-sample-pptx.md), [report](../reports/task-66-read-the-shapes-and-the-style-of-a-sample-pptx.md) |
-| 67 | Pending | [Task 67](task-67-check-the-real-sample-files.md) |
+| 67 | Done | [Task 67](task-67-check-the-real-sample-files.md), [report](../reports/task-67-check-the-real-sample-files.md) |
 | 68 | Pending | [Task 68](task-68-propose-and-save-the-frame.md) |
 | 69 | Pending | [Task 69](task-69-draw-the-frame-on-html-slides.md) |
 | 70 | Pending | [Task 70](task-70-draw-the-frame-on-pptx-slides.md) |

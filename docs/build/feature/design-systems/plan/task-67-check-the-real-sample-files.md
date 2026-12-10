@@ -25,12 +25,12 @@ Read this file to learn the steps of Task 67, which measures the style summary a
 | Invigilation | `C:/My Workspace/My Project/ttse/slide_output/invig_deck/Invigilation_Scheduling.pptx` | `#111A1F` |
 | Demo | `C:/My Workspace/My Project/ttse/slide_output/semh_demo.pptx` | `#2A3339` |
 
-- [ ] **Step 1: Build**
+- [x] **Step 1: Build**
 
 Run: `corepack pnpm@11.28.5 build`
 Expected: exit code 0.
 
-- [ ] **Step 2: Measure each file**
+- [x] **Step 2: Measure each file**
 
 For each row of the table, run this command with `<path>` and `<colour>` of the row:
 
@@ -47,7 +47,7 @@ console.log(JSON.stringify({ slideCount: style.slideCount, shapeCount: style.sha
 
 Expected: exit code 0 and one JSON object. When `@deckagent/design` cannot be found from the repository root, run the same command from `apps/host` with the import path `./lib/types/modules/design-systems/index.js`, and record this in the report.
 
-- [ ] **Step 3: Write the tables `Criteria` and `Frames`**
+- [x] **Step 3: Write the tables `Criteria` and `Frames`**
 
 `Criteria` has the columns `File | Criterion | Result | Pass`. Use these criteria:
 
@@ -60,6 +60,6 @@ Expected: exit code 0 and one JSON object. When `@deckagent/design` cannot be fo
 
 `Frames` has the columns `File | Frame shapes | textShapes | lowContrast | overLimit | Each shape (kind, fill, box rounded to 2 decimals)`. Write `null` when `frame` is `null`.
 
-- [ ] **Step 4: Write the report file and stop**
+- [x] **Step 4: Write the report file and stop**
 
 Do the step `Write the report file and stop` of the Task protocol. Do not copy the text lines of the summary into the report, except the font names and the colour values.

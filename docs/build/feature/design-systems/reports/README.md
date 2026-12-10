@@ -70,3 +70,4 @@ Read this file to find the execution report of each task of the [Design Systems 
 | 64 | [Add the frame to the design package](task-64-add-the-frame-to-the-design-package.md) |
 | 65 | [Find the slide frame](task-65-find-the-slide-frame.md) |
 | 66 | [Read the shapes and the style of a sample PPTX](task-66-read-the-shapes-and-the-style-of-a-sample-pptx.md) |
+| 67 | [Check the real sample files](task-67-check-the-real-sample-files.md) |
