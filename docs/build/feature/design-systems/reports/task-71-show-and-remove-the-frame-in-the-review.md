@@ -20,6 +20,7 @@ Read this file to learn the result of Task 71, which shows the slide frame in th
 | `corepack pnpm@11.28.5 test:web design-system` | 0 | `24 passed (24)` |
 | `corepack pnpm@11.28.5 test:web`, 4 runs | 1 each | 2, 2, 6 and 1 failed of 168. Each failure is `TestTimeoutError: Test timed out in 5000ms`, and the failed tests change from run to run |
 | `test:web app-shell-routes design-system-review design-system-deck-start design-system-setup` | 0 | `22 passed (22)`: the files of each failed test, alone |
+| `corepack pnpm@11.28.5 test:web --maxWorkers=2 --testTimeout=15000` | 0 | `168 passed (168)` |
 | `corepack pnpm@11.28.5 check:ui-style` | 0 | `0 finding(s)` |
 | `corepack pnpm@11.28.5 test:ui-visual` | 0 | `ℹ fail 0` |
 | `corepack pnpm@11.28.5 lint` | 0 | `0 finding(s)` |
@@ -27,7 +28,7 @@ Read this file to learn the result of Task 71, which shows the slide frame in th
 
 ## STOP and retries
 
-- `test:web` did not get a run without failures. The report of Task 63 records the same timeouts under load: 27 failures on the first run and a pass on the fifth run. Each failure here is a timeout, and the files of the failed tests pass alone. The last failure is in `app-shell-routes.test.tsx`, which this task does not change.
+- `test:web` with the default settings did not get a run without failures. With 2 workers and a 15 s timeout it passed 168 of 168. The report of Task 63 records the same timeouts under load: 27 failures on the first run and a pass on the fifth run. Each failure here is a timeout, and the files of the failed tests pass alone. The last failure is in `app-shell-routes.test.tsx`, which this task does not change.
 - In `design-system-deck-start.test.tsx`, the proposal of the test `shows the place of the logo that the reading found` overrides `logoPlacementFile`. The fixtures rule added the frame keys there too. They were taken away again, because the base proposal of the file has them.
 
 ## What the commands do not prove
