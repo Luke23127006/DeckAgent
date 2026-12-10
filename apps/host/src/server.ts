@@ -75,6 +75,7 @@ import {
   deckStarts,
   mapDesignSystemError,
   readPptxPictures,
+  readPptxStyle,
 } from './modules/design-systems/index.ts'
 import {
   SqliteWorkspaceStore,
@@ -399,7 +400,7 @@ async function createRuntimeLayer(
     settings,
     designSystems,
     brandParser,
-    brandFiles: new BrandFileStore(brandParser, readPptxPictures),
+    brandFiles: new BrandFileStore(brandParser, readPptxPictures, readPptxStyle),
     ...(options.generationRuntime ? { generationRuntime: options.generationRuntime } : {}),
   }
 }

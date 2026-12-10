@@ -51,11 +51,11 @@ Read this file to learn the steps of Task 66, which reads the filled shapes and 
 
 In `BrandFileStore.upload`, for a ready `.pptx` file, call `readStyle` after `readPictures`. Keep `shapes` and `slideCount` with the file. When `summary` is not `null`, put the part `{ label: 'style summary', text: summary }` before the other parts. A rejected file keeps no shapes.
 
-- [ ] **Step 1: Extend `samplePptx` in `apps/host/tests/fixtures/sample-pptx.mjs`**
+- [x] **Step 1: Extend `samplePptx` in `apps/host/tests/fixtures/sample-pptx.mjs`**
 
 Add the options `masterShapes = []` (shapes of the master) and `slideShapes = []` (item `i` has the shapes of slide `i + 1`). Each shape becomes a top-level `p:sp` after the pictures, with `p:nvSpPr`, `p:spPr` with `a:xfrm`, `a:prstGeom` and, when `fill` is not `null`, `a:solidFill/a:srgbClr`. When `run` is present, add `p:txBody` with one `a:r`: `a:rPr` with `sz`, `a:solidFill/a:srgbClr` and `a:latin`, and `a:t`. Change the top comment to tell the new options. Keep each existing output the same.
 
-- [ ] **Step 2: Write the failing test `apps/host/tests/pptx-styles.test.mjs`**
+- [x] **Step 2: Write the failing test `apps/host/tests/pptx-styles.test.mjs`**
 
 ```js
 /**
@@ -115,7 +115,7 @@ test('The shapes have their box as fractions, and the summary counts fonts, text
       fill: '#FFFFFF',
       text: true,
     },
-    { ...{ part: 'slide', index: 2, kind: 'ellipse', fill: '#E8F6F8', text: false }, x: 10119360 / 12192000, y: -2400300 / 6858000, width: 4023360 / 12192000, height: 4046220 / 6858000 },
+    { part: 'slide', index: 2, kind: 'ellipse', fill: '#E8F6F8', text: false, x: 10119360 / 12192000, y: -2400300 / 6858000, width: 4023360 / 12192000, height: 4046220 / 6858000 },
   ])
   assert.equal(
     style.summary,
@@ -158,30 +158,30 @@ test('The store puts the summary first and gives the shapes of each ready PPTX',
 })
 ```
 
-- [ ] **Step 3: Run the test and make sure that it fails**
+- [x] **Step 3: Run the test and make sure that it fails**
 
 Run: `corepack pnpm@11.28.5 build && node --test apps/host/tests/pptx-styles.test.mjs`
 Expected: FAIL. The output contains `readPptxStyle`.
 
-- [ ] **Step 4: Implement `readPptxStyle`, the store change and the wiring**
+- [x] **Step 4: Implement `readPptxStyle`, the store change and the wiring**
 
 Obey the rules table of this task. In `apps/host/src/server.ts`, pass `readPptxStyle` as the third argument of `new BrandFileStore`.
 
-- [ ] **Step 5: Add one line to the reading prompt in `design-systems.prompts.ts`**
+- [x] **Step 5: Add one line to the reading prompt in `design-systems.prompts.ts`**
 
 Add this line after the line about the file parts:
 
 `A part with the label style summary counts the fonts, the sizes and the colours on the slides of a .pptx file. Take theme values from it like from other text: the font of the largest size that is used often for font.heading, the font that is used most for font.body, the text colour that is used most for color.text, and a strong colour that is used often for color.accent. A size in pt is 3/4 of the size in px. The source of such a value is the file with the location style summary. A font in the summary without a font file goes to the fonts that are not used. The words of the user come first.`
 
-- [ ] **Step 6: Add the test to `test:design-systems`**
+- [x] **Step 6: Add the test to `test:design-systems`**
 
 Append ` apps/host/tests/pptx-styles.test.mjs` to the end of the script `test:design-systems` in `package.json`.
 
-- [ ] **Step 7: Run the tests**
+- [x] **Step 7: Run the tests**
 
 Run: `corepack pnpm@11.28.5 build && node --test apps/host/tests/pptx-styles.test.mjs apps/host/tests/pptx-pictures.test.mjs apps/host/tests/design-system-files.test.mjs && corepack pnpm@11.28.5 test:design-systems && corepack pnpm@11.28.5 lint && corepack pnpm@11.28.5 format && corepack pnpm@11.28.5 format:check`
 Expected: PASS. The first `node --test` output contains `ℹ fail 0`. `test:design-systems` has the fail count of the report of Task 63. Each other command exits with code 0.
 
-- [ ] **Step 8: Write the report file and stop**
+- [x] **Step 8: Write the report file and stop**
 
 Do the step `Write the report file and stop` of the Task protocol.

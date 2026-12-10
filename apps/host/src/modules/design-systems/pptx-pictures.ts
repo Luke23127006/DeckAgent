@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { posix } from 'node:path'
-import type { PptxPicture } from '@deckagent/design'
+import type { PptxPicture, PptxShape } from '@deckagent/design'
 import { Uint8ArrayReader, Uint8ArrayWriter, ZipReader } from '@zip.js/zip.js'
 import { XMLParser } from 'fast-xml-parser'
 
@@ -48,6 +48,31 @@ async function entries(bytes: Uint8Array): Promise<Map<string, Uint8Array>> {
   }
 }
 
+const styleParser = new XMLParser({
+  ignoreAttributes: false,
+  attributeNamePrefix: '@_',
+  parseTagValue: false,
+  isArray: name => name === 'p:sp' || name === 'p:pic' || name === 'a:p' || name === 'a:r',
+})
+
+/** The parts of one kind (masters, layouts or slides), ordered by the number in the part name. */
+function partNames(files: ReadonlyMap<string, Uint8Array>, kind: (typeof PARTS)[number]) {
+  return [...files.keys()]
+    .filter(name => posix.dirname(name) === kind.folder)
+    .map(name => ({ name: posix.basename(name), index: Number(kind.file.exec(posix.basename(name))?.[1]) }))
+    .filter(item => Number.isInteger(item.index))
+    .toSorted((a, b) => a.index - b.index)
+}
+
+function slideSize(files: ReadonlyMap<string, Uint8Array>) {
+  const presentation = files.get('ppt/presentation.xml')
+  if (!presentation) return undefined
+  const size = child(parser.parse(Buffer.from(presentation).toString('utf8')), 'p:presentation', 'p:sldSz')
+  const width = number(child(size, '@_cx'))
+  const height = number(child(size, '@_cy'))
+  return width && height ? { width, height } : undefined
+}
+
 function targets(files: ReadonlyMap<string, Uint8Array>, folder: string, name: string): Map<string, string> {
   const rels = files.get(`${folder}/_rels/${name}.rels`)
   const map = new Map<string, string>()
@@ -69,20 +94,12 @@ function targets(files: ReadonlyMap<string, Uint8Array>, folder: string, name: s
 export async function readPptxPictures(bytes: Uint8Array): Promise<readonly PptxPicture[]> {
   try {
     const files = await entries(bytes)
-    const presentation = files.get('ppt/presentation.xml')
-    if (!presentation) return []
-    const size = child(parser.parse(Buffer.from(presentation).toString('utf8')), 'p:presentation', 'p:sldSz')
-    const slideWidth = number(child(size, '@_cx'))
-    const slideHeight = number(child(size, '@_cy'))
-    if (!slideWidth || !slideHeight) return []
+    const size = slideSize(files)
+    if (!size) return []
+    const { width: slideWidth, height: slideHeight } = size
     const pictures: PptxPicture[] = []
     for (const kind of PARTS) {
-      const names = [...files.keys()]
-        .filter(name => posix.dirname(name) === kind.folder)
-        .map(name => ({ name: posix.basename(name), index: Number(kind.file.exec(posix.basename(name))?.[1]) }))
-        .filter(item => Number.isInteger(item.index))
-        .toSorted((a, b) => a.index - b.index)
-      for (const { name, index } of names) {
+      for (const { name, index } of partNames(files, kind)) {
         const xml = files.get(`${kind.folder}/${name}`)
         if (!xml) continue
         const list = child(parser.parse(Buffer.from(xml).toString('utf8')), kind.root, 'p:cSld', 'p:spTree', 'p:pic')
@@ -111,5 +128,126 @@ export async function readPptxPictures(bytes: Uint8Array): Promise<readonly Pptx
     return pictures
   } catch {
     return []
+  }
+}
+
+/** The filled shapes of a sample PPTX and a style summary of its slides, for the reading model (FR-099.i, FR-099.j). */
+export interface PptxStyle {
+  readonly slideCount: number
+  readonly shapes: readonly PptxShape[]
+  readonly summary: string | null
+}
+
+const SUMMARY_ITEMS = 8
+const FILL_SHARE = 0.9
+
+const isShapeKind = (value: unknown): value is PptxShape['kind'] =>
+  value === 'rect' || value === 'roundRect' || value === 'ellipse'
+
+const list = (value: unknown): readonly unknown[] => (Array.isArray(value) ? value : [])
+
+/** Counts each key, and keeps the order of the first appearance for equal counts. */
+class Tally {
+  private readonly counts = new Map<string, number>()
+
+  add(key: string): void {
+    this.counts.set(key, (this.counts.get(key) ?? 0) + 1)
+  }
+
+  line(label: string): string | undefined {
+    const items = [...this.counts].toSorted((a, b) => b[1] - a[1]).slice(0, SUMMARY_ITEMS)
+    return items.length > 0 ? `${label}: ${items.map(([key, count]) => `${key}: ${count}`).join('; ')}` : undefined
+  }
+}
+
+/** The text of each `a:t` of a shape, joined. */
+const shapeText = (shape: unknown) =>
+  list(child(shape, 'p:txBody', 'a:p'))
+    .flatMap(paragraph => list(child(paragraph, 'a:r')).map(run => child(run, 'a:t')))
+    .map(value => (typeof value === 'string' || typeof value === 'number' ? String(value) : ''))
+    .join('')
+
+/**
+ * Reads the top-level filled shapes of each master, layout and slide of a sample PPTX, and counts the fonts, the text
+ * colours and the shape fills of its slides. The theme part is not read. A file that cannot be read gives no shape.
+ */
+export async function readPptxStyle(bytes: Uint8Array): Promise<PptxStyle> {
+  const empty: PptxStyle = { slideCount: 0, shapes: [], summary: null }
+  try {
+    const files = await entries(bytes)
+    const size = slideSize(files)
+    if (!size) return empty
+    const shapes: PptxShape[] = []
+    const fonts = new Tally()
+    const colours = new Tally()
+    const fills = new Tally()
+    let slideCount = 0
+    for (const kind of PARTS) {
+      for (const { name, index } of partNames(files, kind)) {
+        const xml = files.get(`${kind.folder}/${name}`)
+        if (!xml) continue
+        if (kind.part === 'slide') slideCount += 1
+        const tree = child(styleParser.parse(Buffer.from(xml).toString('utf8')), kind.root, 'p:cSld', 'p:spTree')
+        const filled = list(child(tree, 'p:pic')).some(picture => {
+          const width = number(child(picture, 'p:spPr', 'a:xfrm', 'a:ext', '@_cx'))
+          const height = number(child(picture, 'p:spPr', 'a:xfrm', 'a:ext', '@_cy'))
+          return (
+            width !== undefined &&
+            height !== undefined &&
+            width >= FILL_SHARE * size.width &&
+            height >= FILL_SHARE * size.height
+          )
+        })
+        for (const shape of list(child(tree, 'p:sp'))) {
+          if (kind.part === 'slide')
+            for (const paragraph of list(child(shape, 'p:txBody', 'a:p')))
+              for (const run of list(child(paragraph, 'a:r'))) {
+                const sz = number(child(run, 'a:rPr', '@_sz'))
+                const font = child(run, 'a:rPr', 'a:latin', '@_typeface')
+                if (sz !== undefined) fonts.add(`${typeof font === 'string' ? font : 'theme font'} ${sz / 100} pt`)
+                const colour = child(run, 'a:rPr', 'a:solidFill', 'a:srgbClr', '@_val')
+                if (typeof colour === 'string' && !filled) colours.add(`#${colour.toUpperCase()}`)
+              }
+          const xfrm = child(shape, 'p:spPr', 'a:xfrm')
+          const x = number(child(xfrm, 'a:off', '@_x'))
+          const y = number(child(xfrm, 'a:off', '@_y'))
+          const width = number(child(xfrm, 'a:ext', '@_cx'))
+          const height = number(child(xfrm, 'a:ext', '@_cy'))
+          const prst = child(shape, 'p:spPr', 'a:prstGeom', '@_prst')
+          const fill = child(shape, 'p:spPr', 'a:solidFill', 'a:srgbClr', '@_val')
+          if (
+            x === undefined ||
+            y === undefined ||
+            width === undefined ||
+            height === undefined ||
+            !isShapeKind(prst) ||
+            typeof fill !== 'string' ||
+            !/^[0-9a-f]{6}$/i.test(fill)
+          )
+            continue
+          const item: PptxShape = {
+            part: kind.part,
+            index,
+            kind: prst,
+            x: x / size.width,
+            y: y / size.height,
+            width: width / size.width,
+            height: height / size.height,
+            fill: `#${fill.toUpperCase()}`,
+            text: shapeText(shape).trim() !== '',
+          }
+          shapes.push(item)
+          if (kind.part === 'slide') fills.add(item.fill)
+        }
+      }
+    }
+    const lines = [
+      fonts.line('Fonts by size, as the count of text runs'),
+      colours.line('Text colours, as the count of text runs'),
+      fills.line('Shape fill colours, as the count of shapes'),
+    ].filter(line => line !== undefined)
+    return { slideCount, shapes, summary: lines.length > 0 ? lines.join('\n') : null }
+  } catch {
+    return empty
   }
 }

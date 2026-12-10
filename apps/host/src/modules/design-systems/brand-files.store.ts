@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto'
-import type { PptxPicture, PptxPictureFile } from '@deckagent/design'
+import type { PptxPicture, PptxPictureFile, PptxShape, PptxShapeFile } from '@deckagent/design'
 import type { BrandFileKind, BrandFileList, BrandFileUse, BrandFileView } from '@deckagent/host-contracts'
 import { DesignSystemError } from './design-systems.errors.ts'
+import type { PptxStyle } from './pptx-pictures.ts'
 
 const MAX_FILES = 10
 const MAX_SETUPS = 8
@@ -93,6 +94,7 @@ interface StoredFile {
   readonly parts: BrandTextFile['parts']
   readonly kept?: { readonly mediaType: KeptMediaType; readonly bytes: Uint8Array }
   readonly pictures?: readonly PptxPicture[]
+  readonly style?: { readonly slideCount: number; readonly shapes: readonly PptxShape[] }
 }
 
 interface Setup {
@@ -145,6 +147,11 @@ export class BrandFileStore {
   constructor(
     private readonly parser: BrandFileParser,
     private readonly readPictures: (bytes: Uint8Array) => Promise<readonly PptxPicture[]> = async () => [],
+    private readonly readStyle: (bytes: Uint8Array) => Promise<PptxStyle> = async () => ({
+      slideCount: 0,
+      shapes: [],
+      summary: null,
+    }),
   ) {}
 
   async upload(input: {
@@ -173,6 +180,7 @@ export class BrandFileStore {
     let parts: BrandTextFile['parts'] = []
     let kept: StoredFile['kept']
     let pictures: readonly PptxPicture[] = []
+    let style: StoredFile['style']
     if (keptType) {
       const bytes = new Uint8Array(Buffer.concat(chunks))
       if (byteSize > keptLimit) rejectionCode = 'BRAND_ASSET_TOO_LARGE'
@@ -185,7 +193,13 @@ export class BrandFileStore {
           part.type === 'text' && part.text !== undefined ? [{ label: labelOf(part.location), text: part.text }] : [],
         )
         if (parts.length === 0) rejectionCode = 'ATTACHMENT_UNREADABLE'
-        else if (type === 'pptx') pictures = await this.readPictures(new Uint8Array(Buffer.concat(chunks)))
+        else if (type === 'pptx') {
+          const bytes = new Uint8Array(Buffer.concat(chunks))
+          pictures = await this.readPictures(bytes)
+          const read = await this.readStyle(bytes)
+          style = { slideCount: read.slideCount, shapes: read.shapes }
+          if (read.summary !== null) parts = [{ label: 'style summary', text: read.summary }, ...parts]
+        }
       } catch (error) {
         if (input.signal.aborted) throw error
         rejectionCode = failureCode(error)
@@ -196,6 +210,7 @@ export class BrandFileStore {
       parts = []
       kept = undefined
       pictures = []
+      style = undefined
     }
 
     await input.complete
@@ -220,6 +235,7 @@ export class BrandFileStore {
       parts,
       ...(kept ? { kept } : {}),
       ...(pictures.length > 0 ? { pictures } : {}),
+      ...(style ? { style } : {}),
     })
     setup.changed = ++this.clock
     return { ...view, use }
@@ -272,6 +288,13 @@ export class BrandFileStore {
   pptxPictures(setupId: string): readonly PptxPictureFile[] {
     return (this.setups.get(setupId)?.files ?? []).flatMap(file =>
       file.pictures && file.view.state === 'ready' ? [{ name: file.view.name, pictures: file.pictures }] : [],
+    )
+  }
+
+  /** The filled shapes of each ready sample PPTX, in the upload order (FR-099.j). */
+  pptxShapes(setupId: string): readonly PptxShapeFile[] {
+    return (this.setups.get(setupId)?.files ?? []).flatMap(file =>
+      file.style && file.view.state === 'ready' ? [{ name: file.view.name, ...file.style }] : [],
     )
   }
 
