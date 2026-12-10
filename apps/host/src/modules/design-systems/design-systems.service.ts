@@ -65,7 +65,12 @@ export class DesignSystemService {
     )
     if (brandAssets.some(asset => asset.kind === 'logo' && !asset.placement))
       throw new DesignSystemError('DESIGN_LOGO_PLACEMENT_MISSING')
-    const payload = JSON.stringify({ theme: proposal.theme, rules: proposal.rules, brandAssets })
+    const payload = JSON.stringify({
+      theme: proposal.theme,
+      rules: proposal.rules,
+      brandAssets,
+      ...(proposal.frame.length > 0 ? { frame: proposal.frame } : {}),
+    })
     if (proposal.target) {
       if (name !== null) throw new DesignSystemError('DESIGN_SYSTEM_NAME_INVALID')
       const { id, version } = proposal.target

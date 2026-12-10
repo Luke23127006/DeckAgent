@@ -64,6 +64,9 @@ const proposal = {
   deck: null,
   logoPlacementFrom: null,
   logoPlacementFile: null,
+  frame: [],
+  frameFrom: null,
+  frameFile: null,
 }
 
 const fileProposal = {

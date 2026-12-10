@@ -50,7 +50,7 @@ Read this file to learn the steps of Task 68, which puts the slide frame in the 
 | Schema | The proposal schema gets `frame: z.array(<the item schema of frameSchema>)` (0 to 12 items), `frameFrom` and `frameFile`. The deck start schema gets `frame` with the same array schema |
 | Fixtures | Change the test files of the `Files` block. Add `frame: [], frameFrom: null, frameFile: null` after `logoPlacementFile` of each proposal object. Add `frame: []` after `brandAssets` of each deck start object, which has the keys `workspaceId` and `designSystem` |
 
-- [ ] **Step 1: Write the failing test `e2e/design-system-frame.test.mjs`**
+- [x] **Step 1: Write the failing test `e2e/design-system-frame.test.mjs`**
 
 Copy the imports that the copied code uses, `neutral`, `empty`, and the functions `setup` and `uploadFile` from `e2e/design-system-save.test.mjs` into the new file, without change. Then add:
 
@@ -103,28 +103,28 @@ test('The review removes the frame, and the save stores no frame', async t => {
   assert.equal(next.frameFrom, null)
   const missing = await f.call('design-systems/proposals/dsr-missing/frame', 'DELETE')
   assert.equal(missing.status, 404)
-  assert.equal(missing.data.code, 'DESIGN_PROPOSAL_NOT_FOUND')
+  assert.equal(missing.data.error.code, 'DESIGN_PROPOSAL_NOT_FOUND')
 })
 ```
 
 Change the top comment: the checked behavior is the frame of a proposal, its removal and its save. The source is `docs/UCs/design-systems.md` (BR-017.V9, FR-096.g, FR-099.j) and the rules table of this task file.
 
-- [ ] **Step 2: Run the test and make sure that it fails**
+- [x] **Step 2: Run the test and make sure that it fails**
 
 Run: `corepack pnpm@11.28.5 build && node --test e2e/design-system-frame.test.mjs`
 Expected: FAIL. The output contains `ℹ fail 3`.
 
-- [ ] **Step 3: Implement the rules table of this task**
+- [x] **Step 3: Implement the rules table of this task**
 
-- [ ] **Step 4: Add the test to `test:design-systems`**
+- [x] **Step 4: Add the test to `test:design-systems`**
 
 Append ` e2e/design-system-frame.test.mjs` to the end of the script `test:design-systems` in `package.json`.
 
-- [ ] **Step 5: Run the tests**
+- [x] **Step 5: Run the tests**
 
 Run: `corepack pnpm@11.28.5 build && node --test e2e/design-system-frame.test.mjs && corepack pnpm@11.28.5 test:design-systems && node --test "packages/contracts/tests/*.test.mjs" && corepack pnpm@11.28.5 lint && corepack pnpm@11.28.5 format && corepack pnpm@11.28.5 format:check`
 Expected: PASS. The first `node --test` output contains `ℹ fail 0`. The other test commands have the fail counts of the report of Task 63. Each other command exits with code 0.
 
-- [ ] **Step 6: Write the report file and stop**
+- [x] **Step 6: Write the report file and stop**
 
 Do the step `Write the report file and stop` of the Task protocol.

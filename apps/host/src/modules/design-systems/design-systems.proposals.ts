@@ -5,9 +5,13 @@ import {
   readLogoPlacement,
   logoPlacementFromPictures,
   removeBrandAsset,
+  slideFrameFromShapes,
   withBrandAssets,
   type BrandAsset,
   type BrandReading,
+  type BrandSource,
+  type FrameShape,
+  type SlideFrameReading,
   type DesignCatalog,
   type DesignSystem,
 } from '@deckagent/design'
@@ -38,12 +42,15 @@ const READING_STEP_LIMIT = 8
 const CUT_REASON = 'DeckAgent read only a part of this file.'
 const UNREAD_REASON = 'You did not choose a use for this file.'
 const UNCLEAR_LOGO_REASON = 'The logo is not in the same corner on each slide of this file.'
+const TEXT_SHAPE_REASON = 'A design system does not take the text of a presentation. Each slide shows its own text.'
+const LOW_CONTRAST_REASON = 'The shape is behind the text, and the text is hard to read on its colour.'
+const OVER_LIMIT_REASON = 'A slide frame has at most 12 shapes.'
 
 export interface DesignSystemProposalsOptions {
   readonly runs: Pick<RunController, 'start' | 'get' | 'stop'>
   readonly selectable: (selection: ModelSelection) => boolean
   readonly catalog: () => DesignCatalog
-  readonly files: Pick<BrandFileStore, 'readFiles' | 'list' | 'keptFiles' | 'pptxPictures'>
+  readonly files: Pick<BrandFileStore, 'readFiles' | 'list' | 'keptFiles' | 'pptxPictures' | 'pptxShapes'>
   readonly assets: Pick<SqliteBrandAssetStore, 'put'>
   /** The decks that a setup can start from (FR-097.h). */
   readonly decks: () => Promise<readonly DeckStartView[]>
@@ -58,6 +65,39 @@ interface HeldProposal {
   readonly extraNotUsed: readonly DesignSystemNotUsed[]
   reading?: BrandReading
   brandAssets?: readonly BrandAsset[]
+  frame?: ProposalFrame
+}
+
+/** The frame of a proposal, where it comes from, and the not used items of the frame (FR-099.j). */
+interface ProposalFrame {
+  readonly frame: readonly FrameShape[]
+  readonly frameFrom: 'kept' | 'file' | null
+  readonly frameFile: BrandSource | null
+  readonly notUsed: readonly DesignSystemNotUsed[]
+}
+
+/** The frame of a reading: from a sample PPTX, else the frame of the starting design system, else none. */
+function proposalFrame(from: DesignSystem, reading: SlideFrameReading | null): ProposalFrame {
+  if (!reading)
+    return from.frame
+      ? { frame: from.frame, frameFrom: 'kept', frameFile: null, notUsed: [] }
+      : { frame: [], frameFrom: null, frameFile: null, notUsed: [] }
+  const item = (text: string, reason: string): DesignSystemNotUsed => ({
+    kind: 'other',
+    text,
+    reason,
+    from: reading.from,
+  })
+  return {
+    frame: reading.frame,
+    frameFrom: 'file',
+    frameFile: reading.from,
+    notUsed: [
+      ...(reading.textShapes > 0 ? [item('Repeated text', TEXT_SHAPE_REASON)] : []),
+      ...(reading.lowContrast > 0 ? [item('Frame shape', LOW_CONTRAST_REASON)] : []),
+      ...(reading.overLimit > 0 ? [item('Frame shape', OVER_LIMIT_REASON)] : []),
+    ],
+  }
 }
 
 function toolResult(isError: boolean, value: unknown): ToolResult {
@@ -126,6 +166,7 @@ export class DesignSystemProposals {
         ? [{ kind: 'other' as const, text: 'Logo position', reason: UNCLEAR_LOGO_REASON, from: fromPptx.from }]
         : []),
     ]
+    const shapes = this.options.files.pptxShapes(body.setupId)
     const pptxLogo =
       fromPptx?.kind === 'placed'
         ? { placement: fromPptx.placement, from: fromPptx.from }
@@ -155,6 +196,7 @@ export class DesignSystemProposals {
           )
           entry.reading = result.reading
           entry.brandAssets = result.brandAssets
+          entry.frame = proposalFrame(from, slideFrameFromShapes(shapes, result.reading.theme['color.text']))
           return toolResult(false, { proposed: true })
         } catch (error) {
           if (!(error instanceof DesignError)) throw error
@@ -211,6 +253,7 @@ export class DesignSystemProposals {
       theme: deck.theme,
       rules: deck.rules,
       brandAssets: deck.brandAssets,
+      ...(deck.frame.length > 0 ? { frame: deck.frame } : {}),
     }
   }
 
@@ -232,9 +275,12 @@ export class DesignSystemProposals {
           from,
           target: entry.change ? from : null,
           ...entry.reading,
-          notUsed: [...entry.reading.notUsed, ...entry.extraNotUsed],
+          notUsed: [...entry.reading.notUsed, ...entry.extraNotUsed, ...(entry.frame?.notUsed ?? [])],
           brandAssets: entry.brandAssets ?? [],
           deck: entry.deck,
+          frame: entry.frame?.frame ?? [],
+          frameFrom: entry.frame?.frameFrom ?? null,
+          frameFile: entry.frame?.frameFile ?? null,
         },
       }
     }
@@ -258,6 +304,15 @@ export class DesignSystemProposals {
     if (!result) throw new DesignSystemError('BRAND_ASSET_NOT_FOUND')
     entry.reading = result.reading
     entry.brandAssets = result.brandAssets
+    return this.view(requestId)
+  }
+
+  /** Takes away the slide frame of a proposal. Only the proposal changes (FR-096.g). */
+  removeFrame(requestId: string): DesignSystemProposalView {
+    const entry = this.held.get(requestId)
+    if (!entry || this.view(requestId).status !== 'proposed' || !entry.reading)
+      throw new DesignSystemError('DESIGN_PROPOSAL_NOT_FOUND')
+    entry.frame = { frame: [], frameFrom: null, frameFile: null, notUsed: entry.frame?.notUsed ?? [] }
     return this.view(requestId)
   }
 

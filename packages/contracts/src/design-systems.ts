@@ -127,6 +127,9 @@ export interface DesignSystemProposal {
   readonly deck: string | null
   readonly logoPlacementFrom: 'kept' | 'words' | 'file' | null
   readonly logoPlacementFile: BrandSource | null
+  readonly frame: readonly DesignSystemFrameShape[]
+  readonly frameFrom: 'kept' | 'file' | null
+  readonly frameFile: BrandSource | null
 }
 
 export type DesignSystemProposalStatus = 'reading' | 'proposed' | 'failed' | 'stopped'
@@ -162,6 +165,7 @@ export interface DeckStartView {
   readonly theme: DesignSystemView['theme']
   readonly rules: readonly string[]
   readonly brandAssets: readonly BrandAssetView[]
+  readonly frame: readonly DesignSystemFrameShape[]
 }
 
 export interface DeckStartList {

@@ -73,6 +73,9 @@ const frameShapeSchema = z.strictObject({
 /** A slide frame: 1 to 12 filled shapes behind the content of each slide (BR-017.V9). */
 export const frameSchema = z.array(frameShapeSchema).min(1).max(12)
 
+/** The frame of a proposal or a deck start: empty when there is no frame. */
+const frameListSchema = z.array(frameShapeSchema).max(12)
+
 const designSystemViewSchema = z
   .strictObject({
     id: z.string().regex(/^[a-z0-9-]{1,100}$/),
@@ -158,6 +161,9 @@ const proposalSchema = z
     deck: wordId.nullable(),
     logoPlacementFrom: z.enum(['kept', 'words', 'file']).nullable(),
     logoPlacementFile: brandSourceSchema.nullable(),
+    frame: frameListSchema,
+    frameFrom: z.enum(['kept', 'file']).nullable(),
+    frameFile: brandSourceSchema.nullable(),
   })
   .refine(
     proposal =>
@@ -270,6 +276,7 @@ const deckStartListSchema = z.strictObject({
       theme: themeSchema,
       rules: z.array(z.string()),
       brandAssets: brandAssetsSchema,
+      frame: frameListSchema,
     }),
   ),
 })

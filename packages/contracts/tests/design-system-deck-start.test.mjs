@@ -74,6 +74,9 @@ const proposal = {
   deck: 'chat-1',
   logoPlacementFrom: 'words',
   logoPlacementFile: null,
+  frame: [],
+  frameFrom: null,
+  frameFile: null,
 }
 
 const view = proposal => ({
@@ -102,6 +105,7 @@ const deck = {
   theme,
   rules: ['One idea per slide.'],
   brandAssets: [{ ...logo, placement }],
+  frame: [],
 }
 
 const refused = error => error instanceof RequestValidationError && error.code === 'INVALID_REQUEST'
