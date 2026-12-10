@@ -33,7 +33,7 @@ Read this file to learn the steps of Task 64, which adds the slide frame to the 
 
 **Forbidden:** Change the built-in design system `deckagent-neutral`.
 
-- [ ] **Step 1: Write the failing test `packages/presentation/design/tests/slide-frame-data.test.mjs`**
+- [x] **Step 1: Write the failing test `packages/presentation/design/tests/slide-frame-data.test.mjs`**
 
 ```js
 /**
@@ -88,16 +88,16 @@ test('The snapshot copies the frame, the frame changes the fingerprint, and a de
 })
 ```
 
-- [ ] **Step 2: Run the test and make sure that it fails**
+- [x] **Step 2: Run the test and make sure that it fails**
 
 Run: `corepack pnpm@11.28.5 build && node --test packages/presentation/design/tests/slide-frame-data.test.mjs`
 Expected: FAIL. The output contains `ℹ fail 2`. The refusal test passes already, because the catalog refuses each unknown key.
 
-- [ ] **Step 3: Add the types to `packages/presentation/design/src/contracts.ts`**
+- [x] **Step 3: Add the types to `packages/presentation/design/src/contracts.ts`**
 
 Add `FrameShape`, `PptxShape` and `PptxShapeFile` with the exact shapes of the Interfaces block, after `PptxPictureFile`. Each has a one-line JSDoc comment. Add `readonly frame?: readonly FrameShape[]` to `DesignSystem` and to `DesignSnapshot`. Export the three types from `packages/presentation/design/src/index.ts`.
 
-- [ ] **Step 4: Validate and copy the frame in `packages/presentation/design/src/index.ts`**
+- [x] **Step 4: Validate and copy the frame in `packages/presentation/design/src/index.ts`**
 
 Add `function validFrame(value: unknown): readonly FrameShape[] | undefined`. A valid value is an array of 1 to 12 records with exactly the keys `kind`, `x`, `y`, `width`, `height` and `fill`. In each record, `kind` is one of the 3 kinds, and `x` and `y` are finite numbers. `width` and `height` are finite numbers larger than 0, and `fill` matches `/^#[0-9A-F]{6}$/`. For each other value the function gives `undefined`.
 
@@ -105,19 +105,19 @@ Add `function validFrame(value: unknown): readonly FrameShape[] | undefined`. A 
 - `resolveDesign`: add `frame` to `snapshot`, before `viewport`, only when the chosen design system has a frame. The fingerprint is the hash of the snapshot, so it covers the frame.
 - `decodeDesignSnapshot`: allow the key `frame`. When it is present and `validFrame` gives `undefined`, call `invalid()`. Keep the key order of `resolveDesign`.
 
-- [ ] **Step 5: Add the frame to the contracts**
+- [x] **Step 5: Add the frame to the contracts**
 
 Add `DesignSystemFrameShape` and `frameSchema` of the Interfaces block. Add `readonly frame?: readonly DesignSystemFrameShape[]` to the design snapshot interface of `packages/contracts/src/brief.ts`, and `frame: frameSchema.optional()` to `designSnapshotSchema`. A deck view in the browser then accepts a snapshot with a frame.
 
-- [ ] **Step 6: Add the test to `test:design-systems`**
+- [x] **Step 6: Add the test to `test:design-systems`**
 
 Append ` packages/presentation/design/tests/slide-frame-data.test.mjs` to the end of the script `test:design-systems` in `package.json`.
 
-- [ ] **Step 7: Run the tests**
+- [x] **Step 7: Run the tests**
 
 Run: `corepack pnpm@11.28.5 build && node --test packages/presentation/design/tests/slide-frame-data.test.mjs && node --test "packages/presentation/design/tests/*.test.mjs" "packages/contracts/tests/*.test.mjs" && corepack pnpm@11.28.5 lint && corepack pnpm@11.28.5 format && corepack pnpm@11.28.5 format:check`
 Expected: PASS. The first `node --test` output contains `ℹ fail 0`. The second has the fail count of the report of Task 63. Each other command exits with code 0.
 
-- [ ] **Step 8: Write the report file and stop**
+- [x] **Step 8: Write the report file and stop**
 
 Do the step `Write the report file and stop` of the Task protocol.

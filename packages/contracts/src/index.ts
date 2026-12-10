@@ -178,6 +178,7 @@ export type {
   BrandSource,
   DesignSystemConflict,
   DesignSystemDeleteBody,
+  DesignSystemFrameShape,
   DesignSystemList,
   DesignSystemNotUsed,
   DesignSystemOrigin,

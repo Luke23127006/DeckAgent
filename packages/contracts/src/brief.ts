@@ -1,5 +1,5 @@
 import type { SourceReference } from '@deckagent/presentation-document'
-import type { BrandAssetView } from './design-systems.ts'
+import type { BrandAssetView, DesignSystemFrameShape } from './design-systems.ts'
 
 export type BriefSourceRef = SourceReference
 
@@ -47,6 +47,7 @@ export interface DesignSnapshot {
   readonly theme: ThemeValues
   readonly rules: readonly string[]
   readonly brandAssets: readonly BrandAssetView[]
+  readonly frame?: readonly DesignSystemFrameShape[]
   readonly viewport: { readonly width: 1280; readonly height: 720 }
   readonly fingerprint: string
 }

@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import type { BriefDraft, BriefView, DesignSnapshot } from './brief.ts'
-import { brandAssetsSchema } from './design-system-validation.ts'
+import { brandAssetsSchema, frameSchema } from './design-system-validation.ts'
 import {
   attachmentId,
   briefSourceSchema,
@@ -104,6 +104,7 @@ const designSnapshotSchema = z.strictObject({
   theme: themeSchema,
   rules: texts,
   brandAssets: brandAssetsSchema,
+  frame: frameSchema.exactOptional(),
   viewport: z.strictObject({ width: z.literal(1280), height: z.literal(720) }),
   fingerprint: sha256Hex,
 })

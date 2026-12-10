@@ -7,6 +7,7 @@ import type {
   DesignCatalog,
   DesignSnapshot,
   DesignSystem,
+  FrameShape,
   SlideContentPlan,
   Template,
   ThemeValues,
@@ -38,11 +39,14 @@ export type {
   DesignCatalog,
   DesignSnapshot,
   DesignSystem,
+  FrameShape,
   Layout,
   LogoPlacement,
   PptxLogoPlacement,
   PptxPicture,
   PptxPictureFile,
+  PptxShape,
+  PptxShapeFile,
   SlideContentPlan,
   Template,
   ThemeValues,
@@ -178,7 +182,7 @@ function validDesignSystem(value: unknown): DesignSystem {
   }
   if (
     !isRecord(value) ||
-    !only(value, ['id', 'version', 'name', 'theme', 'rules', 'brandAssets']) ||
+    !only(value, ['id', 'version', 'name', 'theme', 'rules', 'brandAssets', 'frame']) ||
     typeof value.id !== 'string' ||
     !/^[a-z0-9-]{1,100}$/.test(value.id) ||
     !Number.isSafeInteger(value.version) ||
@@ -193,6 +197,7 @@ function validDesignSystem(value: unknown): DesignSystem {
 
   const brandAssets = validBrandAssets(value.brandAssets)
   if (!brandAssets) return invalid()
+  const frame = Object.hasOwn(value, 'frame') ? (validFrame(value.frame) ?? invalid()) : undefined
   let theme: ThemeValues
   try {
     theme = validateTheme(value.theme, brandAssets)
@@ -207,6 +212,7 @@ function validDesignSystem(value: unknown): DesignSystem {
     theme,
     rules: value.rules.map(String),
     brandAssets,
+    ...(frame ? { frame } : {}),
   }
 }
 
@@ -278,6 +284,7 @@ export function resolveDesign(value: unknown = {}, catalog: DesignCatalog = buil
     theme,
     rules: [...chosenSystem.rules],
     brandAssets: chosenSystem.brandAssets.map(asset => ({ ...asset })),
+    ...(chosenSystem.frame ? { frame: chosenSystem.frame.map(shape => ({ ...shape })) } : {}),
     viewport: { width: 1280 as const, height: 720 as const },
   }
   return immutable({ ...snapshot, fingerprint: createHash('sha256').update(JSON.stringify(snapshot)).digest('hex') })
@@ -290,7 +297,17 @@ export function decodeDesignSnapshot(value: unknown): DesignSnapshot {
   }
   if (
     !isRecord(value) ||
-    !only(value, ['format', 'designSystem', 'template', 'theme', 'rules', 'brandAssets', 'viewport', 'fingerprint']) ||
+    !only(value, [
+      'format',
+      'designSystem',
+      'template',
+      'theme',
+      'rules',
+      'brandAssets',
+      'frame',
+      'viewport',
+      'fingerprint',
+    ]) ||
     value.format !== 'html' ||
     !isRecord(value.designSystem) ||
     !isRecord(value.template) ||
@@ -305,6 +322,7 @@ export function decodeDesignSnapshot(value: unknown): DesignSnapshot {
     return invalid()
 
   const brandAssets = validBrandAssets(value.brandAssets) ?? invalid()
+  const frame = Object.hasOwn(value, 'frame') ? (validFrame(value.frame) ?? invalid()) : undefined
   let theme: ThemeValues
   try {
     theme = validateTheme(value.theme, brandAssets)
@@ -332,6 +350,7 @@ export function decodeDesignSnapshot(value: unknown): DesignSnapshot {
     theme,
     rules: value.rules.map(String),
     brandAssets,
+    ...(frame ? { frame } : {}),
     viewport: { width: 1280 as const, height: 720 as const },
   }
   const fingerprint = createHash('sha256').update(JSON.stringify(snapshot)).digest('hex')
@@ -380,6 +399,45 @@ function validBrandAssets(value: readonly unknown[]): BrandAsset[] | undefined {
   }
   if (new Set(assets.map(asset => asset.role ?? 'logo')).size !== assets.length) return undefined
   return assets
+}
+
+const isFrameKind = (value: unknown): value is FrameShape['kind'] =>
+  value === 'rect' || value === 'roundRect' || value === 'ellipse'
+
+/** Checks a slide frame: 1 to 12 filled shapes with a finite box and an uppercase hex fill (BR-017.V9). */
+function validFrame(value: unknown): readonly FrameShape[] | undefined {
+  if (!Array.isArray(value) || value.length < 1 || value.length > 12) return undefined
+  const shapes: FrameShape[] = []
+  for (const item of value) {
+    if (
+      !isRecord(item) ||
+      Object.keys(item).length !== 6 ||
+      !only(item, ['kind', 'x', 'y', 'width', 'height', 'fill']) ||
+      !isFrameKind(item.kind) ||
+      typeof item.x !== 'number' ||
+      !Number.isFinite(item.x) ||
+      typeof item.y !== 'number' ||
+      !Number.isFinite(item.y) ||
+      typeof item.width !== 'number' ||
+      !Number.isFinite(item.width) ||
+      item.width <= 0 ||
+      typeof item.height !== 'number' ||
+      !Number.isFinite(item.height) ||
+      item.height <= 0 ||
+      typeof item.fill !== 'string' ||
+      !/^#[0-9A-F]{6}$/.test(item.fill)
+    )
+      return undefined
+    shapes.push({
+      kind: item.kind,
+      x: item.x,
+      y: item.y,
+      width: item.width,
+      height: item.height,
+      fill: item.fill,
+    })
+  }
+  return shapes
 }
 
 const only = (value: Record<string, unknown>, keys: readonly string[]) =>

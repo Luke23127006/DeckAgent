@@ -67,3 +67,4 @@ Read this file to find the execution report of each task of the [Design Systems 
 | 61 | [Delete unused brand assets at start](task-61-delete-unused-brand-assets-at-start.md) |
 | 62 | [Remove assets in the review](task-62-remove-assets-in-the-review.md) |
 | 63 | [Record the Revision 9 decisions and the baseline](task-63-record-revision-9-decisions.md) |
+| 64 | [Add the frame to the design package](task-64-add-the-frame-to-the-design-package.md) |

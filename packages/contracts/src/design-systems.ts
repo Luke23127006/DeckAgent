@@ -69,6 +69,16 @@ export interface BrandAssetView {
   readonly placement?: LogoPlacement
 }
 
+/** A filled shape of the slide frame, drawn behind the content (BR-017.V9). The box is in fractions of the slide. */
+export interface DesignSystemFrameShape {
+  readonly kind: 'rect' | 'roundRect' | 'ellipse'
+  readonly x: number
+  readonly y: number
+  readonly width: number
+  readonly height: number
+  readonly fill: string
+}
+
 export interface BrandFileUseBody {
   readonly use: BrandFileUse | null
 }

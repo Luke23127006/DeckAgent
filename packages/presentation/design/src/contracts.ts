@@ -74,6 +74,36 @@ export interface PptxPictureFile {
   readonly pictures: readonly PptxPicture[]
 }
 
+/** A filled shape of the slide frame, drawn behind the content (BR-017.V9). The box is in fractions of the slide. */
+export interface FrameShape {
+  readonly kind: 'rect' | 'roundRect' | 'ellipse'
+  readonly x: number
+  readonly y: number
+  readonly width: number
+  readonly height: number
+  readonly fill: string
+}
+
+/** A filled shape of a sample PPTX, with its box in fractions of the slide size and whether it has text. */
+export interface PptxShape {
+  readonly part: 'master' | 'layout' | 'slide'
+  readonly index: number
+  readonly kind: FrameShape['kind']
+  readonly x: number
+  readonly y: number
+  readonly width: number
+  readonly height: number
+  readonly fill: string
+  readonly text: boolean
+}
+
+/** The filled shapes of one sample PPTX and the count of its slides. */
+export interface PptxShapeFile {
+  readonly name: string
+  readonly slideCount: number
+  readonly shapes: readonly PptxShape[]
+}
+
 /** The logo placement that a sample PPTX gives: one corner, or `unclear` when the logo is in no corner or in two. */
 export type PptxLogoPlacement =
   | { readonly kind: 'placed'; readonly placement: LogoPlacement; readonly from: BrandSource }
@@ -95,6 +125,7 @@ export interface DesignSystem extends CatalogRef {
   readonly theme: ThemeValues
   readonly rules: readonly string[]
   readonly brandAssets: readonly BrandAsset[]
+  readonly frame?: readonly FrameShape[]
 }
 
 export interface DesignCatalog {
@@ -122,6 +153,7 @@ export interface DesignSnapshot {
   readonly theme: ThemeValues
   readonly rules: readonly string[]
   readonly brandAssets: readonly BrandAsset[]
+  readonly frame?: readonly FrameShape[]
   readonly viewport: { readonly width: 1280; readonly height: 720 }
   readonly fingerprint: string
 }

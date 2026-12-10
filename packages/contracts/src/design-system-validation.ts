@@ -61,6 +61,18 @@ export const brandAssetsSchema = z
   .array(brandAssetSchema)
   .refine(assets => new Set(assets.map(asset => asset.role ?? 'logo')).size === assets.length)
 
+const frameShapeSchema = z.strictObject({
+  kind: z.enum(['rect', 'roundRect', 'ellipse']),
+  x: z.number().finite(),
+  y: z.number().finite(),
+  width: z.number().finite().positive(),
+  height: z.number().finite().positive(),
+  fill: z.string().regex(/^#[0-9A-F]{6}$/),
+})
+
+/** A slide frame: 1 to 12 filled shapes behind the content of each slide (BR-017.V9). */
+export const frameSchema = z.array(frameShapeSchema).min(1).max(12)
+
 const designSystemViewSchema = z
   .strictObject({
     id: z.string().regex(/^[a-z0-9-]{1,100}$/),
