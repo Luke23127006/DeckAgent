@@ -47,6 +47,15 @@ None in the code. The task read the three files of `C:/My Workspace/My Project/t
 
 The user approved one change. The style summary line of the reading prompt in `apps/host/src/modules/design-systems/design-systems.prompts.ts` gets the sentence `Do not use a font for formulas or symbols, for example Cambria Math or Symbol.` before the sentence about fonts without a font file. `build`, `lint` and `test:design-systems` ran after the change.
 
+## Changes after the live check
+
+A check with the real model of the user, after Task 71, found two defects. The user approved the fixes.
+
+- The parser refused `SEMH_presentation.pptx` with `PARSING_LIMIT_EXCEEDED`: the file has 221 ZIP entries, and the limit was 200. Task 67 called `readPptxStyle` directly, so it did not find this. `attachmentLimits.entries` in `apps/host/src/tools/sources/attachment.types.ts` is now 1000. The byte budgets do not change. `apps/host/tests/attachment-parser.test.mjs` checks that 250 entries pass and 1001 entries fail.
+- The model took `type.body` 15 px from `Metropolis Semi Bold 15 pt`, which is smaller than the caption size. The fonts line of the summary now gives each size in px of a slide 1280 px wide (`round(sz / 100 × 12700 × 1280 / slide width)`), and the prompt sentence `A size in pt is 3/4 of the size in px.` is removed. The plan file of Task 66 has the same change.
+
+With the two fixes, the live reading of SEMH gave the frame of 3 shapes in the review and took `color.text`, `color.muted`, `color.surface` and `color.accent` from the style summary.
+
 ## STOP and retries
 
 None. The task stops here, as its STOP condition says.

@@ -42,7 +42,7 @@ Read this file to learn the steps of Task 66, which reads the filled shapes and 
 | `slideCount` | The count of `ppt/slides/slideN.xml` parts |
 | `shapes` | Each top-level `p:sp` of each master, layout and slide, in the order of `readPptxPictures`, with `a:off` and `a:ext`, a `p:spPr/a:prstGeom/@prst` of `rect`, `roundRect` or `ellipse`, and a `p:spPr/a:solidFill/a:srgbClr/@val`. The box is in fractions of `p:sldSz`. `fill` is `#` and the uppercase value. `text` is `true` when an `a:t` of the shape has a character that is not a space. Ignore groups (`p:grpSp`) and shapes with `a:schemeClr` |
 | Count scope | Only slide parts. Only top-level `p:sp` |
-| Fonts line | `Fonts by size, as the count of text runs: ` and the items `<font> <size> pt: <count>`, joined by `; `. A run is an `a:r` with `a:rPr/@sz`. `<font>` is `a:rPr/a:latin/@typeface`, or `theme font` when it is absent. `<size>` is `sz / 100` as a JavaScript number |
+| Fonts line | `Fonts by size in px of a slide 1280 px wide, as the count of text runs: ` and the items `<font> <size> px: <count>`, joined by `; `. A run is an `a:r` with `a:rPr/@sz`. `<font>` is `a:rPr/a:latin/@typeface`, or `theme font` when it is absent. `<size>` is `round(sz / 100 × 12700 × 1280 / slide width in EMU)` |
 | Text colours line | `Text colours, as the count of text runs: ` and the items `#<RRGGBB>: <count>`. A run counts when it has `a:rPr/a:solidFill/a:srgbClr/@val`. Do not count the runs of a slide that has a top-level `p:pic` with width 0.9 or more and height 0.9 or more of the slide |
 | Shape fill colours line | `Shape fill colours, as the count of shapes: ` and the items `#<RRGGBB>: <count>`, from the `shapes` of the slides |
 | Order and limit | Each line: count from large to small, then the order of the first appearance. At most 8 items. Leave out a line without items |
@@ -120,7 +120,7 @@ test('The shapes have their box as fractions, and the summary counts fonts, text
   assert.equal(
     style.summary,
     [
-      'Fonts by size, as the count of text runs: Metropolis Semi Bold 32 pt: 1; Metropolis 16 pt: 1; Metropolis Semi Bold 46 pt: 1',
+      'Fonts by size in px of a slide 1280 px wide, as the count of text runs: Metropolis Semi Bold 43 px: 1; Metropolis 21 px: 1; Metropolis Semi Bold 61 px: 1',
       'Text colours, as the count of text runs: #111A1F: 2',
       'Shape fill colours, as the count of shapes: #E8F6F8: 2; #FFFFFF: 1',
     ].join('\n'),
@@ -171,7 +171,7 @@ Obey the rules table of this task. In `apps/host/src/server.ts`, pass `readPptxS
 
 Add this line after the line about the file parts:
 
-`A part with the label style summary counts the fonts, the sizes and the colours on the slides of a .pptx file. Take theme values from it like from other text: the font of the largest size that is used often for font.heading, the font that is used most for font.body, the text colour that is used most for color.text, and a strong colour that is used often for color.accent. A size in pt is 3/4 of the size in px. The source of such a value is the file with the location style summary. A font in the summary without a font file goes to the fonts that are not used. The words of the user come first.`
+`A part with the label style summary counts the fonts, the sizes and the colours on the slides of a .pptx file. Take theme values from it like from other text: the font of the largest size that is used often for font.heading, the font that is used most for font.body, the text colour that is used most for color.text, and a strong colour that is used often for color.accent. The source of such a value is the file with the location style summary. A font in the summary without a font file goes to the fonts that are not used. The words of the user come first.`
 
 - [x] **Step 6: Add the test to `test:design-systems`**
 

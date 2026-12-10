@@ -84,7 +84,7 @@ test('The shapes have their box as fractions, and the summary counts fonts, text
   assert.equal(
     style.summary,
     [
-      'Fonts by size, as the count of text runs: Metropolis Semi Bold 32 pt: 1; Metropolis 16 pt: 1; Metropolis Semi Bold 46 pt: 1',
+      'Fonts by size in px of a slide 1280 px wide, as the count of text runs: Metropolis Semi Bold 43 px: 1; Metropolis 21 px: 1; Metropolis Semi Bold 61 px: 1',
       'Text colours, as the count of text runs: #111A1F: 2',
       'Shape fill colours, as the count of shapes: #E8F6F8: 2; #FFFFFF: 1',
     ].join('\n'),

@@ -171,6 +171,14 @@ const shapeText = (shape: unknown) =>
  * Reads the top-level filled shapes of each master, layout and slide of a sample PPTX, and counts the fonts, the text
  * colours and the shape fills of its slides. The theme part is not read. A file that cannot be read gives no shape.
  */
+const EMU_PER_POINT = 12700
+const STAGE_WIDTH = 1280
+
+/** A run size of `a:rPr@sz` (1/100 pt) in px of the slide of DeckAgent, which is 1280 px wide. */
+function pxOf(sz: number, slideWidth: number): number {
+  return Math.round(((sz / 100) * EMU_PER_POINT * STAGE_WIDTH) / slideWidth)
+}
+
 export async function readPptxStyle(bytes: Uint8Array): Promise<PptxStyle> {
   const empty: PptxStyle = { slideCount: 0, shapes: [], summary: null }
   try {
@@ -204,7 +212,8 @@ export async function readPptxStyle(bytes: Uint8Array): Promise<PptxStyle> {
               for (const run of list(child(paragraph, 'a:r'))) {
                 const sz = number(child(run, 'a:rPr', '@_sz'))
                 const font = child(run, 'a:rPr', 'a:latin', '@_typeface')
-                if (sz !== undefined) fonts.add(`${typeof font === 'string' ? font : 'theme font'} ${sz / 100} pt`)
+                if (sz !== undefined)
+                  fonts.add(`${typeof font === 'string' ? font : 'theme font'} ${pxOf(sz, size.width)} px`)
                 const colour = child(run, 'a:rPr', 'a:solidFill', 'a:srgbClr', '@_val')
                 if (typeof colour === 'string' && !filled) colours.add(`#${colour.toUpperCase()}`)
               }
@@ -242,7 +251,7 @@ export async function readPptxStyle(bytes: Uint8Array): Promise<PptxStyle> {
       }
     }
     const lines = [
-      fonts.line('Fonts by size, as the count of text runs'),
+      fonts.line('Fonts by size in px of a slide 1280 px wide, as the count of text runs'),
       colours.line('Text colours, as the count of text runs'),
       fills.line('Shape fill colours, as the count of shapes'),
     ].filter(line => line !== undefined)
