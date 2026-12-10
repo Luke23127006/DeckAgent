@@ -52,6 +52,15 @@ export function readDesignSystemProposal(requestId: string, signal?: AbortSignal
   })
 }
 
+/** Takes away a logo or a font of a proposal and returns the new view (FR-096.f). */
+export function removeProposalAsset(requestId: string, assetId: string) {
+  return apiJson(
+    `/api/design-systems/proposals/${encodeURIComponent(requestId)}/assets/${encodeURIComponent(assetId)}`,
+    decodeDesignSystemProposalView,
+    { method: 'DELETE' },
+  )
+}
+
 /** Stops a reading that runs and returns its view. */
 export function stopDesignSystemProposal(requestId: string) {
   return apiJson(

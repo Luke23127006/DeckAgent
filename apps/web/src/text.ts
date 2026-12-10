@@ -1002,6 +1002,7 @@ export const designSystemSetupText = {
   placementNeeded: 'Choose where the logo goes on the slides.',
   placementFromRules: 'From your rules',
   placementChosen: 'Your choice',
+  removeAsset: (name: string) => 'Remove ' + name,
   breadcrumbNew: 'New design system',
   readsTitle: 'DeckAgent reads',
   readsItems: [

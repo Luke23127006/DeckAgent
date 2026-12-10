@@ -7,7 +7,7 @@ import type {
   LogoSize,
   ModelSelection,
 } from '@deckagent/host-contracts'
-import { Check, ChevronLeft, ChevronRight, TriangleAlert } from 'lucide-react'
+import { Check, ChevronLeft, ChevronRight, TriangleAlert, X } from 'lucide-react'
 import { createContext, type ReactNode, useContext, useId, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { DesignSample, Swatches } from '../../components/design-sample.tsx'
@@ -23,6 +23,7 @@ import {
   useBrandFiles,
   useDeckStarts,
   useDesignSystemProposal,
+  useRemoveProposalAsset,
   useSaveDesignSystem,
   useStartDesignSystemProposal,
   useStopDesignSystemProposal,
@@ -291,6 +292,7 @@ export function DesignSystemSetup(props: {
   else if (requestId !== undefined && reviewed)
     body = (
       <ReviewStep
+        requestId={requestId}
         proposal={reviewed}
         source={proposed ?? reviewed}
         choice={choice}
@@ -611,7 +613,12 @@ function SetupFooter(props: {
 const pixelRoles = new Set(['type.display', 'type.heading', 'type.body', 'type.caption', 'space.unit'])
 
 /** The proposal as the user checks it: the sample slide, the rules and the theme values with their source. */
-function ProposalBody(props: { readonly proposal: DesignSystemProposal; readonly logoFields?: ReactNode }) {
+function ProposalBody(props: {
+  readonly proposal: DesignSystemProposal
+  readonly logoFields?: ReactNode
+  readonly onRemove?: (assetId: string) => void
+  readonly removing?: boolean
+}) {
   const { proposal } = props
   const kept = text.keptFrom(proposal.from.name)
   const words = new Map(Object.entries(proposal.sources))
@@ -656,14 +663,29 @@ function ProposalBody(props: { readonly proposal: DesignSystemProposal; readonly
             <h3 className="m-0 text-(length:--t-sm) font-semibold text-(--mut)">{text.assetsTitle}</h3>
             <ul className="m-0 grid list-none gap-1.5 p-0 text-(length:--t-sm)">
               {proposal.brandAssets.map(asset => (
-                <li key={asset.id}>
-                  {text.assetLine(
-                    asset.kind === 'logo'
-                      ? text.logoRole
-                      : asset.role === 'font.heading'
-                        ? text.headingFontRole
-                        : text.bodyFontRole,
-                    asset.name,
+                <li key={asset.id} className="flex min-h-6 items-center gap-1">
+                  <span className="min-w-0 truncate">
+                    {text.assetLine(
+                      asset.kind === 'logo'
+                        ? text.logoRole
+                        : asset.role === 'font.heading'
+                          ? text.headingFontRole
+                          : text.bodyFontRole,
+                      asset.name,
+                    )}
+                  </span>
+                  {props.onRemove && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="compact"
+                      aria-label={text.removeAsset(asset.name)}
+                      title={text.removeAsset(asset.name)}
+                      disabled={props.removing}
+                      onClick={() => props.onRemove?.(asset.id)}
+                    >
+                      <X size={14} strokeWidth={1.75} aria-hidden />
+                    </Button>
                   )}
                 </li>
               ))}
@@ -734,6 +756,7 @@ function ProposalBody(props: { readonly proposal: DesignSystemProposal; readonly
 }
 
 function ReviewStep(props: {
+  readonly requestId: string
   readonly proposal: DesignSystemProposal
   readonly source: DesignSystemProposal
   readonly choice: PlacementChoice
@@ -744,6 +767,7 @@ function ReviewStep(props: {
   const { proposal } = props
   const blocked = proposal.conflicts.length > 0
   const logo = proposal.brandAssets.find(asset => asset.kind === 'logo')
+  const remove = useRemoveProposalAsset(props.requestId)
   return (
     <>
       <section className="grid gap-4">
@@ -762,8 +786,15 @@ function ReviewStep(props: {
             </Button>
           </div>
         ))}
+        {remove.error && (
+          <p role="alert" className="m-0 text-(length:--t-sm) text-(--err)">
+            {errorText[designSystemsError(remove.error)]}
+          </p>
+        )}
         <ProposalBody
           proposal={proposal}
+          onRemove={assetId => remove.mutate(assetId)}
+          removing={remove.isPending}
           logoFields={
             logo && (
               <LogoPlacementFields

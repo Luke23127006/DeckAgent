@@ -302,3 +302,49 @@ it('lists the logo and the fonts of the proposal', async () => {
   expect(screen.getByText('Logo · logo.png')).toBeVisible()
   expect(screen.getByText('Heading font · Head.ttf')).toBeVisible()
 })
+
+it('takes away a font of the proposal and shows the proposal that the Host gives back', async () => {
+  const logo = {
+    id: `ba-${'f'.repeat(64)}`,
+    kind: 'logo',
+    name: 'logo.png',
+    mediaType: 'image/png',
+    role: null,
+    placement: { corner: 'top-right', size: 'medium' },
+  }
+  const font = {
+    id: `ba-${'a'.repeat(64)}`,
+    kind: 'font',
+    name: 'Head.ttf',
+    mediaType: 'font/ttf',
+    role: 'font.heading',
+  }
+  const removed: string[] = []
+  server.use(
+    http.get(
+      `${origin}/api/design-systems/assets/:assetId`,
+      () => new HttpResponse(new Uint8Array([1]), { headers: { 'content-type': 'font/ttf' } }),
+    ),
+    http.delete(`${origin}/api/design-systems/proposals/req-1/assets/:assetId`, ({ params }) => {
+      removed.push(String(params.assetId))
+      return HttpResponse.json(
+        view('proposed', { proposal: proposal({ brandAssets: [logo], logoPlacementFrom: 'words' }) }),
+      )
+    }),
+  )
+  vi.stubGlobal('FontFace', function FontFace() {})
+  Object.defineProperty(document, 'fonts', { configurable: true, value: { add: vi.fn() } })
+  vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: () => 'blob:logo', revokeObjectURL: vi.fn() }))
+  const { user } = await review(proposal({ brandAssets: [logo, font], logoPlacementFrom: 'words' }), {
+    from: neutral,
+    change: false,
+    chooseStart: false,
+  })
+  expect(screen.getByRole('button', { name: 'Remove logo.png' })).toBeVisible()
+  await user.click(screen.getByRole('button', { name: 'Remove Head.ttf' }))
+  await waitFor(() => expect(screen.queryByText('Heading font · Head.ttf')).toBeNull())
+  expect(removed).toEqual([`ba-${'a'.repeat(64)}`])
+  expect(screen.getByText('Logo · logo.png')).toBeVisible()
+  await user.click(screen.getByRole('button', { name: 'Continue to save' }))
+  expect(screen.queryByRole('button', { name: 'Remove logo.png' })).toBeNull()
+})

@@ -58,6 +58,27 @@ export interface LogoPlacement {
   readonly size: 'small' | 'medium' | 'large'
 }
 
+/** A picture of a sample PPTX. `hash` is the SHA-256 hex of its bytes. The box is in fractions of the slide size. */
+export interface PptxPicture {
+  readonly hash: string
+  readonly part: 'master' | 'layout' | 'slide'
+  readonly index: number
+  readonly x: number
+  readonly y: number
+  readonly width: number
+  readonly height: number
+}
+
+export interface PptxPictureFile {
+  readonly name: string
+  readonly pictures: readonly PptxPicture[]
+}
+
+/** The logo placement that a sample PPTX gives: one corner, or `unclear` when the logo is in no corner or in two. */
+export type PptxLogoPlacement =
+  | { readonly kind: 'placed'; readonly placement: LogoPlacement; readonly from: BrandSource }
+  | { readonly kind: 'unclear'; readonly from: BrandSource }
+
 /** A logo or font that a design system keeps. The Host keeps the bytes under the ID: `ba-` and the SHA-256 hex. */
 export interface BrandAsset {
   readonly id: string

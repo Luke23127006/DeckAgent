@@ -6,7 +6,7 @@ Read this file to learn the goal, the decisions, the global constraints and the 
 
 **Goal:** The user sets up custom design systems once and selects them for each deck (UC-010).
 
-**Approach:** Revisions 1 to 6 added the catalog, the store and the library. They also added the setup from words, the reading of brand files, and the logo and font files. In Revision 7 a setup can start from the theme of a deck. A logo has a placement in the design system, and each new slide of a deck shows the logo at that placement.
+**Approach:** Revisions 1 to 6 added the catalog, the store and the library. They also added the setup from words, the reading of brand files, and the logo and font files. Revision 7 added the start from a deck and the placement of the logo. In Revision 8 the generation prompt quotes the rules in words. The setup reads the logo placement from a sample PPTX. The review can remove a logo or a font. The Host deletes the asset bytes that nothing uses.
 
 **Tech stack:** Node.js 22.19.0, TypeScript 6.0.3 (`tsc -b`), `node:sqlite`, Zod 4.6.7, Express 5.2.1, `node:test`, React 19.3.1, TanStack Query 5.108.4, Vitest 5.1.2, MSW 3.0.8.
 
@@ -18,16 +18,18 @@ Read this file to learn the goal, the decisions, the global constraints and the 
 
 | Topic | Decision |
 | --- | --- |
-| Revision 1 to 6 decisions | See the tasks 1 to 47 and their reports. These rules stay, except the rows of this table that change them |
-| Scope of Revision 7 | The user chose this scope. A setup can start from the theme of a deck (UC-010.A11). A logo has a placement. Each slide that a generation or an edit builds after Revision 7 shows the logo (HTML and PPTX). Not in scope: read the placement from the positions of shapes in a sample PPTX, and add the logo to a slide that exists |
+| Revision 1 to 7 decisions | See the tasks 1 to 55 and their reports. These rules stay, except the rows of this table that change them |
+| Scope of Revision 8 | The user chose this scope. It has four parts. The generation prompt gets the rules in words. The setup reads the logo placement from a sample PPTX. The review removes a logo or a font. The Host deletes unused asset bytes at the start. Not in scope: a chat request that changes the design system of a deck (UC-002.A21) and FR-107.d. A later plan in `docs/build/feature/deck/` adds them |
+| Logo on slides that exist | No task. A change of the design system of a deck, or of its version (FR-093.c, FR-093.e), builds each slide again, and each slide gets the logo. Revision 7 already does this |
 | Brand asset | `{ id, kind, name, mediaType, role }` and, for a logo only, the optional field `placement`. `id` is `ba-` and the SHA-256 hex of the bytes. The table `brand_assets` of `web.sqlite` keeps the bytes. `SqliteBrandAssetStore.read(id)` gives `{ mediaType, bytes }` or `undefined` |
-| Logo limit | The user chose this. A logo file has at most 262,144 bytes (256 KiB). A font file stays at 2,097,152 bytes. The Host rejects a larger logo file with `BRAND_ASSET_TOO_LARGE` |
-| Logo placement | `LogoPlacement = { corner: 'top-left' \| 'top-right' \| 'bottom-left' \| 'bottom-right'; size: 'small' \| 'medium' \| 'large' }`. A logo without `placement` is not on a slide and not on a sample slide. Revision 6 data has no placement, and no task changes it |
-| Logo box | The logo is in the margin of the slide, so no content moves and the capacity of each layout stays. Size height: small 24 px, medium 32 px, large 40 px. A design without a logo with a placement gives the same slide bytes as before Revision 7 |
-| Placement source | The reading can give `logo: { corner, size, from }`, where `from` is a `BrandSource` or `null`. The proposal has `logoPlacementFrom: 'kept' \| 'words' \| 'file' \| null` and `logoPlacementFile: BrandSource \| null`. See the table in the task of the design package |
-| Save | `DesignSystemSaveBody` gets the optional field `logoPlacement: LogoPlacement \| null`. A value sets the placement of the logo of the proposal. A logo without a placement after this gives `DESIGN_LOGO_PLACEMENT_MISSING` (400). A value without a logo has no effect |
-| Deck list | `GET /api/design-systems/decks` gives `{ decks: DeckStartView[] }`. `DeckStartView = { sessionId, title, workspaceId, updatedAt, designSystem, theme, rules, brandAssets }`. `title` is a string or `null`. A chat is in the list when `hasSlides` is `true` and its deck snapshot has `design`. Order: `updatedAt` descending, then `sessionId` ascending |
-| Start from a deck | `DesignSystemProposalStart` gets the optional field `deck` (a session ID). With `deck`, `change` must be `false`, and the words can be empty. The Host starts from the `designSystem`, `theme`, `rules` and `brandAssets` of the deck, and does not read `from`. The proposal `from` has the name of the deck title, or `Untitled chat`. The proposal gets `deck: string \| null`. A session that is not in the deck list gives `DESIGN_START_DECK_NOT_FOUND` (404). The Host copies no text, image or slide of the deck, and changes no deck |
+| Logo placement | `LogoPlacement = { corner: 'top-left' \| 'top-right' \| 'bottom-left' \| 'bottom-right'; size: 'small' \| 'medium' \| 'large' }`. Size height: small 24 px, medium 32 px, large 40 px. A logo without `placement` is not on a slide. The proposal has `logoPlacementFrom: 'kept' \| 'words' \| 'file' \| null` and `logoPlacementFile: BrandSource \| null` |
+| Rules in the prompt | `promptVersion` of the generation becomes `b05-generation-v3`. When `design.rules` is not empty, the instructions get the two lines of the task of the prompt, before the line `Host generation data: ...`. The rules are data. A Host rule wins over a rule in words |
+| Logo in a sample PPTX | The user chose this. A picture of a `.pptx` brand file is the logo when its SHA-256 hex is the hex of the logo ID. The Host reads the top-level `p:pic` elements of each slide master, slide layout and slide, with `a:off` and `a:ext`, as fractions of `p:sldSz` |
+| Corner of a picture | The center of the picture box gives the corner. An x of 0.25 or less is left, and 0.75 or more is right. A y of 0.25 or less is top, and 0.75 or more is bottom. Other centers are in no corner. The size is the nearest of 24, 32 and 40 to `height × 720`. On a tie, the smaller size |
+| Placement from a PPTX | Order of the pictures: the files in upload order, then masters, layouts and slides, each by the number in the part name. When each matching picture has the same corner, the placement is that corner. The size, the file and the location come from the first picture. The locations are `slide master N`, `slide layout N` and `slide N`. When the corners are different, or a picture is in no corner, the user chooses (the user chose this), and `notUsed` gets `{ kind: 'other', text: 'Logo position', reason: 'The logo is not in the same corner on each slide of this file.', from }` |
+| Placement order | The placement of the reading (words or text of a file) comes first. Then the placement from a PPTX. Then the kept placement. An unclear PPTX placement takes away the kept placement |
+| Remove an asset | The user chose this. `DELETE /api/design-systems/proposals/:requestId/assets/:assetId` gives `200` and the `DesignSystemProposalView`. It changes only the proposal. A removed font gives its theme role the value of the starting design system. When that value is a brand font (`"da-` start), the role gets `system-ui, sans-serif`. The source of the role becomes `kept`. A removed logo makes `logoPlacementFrom` and `logoPlacementFile` `null` |
+| Unused asset bytes | The user chose this. At each start, after the storage opens, the Host deletes each unused row of `brand_assets`. A row is unused when its ID is not in a design system of the catalog and not in a text column of `decks.sqlite`. A deck keeps the bytes of its snapshots (FR-106) |
 
 ## Global Constraints
 
@@ -42,8 +44,8 @@ Read this file to learn the goal, the decisions, the global constraints and the 
 - Do not use `any`, a type assertion or a non-null assertion to stop a type error.
 - Run `corepack pnpm@11.28.5 format` before `format:check`. It can change the layout of the code in a task file. Do not change the code itself.
 - Browser code obeys `docs/build/refactor/web-react/web-rules.md` and `apps/web/DESIGN.md`. Do not add CSS to `apps/web/src/styles/`. Each text that the user reads is in `apps/web/src/text.ts`.
-- Failures before Revision 7: the table of the report of Task 48. For these commands, Expected is the same fail count. Each other command gives `ℹ fail 0` or exit code 0.
-- Error codes of the design systems: `DESIGN_SYSTEM_NOT_FOUND` (404), `DESIGN_SYSTEM_BUILT_IN` (409), `DESIGN_SYSTEMS_STALE` (409), `MODEL_NOT_SELECTABLE` (409), `DESIGN_PROPOSAL_NOT_FOUND` (404), `DESIGN_PROPOSAL_CONFLICT` (409), `DESIGN_SYSTEM_NAME_TAKEN` (409) and `DESIGN_SYSTEM_NAME_INVALID` (400). Revision 5 added `BRAND_FILE_COUNT_EXCEEDED` (409), `BRAND_FILE_NOT_FOUND` (404) and `DESIGN_RULES_EMPTY` (400). Revision 6 added `BRAND_FILE_USE_INVALID` (400) and `BRAND_ASSET_NOT_FOUND` (404). Revision 7 adds `DESIGN_LOGO_PLACEMENT_MISSING` (400) and `DESIGN_START_DECK_NOT_FOUND` (404). A file over 20 MiB gives `ATTACHMENT_TOO_LARGE` (413) from `receiveAttachment`.
+- Failures before Revision 8: the table of the report of Task 56. For these commands, Expected is the same fail count. Each other command gives `ℹ fail 0` or exit code 0.
+- Error codes: each task names the codes that it uses. `apps/host/src/modules/design-systems/design-systems.errors.ts` has the status of each code.
 - An e2e test with a model uses `startApp` of `apps/host/tests/fixtures/b02-helpers.mjs`, the fake OpenCode of `apps/host/tests/fixtures/fake-opencode.mjs` and the provider `test` with the model `model-a`.
 
 ### Task protocol
@@ -81,11 +83,11 @@ Each task obeys this protocol. A task file adds only its special conditions and 
 
 ## Review Focus
 
-- A design system and a deck snapshot of Revision 6 with a logo and no placement still decode. Test `A logo can have a placement, and a font cannot` in [Task 49](task-49-add-the-logo-placement-and-deck-start-contracts.md).
-- A slide without a logo placement has the same bytes as before. Tests in [Task 51](task-51-put-the-logo-on-html-slides.md) and [Task 52](task-52-put-the-logo-on-pptx-slides.md).
-- A slide with a logo reads back and renders. Test `A slide with a logo reads back and renders in a real browser` in [Task 51](task-51-put-the-logo-on-html-slides.md).
-- A start from a deck keeps the colors that the user set in the theme of the deck. Test `A setup starts from the theme of a deck` in [Task 53](task-53-start-from-a-deck-and-save-the-placement.md).
-- A save with a logo and no placement fails. Test `A save needs a placement for the logo` in [Task 53](task-53-start-from-a-deck-and-save-the-placement.md).
+- A deck keeps the bytes of its logo and fonts after its design system is deleted and the Host starts again. Test `The Host deletes unused asset bytes at the start and keeps the bytes of a deck` in [Task 61](task-61-delete-unused-brand-assets-at-start.md).
+- A logo that is in two corners of a sample PPTX gets no placement, also when the starting design system has one. Tests in [Task 58](task-58-add-the-pptx-placement-and-the-asset-removal-to-the-design-package.md) and [Task 59](task-59-read-the-logo-placement-from-a-sample-pptx.md).
+- A removed font does not leave a `da-` family in the theme. Test `A removed font gives its role the starting value or the system font` in [Task 58](task-58-add-the-pptx-placement-and-the-asset-removal-to-the-design-package.md).
+- A save after a removal keeps only the assets that stay. Test `The review takes away a font, and the save keeps the other assets` in [Task 60](task-60-remove-a-logo-or-font-from-a-proposal.md).
+- The rules in words do not enter the prompt when they are empty. Test in [Task 57](task-57-quote-the-rules-in-the-generation-prompt.md).
 
 ## Tasks
 
@@ -138,17 +140,22 @@ Each task obeys this protocol. A task file adds only its special conditions and 
 | 45 | Done | [Task 45](task-45-embed-fonts-in-the-slides.md) |
 | 46 | Done | [Task 46](task-46-add-the-asset-data-to-the-browser.md) |
 | 47 | Done | [Task 47](task-47-show-the-uses-and-the-assets-in-the-setup.md) |
-| 48 | Done | [Task 48](task-48-record-revision-7-decisions.md) ([report](../reports/task-48-record-revision-7-decisions.md)) |
-| 49 | Done | [Task 49](task-49-add-the-logo-placement-and-deck-start-contracts.md) ([report](../reports/task-49-add-the-logo-placement-and-deck-start-contracts.md)) |
-| 50 | Done | [Task 50](task-50-add-the-logo-placement-to-the-design-package.md) ([report](../reports/task-50-add-the-logo-placement-to-the-design-package.md)) |
-| 51 | Done | [Task 51](task-51-put-the-logo-on-html-slides.md) ([report](../reports/task-51-put-the-logo-on-html-slides.md)) |
-| 52 | Done | [Task 52](task-52-put-the-logo-on-pptx-slides.md) ([report](../reports/task-52-put-the-logo-on-pptx-slides.md)) |
-| 53 | Done | [Task 53](task-53-start-from-a-deck-and-save-the-placement.md) ([report](../reports/task-53-start-from-a-deck-and-save-the-placement.md)) |
-| 54 | Done | [Task 54](task-54-add-the-deck-start-and-placement-data-to-the-browser.md) ([report](../reports/task-54-add-the-deck-start-and-placement-data-to-the-browser.md)) |
-| 55 | Done | [Task 55](task-55-show-the-deck-start-and-the-logo-placement.md) ([report](../reports/task-55-show-the-deck-start-and-the-logo-placement.md)) |
+| 48 | Done | [Task 48](task-48-record-revision-7-decisions.md) |
+| 49 | Done | [Task 49](task-49-add-the-logo-placement-and-deck-start-contracts.md) |
+| 50 | Done | [Task 50](task-50-add-the-logo-placement-to-the-design-package.md) |
+| 51 | Done | [Task 51](task-51-put-the-logo-on-html-slides.md) |
+| 52 | Done | [Task 52](task-52-put-the-logo-on-pptx-slides.md) |
+| 53 | Done | [Task 53](task-53-start-from-a-deck-and-save-the-placement.md) |
+| 54 | Done | [Task 54](task-54-add-the-deck-start-and-placement-data-to-the-browser.md) |
+| 55 | Done | [Task 55](task-55-show-the-deck-start-and-the-logo-placement.md) |
+| 56 | Done | [Task 56](task-56-record-revision-8-decisions.md) |
+| 57 | Done | [Task 57](task-57-quote-the-rules-in-the-generation-prompt.md) |
+| 58 | Done | [Task 58](task-58-add-the-pptx-placement-and-the-asset-removal-to-the-design-package.md) |
+| 59 | Done | [Task 59](task-59-read-the-logo-placement-from-a-sample-pptx.md) |
+| 60 | Done | [Task 60](task-60-remove-a-logo-or-font-from-a-proposal.md) |
+| 61 | Done | [Task 61](task-61-delete-unused-brand-assets-at-start.md) |
+| 62 | Done | [Task 62](task-62-remove-assets-in-the-review.md) |
 
 ## Next revision
 
-- A later revision reads the placement of a logo from the positions of shapes in a sample PPTX. It adds the logo to slides that exist. It lets a change take away a logo or font of a design system. It deletes the rows of `brand_assets` that no design system and no deck uses.
-- The rules in words of a design system are in the deck design snapshot, but no generation prompt uses them yet. A later revision quotes them as data in the generation prompt.
-- A later revision of UC-002 adds FR-107.d (a color in the deck theme) and its values in `deck_designs`. Then FR-093.d also names those values, and a chat request can change the design system (UC-002.A21).
+- A plan in `docs/build/feature/deck/` adds the follow-up chat request of UC-002 for a design change: UC-002.A21, FR-107.d and the values of FR-107.d in `deck_designs`. Then FR-093.d also names those values.

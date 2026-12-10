@@ -6,6 +6,9 @@ import type {
   DesignSystem,
   LogoPlacement,
   NotUsedRule,
+  PptxLogoPlacement,
+  PptxPicture,
+  PptxPictureFile,
   RuleConflict,
   ThemeRole,
   ThemeValueSource,
@@ -200,12 +203,13 @@ export function withBrandAssets(
   from: DesignSystem,
   reading: BrandReading,
   uses: readonly BrandAsset[],
-  logo: { readonly placement: LogoPlacement; readonly from: BrandSource | null } | null = null,
+  logo: { readonly placement: LogoPlacement; readonly from: BrandSource | null } | 'none' | null = null,
 ): { readonly reading: BrandReading; readonly brandAssets: readonly BrandAsset[] } {
   const slot = (asset: BrandAsset) => asset.role ?? 'logo'
   const replaced = new Set(uses.map(slot))
   const kept = from.brandAssets.find(asset => asset.kind === 'logo')?.placement
-  const placement = logo?.placement ?? kept
+  const given = logo === 'none' ? null : logo
+  const placement = logo === 'none' ? undefined : (given?.placement ?? kept)
   const placed = (asset: BrandAsset): BrandAsset => {
     if (asset.kind !== 'logo') return asset
     const bare = { id: asset.id, kind: asset.kind, name: asset.name, mediaType: asset.mediaType, role: asset.role }
@@ -215,7 +219,7 @@ export function withBrandAssets(
     .map(placed)
     .toSorted((a, b) => assetOrder(a) - assetOrder(b))
   const hasLogo = brandAssets.some(asset => asset.kind === 'logo')
-  const logoPlacementFrom = !hasLogo || !placement ? null : logo ? (logo.from ? 'file' : 'words') : 'kept'
+  const logoPlacementFrom = !hasLogo || !placement ? null : given ? (given.from ? 'file' : 'words') : 'kept'
   const theme: ThemeValues = { ...reading.theme }
   const sources = { ...reading.sources }
   const fileSources = { ...reading.fileSources }
@@ -235,9 +239,79 @@ export function withBrandAssets(
       fileSources,
       notUsed: reading.notUsed.filter(item => item.kind !== 'font' || !fontRoles.has(item.role)),
       logoPlacementFrom,
-      logoPlacementFile: logoPlacementFrom === 'file' ? (logo?.from ?? null) : null,
+      logoPlacementFile: logoPlacementFrom === 'file' ? (given?.from ?? null) : null,
     },
     brandAssets,
+  }
+}
+
+const PART_ORDER = { master: 0, layout: 1, slide: 2 } as const
+const PART_NAME = { master: 'slide master', layout: 'slide layout', slide: 'slide' } as const
+
+const SIZE_HEIGHTS = [
+  ['small', 24],
+  ['medium', 32],
+  ['large', 40],
+] as const
+
+function pictureCorner(picture: PptxPicture): LogoPlacement['corner'] | null {
+  const x = picture.x + picture.width / 2
+  const y = picture.y + picture.height / 2
+  const side = x <= 0.25 ? 'left' : x >= 0.75 ? 'right' : null
+  const edge = y <= 0.25 ? 'top' : y >= 0.75 ? 'bottom' : null
+  return side && edge ? `${edge}-${side}` : null
+}
+
+function pictureSize(picture: PptxPicture): LogoPlacement['size'] {
+  const height = picture.height * 720
+  let best: LogoPlacement['size'] = 'small'
+  let distance = Number.POSITIVE_INFINITY
+  for (const [size, value] of SIZE_HEIGHTS) {
+    const next = Math.abs(height - value)
+    if (next < distance) {
+      best = size
+      distance = next
+    }
+  }
+  return best
+}
+
+/** The logo placement in the pictures of sample PPTX files: the pictures with the bytes of the logo (FR-099.h). */
+export function logoPlacementFromPictures(files: readonly PptxPictureFile[], logoId: string): PptxLogoPlacement | null {
+  const hash = logoId.slice(3)
+  const found = files.flatMap(file =>
+    file.pictures
+      .filter(picture => picture.hash === hash)
+      .toSorted((a, b) => PART_ORDER[a.part] - PART_ORDER[b.part] || a.index - b.index)
+      .map(picture => ({ file: file.name, picture })),
+  )
+  const first = found[0]
+  if (!first) return null
+  const from = { file: first.file, location: `${PART_NAME[first.picture.part]} ${first.picture.index}` }
+  const corner = pictureCorner(first.picture)
+  if (!corner || found.some(item => pictureCorner(item.picture) !== corner)) return { kind: 'unclear', from }
+  return { kind: 'placed', placement: { corner, size: pictureSize(first.picture) }, from }
+}
+
+/** Takes away a logo or a font of a proposal. A font role gets the starting value, or the system font (FR-096.f). */
+export function removeBrandAsset(
+  from: DesignSystem,
+  reading: BrandReading,
+  brandAssets: readonly BrandAsset[],
+  assetId: string,
+): { readonly reading: BrandReading; readonly brandAssets: readonly BrandAsset[] } | null {
+  const asset = brandAssets.find(item => item.id === assetId)
+  if (!asset) return null
+  const rest = brandAssets.filter(item => item.id !== assetId)
+  if (asset.kind === 'logo' || asset.role === null)
+    return { reading: { ...reading, logoPlacementFrom: null, logoPlacementFile: null }, brandAssets: rest }
+  const role = asset.role
+  const start = from.theme[role]
+  const theme: ThemeValues = { ...reading.theme, [role]: start.startsWith('"da-') ? SYSTEM_FONT : start }
+  const fileSources = Object.fromEntries(Object.entries(reading.fileSources).filter(([key]) => key !== role))
+  return {
+    reading: { ...reading, theme, sources: { ...reading.sources, [role]: 'kept' }, fileSources },
+    brandAssets: rest,
   }
 }
 

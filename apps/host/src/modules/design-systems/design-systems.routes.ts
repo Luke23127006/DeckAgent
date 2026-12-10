@@ -102,6 +102,13 @@ export function createDesignSystemRoutes(
       json(res, 200, proposals.view(param(req, 'requestId')))
     }),
   )
+  router.delete(
+    '/api/design-systems/proposals/:requestId/assets/:assetId',
+    params({ requestId: WORD_ID }),
+    route(async (req, res) => {
+      json(res, 200, proposals.removeAsset(param(req, 'requestId'), String(req.params.assetId)))
+    }),
+  )
   router.post(
     '/api/design-systems/proposals/:requestId/stop',
     params({ requestId: WORD_ID }),

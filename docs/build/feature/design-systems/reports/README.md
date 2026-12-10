@@ -59,3 +59,10 @@ Read this file to find the execution report of each task of the [Design Systems 
 | 53 | [Start from a deck and save the placement](task-53-start-from-a-deck-and-save-the-placement.md) |
 | 54 | [Add the deck start and placement data to the Browser](task-54-add-the-deck-start-and-placement-data-to-the-browser.md) |
 | 55 | [Show the deck start and the logo placement](task-55-show-the-deck-start-and-the-logo-placement.md) |
+| 56 | [Record the Revision 8 decisions and the baseline](task-56-record-revision-8-decisions.md) |
+| 57 | [Quote the rules in the generation prompt](task-57-quote-the-rules-in-the-generation-prompt.md) |
+| 58 | [Add the PPTX placement and the asset removal to the design package](task-58-add-the-pptx-placement-and-the-asset-removal-to-the-design-package.md) |
+| 59 | [Read the logo placement from a sample PPTX](task-59-read-the-logo-placement-from-a-sample-pptx.md) |
+| 60 | [Remove a logo or font from a proposal](task-60-remove-a-logo-or-font-from-a-proposal.md) |
+| 61 | [Delete unused brand assets at start](task-61-delete-unused-brand-assets-at-start.md) |
+| 62 | [Remove assets in the review](task-62-remove-assets-in-the-review.md) |

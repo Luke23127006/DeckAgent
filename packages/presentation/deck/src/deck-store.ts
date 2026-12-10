@@ -402,6 +402,24 @@ export class DeckStore implements DeckReader {
     })
   }
 
+  /** Each brand asset ID in a text column of the deck database: the snapshots of the decks and of their Briefs. */
+  brandAssetIds(): ReadonlySet<string> {
+    const ids = new Set<string>()
+    const tables = this.db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all()
+    for (const table of tables.map(row => String(row.name))) {
+      const quoted = `"${table.replaceAll('"', '""')}"`
+      const columns = this.db
+        .prepare(`PRAGMA table_info(${quoted})`)
+        .all()
+        .filter(column => String(column.type).toUpperCase() === 'TEXT')
+        .map(column => `"${String(column.name).replaceAll('"', '""')}"`)
+      for (const column of columns)
+        for (const row of this.db.prepare(`SELECT ${column} AS value FROM ${quoted}`).all())
+          for (const match of String(row.value ?? '').matchAll(/ba-[0-9a-f]{64}/g)) ids.add(match[0])
+    }
+    return ids
+  }
+
   close(): void {
     this.runtime.close()
   }

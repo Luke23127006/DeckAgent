@@ -3,6 +3,8 @@ import {
   builtInDesignCatalog,
   DesignError,
   readLogoPlacement,
+  logoPlacementFromPictures,
+  removeBrandAsset,
   withBrandAssets,
   type BrandAsset,
   type BrandReading,
@@ -35,12 +37,13 @@ const REPAIR_LIMIT = 3
 const READING_STEP_LIMIT = 8
 const CUT_REASON = 'DeckAgent read only a part of this file.'
 const UNREAD_REASON = 'You did not choose a use for this file.'
+const UNCLEAR_LOGO_REASON = 'The logo is not in the same corner on each slide of this file.'
 
 export interface DesignSystemProposalsOptions {
   readonly runs: Pick<RunController, 'start' | 'get' | 'stop'>
   readonly selectable: (selection: ModelSelection) => boolean
   readonly catalog: () => DesignCatalog
-  readonly files: Pick<BrandFileStore, 'readFiles' | 'list' | 'keptFiles'>
+  readonly files: Pick<BrandFileStore, 'readFiles' | 'list' | 'keptFiles' | 'pptxPictures'>
   readonly assets: Pick<SqliteBrandAssetStore, 'put'>
   /** The decks that a setup can start from (FR-097.h). */
   readonly decks: () => Promise<readonly DeckStartView[]>
@@ -114,10 +117,21 @@ export class DesignSystemProposals {
       .list(body.setupId)
       .files.filter(file => file.state === 'ready' && !file.read && file.use === null)
       .map(file => file.name)
+    const logo = uses.find(asset => asset.kind === 'logo') ?? from.brandAssets.find(asset => asset.kind === 'logo')
+    const fromPptx = logo ? logoPlacementFromPictures(this.options.files.pptxPictures(body.setupId), logo.id) : null
     const extraNotUsed: DesignSystemNotUsed[] = [
       ...input.cut.map(name => ({ kind: 'other' as const, text: name, reason: CUT_REASON, from: null })),
       ...unread.map(name => ({ kind: 'other' as const, text: name, reason: UNREAD_REASON, from: null })),
+      ...(fromPptx?.kind === 'unclear'
+        ? [{ kind: 'other' as const, text: 'Logo position', reason: UNCLEAR_LOGO_REASON, from: fromPptx.from }]
+        : []),
     ]
+    const pptxLogo =
+      fromPptx?.kind === 'placed'
+        ? { placement: fromPptx.placement, from: fromPptx.from }
+        : fromPptx
+          ? ('none' as const)
+          : null
     const entry: HeldProposal = {
       setupId: body.setupId,
       selection: body.selection,
@@ -137,7 +151,7 @@ export class DesignSystemProposals {
             from,
             applyBrandReading(from, json, names),
             uses,
-            readLogoPlacement(json, names),
+            readLogoPlacement(json, names) ?? pptxLogo,
           )
           entry.reading = result.reading
           entry.brandAssets = result.brandAssets
@@ -233,6 +247,18 @@ export class DesignSystemProposals {
     const view = this.view(requestId)
     if (view.status !== 'proposed' || !view.proposal) throw new DesignSystemError('DESIGN_PROPOSAL_NOT_FOUND')
     return view.proposal
+  }
+
+  /** Takes away a logo or a font of a proposal. Only the proposal changes (FR-096.f). */
+  removeAsset(requestId: string, assetId: string): DesignSystemProposalView {
+    const entry = this.held.get(requestId)
+    if (!entry || this.view(requestId).status !== 'proposed' || !entry.reading)
+      throw new DesignSystemError('DESIGN_PROPOSAL_NOT_FOUND')
+    const result = removeBrandAsset(entry.from, entry.reading, entry.brandAssets ?? [], assetId)
+    if (!result) throw new DesignSystemError('BRAND_ASSET_NOT_FOUND')
+    entry.reading = result.reading
+    entry.brandAssets = result.brandAssets
+    return this.view(requestId)
   }
 
   forget(requestId: string): void {

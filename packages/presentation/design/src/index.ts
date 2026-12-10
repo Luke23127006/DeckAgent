@@ -16,6 +16,8 @@ import type {
 export {
   applyBrandReading,
   readLogoPlacement,
+  logoPlacementFromPictures,
+  removeBrandAsset,
   brandFontFamily,
   brandFontValue,
   normalizeDesignSystemName,
@@ -38,6 +40,9 @@ export type {
   DesignSystem,
   Layout,
   LogoPlacement,
+  PptxLogoPlacement,
+  PptxPicture,
+  PptxPictureFile,
   SlideContentPlan,
   Template,
   ThemeValues,

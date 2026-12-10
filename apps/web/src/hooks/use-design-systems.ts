@@ -21,6 +21,7 @@ import {
   readDesignSystemProposal,
   readDesignSystems,
   removeBrandFile,
+  removeProposalAsset,
   saveDesignSystem,
   setBrandFileUse,
   startDesignSystemProposal,
@@ -104,6 +105,15 @@ export function nameTakenBy(error: unknown): string | undefined {
 }
 
 /** Stops a reading of brand rules. */
+/** Takes away a logo or a font of a proposal, and puts the view that the Host gives back into the cache. */
+export function useRemoveProposalAsset(requestId: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (assetId: string) => removeProposalAsset(requestId, assetId),
+    onSuccess: view => queryClient.setQueryData(designSystemKeys.proposal(requestId), view),
+  })
+}
+
 export function useStopDesignSystemProposal() {
   return useMutation({ mutationFn: (requestId: string) => stopDesignSystemProposal(requestId) })
 }

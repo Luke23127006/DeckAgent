@@ -73,6 +73,7 @@ import {
   DesignSystemProposals,
   deckStarts,
   mapDesignSystemError,
+  readPptxPictures,
 } from './modules/design-systems/index.ts'
 import {
   SqliteWorkspaceStore,
@@ -274,6 +275,13 @@ async function openStorageLayer(
       const request = store.runs.get(requestId)
       return request?.owner.kind === 'chat' && request.owner.id === id
     })
+    // The bytes of a logo or a font that no design system and no deck uses are deleted at each start (FR-098.d).
+    brandAssets.deleteUnused(
+      new Set([
+        ...designSystems.catalog().designSystems.flatMap(item => item.brandAssets.map(asset => asset.id)),
+        ...presentation.brandAssetIds(),
+      ]),
+    )
     // A remove interrupted between the registry and the chats is completed here: no chat is lost or hidden.
     await store.chats.moveToDefaultExcept(registry.activeIds())
     for (const plan of options.confirmedDecks ?? []) {
@@ -390,7 +398,7 @@ async function createRuntimeLayer(
     settings,
     designSystems,
     brandParser,
-    brandFiles: new BrandFileStore(brandParser),
+    brandFiles: new BrandFileStore(brandParser, readPptxPictures),
     ...(options.generationRuntime ? { generationRuntime: options.generationRuntime } : {}),
   }
 }

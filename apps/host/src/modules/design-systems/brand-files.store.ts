@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import type { PptxPicture, PptxPictureFile } from '@deckagent/design'
 import type { BrandFileKind, BrandFileList, BrandFileUse, BrandFileView } from '@deckagent/host-contracts'
 import { DesignSystemError } from './design-systems.errors.ts'
 
@@ -91,6 +92,7 @@ interface StoredFile {
   view: BrandFileView
   readonly parts: BrandTextFile['parts']
   readonly kept?: { readonly mediaType: KeptMediaType; readonly bytes: Uint8Array }
+  readonly pictures?: readonly PptxPicture[]
 }
 
 interface Setup {
@@ -140,7 +142,10 @@ export class BrandFileStore {
   private readonly setups = new Map<string, Setup>()
   private clock = 0
 
-  constructor(private readonly parser: BrandFileParser) {}
+  constructor(
+    private readonly parser: BrandFileParser,
+    private readonly readPictures: (bytes: Uint8Array) => Promise<readonly PptxPicture[]> = async () => [],
+  ) {}
 
   async upload(input: {
     readonly sessionId: string
@@ -167,6 +172,7 @@ export class BrandFileStore {
     let rejectionCode: string | null = null
     let parts: BrandTextFile['parts'] = []
     let kept: StoredFile['kept']
+    let pictures: readonly PptxPicture[] = []
     if (keptType) {
       const bytes = new Uint8Array(Buffer.concat(chunks))
       if (byteSize > keptLimit) rejectionCode = 'BRAND_ASSET_TOO_LARGE'
@@ -179,6 +185,7 @@ export class BrandFileStore {
           part.type === 'text' && part.text !== undefined ? [{ label: labelOf(part.location), text: part.text }] : [],
         )
         if (parts.length === 0) rejectionCode = 'ATTACHMENT_UNREADABLE'
+        else if (type === 'pptx') pictures = await this.readPictures(new Uint8Array(Buffer.concat(chunks)))
       } catch (error) {
         if (input.signal.aborted) throw error
         rejectionCode = failureCode(error)
@@ -188,6 +195,7 @@ export class BrandFileStore {
       state = 'rejected'
       parts = []
       kept = undefined
+      pictures = []
     }
 
     await input.complete
@@ -207,7 +215,12 @@ export class BrandFileStore {
     const use = kept
       ? this.firstFreeUse(setup, keptType?.kind === 'image' ? ['logo'] : ['font.heading', 'font.body'])
       : null
-    setup.files.push({ view: { ...view, use }, parts, ...(kept ? { kept } : {}) })
+    setup.files.push({
+      view: { ...view, use },
+      parts,
+      ...(kept ? { kept } : {}),
+      ...(pictures.length > 0 ? { pictures } : {}),
+    })
     setup.changed = ++this.clock
     return { ...view, use }
   }
@@ -253,6 +266,13 @@ export class BrandFileStore {
   clear(setupId: string): BrandFileList {
     this.setups.delete(setupId)
     return { setupId, files: [] }
+  }
+
+  /** The pictures of each ready sample PPTX, in the upload order (FR-099.h). */
+  pptxPictures(setupId: string): readonly PptxPictureFile[] {
+    return (this.setups.get(setupId)?.files ?? []).flatMap(file =>
+      file.pictures && file.view.state === 'ready' ? [{ name: file.view.name, pictures: file.pictures }] : [],
+    )
   }
 
   /** The files that the model reads, in the upload order. */
