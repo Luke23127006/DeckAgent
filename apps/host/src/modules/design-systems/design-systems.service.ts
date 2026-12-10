@@ -44,8 +44,14 @@ export class DesignSystemService {
 
   list(): DesignSystemList {
     const savedAt = new Map(this.store.rows().map(row => [row.id, row.savedAt]))
+    // A view names its fields: the frame of a design system is not in the view (BR-017.V9).
     const designSystems: DesignSystemView[] = this.catalog().designSystems.map(item => ({
-      ...item,
+      id: item.id,
+      version: item.version,
+      name: item.name,
+      theme: item.theme,
+      rules: item.rules,
+      brandAssets: item.brandAssets,
       origin: isBuiltIn(item.id) ? 'built-in' : 'custom',
       savedAt: isBuiltIn(item.id) ? null : (savedAt.get(item.id) ?? null),
     }))

@@ -11,6 +11,7 @@ import test from 'node:test'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { decodeDesignSystemList, decodeDesignSystemSaveResult } from '@deckagent/host-contracts'
 import { MemoryCredentials, startApp, waitFor } from '../apps/host/tests/fixtures/b02-helpers.mjs'
 import { insertDesignSystemRow } from '../apps/host/tests/fixtures/design-system-rows.mjs'
 import { samplePptx } from '../apps/host/tests/fixtures/sample-pptx.mjs'
@@ -101,6 +102,9 @@ test('A saved frame is kept by the next proposal', async t => {
   const view = await read('setup-g', empty)
   const saved = await save({ requestId: view.requestId, name: 'Framed', expectedVersion: await version() })
   assert.equal(saved.status, 200)
+  // The Browser decodes the save result and the list with these decoders. A view does not show the frame.
+  assert.deepEqual(decodeDesignSystemSaveResult(saved.data).saved, saved.data.saved)
+  assert.equal(decodeDesignSystemList((await f.call('design-systems')).data).designSystems.length, 2)
   const next = (await read('setup-h', empty, saved.data.saved)).proposal
   assert.deepEqual(next.frame, frame)
   assert.equal(next.frameFrom, 'kept')
