@@ -66,3 +66,4 @@ Read this file to find the execution report of each task of the [Design Systems 
 | 60 | [Remove a logo or font from a proposal](task-60-remove-a-logo-or-font-from-a-proposal.md) |
 | 61 | [Delete unused brand assets at start](task-61-delete-unused-brand-assets-at-start.md) |
 | 62 | [Remove assets in the review](task-62-remove-assets-in-the-review.md) |
+| 63 | [Record the Revision 9 decisions and the baseline](task-63-record-revision-9-decisions.md) |

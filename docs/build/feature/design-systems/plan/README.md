@@ -154,7 +154,7 @@ Each task obeys this protocol. A task file adds only its special conditions and 
 | 60 | Done | [Task 60](task-60-remove-a-logo-or-font-from-a-proposal.md) |
 | 61 | Done | [Task 61](task-61-delete-unused-brand-assets-at-start.md) |
 | 62 | Done | [Task 62](task-62-remove-assets-in-the-review.md) |
-| 63 | Pending | [Task 63](task-63-record-revision-9-decisions.md) |
+| 63 | Done | [Task 63](task-63-record-revision-9-decisions.md), [report](../reports/task-63-record-revision-9-decisions.md) |
 | 64 | Pending | [Task 64](task-64-add-the-frame-to-the-design-package.md) |
 | 65 | Pending | [Task 65](task-65-find-the-slide-frame.md) |
 | 66 | Pending | [Task 66](task-66-read-the-shapes-and-the-style-of-a-sample-pptx.md) |

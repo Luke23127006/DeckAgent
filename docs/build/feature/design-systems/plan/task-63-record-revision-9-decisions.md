@@ -22,7 +22,7 @@ Read this file to learn how Task 63 records the Revision 9 rules and the fail co
 
 **Forbidden:** Change a row that this task does not name.
 
-- [ ] **Step 1: Change the row `BR-017`**
+- [x] **Step 1: Change the row `BR-017`**
 
 Replace the text of the Rule column with:
 
@@ -30,7 +30,7 @@ Replace the text of the Rule column with:
 
 Keep the other columns.
 
-- [ ] **Step 2: Add the row `BR-017.V9` after the row `BR-017.V8`**
+- [x] **Step 2: Add the row `BR-017.V9` after the row `BR-017.V8`**
 
 | Column | Value |
 | --- | --- |
@@ -41,7 +41,7 @@ Keep the other columns.
 | Source | `Người dùng (chọn khi duyệt plan Revision 9)` |
 | Status | `Confirmed` |
 
-- [ ] **Step 3: Add the row `FR-096.g` after the row `FR-096.f`**
+- [x] **Step 3: Add the row `FR-096.g` after the row `FR-096.f`**
 
 | Column | Value |
 | --- | --- |
@@ -52,7 +52,7 @@ Keep the other columns.
 | Source | `Người dùng (chọn khi duyệt plan Revision 9)` |
 | Status | `Confirmed` |
 
-- [ ] **Step 4: Add the rows `FR-099.i` and `FR-099.j` after the row `FR-099.h`**
+- [x] **Step 4: Add the rows `FR-099.i` and `FR-099.j` after the row `FR-099.h`**
 
 | Column | `FR-099.i` | `FR-099.j` |
 | --- | --- | --- |
@@ -64,12 +64,12 @@ Keep the other columns.
 
 Use the column order and the cell format of the table that has the rows.
 
-- [ ] **Step 5: Check the rows and the documents**
+- [x] **Step 5: Check the rows and the documents**
 
 Run: `grep -c -E "^\| (BR-017\.V9|FR-096\.g|FR-099\.i|FR-099\.j) " docs/UCs/design-systems.md && corepack pnpm@11.28.5 check:docs`
 Expected: exit code 0. The count is `4`, and the last line contains `0 error(s)`.
 
-- [ ] **Step 6: Record the fail counts before Revision 9**
+- [x] **Step 6: Record the fail counts before Revision 9**
 
 Run each command after `corepack pnpm@11.28.5 build`, with `TEMP` and `TMP` set as in Global Constraints:
 
@@ -77,6 +77,6 @@ Run each command after `corepack pnpm@11.28.5 build`, with `TEMP` and `TMP` set 
 
 Expected: each command ends. Write the table `Fail counts before Revision 9` with the columns `Command | Fail count | Failed tests`. Take the count from the `ℹ fail` line, or from the `Tests` line of Vitest. For each failed test that fails with `EPERM`, run its file alone one time and write the result in `Failed tests`.
 
-- [ ] **Step 7: Write the report file and stop**
+- [x] **Step 7: Write the report file and stop**
 
 Do the step `Write the report file and stop` of the Task protocol.
