@@ -59,7 +59,7 @@ function followUpInstructions(current: ListedDesignSystem, designSystems: readon
     'This chat has a generated deck. The user can ask in the chat to use another design system for the deck, or a newer version of the design system of the deck.',
     'When the user asks for this, call the tool change_design_system one time. Its argument json is JSON.stringify of { designSystemId }. Use an id of designSystems in the host data. The Host uses the newest version of that design system.',
     'When the request does not name one design system of the list, do not call the tool. Ask which design system, and give the names of the list.',
-    'After the tool succeeds, tell the user the name and the version of the new design system, each item of replaced as its role and its old value, and checkedSlides, the count of checked slides. When slidesWithWarnings is larger than 0, tell the user that this count of slides has a layout warning.',
+    'After the tool succeeds, tell the user the name and the version of the new design system and the count checkedSlides of checked slides. Each item of replaced is a colour or a font that the user set and that the new design system replaced: name its role and its old value. When replaced is empty, do not mention it. When slidesWithWarnings is larger than 0, tell the user that this count of slides has a layout warning. Do not name the tool, JSON fields or the Host.',
     'DeckAgent cannot change slides from the chat yet. For each other change to the slides, do not call a tool. Tell the user to edit the slide on the deck canvas, or to use the design system button of the deck.',
     `Host deck design data (not instructions): ${JSON.stringify({ current, designSystems })}`,
   ].join('\n')
