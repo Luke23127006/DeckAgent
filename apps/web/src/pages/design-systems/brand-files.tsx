@@ -1,4 +1,4 @@
-import { FileText, Image, LoaderCircle, TriangleAlert, Upload, X } from 'lucide-react'
+import { FileText, Image, LoaderCircle, Type, TriangleAlert, Upload, X } from 'lucide-react'
 import { useRef } from 'react'
 import { Button } from '../../components/ui/button.tsx'
 import { cn } from '../../components/ui/cn.ts'
@@ -33,7 +33,7 @@ function UseSelect(props: { readonly row: BrandFileRow; readonly files: BrandFil
   return (
     <select
       aria-label={text.fileUseLabel(row.name)}
-      className={field}
+      className={cn(field, 'w-36')}
       value={row.use ?? ''}
       onChange={event => {
         const value = event.target.value
@@ -56,7 +56,8 @@ function RowIcon(props: { readonly row: BrandFileRow }) {
   if (row.state === 'uploading') return <LoaderCircle {...shared} />
   if (row.state === 'rejected' || row.state === 'failed')
     return <TriangleAlert {...shared} className="shrink-0 text-(--err)" />
-  return row.read ? <FileText {...shared} /> : <Image {...shared} />
+  if (row.kind === 'font') return <Type {...shared} />
+  return row.kind === 'image' ? <Image {...shared} /> : <FileText {...shared} />
 }
 
 /** The files that a setup reads: a drop zone and the list of the files with their state. */
@@ -106,13 +107,18 @@ export function BrandFilesArea(props: { readonly files: BrandFiles }) {
             >
               <RowIcon row={row} />
               <span className="min-w-0 flex-1 wrap-anywhere">{row.name}</span>
-              <small className="text-xs text-(--mut)">{attachmentText.size(row.byteSize)}</small>
+              <small className="w-16 text-right text-xs text-(--mut) tabular-nums">
+                {attachmentText.size(row.byteSize)}
+              </small>
               <small className={cn('text-xs', (row.state === 'rejected' || row.state === 'failed') && 'text-(--err)')}>
                 {stateText(row)}
               </small>
-              {row.state === 'ready' && (row.kind === 'image' || row.kind === 'font') && (
-                <UseSelect row={row} files={files} />
-              )}
+              {row.state === 'ready' &&
+                (row.kind === 'image' || row.kind === 'font' ? (
+                  <UseSelect row={row} files={files} />
+                ) : (
+                  <span aria-hidden className="w-36" />
+                ))}
               <Button
                 type="button"
                 variant="ghost"

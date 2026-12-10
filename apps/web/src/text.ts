@@ -983,6 +983,7 @@ export const designSystemSetupText = {
     '15 theme values: colors, fonts, type sizes, spacing',
     'Rules in words: density, titles, hierarchy, charts, images',
     'Text of brand files: TXT, MD, PDF, DOCX, PPTX, ZIP',
+    'Logo and font files: PNG, JPG, SVG, TTF, OTF, WOFF2',
   ],
   brandFiles: 'Brand files',
   brandFilesNote:
