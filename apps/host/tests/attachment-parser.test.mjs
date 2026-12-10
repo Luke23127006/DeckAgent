@@ -144,8 +144,10 @@ test('preparation enforces shared archive budgets, rejects dangerous entries and
       ),
       { code: 'ATTACHMENT_UNREADABLE' },
     )
+    const many = await parse(attachmentZip(Array.from({ length: 250 }, (_, i) => ({ name: `${i}.txt`, bytes: 'x' }))))
+    assert.ok(many.parts.length > 0)
     await assert.rejects(
-      parse(attachmentZip(Array.from({ length: 201 }, (_, i) => ({ name: `${i}.txt`, bytes: 'x' })))),
+      parse(attachmentZip(Array.from({ length: 1001 }, (_, i) => ({ name: `${i}.txt`, bytes: 'x' })))),
       { code: 'PARSING_LIMIT_EXCEEDED' },
     )
     await assert.rejects(parse(attachmentZip([{ name: 'large.txt', bytes: Buffer.alloc(16 * 1024 * 1024 + 1, 65) }])), {

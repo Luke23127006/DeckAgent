@@ -3,7 +3,8 @@ export const attachmentLimits = Object.freeze({
   bytes: 20 * 1024 * 1024,
   expandedBytes: 64 * 1024 * 1024,
   entryBytes: 16 * 1024 * 1024,
-  entries: 200,
+  // A PPTX of 35 slides with pictures has more than 200 entries. The byte budgets above bound the work.
+  entries: 1000,
   pages: 200,
   pixels: 16_000_000,
   imageSide: 1600,
