@@ -6,11 +6,11 @@ Read this file to learn the goal, the decisions, the global constraints and the 
 
 **Goal:** The user sets up custom design systems once and selects them for each deck (UC-010).
 
-**Approach:** Revisions 1 to 6 added the catalog, the store and the library. They also added the setup from words, the reading of brand files, and the logo and font files. Revision 7 added the start from a deck and the placement of the logo. In Revision 8 the generation prompt quotes the rules in words. The setup reads the logo placement from a sample PPTX. The review can remove a logo or a font. The Host deletes the asset bytes that nothing uses.
+**Approach:** Revisions 1 to 6 added the catalog, the store and the library. They also added the setup from words, the reading of brand files, and the logo and font files. Revision 7 added the start from a deck and the placement of the logo. Revision 8 added the rules in the generation prompt and the logo placement from a sample PPTX. It also added the removal of an asset and the cleanup of unused bytes. In Revision 9 a sample PPTX gives a style summary for the theme. It also gives a slide frame: the filled shapes that repeat on the slides. Each slide shows the frame behind its content.
 
 **Tech stack:** Node.js 22.19.0, TypeScript 6.0.3 (`tsc -b`), `node:sqlite`, Zod 4.6.7, Express 5.2.1, `node:test`, React 19.3.1, TanStack Query 5.108.4, Vitest 5.1.2, MSW 3.0.8.
 
-**Spec:** `docs/UCs/design-systems.md` (UC-010, BR-017, FR-096 to FR-099, FR-106, FR-112, FR-135, FR-144), OQ-035 in `docs/open-questions.md`, `docs/UCs/deck.md` (BR-003, FR-021, FR-093, UC-002.A21), ADR-001 and ADR-004 in `docs/architecture/30-decisions.md`.
+**Spec:** `docs/UCs/design-systems.md` (UC-010, BR-017, BR-017.V9, FR-096 to FR-099, FR-099.i, FR-099.j, FR-106, FR-112, FR-135, FR-144), OQ-035 in `docs/open-questions.md`, `docs/UCs/deck.md` (BR-003, FR-021, FR-093, UC-002.A21), ADR-001 and ADR-004 in `docs/architecture/30-decisions.md`.
 
 **Reports:** [Reports](../reports/README.md)
 
@@ -18,23 +18,19 @@ Read this file to learn the goal, the decisions, the global constraints and the 
 
 | Topic | Decision |
 | --- | --- |
-| Revision 1 to 7 decisions | See the tasks 1 to 55 and their reports. These rules stay, except the rows of this table that change them |
-| Scope of Revision 8 | The user chose this scope. It has four parts. The generation prompt gets the rules in words. The setup reads the logo placement from a sample PPTX. The review removes a logo or a font. The Host deletes unused asset bytes at the start. Not in scope: a chat request that changes the design system of a deck (UC-002.A21) and FR-107.d. A later plan in `docs/build/feature/deck/` adds them |
-| Logo on slides that exist | No task. A change of the design system of a deck, or of its version (FR-093.c, FR-093.e), builds each slide again, and each slide gets the logo. Revision 7 already does this |
-| Brand asset | `{ id, kind, name, mediaType, role }` and, for a logo only, the optional field `placement`. `id` is `ba-` and the SHA-256 hex of the bytes. The table `brand_assets` of `web.sqlite` keeps the bytes. `SqliteBrandAssetStore.read(id)` gives `{ mediaType, bytes }` or `undefined` |
-| Logo placement | `LogoPlacement = { corner: 'top-left' \| 'top-right' \| 'bottom-left' \| 'bottom-right'; size: 'small' \| 'medium' \| 'large' }`. Size height: small 24 px, medium 32 px, large 40 px. A logo without `placement` is not on a slide. The proposal has `logoPlacementFrom: 'kept' \| 'words' \| 'file' \| null` and `logoPlacementFile: BrandSource \| null` |
-| Rules in the prompt | `promptVersion` of the generation becomes `b05-generation-v3`. When `design.rules` is not empty, the instructions get the two lines of the task of the prompt, before the line `Host generation data: ...`. The rules are data. A Host rule wins over a rule in words |
-| Logo in a sample PPTX | The user chose this. A picture of a `.pptx` brand file is the logo when its SHA-256 hex is the hex of the logo ID. The Host reads the top-level `p:pic` elements of each slide master, slide layout and slide, with `a:off` and `a:ext`, as fractions of `p:sldSz` |
-| Corner of a picture | The center of the picture box gives the corner. An x of 0.25 or less is left, and 0.75 or more is right. A y of 0.25 or less is top, and 0.75 or more is bottom. Other centers are in no corner. The size is the nearest of 24, 32 and 40 to `height × 720`. On a tie, the smaller size |
-| Placement from a PPTX | Order of the pictures: the files in upload order, then masters, layouts and slides, each by the number in the part name. When each matching picture has the same corner, the placement is that corner. The size, the file and the location come from the first picture. The locations are `slide master N`, `slide layout N` and `slide N`. When the corners are different, or a picture is in no corner, the user chooses (the user chose this), and `notUsed` gets `{ kind: 'other', text: 'Logo position', reason: 'The logo is not in the same corner on each slide of this file.', from }` |
-| Placement order | The placement of the reading (words or text of a file) comes first. Then the placement from a PPTX. Then the kept placement. An unclear PPTX placement takes away the kept placement |
-| Remove an asset | The user chose this. `DELETE /api/design-systems/proposals/:requestId/assets/:assetId` gives `200` and the `DesignSystemProposalView`. It changes only the proposal. A removed font gives its theme role the value of the starting design system. When that value is a brand font (`"da-` start), the role gets `system-ui, sans-serif`. The source of the role becomes `kept`. A removed logo makes `logoPlacementFrom` and `logoPlacementFile` `null` |
-| Unused asset bytes | The user chose this. At each start, after the storage opens, the Host deletes each unused row of `brand_assets`. A row is unused when its ID is not in a design system of the catalog and not in a text column of `decks.sqlite`. A deck keeps the bytes of its snapshots (FR-106) |
+| Revision 1 to 8 decisions | See the tasks 1 to 62 and their reports. These rules stay, except the rows of this table that change them |
+| Scope of Revision 9 | The user chose this. A sample PPTX gives a style summary for the reading model, and a slide frame. These items are not in scope: the box and the alignment of the title, and page numbers. Also text that repeats on the slides, pictures that fill a slide, cover and section slides, and the theme part of a PPTX. A later revision can add cover and section slides |
+| Frame shape | `FrameShape = { kind: 'rect' \| 'roundRect' \| 'ellipse'; x: number; y: number; width: number; height: number; fill: string }`. The box is in fractions of the slide size. It can go out of the slide. `fill` is `#` and 6 uppercase hex digits. A frame has 1 to 12 shapes |
+| Frame in the data | `DesignSystem.frame` and `DesignSnapshot.frame` are optional. They have no key when there is no frame. The snapshot copies the frame, so the fingerprint changes with it. The proposal has `frame: readonly FrameShape[]` (empty for no frame), `frameFrom: 'kept' \| 'file' \| null` and `frameFile: BrandSource \| null`. The payload of a `design_systems` row has `frame` only when the frame is not empty |
+| Frame on slides | The frame is behind the content of each slide. It adds no element, so no content moves and the layout checks do not change. HTML: the first layer of the `background` of `body`, one SVG data URL of 1280 x 720 px. PPTX: shapes that the build adds before the content. The SVG preview of a PPTX slide and `DesignSample` of the browser also draw it. Paint order: frame, content, logo |
+| Frame order in a proposal | The frame of the first `.pptx` file in upload order that gives a frame. When no file gives a frame, the frame of the starting design system or deck, with `frameFrom: 'kept'`. When that has no frame, `frame` is empty and `frameFrom` is `null` |
+| Remove the frame | `DELETE /api/design-systems/proposals/:requestId/frame` gives `200` and the `DesignSystemProposalView`. It makes `frame` empty, and `frameFrom` and `frameFile` `null`. It changes only the proposal. A proposal that is not `proposed` gives `DESIGN_PROPOSAL_NOT_FOUND` (404) |
+| Style summary | The Host adds one text part with the label `style summary` to each read `.pptx` brand file. The reading model takes theme values from it like from other text, with the file and the location `style summary` as the source |
 
 ## Global Constraints
 
 - Shell: Git Bash on Windows. Run each command from the repository root.
-- Package manager: `corepack pnpm@11.28.5`. Do not add, delete or update a dependency.
+- Package manager: `corepack pnpm@11.28.5`. Do not add, remove or update a dependency.
 - Tests import the built files in `lib/`. Run `corepack pnpm@11.28.5 build` before each `node --test` command.
 - Code, test names, comments and error messages are in English. Documents in `docs/UCs/` are in Vietnamese.
 - Validation at a boundary uses Zod. The schema is in a `<topic>-validation.ts` file of `packages/contracts/src/`. The file exports `decode<Thing>(value: unknown)`.
@@ -44,7 +40,9 @@ Read this file to learn the goal, the decisions, the global constraints and the 
 - Do not use `any`, a type assertion or a non-null assertion to stop a type error.
 - Run `corepack pnpm@11.28.5 format` before `format:check`. It can change the layout of the code in a task file. Do not change the code itself.
 - Browser code obeys `docs/build/refactor/web-react/web-rules.md` and `apps/web/DESIGN.md`. Do not add CSS to `apps/web/src/styles/`. Each text that the user reads is in `apps/web/src/text.ts`.
-- Failures before Revision 8: the table of the report of Task 56. For these commands, Expected is the same fail count. Each other command gives `ℹ fail 0` or exit code 0.
+- Failures before Revision 9: the table of the report of Task 63. For these commands, Expected is the same fail count. Each other command gives `ℹ fail 0` or exit code 0.
+- Set `TEMP` and `TMP` to `C:\Users\THIEN DUC\AppData\Local\Temp` before each `node --test` command and each `test:` script: `export TEMP='C:\Users\THIEN DUC\AppData\Local\Temp' TMP='C:\Users\THIEN DUC\AppData\Local\Temp'`. When a test fails with `EPERM` on a folder in `Temp`, run only that test file again one time. Record each such retry in the report.
+- A sample PPTX of a test comes from `apps/host/tests/fixtures/sample-pptx.mjs`. Do not copy a PPTX file into the repository.
 - Error codes: each task names the codes that it uses. `apps/host/src/modules/design-systems/design-systems.errors.ts` has the status of each code.
 - An e2e test with a model uses `startApp` of `apps/host/tests/fixtures/b02-helpers.mjs`, the fake OpenCode of `apps/host/tests/fixtures/fake-opencode.mjs` and the provider `test` with the model `model-a`.
 
@@ -62,7 +60,7 @@ Each task obeys this protocol. A task file adds only its special conditions and 
 **Forbidden:**
 
 - Change a file that is not in the `Files` block of the task.
-- Delete, skip or weaken a test or a check.
+- Remove, skip or weaken a test or a check.
 - Add a comment, a lint-disable directive or `@ts-expect-error`.
 - Commit or push.
 
@@ -83,11 +81,12 @@ Each task obeys this protocol. A task file adds only its special conditions and 
 
 ## Review Focus
 
-- A deck keeps the bytes of its logo and fonts after its design system is deleted and the Host starts again. Test `The Host deletes unused asset bytes at the start and keeps the bytes of a deck` in [Task 61](task-61-delete-unused-brand-assets-at-start.md).
-- A logo that is in two corners of a sample PPTX gets no placement, also when the starting design system has one. Tests in [Task 58](task-58-add-the-pptx-placement-and-the-asset-removal-to-the-design-package.md) and [Task 59](task-59-read-the-logo-placement-from-a-sample-pptx.md).
-- A removed font does not leave a `da-` family in the theme. Test `A removed font gives its role the starting value or the system font` in [Task 58](task-58-add-the-pptx-placement-and-the-asset-removal-to-the-design-package.md).
-- A save after a removal keeps only the assets that stay. Test `The review takes away a font, and the save keeps the other assets` in [Task 60](task-60-remove-a-logo-or-font-from-a-proposal.md).
-- The rules in words do not enter the prompt when they are empty. Test in [Task 57](task-57-quote-the-rules-in-the-generation-prompt.md).
+- A repeated dark shape behind dark text does not go into the frame. Test `A dark shape behind the text and a repeated text box stay out of the frame` in [Task 65](task-65-find-the-slide-frame.md).
+- The HTML layout check accepts a slide with a frame. Test `A slide with a frame passes the layout check and has the same elements` in [Task 69](task-69-draw-the-frame-on-html-slides.md).
+- A change of the frame changes the snapshot fingerprint, so the deck builds the slides again. Test in [Task 64](task-64-add-the-frame-to-the-design-package.md).
+- A deck that changes to a design system with a frame keeps the frame in its snapshot and builds each slide. Test `A generated deck changes to a custom design system over HTTP` in [Task 69](task-69-draw-the-frame-on-html-slides.md).
+- A save after the removal of the frame stores no `frame` key. Test `The review removes the frame, and the save stores no frame` in [Task 68](task-68-propose-and-save-the-frame.md).
+- The style summary does not count the text colour of a slide that a picture fills. Test in [Task 66](task-66-read-the-shapes-and-the-style-of-a-sample-pptx.md).
 
 ## Tasks
 
@@ -155,7 +154,12 @@ Each task obeys this protocol. A task file adds only its special conditions and 
 | 60 | Done | [Task 60](task-60-remove-a-logo-or-font-from-a-proposal.md) |
 | 61 | Done | [Task 61](task-61-delete-unused-brand-assets-at-start.md) |
 | 62 | Done | [Task 62](task-62-remove-assets-in-the-review.md) |
-
-## Next revision
-
-- A plan in `docs/build/feature/deck/` adds the follow-up chat request of UC-002 for a design change: UC-002.A21, FR-107.d and the values of FR-107.d in `deck_designs`. Then FR-093.d also names those values.
+| 63 | Pending | [Task 63](task-63-record-revision-9-decisions.md) |
+| 64 | Pending | [Task 64](task-64-add-the-frame-to-the-design-package.md) |
+| 65 | Pending | [Task 65](task-65-find-the-slide-frame.md) |
+| 66 | Pending | [Task 66](task-66-read-the-shapes-and-the-style-of-a-sample-pptx.md) |
+| 67 | Pending | [Task 67](task-67-check-the-real-sample-files.md) |
+| 68 | Pending | [Task 68](task-68-propose-and-save-the-frame.md) |
+| 69 | Pending | [Task 69](task-69-draw-the-frame-on-html-slides.md) |
+| 70 | Pending | [Task 70](task-70-draw-the-frame-on-pptx-slides.md) |
+| 71 | Pending | [Task 71](task-71-show-and-remove-the-frame-in-the-review.md) |
