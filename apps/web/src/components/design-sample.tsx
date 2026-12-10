@@ -1,4 +1,4 @@
-import type { BrandAssetView, DesignSystemView, LogoPlacement } from '@deckagent/host-contracts'
+import type { BrandAssetView, DesignSystemFrameShape, DesignSystemView, LogoPlacement } from '@deckagent/host-contracts'
 import { useBrandAssets } from '../hooks/use-brand-assets.ts'
 import { designSystemsText } from '../text.ts'
 import { cn } from './ui/cn.ts'
@@ -42,6 +42,51 @@ function logoBox(placement: LogoPlacement, spaceUnit: number) {
   }
 }
 
+const ROUND_CORNER = 0.16667
+
+/** The slide frame behind the sample, in px of the 1280 x 720 slide (BR-017.V9). */
+function SampleFrame(props: { readonly frame: readonly DesignSystemFrameShape[] }) {
+  return (
+    <svg
+      data-part="slide-frame"
+      aria-hidden
+      viewBox="0 0 1280 720"
+      preserveAspectRatio="none"
+      className="absolute inset-0 size-full"
+    >
+      {props.frame.map((shape, index) => {
+        const x = shape.x * 1280
+        const y = shape.y * 720
+        const width = shape.width * 1280
+        const height = shape.height * 720
+        const key = `${index}-${shape.kind}`
+        if (shape.kind === 'ellipse')
+          return (
+            <ellipse
+              key={key}
+              cx={x + width / 2}
+              cy={y + height / 2}
+              rx={width / 2}
+              ry={height / 2}
+              fill={shape.fill}
+            />
+          )
+        return (
+          <rect
+            key={key}
+            x={x}
+            y={y}
+            width={width}
+            height={height}
+            rx={shape.kind === 'roundRect' ? Math.min(width, height) * ROUND_CORNER : undefined}
+            fill={shape.fill}
+          />
+        )
+      })}
+    </svg>
+  )
+}
+
 const corners = ['top-left', 'top-right', 'bottom-left', 'bottom-right'] as const
 
 /** The 4 places that the logo can take in the margins, with the chosen place marked. */
@@ -68,6 +113,8 @@ export function DesignSample(props: {
   readonly assets?: readonly BrandAssetView[]
   /** Shows the places of the logo in the margins. Only the setup review uses it. */
   readonly logoSlots?: boolean
+  /** The slide frame behind the content of the sample. */
+  readonly frame?: readonly DesignSystemFrameShape[]
 }) {
   const { theme } = props
   return (
@@ -80,6 +127,7 @@ export function DesignSample(props: {
       )}
       style={{ backgroundColor: theme['color.background'] }}
     >
+      {props.frame && props.frame.length > 0 && <SampleFrame frame={props.frame} />}
       <span
         data-part="sample-accent"
         className="absolute top-0 left-[7.5%] h-[42%] w-[1%]"

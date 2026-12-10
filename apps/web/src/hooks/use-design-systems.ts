@@ -22,6 +22,7 @@ import {
   readDesignSystems,
   removeBrandFile,
   removeProposalAsset,
+  removeProposalFrame,
   saveDesignSystem,
   setBrandFileUse,
   startDesignSystemProposal,
@@ -110,6 +111,14 @@ export function useRemoveProposalAsset(requestId: string) {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: (assetId: string) => removeProposalAsset(requestId, assetId),
+    onSuccess: view => queryClient.setQueryData(designSystemKeys.proposal(requestId), view),
+  })
+}
+
+export function useRemoveProposalFrame(requestId: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: () => removeProposalFrame(requestId),
     onSuccess: view => queryClient.setQueryData(designSystemKeys.proposal(requestId), view),
   })
 }

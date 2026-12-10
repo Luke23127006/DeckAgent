@@ -1026,6 +1026,11 @@ export const designSystemSetupText = {
   headingFontRole: 'Heading font',
   bodyFontRole: 'Body font',
   assetsTitle: 'Logo and fonts',
+  frameTitle: 'Slide frame',
+  frameFromFile: (count: number, file: string, location: string) =>
+    `${count} ${count === 1 ? 'shape' : 'shapes'} from ${file} (${location})`,
+  frameKept: (count: number, name: string) => `${count} ${count === 1 ? 'shape' : 'shapes'} kept from ${name}`,
+  removeFrame: 'Remove the slide frame',
   assetLine: (use: string, name: string) => use + ' · ' + name,
   removeFile: (name: string) => 'Remove ' + name,
   readsNote: 'Layouts are not part of a design system. They come from the template.',

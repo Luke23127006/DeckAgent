@@ -61,6 +61,15 @@ export function removeProposalAsset(requestId: string, assetId: string) {
   )
 }
 
+/** Takes away the slide frame of a proposal and returns the view of the proposal (FR-096.g). */
+export function removeProposalFrame(requestId: string) {
+  return apiJson(
+    `/api/design-systems/proposals/${encodeURIComponent(requestId)}/frame`,
+    decodeDesignSystemProposalView,
+    { method: 'DELETE' },
+  )
+}
+
 /** Stops a reading that runs and returns its view. */
 export function stopDesignSystemProposal(requestId: string) {
   return apiJson(

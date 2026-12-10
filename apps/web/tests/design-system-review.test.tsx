@@ -3,7 +3,7 @@
 // Runs in Vitest and jsdom. MSW replaces only the Host HTTP boundary.
 // Run: corepack pnpm@11.28.5 test:web
 // Expected values source: docs/UCs/design-systems.md (UC-010 steps 3 and 4, UC-010.A2, UC-010.A7, UC-010.A10,
-// FR-096 to FR-096.c, FR-097.b, FR-097.d) and the Decisions of docs/build/feature/design-systems/plan/README.md.
+// FR-096 to FR-096.c, FR-097.b, FR-097.d, FR-096.g, FR-099.j) and the Decisions of docs/build/feature/design-systems/plan/README.md.
 import '@testing-library/jest-dom/vitest'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
@@ -145,6 +145,9 @@ const proposal = (extra: Record<string, unknown> = {}) => ({
   deck: null,
   logoPlacementFrom: null,
   logoPlacementFile: null,
+  frame: [],
+  frameFrom: null,
+  frameFile: null,
   ...extra,
 })
 
@@ -347,4 +350,27 @@ it('takes away a font of the proposal and shows the proposal that the Host gives
   expect(screen.getByText('Logo · logo.png')).toBeVisible()
   await user.click(screen.getByRole('button', { name: 'Continue to save' }))
   expect(screen.queryByRole('button', { name: 'Remove logo.png' })).toBeNull()
+})
+
+it('shows the slide frame on the sample and removes it', async () => {
+  const frame = [{ kind: 'ellipse', x: 0.75, y: -0.25, width: 0.5, height: 0.5, fill: '#E8F6F8' }]
+  let removed = 0
+  server.use(
+    http.delete(`${origin}/api/design-systems/proposals/req-1/frame`, () => {
+      removed += 1
+      return HttpResponse.json(view('proposed', { proposal: proposal() }))
+    }),
+  )
+  const framed = proposal({ frame, frameFrom: 'file', frameFile: { file: 'brand.pptx', location: 'slides' } })
+  const { user } = await review(framed, { from: neutral, change: false, chooseStart: false })
+  expect(screen.getByRole('heading', { name: 'Slide frame' })).toBeVisible()
+  expect(screen.getByText('1 shape from brand.pptx (slides)')).toBeVisible()
+  const ellipse = document.querySelector('[data-part="design-sample"] svg[data-part="slide-frame"] ellipse')
+  expect(ellipse).toHaveAttribute('fill', '#E8F6F8')
+  expect(ellipse).toHaveAttribute('cx', '1280')
+  expect(ellipse).toHaveAttribute('ry', '180')
+  await user.click(screen.getByRole('button', { name: 'Remove the slide frame' }))
+  await waitFor(() => expect(screen.queryByRole('heading', { name: 'Slide frame' })).toBeNull())
+  expect(removed).toBe(1)
+  expect(document.querySelector('svg[data-part="slide-frame"]')).toBeNull()
 })

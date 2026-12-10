@@ -153,6 +153,7 @@ const deck = {
   theme: { ...theme, 'color.accent': '#123456' },
   rules: [],
   brandAssets: [],
+  frame: [],
 }
 
 const logo = { id: `ba-${'f'.repeat(64)}`, kind: 'logo', name: 'logo.png', mediaType: 'image/png', role: null }
@@ -172,6 +173,9 @@ const proposal = (extra: Record<string, unknown>) => ({
   deck: 'chat-9',
   logoPlacementFrom: null,
   logoPlacementFile: null,
+  frame: [],
+  frameFrom: null,
+  frameFile: null,
   ...extra,
 })
 

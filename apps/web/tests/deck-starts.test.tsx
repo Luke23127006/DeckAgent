@@ -71,6 +71,7 @@ it('reads the decks that the user can start from', async () => {
     theme,
     rules: [],
     brandAssets: [],
+    frame: [],
   }
   server.use(http.get(`${origin}/api/design-systems/decks`, () => HttpResponse.json({ decks: [deck] })))
   const { result } = renderHook(() => useDeckStarts(), { wrapper: wrapper(fresh()) })

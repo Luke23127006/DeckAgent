@@ -42,7 +42,7 @@ Read this file to learn the steps of Task 71, which shows the slide frame in the
 | Texts | `frameTitle: 'Slide frame'`, `frameFromFile: (count: number, file: string, location: string) => \`${count} ${count === 1 ? 'shape' : 'shapes'} from ${file} (${location})\``, `frameKept: (count: number, name: string) => \`${count} ${count === 1 ? 'shape' : 'shapes'} kept from ${name}\``, `removeFrame: 'Remove the slide frame'` |
 | Fixtures | In the files of the `Files` block: add `frame: [], frameFrom: null, frameFile: null` after `logoPlacementFile` of each proposal object, and `frame: []` after `brandAssets` of each deck start object |
 
-- [ ] **Step 1: Update the fixtures and add the failing test**
+- [x] **Step 1: Update the fixtures and add the failing test**
 
 Update the fixtures by the rules table. Then add this test to the end of `apps/web/tests/design-system-review.test.tsx`:
 
@@ -73,18 +73,18 @@ it('shows the slide frame on the sample and removes it', async () => {
 
 Add `FR-096.g, FR-099.j` to the Expected values source line of the top comment.
 
-- [ ] **Step 2: Run the test and make sure that it fails**
+- [x] **Step 2: Run the test and make sure that it fails**
 
 Run: `corepack pnpm@11.28.5 test:web design-system-review`
 Expected: FAIL. The output contains `shows the slide frame on the sample and removes it`.
 
-- [ ] **Step 3: Implement the rules table of this task**
+- [x] **Step 3: Implement the rules table of this task**
 
-- [ ] **Step 4: Run the tests and the checks**
+- [x] **Step 4: Run the tests and the checks**
 
 Run: `corepack pnpm@11.28.5 build && corepack pnpm@11.28.5 test:web && corepack pnpm@11.28.5 check:ui-style && corepack pnpm@11.28.5 test:ui-visual && corepack pnpm@11.28.5 lint && corepack pnpm@11.28.5 format && corepack pnpm@11.28.5 format:check`
 Expected: PASS. `test:web` and `test:ui-visual` have the fail counts of the report of Task 63. Each other command exits with code 0.
 
-- [ ] **Step 5: Write the report file and stop**
+- [x] **Step 5: Write the report file and stop**
 
 Do the step `Write the report file and stop` of the Task protocol.

@@ -74,3 +74,4 @@ Read this file to find the execution report of each task of the [Design Systems 
 | 68 | [Propose and save the frame](task-68-propose-and-save-the-frame.md) |
 | 69 | [Draw the frame on HTML slides](task-69-draw-the-frame-on-html-slides.md) |
 | 70 | [Draw the frame on PPTX slides](task-70-draw-the-frame-on-pptx-slides.md) |
+| 71 | [Show and remove the frame in the review](task-71-show-and-remove-the-frame-in-the-review.md) |

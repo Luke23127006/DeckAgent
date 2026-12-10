@@ -24,6 +24,7 @@ import {
   useDeckStarts,
   useDesignSystemProposal,
   useRemoveProposalAsset,
+  useRemoveProposalFrame,
   useSaveDesignSystem,
   useStartDesignSystemProposal,
   useStopDesignSystemProposal,
@@ -617,6 +618,7 @@ function ProposalBody(props: {
   readonly proposal: DesignSystemProposal
   readonly logoFields?: ReactNode
   readonly onRemove?: (assetId: string) => void
+  readonly onRemoveFrame?: () => void
   readonly removing?: boolean
 }) {
   const { proposal } = props
@@ -639,6 +641,7 @@ function ProposalBody(props: {
             size="card"
             assets={proposal.brandAssets}
             logoSlots={props.logoFields !== undefined}
+            frame={proposal.frame}
           />
           <figcaption className="text-xs text-(--mut)">{text.sampleCaption}</figcaption>
         </figure>
@@ -690,6 +693,31 @@ function ProposalBody(props: {
                 </li>
               ))}
             </ul>
+          </section>
+        )}
+        {proposal.frame.length > 0 && (
+          <section className="grid gap-1.5">
+            <h3 className="m-0 text-(length:--t-sm) font-semibold text-(--mut)">{text.frameTitle}</h3>
+            <p className="m-0 flex min-h-6 items-center gap-1 text-(length:--t-sm)">
+              <span className="min-w-0 truncate">
+                {proposal.frameFile
+                  ? text.frameFromFile(proposal.frame.length, proposal.frameFile.file, proposal.frameFile.location)
+                  : text.frameKept(proposal.frame.length, proposal.from.name)}
+              </span>
+              {props.onRemoveFrame && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="compact"
+                  aria-label={text.removeFrame}
+                  title={text.removeFrame}
+                  disabled={props.removing}
+                  onClick={props.onRemoveFrame}
+                >
+                  <X size={14} strokeWidth={1.75} aria-hidden />
+                </Button>
+              )}
+            </p>
           </section>
         )}
       </div>
@@ -768,6 +796,7 @@ function ReviewStep(props: {
   const blocked = proposal.conflicts.length > 0
   const logo = proposal.brandAssets.find(asset => asset.kind === 'logo')
   const remove = useRemoveProposalAsset(props.requestId)
+  const removeFrame = useRemoveProposalFrame(props.requestId)
   return (
     <>
       <section className="grid gap-4">
@@ -786,15 +815,16 @@ function ReviewStep(props: {
             </Button>
           </div>
         ))}
-        {remove.error && (
+        {(remove.error ?? removeFrame.error) && (
           <p role="alert" className="m-0 text-(length:--t-sm) text-(--err)">
-            {errorText[designSystemsError(remove.error)]}
+            {errorText[designSystemsError(remove.error ?? removeFrame.error)]}
           </p>
         )}
         <ProposalBody
           proposal={proposal}
           onRemove={assetId => remove.mutate(assetId)}
-          removing={remove.isPending}
+          onRemoveFrame={() => removeFrame.mutate()}
+          removing={remove.isPending || removeFrame.isPending}
           logoFields={
             logo && (
               <LogoPlacementFields
