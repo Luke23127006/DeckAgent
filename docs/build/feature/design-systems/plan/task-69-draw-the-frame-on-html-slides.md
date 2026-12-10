@@ -39,7 +39,7 @@ Read this file to learn the steps of Task 69, which draws the slide frame behind
 | `ellipse` | `<ellipse cx="X + W/2" cy="Y + H/2" rx="W/2" ry="H/2" fill="F"/>` |
 | CSS | When `design.frame` is present, `compileArtifact` adds `body{background:url(data:image/svg+xml;base64,<base64 of the SVG>) 0 0/1280px 720px no-repeat,var(--color-background)}` right after the theme rules and before the logo rule. Without a frame the output does not change |
 
-- [ ] **Step 1: Write the failing test `packages/presentation/html/tests/html-frame.test.mjs`**
+- [x] **Step 1: Write the failing test `packages/presentation/html/tests/html-frame.test.mjs`**
 
 ```js
 /**
@@ -100,28 +100,28 @@ test('A slide with a frame passes the layout check and has the same elements', a
 })
 ```
 
-- [ ] **Step 2: Put a frame on the custom design system of the deck change test**
+- [x] **Step 2: Put a frame on the custom design system of the deck change test**
 
 In `e2e/deck-design-change.test.mjs`, in the test `A generated deck changes to a custom design system over HTTP`, seed the row with `payload: JSON.stringify({ ...JSON.parse(acmePayload), frame })`, where `const frame = [{ kind: 'ellipse', x: 0.75, y: -0.25, width: 0.5, height: 0.5, fill: '#FFF4EC' }]` is at the top of the test. After the line `assert.equal(changed.data.checked.slides, 2)`, add `assert.deepEqual(changed.data.deck.design.frame, frame)`. Add `BR-017.V9` to the Expected values source line of the top comment.
 
-- [ ] **Step 3: Run the tests and make sure that they fail**
+- [x] **Step 3: Run the tests and make sure that they fail**
 
 Run: `corepack pnpm@11.28.5 build && node --test packages/presentation/html/tests/html-frame.test.mjs e2e/deck-design-change.test.mjs`
 Expected: FAIL. The output contains `frameSvg`.
 
-- [ ] **Step 4: Implement `frameSvg` and the CSS rule**
+- [x] **Step 4: Implement `frameSvg` and the CSS rule**
 
 Obey the rules table of this task.
 
-- [ ] **Step 5: Add the test to `test:design-systems`**
+- [x] **Step 5: Add the test to `test:design-systems`**
 
 Append ` packages/presentation/html/tests/html-frame.test.mjs` to the end of the script `test:design-systems` in `package.json`.
 
-- [ ] **Step 6: Run the tests**
+- [x] **Step 6: Run the tests**
 
 Run: `corepack pnpm@11.28.5 build && node --test packages/presentation/html/tests/html-frame.test.mjs e2e/deck-design-change.test.mjs && node --test "packages/presentation/html/tests/*.test.mjs" && corepack pnpm@11.28.5 test:layouts && corepack pnpm@11.28.5 test:direct-edit && corepack pnpm@11.28.5 test:generation-publication && corepack pnpm@11.28.5 lint && corepack pnpm@11.28.5 format && corepack pnpm@11.28.5 format:check`
 Expected: PASS. The first `node --test` output contains `ℹ fail 0`. The other test commands have the fail counts of the report of Task 63. Each other command exits with code 0.
 
-- [ ] **Step 7: Write the report file and stop**
+- [x] **Step 7: Write the report file and stop**
 
 Do the step `Write the report file and stop` of the Task protocol.

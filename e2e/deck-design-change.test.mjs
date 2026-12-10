@@ -5,7 +5,7 @@
  * Environment: a real Host from `startApp` with a fake generation runtime and the real CDP renderer, on a temporary
  * data folder. `insertDesignSystemRow` seeds a custom design system while the Host is closed.
  * Run: `corepack pnpm@11.28.5 build && node --test e2e/deck-design-change.test.mjs`
- * Expected values source: `docs/UCs/deck.md` (FR-093.c, FR-093.f, FR-093.g) and `acmePayload` of the fixture.
+ * Expected values source: `docs/UCs/deck.md` (FR-093.c, FR-093.f, FR-093.g), `docs/UCs/design-systems.md` (BR-017.V9) and `acmePayload` of the fixture.
  */
 import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync } from 'node:fs'
@@ -45,13 +45,14 @@ const generationRuntime = {
 }
 
 test('A generated deck changes to a custom design system over HTTP', { timeout: 60000 }, async t => {
+  const frame = [{ kind: 'ellipse', x: 0.75, y: -0.25, width: 0.5, height: 0.5, fill: '#FFF4EC' }]
   const dir = mkdtempSync(join(tmpdir(), 'da-deck-design-http-'))
   await (await startApp(dir, { options: { generationRuntime } })).app.close()
   insertDesignSystemRow(join(dir, 'data', 'db', 'web.sqlite'), {
     id: 'custom-a1',
     version: 1,
     name: 'Acme',
-    payload: acmePayload,
+    payload: JSON.stringify({ ...JSON.parse(acmePayload), frame }),
   })
   const f = await startApp(dir, { options: { generationRuntime } })
   t.after(async () => {
@@ -126,6 +127,7 @@ test('A generated deck changes to a custom design system over HTTP', { timeout: 
   assert.equal(changed.data.deck.design.theme['color.accent'], '#F26B1D')
   assert.deepEqual(changed.data.replaced, [])
   assert.equal(changed.data.checked.slides, 2)
+  assert.deepEqual(changed.data.deck.design.frame, frame)
 
   const retry = await f.call(route, 'PUT', body)
   assert.equal(retry.status, 200)

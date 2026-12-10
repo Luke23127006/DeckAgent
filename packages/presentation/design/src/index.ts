@@ -27,7 +27,7 @@ export {
 } from './brand-reading.ts'
 
 import { brandFontValue, validPlacement } from './brand-reading.ts'
-export { slideFrameFromShapes } from './slide-frame.ts'
+export { frameSvg, slideFrameFromShapes } from './slide-frame.ts'
 export { DesignError } from './contracts.ts'
 export type { WebImageIntent } from './contracts.ts'
 

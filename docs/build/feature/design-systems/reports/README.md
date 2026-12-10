@@ -72,3 +72,4 @@ Read this file to find the execution report of each task of the [Design Systems 
 | 66 | [Read the shapes and the style of a sample PPTX](task-66-read-the-shapes-and-the-style-of-a-sample-pptx.md) |
 | 67 | [Check the real sample files](task-67-check-the-real-sample-files.md) |
 | 68 | [Propose and save the frame](task-68-propose-and-save-the-frame.md) |
+| 69 | [Draw the frame on HTML slides](task-69-draw-the-frame-on-html-slides.md) |

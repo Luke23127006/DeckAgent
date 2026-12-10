@@ -2,7 +2,7 @@ import { parseFragment, serialize, parse } from 'parse5'
 import type { DefaultTreeAdapterMap } from 'parse5'
 import { parse as parseCss, walk, generate, lexer } from 'css-tree'
 import { FormatError as DeckError } from '@deckagent/presentation-document'
-import type { DesignSnapshot, LogoPlacement } from '@deckagent/design'
+import { frameSvg, type DesignSnapshot, type FrameShape, type LogoPlacement } from '@deckagent/design'
 
 type ArtifactAsset = { readonly assetId: string; readonly byteSize: number }
 
@@ -181,7 +181,7 @@ export function compileArtifact(
           `--${role.replaceAll('.', '-')}:${value}${typeof value === 'number' && role !== 'type.lineHeight' ? 'px' : ''}`,
       )
       .join(';')
-    const theme = `:root{${vars}}*{box-sizing:border-box}html,body{margin:0;width:1280px;height:720px;background:var(--color-background);color:var(--color-text);font-family:var(--font-body);font-size:var(--type-body);line-height:var(--type-lineHeight)}body{padding:calc(var(--space-unit)*4)}h1{font-family:var(--font-heading);font-size:var(--type-display)}h2,h3{font-family:var(--font-heading);font-size:var(--type-heading)}small,figcaption{font-size:var(--type-caption)}img{max-width:100%;max-height:100%;object-fit:contain}${logo ? logoRule(logo) : ''}`
+    const theme = `:root{${vars}}*{box-sizing:border-box}html,body{margin:0;width:1280px;height:720px;background:var(--color-background);color:var(--color-text);font-family:var(--font-body);font-size:var(--type-body);line-height:var(--type-lineHeight)}body{padding:calc(var(--space-unit)*4)}h1{font-family:var(--font-heading);font-size:var(--type-display)}h2,h3{font-family:var(--font-heading);font-size:var(--type-heading)}small,figcaption{font-size:var(--type-caption)}img{max-width:100%;max-height:100%;object-fit:contain}${design.frame ? frameRule(design.frame) : ''}${logo ? logoRule(logo) : ''}`
     const layoutPolicy =
       design.template.id === 'html-basic' && design.template.version === 3
         ? '<meta name="deckagent-layout-policy" content="html-layout-v3">'
@@ -190,6 +190,12 @@ export function compileArtifact(
   } catch (error) {
     throw error instanceof DeckError ? error : new DeckError('ARTIFACT_UNSAFE_HTML')
   }
+}
+
+/** The rule that draws the frame as the first background layer of the slide. It adds no element (BR-017.V9). */
+function frameRule(frame: readonly FrameShape[]): string {
+  const data = Buffer.from(frameSvg(frame)).toString('base64')
+  return `body{background:url(data:image/svg+xml;base64,${data}) 0 0/1280px 720px no-repeat,var(--color-background)}`
 }
 
 /** The logo that a slide shows, with its placement (BR-017.V8, FR-099.g). */

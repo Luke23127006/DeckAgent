@@ -80,3 +80,24 @@ export function slideFrameFromShapes(files: readonly PptxShapeFile[], textColour
   }
   return null
 }
+
+const SLIDE_WIDTH = 1280
+const SLIDE_HEIGHT = 720
+const ROUND_CORNER = 0.16667
+
+const px = (value: number) => String(Number(value.toFixed(2)))
+
+/** The frame as one SVG of the 1280 x 720 slide, with the shapes in frame order (BR-017.V9). */
+export function frameSvg(frame: readonly FrameShape[]): string {
+  const shapes = frame.map(shape => {
+    const x = shape.x * SLIDE_WIDTH
+    const y = shape.y * SLIDE_HEIGHT
+    const width = shape.width * SLIDE_WIDTH
+    const height = shape.height * SLIDE_HEIGHT
+    if (shape.kind === 'ellipse')
+      return `<ellipse cx="${px(x + width / 2)}" cy="${px(y + height / 2)}" rx="${px(width / 2)}" ry="${px(height / 2)}" fill="${shape.fill}"/>`
+    const corner = shape.kind === 'roundRect' ? ` rx="${px(Math.min(width, height) * ROUND_CORNER)}"` : ''
+    return `<rect x="${px(x)}" y="${px(y)}" width="${px(width)}" height="${px(height)}"${corner} fill="${shape.fill}"/>`
+  })
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${SLIDE_WIDTH}" height="${SLIDE_HEIGHT}" viewBox="0 0 ${SLIDE_WIDTH} ${SLIDE_HEIGHT}">${shapes.join('')}</svg>`
+}
