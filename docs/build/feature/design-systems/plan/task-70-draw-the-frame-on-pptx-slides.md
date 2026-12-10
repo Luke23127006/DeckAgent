@@ -33,7 +33,7 @@ Read this file to learn the steps of Task 70, which draws the slide frame behind
 | Preview | `renderSolvedSlideToSvgDataUrl` draws `<image x="0" y="0" width="1280" height="720" href="data:image/svg+xml;base64,<base64 of frameSvg(frame)>"/>` after the background and before the first element, when the call has `frame`. `build` and `readPreview` give `input.design.frame` |
 | No frame | The PPTX and the preview do not change |
 
-- [ ] **Step 1: Write the failing test `packages/presentation/pptx/tests/pptx-frame.test.mjs`**
+- [x] **Step 1: Write the failing test `packages/presentation/pptx/tests/pptx-frame.test.mjs`**
 
 ```js
 /**
@@ -94,22 +94,22 @@ test('The preview draws the frame before the content', async () => {
 })
 ```
 
-- [ ] **Step 2: Run the test and make sure that it fails**
+- [x] **Step 2: Run the test and make sure that it fails**
 
 Run: `corepack pnpm@11.28.5 build && node --test packages/presentation/pptx/tests/pptx-frame.test.mjs`
 Expected: FAIL. The output contains `ℹ fail 2`.
 
-- [ ] **Step 3: Implement the rules table of this task**
+- [x] **Step 3: Implement the rules table of this task**
 
-- [ ] **Step 4: Add the test to `test:design-systems`**
+- [x] **Step 4: Add the test to `test:design-systems`**
 
 Append ` packages/presentation/pptx/tests/pptx-frame.test.mjs` to the end of the script `test:design-systems` in `package.json`.
 
-- [ ] **Step 5: Run the tests**
+- [x] **Step 5: Run the tests**
 
 Run: `corepack pnpm@11.28.5 build && node --test packages/presentation/pptx/tests/pptx-frame.test.mjs && node --test "packages/presentation/pptx/tests/*.test.mjs" && corepack pnpm@11.28.5 lint && corepack pnpm@11.28.5 format && corepack pnpm@11.28.5 format:check`
 Expected: PASS. The first `node --test` output contains `ℹ fail 0`. The second has the fail count of the report of Task 63. Each other command exits with code 0.
 
-- [ ] **Step 6: Write the report file and stop**
+- [x] **Step 6: Write the report file and stop**
 
 Do the step `Write the report file and stop` of the Task protocol.

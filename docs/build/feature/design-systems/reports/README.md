@@ -73,3 +73,4 @@ Read this file to find the execution report of each task of the [Design Systems 
 | 67 | [Check the real sample files](task-67-check-the-real-sample-files.md) |
 | 68 | [Propose and save the frame](task-68-propose-and-save-the-frame.md) |
 | 69 | [Draw the frame on HTML slides](task-69-draw-the-frame-on-html-slides.md) |
+| 70 | [Draw the frame on PPTX slides](task-70-draw-the-frame-on-pptx-slides.md) |

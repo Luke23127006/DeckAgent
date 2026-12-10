@@ -1,3 +1,4 @@
+import { frameSvg, type FrameShape } from '@deckagent/design'
 import type { SlidePreviewPayload } from '@deckagent/presentation-document'
 import type { SolvedPptxSlide, SolvedPptxTextElement } from './layout-solver.ts'
 import type { PptxLogo } from './logo.ts'
@@ -43,7 +44,11 @@ function renderTextElement(el: SolvedPptxTextElement): string {
   return parts.join('')
 }
 
-export function renderSolvedSlideToSvgDataUrl(slide: SolvedPptxSlide, logo?: PptxLogo): SlidePreviewPayload {
+export function renderSolvedSlideToSvgDataUrl(
+  slide: SolvedPptxSlide,
+  logo?: PptxLogo,
+  frame?: readonly FrameShape[],
+): SlidePreviewPayload {
   const body = slide.elements
     .map(el => {
       if (el.kind === 'image') {
@@ -57,6 +62,9 @@ export function renderSolvedSlideToSvgDataUrl(slide: SolvedPptxSlide, logo?: Ppt
   const svg = [
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${slide.width} ${slide.height}" width="${slide.width}" height="${slide.height}">`,
     `<rect x="0" y="0" width="${slide.width}" height="${slide.height}" fill="${escapeXml(slide.backgroundColor)}"/>`,
+    frame
+      ? `<image x="0" y="0" width="1280" height="720" href="data:image/svg+xml;base64,${Buffer.from(frameSvg(frame)).toString('base64')}"/>`
+      : '',
     body,
     logo
       ? `<image x="${logo.bounds.x}" y="${logo.bounds.y}" width="${logo.bounds.width}" height="${logo.bounds.height}" preserveAspectRatio="xMidYMid meet" href="${escapeXml(`data:${logo.mediaType};base64,${logo.base64}`)}"/>`

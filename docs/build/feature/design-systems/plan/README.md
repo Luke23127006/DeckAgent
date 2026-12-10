@@ -161,5 +161,5 @@ Each task obeys this protocol. A task file adds only its special conditions and 
 | 67 | Done | [Task 67](task-67-check-the-real-sample-files.md), [report](../reports/task-67-check-the-real-sample-files.md) |
 | 68 | Done | [Task 68](task-68-propose-and-save-the-frame.md), [report](../reports/task-68-propose-and-save-the-frame.md) |
 | 69 | Done | [Task 69](task-69-draw-the-frame-on-html-slides.md), [report](../reports/task-69-draw-the-frame-on-html-slides.md) |
-| 70 | Pending | [Task 70](task-70-draw-the-frame-on-pptx-slides.md) |
+| 70 | Done | [Task 70](task-70-draw-the-frame-on-pptx-slides.md), [report](../reports/task-70-draw-the-frame-on-pptx-slides.md) |
 | 71 | Pending | [Task 71](task-71-show-and-remove-the-frame-in-the-review.md) |
