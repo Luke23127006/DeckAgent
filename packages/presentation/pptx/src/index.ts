@@ -26,6 +26,12 @@ import {
   type SupportedPptxLayout,
 } from './layout-solver.ts'
 import { escapeXml, renderSolvedSlideToSvgDataUrl } from './svg-preview.ts'
+import { placeLogo, type PptxLogo } from './logo.ts'
+
+export { placeLogo, type PptxLogo }
+
+/** Reads the bytes of a logo or font asset of a design system. */
+export type BrandAssetReader = (id: string) => { readonly mediaType: string; readonly bytes: Uint8Array } | undefined
 
 export {
   PX_PER_INCH,
@@ -46,7 +52,20 @@ export { escapeXml, renderSolvedSlideToSvgDataUrl }
 /** A native capability proof. Font substitution must be an explicit caller decision. */
 export class PptxFormatAdapter implements FormatAdapter {
   readonly id = 'pptx'
-  constructor(private readonly fonts: Readonly<Record<string, string>>) {}
+
+  constructor(
+    private readonly fonts: Readonly<Record<string, string>>,
+    private readonly readAsset?: BrandAssetReader,
+  ) {}
+
+  /** The logo of the design snapshot when it has a placement and PPTX can show its type (FR-099.g). */
+  private logo(design: DesignSnapshot): PptxLogo | undefined {
+    const asset = design.brandAssets.find(item => item.kind === 'logo')
+    if (!asset?.placement) return undefined
+    const found = this.readAsset?.(asset.id)
+    if (!found) throw new FormatError('ARTIFACT_ASSET_INVALID')
+    return placeLogo(asset.placement, found.mediaType, found.bytes)
+  }
 
   capabilities(_design: DesignSnapshot): FormatEditCapabilities {
     return {
@@ -74,6 +93,7 @@ export class PptxFormatAdapter implements FormatAdapter {
   async build(_source: string, input: FormatContext): Promise<BuiltArtifact> {
     const d = decodeSlideDocument(input.document)
     const solved = solvePptxSlide(d, input.design, input.assets, this.fonts)
+    const logo = this.logo(input.design)
 
     const images = d.nodes.filter(n => n.kind === 'image')
     const words = d.nodes.filter(n => n.kind !== 'image')
@@ -129,6 +149,15 @@ export class PptxFormatAdapter implements FormatAdapter {
       }
     }
 
+    if (logo)
+      slide.addImage({
+        data: `${logo.mediaType};base64,${logo.base64}`,
+        x: pxToInches(logo.bounds.x),
+        y: pxToInches(logo.bounds.y),
+        w: pxToInches(logo.bounds.width),
+        h: pxToInches(logo.bounds.height),
+      })
+
     if (d.notes) slide.addNotes(d.notes)
     const bytes = await pptx.write({ outputType: 'uint8array', compression: true })
     if (!(bytes instanceof Uint8Array)) throw new FormatError('FORMAT_BUILD_FAILED')
@@ -143,7 +172,7 @@ export class PptxFormatAdapter implements FormatAdapter {
         documentVersion: 1,
         template: { id: 'native-basic-proof', version: 1 },
       },
-      previewPayload: renderSolvedSlideToSvgDataUrl(solved),
+      previewPayload: renderSolvedSlideToSvgDataUrl(solved, logo),
       regions: solved.regions,
       layoutWarnings: solved.warnings,
     }
@@ -156,7 +185,7 @@ export class PptxFormatAdapter implements FormatAdapter {
   readPreview(input: FormatReadPreviewInput): SlidePreviewPayload {
     const d = decodeSlideDocument(input.document)
     const solved = solvePptxSlide(d, input.design, input.assets, this.fonts)
-    return renderSolvedSlideToSvgDataUrl(solved)
+    return renderSolvedSlideToSvgDataUrl(solved, this.logo(input.design))
   }
 }
 
@@ -173,6 +202,6 @@ export async function inspectPptx(
     notesXml: await Promise.all(
       entries.filter(f => /^ppt\/notesSlides\/notesSlide\d+\.xml$/.test(f.name)).map(f => f.async('string')),
     ),
-    imageCount: entries.filter(f => /^ppt\/media\/[^/]+\.png$/.test(f.name)).length,
+    imageCount: entries.filter(f => /^ppt\/media\/[^/]+\.(png|jpe?g)$/.test(f.name)).length,
   }
 }

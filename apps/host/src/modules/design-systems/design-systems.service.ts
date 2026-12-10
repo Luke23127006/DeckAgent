@@ -12,6 +12,7 @@ import type {
   DesignSystemProposal,
   DesignSystemSaveResult,
   DesignSystemView,
+  LogoPlacement,
 } from '@deckagent/host-contracts'
 import { DesignSystemError } from './design-systems.errors.ts'
 import type { SqliteDesignSystemStore } from './design-systems.store.ts'
@@ -52,9 +53,19 @@ export class DesignSystemService {
   }
 
   /** Saves a proposal as a new custom design system, or as the next version of the custom design system it changes. */
-  save(proposal: DesignSystemProposal, name: string | null, expectedVersion: number): DesignSystemSaveResult {
+  save(
+    proposal: DesignSystemProposal,
+    name: string | null,
+    expectedVersion: number,
+    logoPlacement: LogoPlacement | null,
+  ): DesignSystemSaveResult {
     if (proposal.conflicts.length > 0) throw new DesignSystemError('DESIGN_PROPOSAL_CONFLICT')
-    const payload = JSON.stringify({ theme: proposal.theme, rules: proposal.rules, brandAssets: proposal.brandAssets })
+    const brandAssets = proposal.brandAssets.map(asset =>
+      asset.kind === 'logo' && logoPlacement ? { ...asset, placement: logoPlacement } : asset,
+    )
+    if (brandAssets.some(asset => asset.kind === 'logo' && !asset.placement))
+      throw new DesignSystemError('DESIGN_LOGO_PLACEMENT_MISSING')
+    const payload = JSON.stringify({ theme: proposal.theme, rules: proposal.rules, brandAssets })
     if (proposal.target) {
       if (name !== null) throw new DesignSystemError('DESIGN_SYSTEM_NAME_INVALID')
       const { id, version } = proposal.target

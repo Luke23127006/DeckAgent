@@ -71,6 +71,7 @@ import {
   SqliteDesignSystemStore,
   createDesignSystemRoutes,
   DesignSystemProposals,
+  deckStarts,
   mapDesignSystemError,
 } from './modules/design-systems/index.ts'
 import {
@@ -458,6 +459,7 @@ function createHostOptions(
     catalog: () => runtime.designSystems.catalog(),
     files: runtime.brandFiles,
     assets: storage.brandAssets,
+    decks: () => deckStarts(chats, deck),
   })
   let requests: ChatRequestService | undefined
   const deck = new DeckService({

@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import type {
   BrandFileList,
+  DeckStartList,
   BrandFileUseBody,
   BrandFileView,
   DesignSystemDeleteBody,
@@ -35,6 +36,11 @@ const themeSchema = z.strictObject({
   'type.lineHeight': size,
 })
 
+const logoPlacementSchema = z.strictObject({
+  corner: z.enum(['top-left', 'top-right', 'bottom-left', 'bottom-right']),
+  size: z.enum(['small', 'medium', 'large']),
+})
+
 const brandAssetSchema = z
   .strictObject({
     id: z.string().regex(/^ba-[0-9a-f]{64}$/),
@@ -42,11 +48,12 @@ const brandAssetSchema = z
     name: z.string().min(1).max(255),
     mediaType: z.enum(['image/png', 'image/jpeg', 'image/svg+xml', 'font/ttf', 'font/otf', 'font/woff2']),
     role: z.enum(['font.heading', 'font.body']).nullable(),
+    placement: logoPlacementSchema.exactOptional(),
   })
   .refine(asset =>
     asset.kind === 'logo'
       ? asset.role === null && asset.mediaType.startsWith('image/')
-      : asset.role !== null && asset.mediaType.startsWith('font/'),
+      : asset.role !== null && asset.mediaType.startsWith('font/') && asset.placement === undefined,
   )
 
 /** The logo and fonts of a design system: at most one logo and at most one font for each role (BR-017.V7). */
@@ -97,42 +104,55 @@ const designSystemRefSchema = z.strictObject({
 const namedRefSchema = designSystemRefSchema.extend({ name: z.string().min(1).max(200) })
 const selectionSchema = z.strictObject({ provider: z.string().min(1), model: z.string().min(1) })
 
-const proposalStartSchema = z.strictObject({
-  setupId: wordId,
-  selection: selectionSchema,
-  words: z.string().refine(words => [...words].length <= WORDS_LIMIT),
-  from: designSystemRefSchema,
-  change: z.boolean(),
-})
+const proposalStartSchema = z
+  .strictObject({
+    setupId: wordId,
+    selection: selectionSchema,
+    words: z.string().refine(words => [...words].length <= WORDS_LIMIT),
+    from: designSystemRefSchema,
+    change: z.boolean(),
+    deck: wordId.exactOptional(),
+  })
+  .refine(start => start.deck === undefined || !start.change)
 
 const brandSourceSchema = z.strictObject({ file: z.string().min(1).max(255), location: z.string().min(1).max(100) })
 
-const proposalSchema = z.strictObject({
-  from: namedRefSchema,
-  target: namedRefSchema.nullable(),
-  theme: themeSchema,
-  sources: z.record(themeSchema.keyof(), z.enum(['kept', 'words', 'file'])),
-  fileSources: z.partialRecord(themeSchema.keyof(), brandSourceSchema),
-  ruleSources: z.array(brandSourceSchema.nullable()),
-  rules: z.array(z.string().min(1)),
-  notUsed: z.array(
-    z.discriminatedUnion('kind', [
-      z.strictObject({
-        kind: z.literal('font'),
-        role: z.enum(['font.heading', 'font.body']),
-        value: z.string().min(1),
-      }),
-      z.strictObject({
-        kind: z.literal('other'),
-        text: z.string().min(1),
-        reason: z.string().min(1),
-        from: brandSourceSchema.nullable(),
-      }),
-    ]),
-  ),
-  conflicts: z.array(z.strictObject({ subject: z.string().min(1), values: z.array(z.string().min(1)).min(2) })),
-  brandAssets: brandAssetsSchema,
-})
+const proposalSchema = z
+  .strictObject({
+    from: namedRefSchema,
+    target: namedRefSchema.nullable(),
+    theme: themeSchema,
+    sources: z.record(themeSchema.keyof(), z.enum(['kept', 'words', 'file'])),
+    fileSources: z.partialRecord(themeSchema.keyof(), brandSourceSchema),
+    ruleSources: z.array(brandSourceSchema.nullable()),
+    rules: z.array(z.string().min(1)),
+    notUsed: z.array(
+      z.discriminatedUnion('kind', [
+        z.strictObject({
+          kind: z.literal('font'),
+          role: z.enum(['font.heading', 'font.body']),
+          value: z.string().min(1),
+        }),
+        z.strictObject({
+          kind: z.literal('other'),
+          text: z.string().min(1),
+          reason: z.string().min(1),
+          from: brandSourceSchema.nullable(),
+        }),
+      ]),
+    ),
+    conflicts: z.array(z.strictObject({ subject: z.string().min(1), values: z.array(z.string().min(1)).min(2) })),
+    brandAssets: brandAssetsSchema,
+    deck: wordId.nullable(),
+    logoPlacementFrom: z.enum(['kept', 'words', 'file']).nullable(),
+    logoPlacementFile: brandSourceSchema.nullable(),
+  })
+  .refine(
+    proposal =>
+      (proposal.logoPlacementFile !== null) === (proposal.logoPlacementFrom === 'file') &&
+      (proposal.logoPlacementFrom !== null) ===
+        proposal.brandAssets.some(asset => asset.kind === 'logo' && asset.placement !== undefined),
+  )
 
 const proposalViewSchema = z
   .strictObject({
@@ -184,6 +204,7 @@ const saveBodySchema = z.strictObject({
   requestId: wordId,
   name: z.string().nullable(),
   expectedVersion: nonNegativeInt,
+  logoPlacement: logoPlacementSchema.nullable().exactOptional(),
 })
 
 const saveResultSchema = z.strictObject({ saved: designSystemRefSchema, list: designSystemListSchema })
@@ -222,6 +243,28 @@ export function decodeBrandFileView(value: unknown): BrandFileView {
 
 export function decodeBrandFileList(value: unknown): BrandFileList {
   const parsed = brandFileListSchema.safeParse(value)
+  if (!parsed.success) return invalidResponse()
+  return parsed.data
+}
+
+const deckStartListSchema = z.strictObject({
+  decks: z.array(
+    z.strictObject({
+      sessionId: wordId,
+      title: z.string().min(1).max(300).nullable(),
+      workspaceId: wordId,
+      updatedAt: z.iso.datetime(),
+      designSystem: designSystemRefSchema,
+      theme: themeSchema,
+      rules: z.array(z.string()),
+      brandAssets: brandAssetsSchema,
+    }),
+  ),
+})
+
+/** Decodes the decks that a setup can start from (FR-097.h). */
+export function decodeDeckStartList(value: unknown): DeckStartList {
+  const parsed = deckStartListSchema.safeParse(value)
   if (!parsed.success) return invalidResponse()
   return parsed.data
 }

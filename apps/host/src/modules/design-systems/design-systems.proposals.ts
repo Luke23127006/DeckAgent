@@ -2,6 +2,7 @@ import {
   applyBrandReading,
   builtInDesignCatalog,
   DesignError,
+  readLogoPlacement,
   withBrandAssets,
   type BrandAsset,
   type BrandReading,
@@ -9,6 +10,8 @@ import {
   type DesignSystem,
 } from '@deckagent/design'
 import type {
+  DeckStartList,
+  DeckStartView,
   DesignSystemProposal,
   DesignSystemProposalStart,
   DesignSystemNotUsed,
@@ -39,6 +42,8 @@ export interface DesignSystemProposalsOptions {
   readonly catalog: () => DesignCatalog
   readonly files: Pick<BrandFileStore, 'readFiles' | 'list' | 'keptFiles'>
   readonly assets: Pick<SqliteBrandAssetStore, 'put'>
+  /** The decks that a setup can start from (FR-097.h). */
+  readonly decks: () => Promise<readonly DeckStartView[]>
 }
 
 interface HeldProposal {
@@ -46,6 +51,7 @@ interface HeldProposal {
   readonly selection: ModelSelection
   readonly from: DesignSystem
   readonly change: boolean
+  readonly deck: string | null
   readonly extraNotUsed: readonly DesignSystemNotUsed[]
   reading?: BrandReading
   brandAssets?: readonly BrandAsset[]
@@ -88,15 +94,12 @@ export class DesignSystemProposals {
 
   async start(body: DesignSystemProposalStart): Promise<DesignSystemProposalView> {
     if (!this.options.selectable(body.selection)) throw new DesignSystemError('MODEL_NOT_SELECTABLE')
-    const from = this.options
-      .catalog()
-      .designSystems.find(item => item.id === body.from.id && item.version === body.from.version)
-    if (!from) throw new DesignSystemError('DESIGN_SYSTEM_NOT_FOUND')
+    const from = body.deck === undefined ? this.designSystem(body) : await this.deckStart(body.deck)
     if (body.change && isBuiltIn(from.id)) throw new DesignSystemError('DESIGN_SYSTEM_BUILT_IN')
 
     const files = this.options.files.readFiles(body.setupId)
     const kept = this.options.files.keptFiles(body.setupId)
-    if (body.words.trim() === '' && files.length === 0 && kept.length === 0)
+    if (body.deck === undefined && body.words.trim() === '' && files.length === 0 && kept.length === 0)
       throw new DesignSystemError('DESIGN_RULES_EMPTY')
     const uses: BrandAsset[] = kept.map(file => ({
       id: this.options.assets.put(file.bytes, file.mediaType),
@@ -120,6 +123,7 @@ export class DesignSystemProposals {
       selection: body.selection,
       from,
       change: body.change,
+      deck: body.deck ?? null,
       extraNotUsed,
     }
     let failures = 0
@@ -128,7 +132,13 @@ export class DesignSystemProposals {
         if (name !== proposeDesignSystemSchema.name) return toolResult(true, { code: 'TOOL_NOT_ALLOWED' })
         if (failures >= REPAIR_LIMIT) return toolResult(true, { code: 'DESIGN_READING_REPAIR_LIMIT' })
         try {
-          const result = withBrandAssets(from, applyBrandReading(from, decodeToolJson(args), names), uses)
+          const json = decodeToolJson(args)
+          const result = withBrandAssets(
+            from,
+            applyBrandReading(from, json, names),
+            uses,
+            readLogoPlacement(json, names),
+          )
           entry.reading = result.reading
           entry.brandAssets = result.brandAssets
           return toolResult(false, { proposed: true })
@@ -164,6 +174,32 @@ export class DesignSystemProposals {
     return this.view(run.requestId)
   }
 
+  /** The decks that a setup can start from (FR-097.h). */
+  async decks(): Promise<DeckStartList> {
+    return { decks: await this.options.decks() }
+  }
+
+  private designSystem(body: DesignSystemProposalStart): DesignSystem {
+    const found = this.options
+      .catalog()
+      .designSystems.find(item => item.id === body.from.id && item.version === body.from.version)
+    if (!found) throw new DesignSystemError('DESIGN_SYSTEM_NOT_FOUND')
+    return found
+  }
+
+  /** The start of a setup from a deck: its design, and no text, image or slide of the deck (UC-010.A11). */
+  private async deckStart(sessionId: string): Promise<DesignSystem> {
+    const deck = (await this.options.decks()).find(item => item.sessionId === sessionId)
+    if (!deck) throw new DesignSystemError('DESIGN_START_DECK_NOT_FOUND')
+    return {
+      ...deck.designSystem,
+      name: deck.title ?? 'Untitled chat',
+      theme: deck.theme,
+      rules: deck.rules,
+      brandAssets: deck.brandAssets,
+    }
+  }
+
   view(requestId: string): DesignSystemProposalView {
     const entry = this.held.get(requestId)
     if (!entry) throw new DesignSystemError('DESIGN_PROPOSAL_NOT_FOUND')
@@ -184,6 +220,7 @@ export class DesignSystemProposals {
           ...entry.reading,
           notUsed: [...entry.reading.notUsed, ...entry.extraNotUsed],
           brandAssets: entry.brandAssets ?? [],
+          deck: entry.deck,
         },
       }
     }

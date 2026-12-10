@@ -13,7 +13,13 @@ import type {
   NodeStyleOverrides,
   SlideNode,
 } from '@deckagent/presentation-document'
-import { compileArtifact, materializeArtifact, htmlCapabilities, type EmbeddedFont } from './policy.ts'
+import {
+  compileArtifact,
+  materializeArtifact,
+  htmlCapabilities,
+  type EmbeddedFont,
+  type EmbeddedLogo,
+} from './policy.ts'
 import { controlledStarter, verifyControlledLayout } from './controlled-template.ts'
 import { patchHtmlSource } from './patch.ts'
 import { collectAllowedBoxOverrides, renderBoxDeclarations } from './box-overrides.ts'
@@ -210,6 +216,15 @@ export class HtmlFormatAdapter implements FormatAdapter {
       })
   }
 
+  /** The logo of the design snapshot when it has a placement (FR-099.g). */
+  private logo(design: FormatContext['design']): EmbeddedLogo | undefined {
+    const asset = design.brandAssets.find(item => item.kind === 'logo')
+    if (!asset?.placement) return undefined
+    const found = this.readAsset?.(asset.id)
+    if (!found) throw new FormatError('ARTIFACT_ASSET_INVALID')
+    return { mediaType: found.mediaType, bytes: found.bytes, placement: asset.placement }
+  }
+
   capabilities(_design: DesignSnapshot): FormatEditCapabilities {
     return {
       text: true,
@@ -259,7 +274,7 @@ export class HtmlFormatAdapter implements FormatAdapter {
         input.allowUserStyleOverrides ? collectAllowedStyleOverrides(input.document) : undefined,
         input.allowUserBoxOverrides ? collectAllowedBoxOverrides(input.document) : undefined,
       )
-      const html = compileArtifact(source, input.design, input.assets, allowedOverrides)
+      const html = compileArtifact(source, input.design, input.assets, allowedOverrides, this.logo(input.design))
       if (!this.template && input.design.template.version === 3) verifyControlledLayout(source, input)
       return {
         bytes: new TextEncoder().encode(html),

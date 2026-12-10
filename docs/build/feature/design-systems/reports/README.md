@@ -51,3 +51,11 @@ Read this file to find the execution report of each task of the [Design Systems 
 | 45 | [Embed fonts in the slides](task-45-embed-fonts-in-the-slides.md) |
 | 46 | [Add the asset data to the Browser](task-46-add-the-asset-data-to-the-browser.md) |
 | 47 | [Show the uses and the assets in the setup](task-47-show-the-uses-and-the-assets-in-the-setup.md) |
+| 48 | [Record the Revision 7 decisions and the baseline](task-48-record-revision-7-decisions.md) |
+| 49 | [Add the logo placement and deck start contracts](task-49-add-the-logo-placement-and-deck-start-contracts.md) |
+| 50 | [Add the logo placement to the design package](task-50-add-the-logo-placement-to-the-design-package.md) |
+| 51 | [Put the logo on HTML slides](task-51-put-the-logo-on-html-slides.md) |
+| 52 | [Put the logo on PPTX slides](task-52-put-the-logo-on-pptx-slides.md) |
+| 53 | [Start from a deck and save the placement](task-53-start-from-a-deck-and-save-the-placement.md) |
+| 54 | [Add the deck start and placement data to the Browser](task-54-add-the-deck-start-and-placement-data-to-the-browser.md) |
+| 55 | [Show the deck start and the logo placement](task-55-show-the-deck-start-and-the-logo-placement.md) |

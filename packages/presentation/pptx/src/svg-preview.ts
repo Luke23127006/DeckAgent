@@ -1,5 +1,6 @@
 import type { SlidePreviewPayload } from '@deckagent/presentation-document'
 import type { SolvedPptxSlide, SolvedPptxTextElement } from './layout-solver.ts'
+import type { PptxLogo } from './logo.ts'
 
 export function escapeXml(value: string): string {
   return value
@@ -42,7 +43,7 @@ function renderTextElement(el: SolvedPptxTextElement): string {
   return parts.join('')
 }
 
-export function renderSolvedSlideToSvgDataUrl(slide: SolvedPptxSlide): SlidePreviewPayload {
+export function renderSolvedSlideToSvgDataUrl(slide: SolvedPptxSlide, logo?: PptxLogo): SlidePreviewPayload {
   const body = slide.elements
     .map(el => {
       if (el.kind === 'image') {
@@ -57,6 +58,9 @@ export function renderSolvedSlideToSvgDataUrl(slide: SolvedPptxSlide): SlidePrev
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${slide.width} ${slide.height}" width="${slide.width}" height="${slide.height}">`,
     `<rect x="0" y="0" width="${slide.width}" height="${slide.height}" fill="${escapeXml(slide.backgroundColor)}"/>`,
     body,
+    logo
+      ? `<image x="${logo.bounds.x}" y="${logo.bounds.y}" width="${logo.bounds.width}" height="${logo.bounds.height}" preserveAspectRatio="xMidYMid meet" href="${escapeXml(`data:${logo.mediaType};base64,${logo.base64}`)}"/>`
+      : '',
     '</svg>',
   ].join('')
 

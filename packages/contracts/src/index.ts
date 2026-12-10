@@ -190,9 +190,15 @@ export type {
   DesignSystemSaveResult,
   DesignSystemThemeRole,
   DesignSystemView,
+  DeckStartList,
+  DeckStartView,
+  LogoCorner,
+  LogoPlacement,
+  LogoSize,
 } from './design-systems.ts'
 
 export {
+  decodeDeckStartList,
   decodeBrandFileList,
   decodeBrandFileUseBody,
   decodeBrandFileView,

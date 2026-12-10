@@ -142,6 +142,9 @@ const proposal = (extra: Record<string, unknown> = {}) => ({
   fileSources: {},
   ruleSources: [null],
   brandAssets: [],
+  deck: null,
+  logoPlacementFrom: null,
+  logoPlacementFile: null,
   ...extra,
 })
 

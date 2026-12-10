@@ -8,6 +8,7 @@ const MAX_BYTES = 20 * 1024 * 1024
 const NAME_LIMIT = 255
 const READ_TYPES = new Set(['txt', 'md', 'pdf', 'docx', 'pptx', 'zip'])
 const KEPT_MAX_BYTES = 2 * 1024 * 1024
+const LOGO_MAX_BYTES = 256 * 1024
 const SVG_HEAD = 1024
 
 type KeptMediaType = BrandKeptFile['mediaType']
@@ -154,11 +155,12 @@ export class BrandFileStore {
     const name = cleanName(input.name)
     const type = extensionOf(name)
     const keptType = KEPT_TYPES.get(type)
+    const keptLimit = keptType?.kind === 'image' ? LOGO_MAX_BYTES : KEPT_MAX_BYTES
     const chunks: Uint8Array[] = []
     let byteSize = 0
     for await (const chunk of input.bytes) {
       byteSize += chunk.byteLength
-      if (READ_TYPES.has(type) || (keptType && byteSize <= KEPT_MAX_BYTES)) chunks.push(chunk)
+      if (READ_TYPES.has(type) || (keptType && byteSize <= keptLimit)) chunks.push(chunk)
     }
 
     let state: BrandFileView['state'] = 'ready'
@@ -167,7 +169,7 @@ export class BrandFileStore {
     let kept: StoredFile['kept']
     if (keptType) {
       const bytes = new Uint8Array(Buffer.concat(chunks))
-      if (byteSize > KEPT_MAX_BYTES) rejectionCode = 'BRAND_ASSET_TOO_LARGE'
+      if (byteSize > keptLimit) rejectionCode = 'BRAND_ASSET_TOO_LARGE'
       else if (!firstBytesMatch(keptType.mediaType, bytes)) rejectionCode = 'ATTACHMENT_UNREADABLE'
       else kept = { mediaType: keptType.mediaType, bytes }
     } else if (READ_TYPES.has(type)) {

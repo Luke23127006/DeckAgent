@@ -6,7 +6,7 @@ Read this file to learn the goal, the decisions, the global constraints and the 
 
 **Goal:** The user sets up custom design systems once and selects them for each deck (UC-010).
 
-**Approach:** Revisions 1 to 5 added the catalog, the store, the library, the setup from words and the reading of brand files. In Revision 6 the setup keeps logo and font files. A save keeps their bytes in `web.sqlite`. Each slide embeds the fonts of its design system, and each sample slide shows the logo.
+**Approach:** Revisions 1 to 6 added the catalog, the store and the library. They also added the setup from words, the reading of brand files, and the logo and font files. In Revision 7 a setup can start from the theme of a deck. A logo has a placement in the design system, and each new slide of a deck shows the logo at that placement.
 
 **Tech stack:** Node.js 22.19.0, TypeScript 6.0.3 (`tsc -b`), `node:sqlite`, Zod 4.6.7, Express 5.2.1, `node:test`, React 19.3.1, TanStack Query 5.108.4, Vitest 5.1.2, MSW 3.0.8.
 
@@ -18,17 +18,16 @@ Read this file to learn the goal, the decisions, the global constraints and the 
 
 | Topic | Decision |
 | --- | --- |
-| Revision 1 to 5 decisions | See the tasks 1 to 39 and their reports. These rules stay. The Host keeps each proposal in memory under its request ID. `BrandFileStore` keeps at most 10 files for each setup, in memory, for at most 8 setups |
-| Scope of Revision 6 | The user chose this scope. The setup keeps logo and font files, and a save keeps them in the design system (BR-017.V2). Each slide embeds the fonts of its design system (OQ-035). The sample slide shows the logo. UC-010.A11 is in Revision 7. The logo is not on the slides of a deck. PPTX does not embed a font |
-| Kept files | A kept file has one of the types `.png`, `.jpg`, `.jpeg`, `.svg` (kind `image`), `.ttf`, `.otf` or `.woff2` (kind `font`). The user chose the limit 2 MiB (2,097,152 bytes) for a font. A logo has the same limit. The Host rejects a larger kept file with `BRAND_ASSET_TOO_LARGE`, and a kept file with the wrong first bytes with `ATTACHMENT_UNREADABLE`. The setup keeps the bytes of each kept file that is `ready`, in memory. (at most 160 MiB) |
-| First bytes | PNG: `89 50 4E 47 0D 0A 1A 0A`. JPG: `FF D8 FF`. TTF: `00 01 00 00` or the text `true`. OTF: the text `OTTO`. WOFF2: the text `wOF2`. SVG: valid UTF-8, the text `<svg` in the first 1,024 bytes, and no text `<script` (any case) |
-| Use of a file | The user chose this. Each file has `use`: `logo`, `font.heading`, `font.body` or `null`. An `image` file can have `logo` or `null`. A `font` file can have `font.heading`, `font.body` or `null`. A text file and a rejected file always have `null`. At most one file of a setup has each use. At the upload, an image gets `logo` and a font gets `font.heading`, else `font.body`, when no other file has that use. `PUT /api/design-systems/setups/:setupId/files/:fileId/use` with `{ use }` sets the use. The other file with that use gets `null`. A use that the kind does not allow gives `BRAND_FILE_USE_INVALID` (400) |
-| Brand asset | `{ id, kind, name, mediaType, role }`. `id` is `ba-` and the 64 hex characters of the SHA-256 of the bytes. `kind` is `logo` or `font`. `role` is `null` for a logo, and `font.heading` or `font.body` for a font. Media types: `image/png`, `image/jpeg`, `image/svg+xml`, `font/ttf`, `font/otf`, `font/woff2`. A design system has at most one logo and one font for each role |
-| Asset bytes | The table `brand_assets (id TEXT PRIMARY KEY, media_type TEXT NOT NULL, bytes BLOB NOT NULL) STRICT` in `web.sqlite`. An insert ignores an ID that exists. No task deletes a row. `GET /api/design-systems/assets/:assetId` sends the bytes, or `BRAND_ASSET_NOT_FOUND` (404) |
-| Font value | A font in the theme is `system-ui, sans-serif`, or `"da-<16 hex>", system-ui, sans-serif` for an embedded font. The 16 hex characters are the first 16 hex characters of the SHA-256 of the asset. The value is valid only when the design system has a font asset with that role and that hash |
-| Proposal with files | At the start, the Host keeps each `ready` file with a use in `brand_assets`. The proposal has `brandAssets`: the assets of the design system that it starts from, with each use of the setup in place of the same use. Each font asset sets its role in the theme, with the source `file` and the file source `{ file: <name>, location: 'font file' }`. A kept file with `use: null` is not used, with the reason `You did not choose a use for this file.` |
-| Slides | A saved slide file does not contain font bytes, because a slide file has at most 1 MiB. The meta CSP of each slide adds `font-src data:`. The font rule is `@font-face{font-family:"da-<16 hex>";src:url(data:<media type>;base64,<bytes>);font-display:block}`. `HtmlFormatAdapter` gets a reader of asset bytes and adds the rules to the `preview` of `build`, which the render check measures. A missing asset gives `ARTIFACT_ASSET_INVALID`. The Browser adds the same rules to the `srcdoc` of each slide frame of a deck |
-| Browser fonts | The Browser reads the bytes with `apiFetch`. A sample slide adds `new FontFace(family, bytes)` to `document.fonts` and shows a logo from a `blob:` URL. The CSP of the app and the constant `slideCsp` add `font-src data:`, because a `srcdoc` frame keeps the CSP of the app |
+| Revision 1 to 6 decisions | See the tasks 1 to 47 and their reports. These rules stay, except the rows of this table that change them |
+| Scope of Revision 7 | The user chose this scope. A setup can start from the theme of a deck (UC-010.A11). A logo has a placement. Each slide that a generation or an edit builds after Revision 7 shows the logo (HTML and PPTX). Not in scope: read the placement from the positions of shapes in a sample PPTX, and add the logo to a slide that exists |
+| Brand asset | `{ id, kind, name, mediaType, role }` and, for a logo only, the optional field `placement`. `id` is `ba-` and the SHA-256 hex of the bytes. The table `brand_assets` of `web.sqlite` keeps the bytes. `SqliteBrandAssetStore.read(id)` gives `{ mediaType, bytes }` or `undefined` |
+| Logo limit | The user chose this. A logo file has at most 262,144 bytes (256 KiB). A font file stays at 2,097,152 bytes. The Host rejects a larger logo file with `BRAND_ASSET_TOO_LARGE` |
+| Logo placement | `LogoPlacement = { corner: 'top-left' \| 'top-right' \| 'bottom-left' \| 'bottom-right'; size: 'small' \| 'medium' \| 'large' }`. A logo without `placement` is not on a slide and not on a sample slide. Revision 6 data has no placement, and no task changes it |
+| Logo box | The logo is in the margin of the slide, so no content moves and the capacity of each layout stays. Size height: small 24 px, medium 32 px, large 40 px. A design without a logo with a placement gives the same slide bytes as before Revision 7 |
+| Placement source | The reading can give `logo: { corner, size, from }`, where `from` is a `BrandSource` or `null`. The proposal has `logoPlacementFrom: 'kept' \| 'words' \| 'file' \| null` and `logoPlacementFile: BrandSource \| null`. See the table in the task of the design package |
+| Save | `DesignSystemSaveBody` gets the optional field `logoPlacement: LogoPlacement \| null`. A value sets the placement of the logo of the proposal. A logo without a placement after this gives `DESIGN_LOGO_PLACEMENT_MISSING` (400). A value without a logo has no effect |
+| Deck list | `GET /api/design-systems/decks` gives `{ decks: DeckStartView[] }`. `DeckStartView = { sessionId, title, workspaceId, updatedAt, designSystem, theme, rules, brandAssets }`. `title` is a string or `null`. A chat is in the list when `hasSlides` is `true` and its deck snapshot has `design`. Order: `updatedAt` descending, then `sessionId` ascending |
+| Start from a deck | `DesignSystemProposalStart` gets the optional field `deck` (a session ID). With `deck`, `change` must be `false`, and the words can be empty. The Host starts from the `designSystem`, `theme`, `rules` and `brandAssets` of the deck, and does not read `from`. The proposal `from` has the name of the deck title, or `Untitled chat`. The proposal gets `deck: string \| null`. A session that is not in the deck list gives `DESIGN_START_DECK_NOT_FOUND` (404). The Host copies no text, image or slide of the deck, and changes no deck |
 
 ## Global Constraints
 
@@ -43,8 +42,8 @@ Read this file to learn the goal, the decisions, the global constraints and the 
 - Do not use `any`, a type assertion or a non-null assertion to stop a type error.
 - Run `corepack pnpm@11.28.5 format` before `format:check`. It can change the layout of the code in a task file. Do not change the code itself.
 - Browser code obeys `docs/build/refactor/web-react/web-rules.md` and `apps/web/DESIGN.md`. Do not add CSS to `apps/web/src/styles/`. Each text that the user reads is in `apps/web/src/text.ts`.
-- Failures before Revision 6: the table of the report of Task 40. For these commands, Expected is the same fail count. Each other command gives `ℹ fail 0` or exit code 0.
-- Error codes of the design systems: `DESIGN_SYSTEM_NOT_FOUND` (404), `DESIGN_SYSTEM_BUILT_IN` (409), `DESIGN_SYSTEMS_STALE` (409), `MODEL_NOT_SELECTABLE` (409), `DESIGN_PROPOSAL_NOT_FOUND` (404), `DESIGN_PROPOSAL_CONFLICT` (409), `DESIGN_SYSTEM_NAME_TAKEN` (409) and `DESIGN_SYSTEM_NAME_INVALID` (400). Revision 5 added `BRAND_FILE_COUNT_EXCEEDED` (409), `BRAND_FILE_NOT_FOUND` (404) and `DESIGN_RULES_EMPTY` (400). Revision 6 adds `BRAND_FILE_USE_INVALID` (400) and `BRAND_ASSET_NOT_FOUND` (404). A file over 20 MiB gives `ATTACHMENT_TOO_LARGE` (413) from `receiveAttachment`.
+- Failures before Revision 7: the table of the report of Task 48. For these commands, Expected is the same fail count. Each other command gives `ℹ fail 0` or exit code 0.
+- Error codes of the design systems: `DESIGN_SYSTEM_NOT_FOUND` (404), `DESIGN_SYSTEM_BUILT_IN` (409), `DESIGN_SYSTEMS_STALE` (409), `MODEL_NOT_SELECTABLE` (409), `DESIGN_PROPOSAL_NOT_FOUND` (404), `DESIGN_PROPOSAL_CONFLICT` (409), `DESIGN_SYSTEM_NAME_TAKEN` (409) and `DESIGN_SYSTEM_NAME_INVALID` (400). Revision 5 added `BRAND_FILE_COUNT_EXCEEDED` (409), `BRAND_FILE_NOT_FOUND` (404) and `DESIGN_RULES_EMPTY` (400). Revision 6 added `BRAND_FILE_USE_INVALID` (400) and `BRAND_ASSET_NOT_FOUND` (404). Revision 7 adds `DESIGN_LOGO_PLACEMENT_MISSING` (400) and `DESIGN_START_DECK_NOT_FOUND` (404). A file over 20 MiB gives `ATTACHMENT_TOO_LARGE` (413) from `receiveAttachment`.
 - An e2e test with a model uses `startApp` of `apps/host/tests/fixtures/b02-helpers.mjs`, the fake OpenCode of `apps/host/tests/fixtures/fake-opencode.mjs` and the provider `test` with the model `model-a`.
 
 ### Task protocol
@@ -82,11 +81,11 @@ Each task obeys this protocol. A task file adds only its special conditions and 
 
 ## Review Focus
 
-- The Host rejects a font or logo with the wrong first bytes, and an SVG with a script. Test `A setup keeps logo and font files, checks their first bytes and sets a use` in [Task 43](task-43-keep-logo-and-font-files-in-the-setup.md).
-- A font value that names no asset of the design system is invalid. Test `A font value needs a font asset with the same role and hash` in [Task 42](task-42-add-brand-assets-to-the-design-package.md).
-- A change of a design system keeps its assets, and the bytes stay after a delete. Test `A saved design system keeps its fonts and logo, and the bytes stay after a delete` in [Task 44](task-44-save-the-assets-of-a-proposal.md).
-- A slide loads the embedded font in a real browser. Test `A slide with an embedded font measures with that font` in [Task 45](task-45-embed-fonts-in-the-slides.md).
-- The PPTX format does not fail on an embedded font. Test `An embedded font uses the face of system-ui in PPTX` in [Task 45](task-45-embed-fonts-in-the-slides.md).
+- A design system and a deck snapshot of Revision 6 with a logo and no placement still decode. Test `A logo can have a placement, and a font cannot` in [Task 49](task-49-add-the-logo-placement-and-deck-start-contracts.md).
+- A slide without a logo placement has the same bytes as before. Tests in [Task 51](task-51-put-the-logo-on-html-slides.md) and [Task 52](task-52-put-the-logo-on-pptx-slides.md).
+- A slide with a logo reads back and renders. Test `A slide with a logo reads back and renders in a real browser` in [Task 51](task-51-put-the-logo-on-html-slides.md).
+- A start from a deck keeps the colors that the user set in the theme of the deck. Test `A setup starts from the theme of a deck` in [Task 53](task-53-start-from-a-deck-and-save-the-placement.md).
+- A save with a logo and no placement fails. Test `A save needs a placement for the logo` in [Task 53](task-53-start-from-a-deck-and-save-the-placement.md).
 
 ## Tasks
 
@@ -139,10 +138,17 @@ Each task obeys this protocol. A task file adds only its special conditions and 
 | 45 | Done | [Task 45](task-45-embed-fonts-in-the-slides.md) |
 | 46 | Done | [Task 46](task-46-add-the-asset-data-to-the-browser.md) |
 | 47 | Done | [Task 47](task-47-show-the-uses-and-the-assets-in-the-setup.md) |
+| 48 | Done | [Task 48](task-48-record-revision-7-decisions.md) ([report](../reports/task-48-record-revision-7-decisions.md)) |
+| 49 | Done | [Task 49](task-49-add-the-logo-placement-and-deck-start-contracts.md) ([report](../reports/task-49-add-the-logo-placement-and-deck-start-contracts.md)) |
+| 50 | Done | [Task 50](task-50-add-the-logo-placement-to-the-design-package.md) ([report](../reports/task-50-add-the-logo-placement-to-the-design-package.md)) |
+| 51 | Done | [Task 51](task-51-put-the-logo-on-html-slides.md) ([report](../reports/task-51-put-the-logo-on-html-slides.md)) |
+| 52 | Done | [Task 52](task-52-put-the-logo-on-pptx-slides.md) ([report](../reports/task-52-put-the-logo-on-pptx-slides.md)) |
+| 53 | Done | [Task 53](task-53-start-from-a-deck-and-save-the-placement.md) ([report](../reports/task-53-start-from-a-deck-and-save-the-placement.md)) |
+| 54 | Done | [Task 54](task-54-add-the-deck-start-and-placement-data-to-the-browser.md) ([report](../reports/task-54-add-the-deck-start-and-placement-data-to-the-browser.md)) |
+| 55 | Done | [Task 55](task-55-show-the-deck-start-and-the-logo-placement.md) ([report](../reports/task-55-show-the-deck-start-and-the-logo-placement.md)) |
 
 ## Next revision
 
-- Revision 7 adds the start from the theme of a deck (UC-010.A11).
-- A later revision puts the logo on the slides of a deck. It lets a change take away a logo or font of a design system. It deletes the rows of `brand_assets` that no design system and no deck uses.
+- A later revision reads the placement of a logo from the positions of shapes in a sample PPTX. It adds the logo to slides that exist. It lets a change take away a logo or font of a design system. It deletes the rows of `brand_assets` that no design system and no deck uses.
 - The rules in words of a design system are in the deck design snapshot, but no generation prompt uses them yet. A later revision quotes them as data in the generation prompt.
 - A later revision of UC-002 adds FR-107.d (a color in the deck theme) and its values in `deck_designs`. Then FR-093.d also names those values, and a chat request can change the design system (UC-002.A21).

@@ -27,7 +27,7 @@ export function createDeckStore(deps: DeckStoreDependencies): DeckStore {
   return new DeckStore(deps.databasePath, {
     formats: [
       new HtmlFormatAdapter(undefined, deps.brandAsset),
-      new PptxFormatAdapter({ 'system-ui, sans-serif': 'Arial' }),
+      new PptxFormatAdapter({ 'system-ui, sans-serif': 'Arial' }, deps.brandAsset),
     ],
     designCatalog: deps.designCatalog,
     onDeckChanged: (key, version) => deps.publishChange({ topic: 'deck', key, version }),

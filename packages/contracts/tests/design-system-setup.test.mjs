@@ -61,6 +61,9 @@ const proposal = {
   fileSources: {},
   ruleSources: [null],
   brandAssets: [],
+  deck: null,
+  logoPlacementFrom: null,
+  logoPlacementFile: null,
 }
 
 const fileProposal = {

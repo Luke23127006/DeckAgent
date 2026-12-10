@@ -64,7 +64,14 @@ it('loads each font of the design system one time and shows the logo', async () 
     }),
   )
   const assets = [
-    { id: logoId, kind: 'logo', name: 'logo.png', mediaType: 'image/png', role: null },
+    {
+      id: logoId,
+      kind: 'logo',
+      name: 'logo.png',
+      mediaType: 'image/png',
+      role: null,
+      placement: { corner: 'top-right', size: 'medium' },
+    },
     { id: fontId, kind: 'font', name: 'Head.ttf', mediaType: 'font/ttf', role: 'font.heading' },
   ] as const
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })

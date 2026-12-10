@@ -17,6 +17,7 @@ import {
   clearBrandFiles,
   deleteDesignSystem,
   designSystemKeys,
+  readDeckStarts,
   readDesignSystemProposal,
   readDesignSystems,
   removeBrandFile,
@@ -45,6 +46,11 @@ export const LibrarySlotContext = createContext<LibrarySlot | undefined>(undefin
 /** Reads the list of design systems from the Host. */
 export function useDesignSystems() {
   return useQuery({ queryKey: designSystemKeys.list, queryFn: ({ signal }) => readDesignSystems(signal) })
+}
+
+/** Reads the decks that a setup can start from (UC-010.A11, FR-097.h). */
+export function useDeckStarts() {
+  return useQuery({ queryKey: designSystemKeys.decks, queryFn: ({ signal }) => readDeckStarts(signal) })
 }
 
 /** Reads the design systems that ChatScreen loaded. */

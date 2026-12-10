@@ -48,6 +48,14 @@ export interface BrandReading {
   readonly conflicts: readonly RuleConflict[]
   readonly fileSources: Readonly<Partial<Record<ThemeRole, BrandSource>>>
   readonly ruleSources: readonly (BrandSource | null)[]
+  readonly logoPlacementFrom: 'kept' | 'words' | 'file' | null
+  readonly logoPlacementFile: BrandSource | null
+}
+
+/** Where the logo goes on each slide: a corner and a size (BR-017.V8). */
+export interface LogoPlacement {
+  readonly corner: 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right'
+  readonly size: 'small' | 'medium' | 'large'
 }
 
 /** A logo or font that a design system keeps. The Host keeps the bytes under the ID: `ba-` and the SHA-256 hex. */
@@ -57,6 +65,8 @@ export interface BrandAsset {
   readonly name: string
   readonly mediaType: 'image/png' | 'image/jpeg' | 'image/svg+xml' | 'font/ttf' | 'font/otf' | 'font/woff2'
   readonly role: 'font.heading' | 'font.body' | null
+  /** Only a logo has a placement. A logo without one is not on the slides. */
+  readonly placement?: LogoPlacement
 }
 
 export interface DesignSystem extends CatalogRef {

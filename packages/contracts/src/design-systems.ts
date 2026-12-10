@@ -34,6 +34,8 @@ export interface DesignSystemProposalStart {
   readonly words: string
   readonly from: DesignSystemRef
   readonly change: boolean
+  /** The session ID of a deck to start from, in place of `from` (UC-010.A11). */
+  readonly deck?: string
 }
 
 export type DesignSystemThemeRole = keyof ThemeValues
@@ -46,6 +48,16 @@ export type BrandFileUse = 'logo' | 'font.heading' | 'font.body'
 /** The kind of a brand file: read for its text, or kept as an image or a font. */
 export type BrandFileKind = 'text' | 'image' | 'font'
 
+export type LogoCorner = 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right'
+
+export type LogoSize = 'small' | 'medium' | 'large'
+
+/** Where the logo goes on each slide: a corner and a size (BR-017.V8). */
+export interface LogoPlacement {
+  readonly corner: LogoCorner
+  readonly size: LogoSize
+}
+
 /** A logo or font that a design system keeps. The Host keeps the bytes under the ID (`ba-` and the SHA-256 hex). */
 export interface BrandAssetView {
   readonly id: string
@@ -53,6 +65,8 @@ export interface BrandAssetView {
   readonly name: string
   readonly mediaType: 'image/png' | 'image/jpeg' | 'image/svg+xml' | 'font/ttf' | 'font/otf' | 'font/woff2'
   readonly role: 'font.heading' | 'font.body' | null
+  /** Only a logo has a placement. A logo without one is not on the slides. */
+  readonly placement?: LogoPlacement
 }
 
 export interface BrandFileUseBody {
@@ -100,6 +114,9 @@ export interface DesignSystemProposal {
   readonly notUsed: readonly DesignSystemNotUsed[]
   readonly conflicts: readonly DesignSystemConflict[]
   readonly brandAssets: readonly BrandAssetView[]
+  readonly deck: string | null
+  readonly logoPlacementFrom: 'kept' | 'words' | 'file' | null
+  readonly logoPlacementFile: BrandSource | null
 }
 
 export type DesignSystemProposalStatus = 'reading' | 'proposed' | 'failed' | 'stopped'
@@ -117,9 +134,26 @@ export interface DesignSystemSaveBody {
   readonly requestId: string
   readonly name: string | null
   readonly expectedVersion: number
+  readonly logoPlacement?: LogoPlacement | null
 }
 
 export interface DesignSystemSaveResult {
   readonly saved: DesignSystemRef
   readonly list: DesignSystemList
+}
+
+/** A deck that a setup can start from: its design without its text, images or slides (UC-010.A11, FR-097.h). */
+export interface DeckStartView {
+  readonly sessionId: string
+  readonly title: string | null
+  readonly workspaceId: string
+  readonly updatedAt: string
+  readonly designSystem: DesignSystemRef
+  readonly theme: DesignSystemView['theme']
+  readonly rules: readonly string[]
+  readonly brandAssets: readonly BrandAssetView[]
+}
+
+export interface DeckStartList {
+  readonly decks: readonly DeckStartView[]
 }

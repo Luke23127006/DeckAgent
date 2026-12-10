@@ -1,4 +1,5 @@
 import {
+  decodeDeckStartList,
   decodeBrandFileList,
   decodeBrandFileView,
   decodeDesignSystemList,
@@ -13,6 +14,12 @@ import { apiFetch, apiJson, readApiError } from './client.ts'
 export const designSystemKeys = {
   list: ['design-systems'] as const,
   proposal: (requestId: string) => ['design-systems', 'proposal', requestId] as const,
+  decks: ['design-systems', 'decks'] as const,
+}
+
+/** Reads the decks that a setup can start from (FR-097.h). */
+export function readDeckStarts(signal?: AbortSignal) {
+  return apiJson('/api/design-systems/decks', decodeDeckStartList, { signal: signal ?? null })
 }
 
 /** Reads the design systems that the user can choose, with the version of the list. */

@@ -4,6 +4,7 @@ import type {
   BrandReading,
   BrandSource,
   DesignSystem,
+  LogoPlacement,
   NotUsedRule,
   RuleConflict,
   ThemeRole,
@@ -12,6 +13,7 @@ import type {
 } from './contracts.ts'
 
 const FONT_ROLES = ['font.heading', 'font.body'] as const
+const READING_KEYS = ['theme', 'rules', 'notUsed', 'conflicts', 'fileSources', 'ruleSources']
 const SYSTEM_FONT = 'system-ui, sans-serif'
 const NAME_LIMIT = 200
 const LOCATION_LIMIT = 100
@@ -58,6 +60,17 @@ function eachRole<T>(pick: (role: ThemeRole) => T): Record<ThemeRole, T> {
   }
 }
 
+const CORNERS = ['top-left', 'top-right', 'bottom-left', 'bottom-right'] as const
+const SIZES = ['small', 'medium', 'large'] as const
+
+/** A placement of a logo with a known corner and size and no other key, or `undefined`. */
+export function validPlacement(value: unknown): LogoPlacement | undefined {
+  if (!isRecord(value) || Object.keys(value).length !== 2) return undefined
+  const corner = CORNERS.find(item => item === value.corner)
+  const size = SIZES.find(item => item === value.size)
+  return corner && size ? { corner, size } : undefined
+}
+
 function source(value: unknown, files: readonly string[]): BrandSource {
   if (!isRecord(value) || !exactly(value, ['file', 'location'])) return invalid()
   const file = value.file
@@ -89,7 +102,7 @@ function readValue(role: ThemeRole, value: unknown): string | number {
 export function applyBrandReading(from: DesignSystem, reading: unknown, files: readonly string[]): BrandReading {
   if (
     !isRecord(reading) ||
-    !exactly(reading, ['theme', 'rules', 'notUsed', 'conflicts', 'fileSources', 'ruleSources']) ||
+    !exactly(reading, Object.hasOwn(reading, 'logo') ? [...READING_KEYS, 'logo'] : READING_KEYS) ||
     !isRecord(reading.theme) ||
     !isRecord(reading.fileSources)
   )
@@ -149,7 +162,22 @@ export function applyBrandReading(from: DesignSystem, reading: unknown, files: r
     conflicts,
     fileSources,
     ruleSources,
+    logoPlacementFrom: null,
+    logoPlacementFile: null,
   }
+}
+
+/** The placement of the logo that a reading gives, with the file that it comes from, or `null` (FR-099.h). */
+export function readLogoPlacement(
+  reading: unknown,
+  files: readonly string[],
+): { readonly placement: LogoPlacement; readonly from: BrandSource | null } | null {
+  if (!isRecord(reading) || reading.logo === undefined || reading.logo === null) return null
+  const logo = reading.logo
+  if (!isRecord(logo) || !exactly(logo, ['corner', 'size', 'from'])) return invalid()
+  const placement = validPlacement({ corner: logo.corner, size: logo.size })
+  if (!placement) return invalid()
+  return { placement, from: optionalSource(logo.from, files) }
 }
 
 /** The font family of a font asset: `da-` and the first 16 hex characters of its hash. */
@@ -172,12 +200,22 @@ export function withBrandAssets(
   from: DesignSystem,
   reading: BrandReading,
   uses: readonly BrandAsset[],
+  logo: { readonly placement: LogoPlacement; readonly from: BrandSource | null } | null = null,
 ): { readonly reading: BrandReading; readonly brandAssets: readonly BrandAsset[] } {
   const slot = (asset: BrandAsset) => asset.role ?? 'logo'
   const replaced = new Set(uses.map(slot))
-  const brandAssets = [...from.brandAssets.filter(asset => !replaced.has(slot(asset))), ...uses].toSorted(
-    (a, b) => assetOrder(a) - assetOrder(b),
-  )
+  const kept = from.brandAssets.find(asset => asset.kind === 'logo')?.placement
+  const placement = logo?.placement ?? kept
+  const placed = (asset: BrandAsset): BrandAsset => {
+    if (asset.kind !== 'logo') return asset
+    const bare = { id: asset.id, kind: asset.kind, name: asset.name, mediaType: asset.mediaType, role: asset.role }
+    return placement ? { ...bare, placement } : bare
+  }
+  const brandAssets = [...from.brandAssets.filter(asset => !replaced.has(slot(asset))), ...uses]
+    .map(placed)
+    .toSorted((a, b) => assetOrder(a) - assetOrder(b))
+  const hasLogo = brandAssets.some(asset => asset.kind === 'logo')
+  const logoPlacementFrom = !hasLogo || !placement ? null : logo ? (logo.from ? 'file' : 'words') : 'kept'
   const theme: ThemeValues = { ...reading.theme }
   const sources = { ...reading.sources }
   const fileSources = { ...reading.fileSources }
@@ -196,6 +234,8 @@ export function withBrandAssets(
       sources,
       fileSources,
       notUsed: reading.notUsed.filter(item => item.kind !== 'font' || !fontRoles.has(item.role)),
+      logoPlacementFrom,
+      logoPlacementFile: logoPlacementFrom === 'file' ? (logo?.from ?? null) : null,
     },
     brandAssets,
   }

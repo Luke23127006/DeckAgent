@@ -15,6 +15,7 @@ import type {
 
 export {
   applyBrandReading,
+  readLogoPlacement,
   brandFontFamily,
   brandFontValue,
   normalizeDesignSystemName,
@@ -22,7 +23,7 @@ export {
   withBrandAssets,
 } from './brand-reading.ts'
 
-import { brandFontValue } from './brand-reading.ts'
+import { brandFontValue, validPlacement } from './brand-reading.ts'
 export { DesignError } from './contracts.ts'
 export type { WebImageIntent } from './contracts.ts'
 
@@ -36,6 +37,7 @@ export type {
   DesignSnapshot,
   DesignSystem,
   Layout,
+  LogoPlacement,
   SlideContentPlan,
   Template,
   ThemeValues,
@@ -341,7 +343,7 @@ function validBrandAssets(value: readonly unknown[]): BrandAsset[] | undefined {
   for (const item of value) {
     if (
       !isRecord(item) ||
-      !only(item, ['id', 'kind', 'name', 'mediaType', 'role']) ||
+      !only(item, ['id', 'kind', 'name', 'mediaType', 'role', 'placement']) ||
       typeof item.id !== 'string' ||
       !/^ba-[0-9a-f]{64}$/.test(item.id) ||
       typeof item.name !== 'string' ||
@@ -351,9 +353,19 @@ function validBrandAssets(value: readonly unknown[]): BrandAsset[] | undefined {
     )
       return undefined
     const mediaType = String(item.mediaType) as BrandAsset['mediaType']
-    if (item.kind === 'logo' && item.role === null && mediaType.startsWith('image/'))
-      assets.push({ id: item.id, kind: 'logo', name: item.name, mediaType, role: null })
-    else if (
+    const placement = item.placement === undefined ? undefined : validPlacement(item.placement)
+    if (item.kind === 'logo' && item.role === null && mediaType.startsWith('image/')) {
+      if (item.placement !== undefined && !placement) return undefined
+      assets.push({
+        id: item.id,
+        kind: 'logo',
+        name: item.name,
+        mediaType,
+        role: null,
+        ...(placement ? { placement } : {}),
+      })
+    } else if (
+      item.placement === undefined &&
       item.kind === 'font' &&
       (item.role === 'font.heading' || item.role === 'font.body') &&
       mediaType.startsWith('font/')

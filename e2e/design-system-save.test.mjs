@@ -158,13 +158,20 @@ test('A saved design system keeps its fonts and logo, and the bytes stay after a
   assert.equal(proposed.proposal.sources['font.heading'], 'file')
   assert.deepEqual(proposed.proposal.fileSources['font.heading'], { file: 'Head.ttf', location: 'font file' })
 
-  const saved = await save({ requestId: proposed.requestId, name: 'Font Brand', expectedVersion: await version() })
+  const placement = { corner: 'top-right', size: 'medium' }
+  const saved = await save({
+    requestId: proposed.requestId,
+    name: 'Font Brand',
+    expectedVersion: await version(),
+    logoPlacement: placement,
+  })
   assert.equal(saved.status, 200)
   const listed = saved.data.list.designSystems.find(item => item.id === saved.data.saved.id)
-  assert.deepEqual(listed.brandAssets, assets)
+  const placed = assets.map(item => (item.kind === 'logo' ? { ...item, placement } : item))
+  assert.deepEqual(listed.brandAssets, placed)
 
   const changed = await read('setup-b', empty, saved.data.saved, true)
-  assert.deepEqual(changed.proposal.brandAssets, assets)
+  assert.deepEqual(changed.proposal.brandAssets, placed)
 
   const deleted = await f.call(`design-systems/${saved.data.saved.id}`, 'DELETE', {
     expectedVersion: await version(),

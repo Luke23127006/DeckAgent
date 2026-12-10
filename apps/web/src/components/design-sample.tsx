@@ -1,4 +1,4 @@
-import type { BrandAssetView, DesignSystemView } from '@deckagent/host-contracts'
+import type { BrandAssetView, DesignSystemView, LogoPlacement } from '@deckagent/host-contracts'
 import { useBrandAssets } from '../hooks/use-brand-assets.ts'
 import { designSystemsText } from '../text.ts'
 import { cn } from './ui/cn.ts'
@@ -8,17 +8,57 @@ type ThemeValues = DesignSystemView['theme']
 const swatchRoles = ['color.accent', 'color.text', 'color.muted', 'color.surface', 'color.border'] as const
 
 /** The logo of a design system on its sample slide. It also loads the fonts of the design system into the page. */
-function SampleLogo(props: { readonly assets: readonly BrandAssetView[] }) {
+function SampleLogo(props: { readonly assets: readonly BrandAssetView[]; readonly spaceUnit: number }) {
   const { logoUrl } = useBrandAssets(props.assets)
-  if (!logoUrl) return null
+  const placement = props.assets.find(asset => asset.kind === 'logo')?.placement
+  if (!logoUrl || !placement) return null
   return (
     <img
       data-part="sample-logo"
       alt=""
       src={logoUrl}
-      className="absolute top-[8%] right-[6%] h-[14%] w-auto object-contain"
+      className="absolute"
+      style={logoBox(placement, props.spaceUnit)}
     />
   )
+}
+
+const LOGO_HEIGHT = { small: 24, medium: 32, large: 40 } as const
+const percent = (value: number, total: number) => `${Number(((value / total) * 100).toFixed(3))}%`
+
+/** The box of the logo in the margin of a 1280 x 720 slide, as percents of the sample (BR-017.V8). */
+function logoBox(placement: LogoPlacement, spaceUnit: number) {
+  const margin = spaceUnit * 4
+  const height = Math.min(LOGO_HEIGHT[placement.size], margin - 8)
+  const vertical = placement.corner.startsWith('top') ? 'top' : 'bottom'
+  const side = placement.corner.endsWith('left') ? 'left' : 'right'
+  return {
+    [vertical]: percent((margin - height) / 2, 720),
+    [side]: percent(margin, 1280),
+    height: percent(height, 720),
+    width: percent(height * 4, 1280),
+    objectFit: 'contain' as const,
+    objectPosition: `${side} center`,
+  }
+}
+
+const corners = ['top-left', 'top-right', 'bottom-left', 'bottom-right'] as const
+
+/** The 4 places that the logo can take in the margins, with the chosen place marked. */
+function LogoSlots(props: { readonly placement: LogoPlacement | null; readonly spaceUnit: number }) {
+  const size = props.placement?.size ?? 'large'
+  return corners.map(corner => (
+    <span
+      key={corner}
+      data-part="logo-slot"
+      data-chosen={props.placement?.corner === corner || undefined}
+      className={cn(
+        'absolute rounded-xs border border-dashed border-(--line-strong)',
+        props.placement?.corner === corner && 'border-solid border-(--accent-fill) bg-(--accent-soft)',
+      )}
+      style={logoBox({ corner, size }, props.spaceUnit)}
+    />
+  ))
 }
 
 /** A small slide drawn from the theme values of a design system, with its logo and fonts (FR-099.f). */
@@ -26,6 +66,8 @@ export function DesignSample(props: {
   readonly theme: ThemeValues
   readonly size: 'card' | 'row'
   readonly assets?: readonly BrandAssetView[]
+  /** Shows the places of the logo in the margins. Only the setup review uses it. */
+  readonly logoSlots?: boolean
 }) {
   const { theme } = props
   return (
@@ -56,7 +98,13 @@ export function DesignSample(props: {
       >
         {designSystemsText.sampleBody}
       </p>
-      {props.assets && props.assets.length > 0 && <SampleLogo assets={props.assets} />}
+      {props.logoSlots && (
+        <LogoSlots
+          placement={props.assets?.find(asset => asset.kind === 'logo')?.placement ?? null}
+          spaceUnit={theme['space.unit']}
+        />
+      )}
+      {props.assets && props.assets.length > 0 && <SampleLogo assets={props.assets} spaceUnit={theme['space.unit']} />}
     </div>
   )
 }

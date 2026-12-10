@@ -65,7 +65,12 @@ export function createDesignSystemRoutes(
     '/api/design-systems',
     route(async (req, res) => {
       const body = await readBody(req, decodeDesignSystemSaveBody)
-      const result = designSystems.save(proposals.proposed(body.requestId), body.name, body.expectedVersion)
+      const result = designSystems.save(
+        proposals.proposed(body.requestId),
+        body.name,
+        body.expectedVersion,
+        body.logoPlacement ?? null,
+      )
       proposals.forget(body.requestId)
       json(res, 200, result)
     }),
@@ -82,6 +87,12 @@ export function createDesignSystemRoutes(
     '/api/design-systems/proposals',
     route(async (req, res) => {
       json(res, 202, await proposals.start(await readBody(req, decodeDesignSystemProposalStart)))
+    }),
+  )
+  router.get(
+    '/api/design-systems/decks',
+    route(async (_req, res) => {
+      json(res, 200, await proposals.decks())
     }),
   )
   router.get(

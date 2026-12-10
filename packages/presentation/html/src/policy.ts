@@ -2,7 +2,7 @@ import { parseFragment, serialize, parse } from 'parse5'
 import type { DefaultTreeAdapterMap } from 'parse5'
 import { parse as parseCss, walk, generate, lexer } from 'css-tree'
 import { FormatError as DeckError } from '@deckagent/presentation-document'
-import type { DesignSnapshot } from '@deckagent/design'
+import type { DesignSnapshot, LogoPlacement } from '@deckagent/design'
 
 type ArtifactAsset = { readonly assetId: string; readonly byteSize: number }
 
@@ -127,6 +127,7 @@ export function compileArtifact(
   design: DesignSnapshot,
   assets: readonly ArtifactAsset[],
   allowedOverrides?: ReadonlyMap<string, ReadonlyMap<string, string>>,
+  logo?: EmbeddedLogo,
 ): string {
   try {
     if (!source.trim() || !source.isWellFormed() || source.includes('\0') || Buffer.byteLength(source) > 256 * 1024)
@@ -180,7 +181,7 @@ export function compileArtifact(
           `--${role.replaceAll('.', '-')}:${value}${typeof value === 'number' && role !== 'type.lineHeight' ? 'px' : ''}`,
       )
       .join(';')
-    const theme = `:root{${vars}}*{box-sizing:border-box}html,body{margin:0;width:1280px;height:720px;background:var(--color-background);color:var(--color-text);font-family:var(--font-body);font-size:var(--type-body);line-height:var(--type-lineHeight)}body{padding:calc(var(--space-unit)*4)}h1{font-family:var(--font-heading);font-size:var(--type-display)}h2,h3{font-family:var(--font-heading);font-size:var(--type-heading)}small,figcaption{font-size:var(--type-caption)}img{max-width:100%;max-height:100%;object-fit:contain}`
+    const theme = `:root{${vars}}*{box-sizing:border-box}html,body{margin:0;width:1280px;height:720px;background:var(--color-background);color:var(--color-text);font-family:var(--font-body);font-size:var(--type-body);line-height:var(--type-lineHeight)}body{padding:calc(var(--space-unit)*4)}h1{font-family:var(--font-heading);font-size:var(--type-display)}h2,h3{font-family:var(--font-heading);font-size:var(--type-heading)}small,figcaption{font-size:var(--type-caption)}img{max-width:100%;max-height:100%;object-fit:contain}${logo ? logoRule(logo) : ''}`
     const layoutPolicy =
       design.template.id === 'html-basic' && design.template.version === 3
         ? '<meta name="deckagent-layout-policy" content="html-layout-v3">'
@@ -189,6 +190,24 @@ export function compileArtifact(
   } catch (error) {
     throw error instanceof DeckError ? error : new DeckError('ARTIFACT_UNSAFE_HTML')
   }
+}
+
+/** The logo that a slide shows, with its placement (BR-017.V8, FR-099.g). */
+export interface EmbeddedLogo {
+  readonly mediaType: string
+  readonly bytes: Uint8Array
+  readonly placement: LogoPlacement
+}
+
+const LOGO_HEIGHT = { small: 24, medium: 32, large: 40 } as const
+
+/** The rule that draws the logo in the margin of the slide. It adds no element, so no content moves. */
+function logoRule(logo: EmbeddedLogo): string {
+  const box = `min(${LOGO_HEIGHT[logo.placement.size]}px, var(--space-unit)*4 - 8px)`
+  const vertical = logo.placement.corner.startsWith('top') ? 'top' : 'bottom'
+  const side = logo.placement.corner.endsWith('left') ? 'left' : 'right'
+  const data = Buffer.from(logo.bytes).toString('base64')
+  return `body::after{content:"";position:absolute;${vertical}:calc((var(--space-unit)*4 - ${box})/2);${side}:calc(var(--space-unit)*4);width:calc(${box}*4);height:${box};background:url(data:${logo.mediaType};base64,${data}) ${side} center/contain no-repeat;pointer-events:none}`
 }
 
 /** A font that a slide embeds: the family of the theme value and the bytes of the font asset. */

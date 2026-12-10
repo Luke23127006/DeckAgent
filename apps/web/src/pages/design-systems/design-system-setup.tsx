@@ -1,4 +1,12 @@
-import type { DesignSystemProposal, DesignSystemView, ModelSelection } from '@deckagent/host-contracts'
+import type {
+  DeckStartView,
+  DesignSystemProposal,
+  DesignSystemView,
+  LogoCorner,
+  LogoPlacement,
+  LogoSize,
+  ModelSelection,
+} from '@deckagent/host-contracts'
 import { Check, ChevronLeft, ChevronRight, TriangleAlert } from 'lucide-react'
 import { createContext, type ReactNode, useContext, useId, useState } from 'react'
 import { createPortal } from 'react-dom'
@@ -13,12 +21,14 @@ import {
   proposalError,
   readerSelection,
   useBrandFiles,
+  useDeckStarts,
   useDesignSystemProposal,
   useSaveDesignSystem,
   useStartDesignSystemProposal,
   useStopDesignSystemProposal,
 } from '../../hooks/use-design-systems.ts'
 import { useSettings } from '../../hooks/use-settings.ts'
+import { useWorkspaces } from '../../hooks/use-workspaces.ts'
 import { designSystemSetupText as text, designSystemsText, errorText } from '../../text.ts'
 import { BrandFilesArea } from './brand-files.tsx'
 import { InfoTip } from './info-tip.tsx'
@@ -42,6 +52,160 @@ const field =
 
 const panel = 'rounded-2xl border border-(--line) bg-(--card)'
 
+/** The corner and the size of the logo that the user chose in the review. */
+type PlacementChoice = { readonly corner?: LogoCorner | undefined; readonly size?: LogoSize | undefined }
+
+/** The placement of the logo: the choice of the user, else the placement of the proposal (FR-099.h). */
+function chosenPlacement(proposal: DesignSystemProposal, choice: PlacementChoice): LogoPlacement | null {
+  const logo = proposal.brandAssets.find(asset => asset.kind === 'logo')
+  if (!logo) return null
+  const corner = choice.corner ?? logo.placement?.corner
+  const size = choice.size ?? logo.placement?.size
+  return corner && size ? { corner, size } : null
+}
+
+/** The proposal with the placement that the user sees on the sample slide. */
+function withPlacement(proposal: DesignSystemProposal, placement: LogoPlacement | null): DesignSystemProposal {
+  return {
+    ...proposal,
+    brandAssets: proposal.brandAssets.map(asset => {
+      if (asset.kind !== 'logo') return asset
+      const bare = { id: asset.id, kind: asset.kind, name: asset.name, mediaType: asset.mediaType, role: asset.role }
+      return placement ? { ...bare, placement } : bare
+    }),
+  }
+}
+
+const corners = ['top-left', 'top-right', 'bottom-left', 'bottom-right'] as const
+const sizes = ['small', 'medium', 'large'] as const
+
+function changedDate(iso: string): string {
+  const date = new Date(iso)
+  if (Number.isNaN(date.getTime())) return iso
+  return new Intl.DateTimeFormat('en', { month: 'short', day: 'numeric', year: 'numeric' }).format(date)
+}
+
+/** The decks with slides that a setup can start from, in every workspace (UC-010.A11, FR-097.h). */
+function DeckChoices(props: {
+  readonly name: string
+  readonly chosen: string | undefined
+  readonly onChoose: (deck: DeckStartView) => void
+}) {
+  const decks = useDeckStarts()
+  const workspaces = useWorkspaces()
+  const names = new Map((workspaces.data?.workspaces ?? []).map(item => [item.id, item.name]))
+  return (
+    <div className={cn(panel, 'grid gap-3 p-4')}>
+      <div className="flex items-center gap-2 px-1">
+        <h3 className="m-0 text-base font-semibold">{text.deckStartTitle}</h3>
+        <InfoTip text={text.deckStartNote} />
+      </div>
+      {decks.data && decks.data.decks.length === 0 && (
+        <p className="m-0 px-1 text-(length:--t-sm) text-(--mut)">{text.noDecks}</p>
+      )}
+      {decks.data && decks.data.decks.length > 0 && (
+        <div role="radiogroup" aria-label={text.decksLabel} className="grid gap-0.5">
+          {decks.data.decks.map(item => (
+            <label
+              key={item.sessionId}
+              className="flex cursor-pointer flex-row items-center gap-3 rounded-xl px-2.5 py-2 has-checked:bg-(--accent-soft)"
+            >
+              <input
+                type="radio"
+                className="peer sr-only"
+                name={props.name}
+                checked={item.sessionId === props.chosen}
+                onChange={() => props.onChoose(item)}
+              />
+              <span
+                aria-hidden
+                className="size-4 shrink-0 rounded-full border-[1.5px] border-(--line-strong) bg-(--card) peer-checked:border-[5px] peer-checked:border-(--accent-fill) peer-focus-visible:outline-2 peer-focus-visible:outline-(--ring)"
+              />
+              <DesignSample theme={item.theme} size="row" assets={item.brandAssets} />
+              <span className="min-w-0 truncate text-(length:--t-sm) font-medium">
+                {item.title ?? text.untitledDeck}
+              </span>
+              <span className="text-xs text-(--mut)">{names.get(item.workspaceId) ?? item.workspaceId}</span>
+              <span className="ml-auto text-xs text-(--mut)">{text.deckChanged(changedDate(item.updatedAt))}</span>
+            </label>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
+/** The corner and the size of the logo on the slides. The user chooses them when no rule gives them (FR-099.h). */
+function LogoPlacementFields(props: {
+  readonly source: DesignSystemProposal
+  readonly placement: LogoPlacement | undefined
+  readonly choice: PlacementChoice
+  readonly onChoose: (choice: PlacementChoice) => void
+}) {
+  const id = useId()
+  const { source } = props
+  const corner = props.choice.corner ?? source.brandAssets.find(asset => asset.kind === 'logo')?.placement?.corner
+  const size = props.choice.size ?? source.brandAssets.find(asset => asset.kind === 'logo')?.placement?.size
+  const fromText = !props.placement
+    ? text.placementNeeded
+    : props.choice.corner || props.choice.size
+      ? text.placementChosen
+      : source.logoPlacementFrom === 'kept'
+        ? text.keptFrom(source.from.name)
+        : source.logoPlacementFrom === 'file' && source.logoPlacementFile
+          ? text.fromFile(source.logoPlacementFile.file, source.logoPlacementFile.location)
+          : text.placementFromRules
+  return (
+    <section className={cn(panel, 'grid gap-3 p-4')}>
+      <div className="grid min-w-0 gap-3">
+        <div className="flex items-center gap-2">
+          <h3 className="m-0 text-(length:--t-sm) font-semibold">{text.logoPlacementTitle}</h3>
+          <InfoTip text={text.logoPlacementNote} />
+        </div>
+        <div className="flex flex-wrap gap-3">
+          <div className="grid min-w-40 gap-1">
+            <label htmlFor={`${id}-corner`} className="text-xs font-medium">
+              {text.logoCornerLabel}
+            </label>
+            <select
+              id={`${id}-corner`}
+              className={field}
+              value={corner ?? ''}
+              onChange={event => props.onChoose({ corner: corners.find(item => item === event.target.value) })}
+            >
+              {!corner && <option value="">{text.choosePlacement}</option>}
+              {corners.map(item => (
+                <option key={item} value={item}>
+                  {text.logoCorners[item]}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="grid min-w-32 gap-1">
+            <label htmlFor={`${id}-size`} className="text-xs font-medium">
+              {text.logoSizeLabel}
+            </label>
+            <select
+              id={`${id}-size`}
+              className={field}
+              value={size ?? ''}
+              onChange={event => props.onChoose({ size: sizes.find(item => item === event.target.value) })}
+            >
+              {!size && <option value="">{text.choosePlacement}</option>}
+              {sizes.map(item => (
+                <option key={item} value={item}>
+                  {text.logoSizes[item]}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+        <p className={cn('m-0 text-xs', props.placement ? 'text-(--mut)' : 'text-(--err)')}>{fromText}</p>
+      </div>
+    </section>
+  )
+}
+
 /** The place under the scroll area where the footer of the step shows. */
 const FooterSlot = createContext<HTMLElement | null>(null)
 
@@ -58,6 +222,8 @@ export function DesignSystemSetup(props: {
   const ids = useId()
   const [step, setStep] = useState<Step>(start.chooseStart ? 'start' : 'rules')
   const [from, setFrom] = useState(start.from)
+  const [deck, setDeck] = useState<DeckStartView | undefined>()
+  const [choice, setChoice] = useState<PlacementChoice>({})
   const [words, setWords] = useState('')
   const [chosen, setChosen] = useState<ModelSelection | undefined>()
   const [requestId, setRequestId] = useState<string | undefined>()
@@ -86,7 +252,10 @@ export function DesignSystemSetup(props: {
   )
   const selection = chosen ?? readerSelection(settings.data, chats.data, props.background)
   const selectedKey = selection ? JSON.stringify([selection.provider, selection.model]) : ''
-  const reviewed = proposal.data?.status === 'proposed' ? (proposal.data.proposal ?? undefined) : undefined
+  const proposed = proposal.data?.status === 'proposed' ? (proposal.data.proposal ?? undefined) : undefined
+  const placement = proposed ? chosenPlacement(proposed, choice) : null
+  const reviewed = proposed ? withPlacement(proposed, placement) : undefined
+  const startName = deck ? (deck.title ?? text.untitledDeck) : from.name
   const current = reviewed ? (stage === 'save' ? 3 : 2) : step === 'start' ? 0 : 1
   const backToRules = () => {
     setRequestId(undefined)
@@ -112,6 +281,7 @@ export function DesignSystemSetup(props: {
       <SaveStep
         requestId={requestId}
         proposal={reviewed}
+        logoPlacement={placement}
         designSystems={props.designSystems}
         listVersion={props.listVersion}
         onBack={() => setStage('review')}
@@ -119,7 +289,16 @@ export function DesignSystemSetup(props: {
       />
     )
   else if (requestId !== undefined && reviewed)
-    body = <ReviewStep proposal={reviewed} onAnswer={backToRules} onContinue={() => setStage('save')} />
+    body = (
+      <ReviewStep
+        proposal={reviewed}
+        source={proposed ?? reviewed}
+        choice={choice}
+        onChoose={next => setChoice(current => ({ ...current, ...next }))}
+        onAnswer={backToRules}
+        onContinue={() => setStage('save')}
+      />
+    )
   else if (requestId !== undefined)
     body = (
       <>
@@ -177,8 +356,11 @@ export function DesignSystemSetup(props: {
                     type="radio"
                     className="peer sr-only"
                     name={`start-${setupId}`}
-                    checked={item.id === from.id}
-                    onChange={() => setFrom(item)}
+                    checked={!deck && item.id === from.id}
+                    onChange={() => {
+                      setFrom(item)
+                      setDeck(undefined)
+                    }}
                   />
                   <span
                     aria-hidden
@@ -201,6 +383,7 @@ export function DesignSystemSetup(props: {
               ))}
             </div>
           </div>
+          <DeckChoices name={`start-${setupId}`} chosen={deck?.sessionId} onChoose={setDeck} />
         </section>
         <SetupFooter note={text.nothingSaved}>
           {cancelButton}
@@ -227,7 +410,7 @@ export function DesignSystemSetup(props: {
               <InfoTip text={text.rulesIntro} />
             </div>
             <p className="m-0 flex items-center gap-1.5 rounded-full bg-(--fill) py-1 pr-2 pl-3 text-xs">
-              <span>{text.startsFrom(from.name)}</span>
+              <span>{text.startsFrom(startName)}</span>
               {!start.change && (
                 <Button type="button" variant="link" size="compact" onClick={() => setStep('start')}>
                   {text.change}
@@ -315,7 +498,8 @@ export function DesignSystemSetup(props: {
             type="button"
             variant="primary"
             disabled={
-              (!words.trim() &&
+              (!deck &&
+                !words.trim() &&
                 !files.readable &&
                 !files.rows.some(row => row.state === 'ready' && row.use !== null)) ||
               files.uploading ||
@@ -326,8 +510,16 @@ export function DesignSystemSetup(props: {
             onClick={() => {
               if (!selection) return
               setEnded(undefined)
+              setChoice({})
               reading.mutate(
-                { setupId, selection, words, from: { id: from.id, version: from.version }, change: start.change },
+                {
+                  setupId,
+                  selection,
+                  words,
+                  from: deck ? deck.designSystem : { id: from.id, version: from.version },
+                  change: start.change,
+                  ...(deck ? { deck: deck.sessionId } : {}),
+                },
                 { onSuccess: view => setRequestId(view.requestId) },
               )
             }}
@@ -419,7 +611,7 @@ function SetupFooter(props: {
 const pixelRoles = new Set(['type.display', 'type.heading', 'type.body', 'type.caption', 'space.unit'])
 
 /** The proposal as the user checks it: the sample slide, the rules and the theme values with their source. */
-function ProposalBody(props: { readonly proposal: DesignSystemProposal }) {
+function ProposalBody(props: { readonly proposal: DesignSystemProposal; readonly logoFields?: ReactNode }) {
   const { proposal } = props
   const kept = text.keptFrom(proposal.from.name)
   const words = new Map(Object.entries(proposal.sources))
@@ -433,8 +625,14 @@ function ProposalBody(props: { readonly proposal: DesignSystemProposal }) {
   return (
     <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,400px)_minmax(0,1fr)]">
       <div className="grid gap-4">
+        {props.logoFields}
         <figure className="m-0 grid gap-1.5">
-          <DesignSample theme={proposal.theme} size="card" assets={proposal.brandAssets} />
+          <DesignSample
+            theme={proposal.theme}
+            size="card"
+            assets={proposal.brandAssets}
+            logoSlots={props.logoFields !== undefined}
+          />
           <figcaption className="text-xs text-(--mut)">{text.sampleCaption}</figcaption>
         </figure>
         <section className="grid gap-1.5">
@@ -537,11 +735,15 @@ function ProposalBody(props: { readonly proposal: DesignSystemProposal }) {
 
 function ReviewStep(props: {
   readonly proposal: DesignSystemProposal
+  readonly source: DesignSystemProposal
+  readonly choice: PlacementChoice
+  readonly onChoose: (choice: PlacementChoice) => void
   readonly onAnswer: () => void
   readonly onContinue: () => void
 }) {
   const { proposal } = props
   const blocked = proposal.conflicts.length > 0
+  const logo = proposal.brandAssets.find(asset => asset.kind === 'logo')
   return (
     <>
       <section className="grid gap-4">
@@ -560,7 +762,19 @@ function ReviewStep(props: {
             </Button>
           </div>
         ))}
-        <ProposalBody proposal={proposal} />
+        <ProposalBody
+          proposal={proposal}
+          logoFields={
+            logo && (
+              <LogoPlacementFields
+                source={props.source}
+                placement={logo.placement}
+                choice={props.choice}
+                onChoose={props.onChoose}
+              />
+            )
+          }
+        />
       </section>
       <SetupFooter
         lead={
@@ -573,7 +787,12 @@ function ReviewStep(props: {
         notice={blocked ? text.saveBlocked : undefined}
         alignEnd
       >
-        <Button type="button" variant="primary" disabled={blocked} onClick={props.onContinue}>
+        <Button
+          type="button"
+          variant="primary"
+          disabled={blocked || (!!logo && !logo.placement)}
+          onClick={props.onContinue}
+        >
           {text.continueToSave}
         </Button>
       </SetupFooter>
@@ -584,6 +803,7 @@ function ReviewStep(props: {
 function SaveStep(props: {
   readonly requestId: string
   readonly proposal: DesignSystemProposal
+  readonly logoPlacement: LogoPlacement | null
   readonly designSystems: readonly DesignSystemView[]
   readonly listVersion: number
   readonly onBack: () => void
@@ -645,7 +865,14 @@ function SaveStep(props: {
           disabled={(!target && !name.trim()) || save.isPending}
           onClick={() =>
             save.mutate(
-              { requestId: props.requestId, name: target ? null : name, expectedVersion: props.listVersion },
+              {
+                requestId: props.requestId,
+                name: target ? null : name,
+                expectedVersion: props.listVersion,
+                ...(proposal.brandAssets.some(asset => asset.kind === 'logo')
+                  ? { logoPlacement: props.logoPlacement }
+                  : {}),
+              },
               { onSuccess: props.onDone },
             )
           }
