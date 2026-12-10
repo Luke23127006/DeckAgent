@@ -97,6 +97,15 @@ export interface PptxShape {
   readonly text: boolean
 }
 
+/** The frame that a sample PPTX gives, with the counts of the repeated shapes that it does not take (FR-099.j). */
+export interface SlideFrameReading {
+  readonly frame: readonly FrameShape[]
+  readonly from: BrandSource
+  readonly textShapes: number
+  readonly lowContrast: number
+  readonly overLimit: number
+}
+
 /** The filled shapes of one sample PPTX and the count of its slides. */
 export interface PptxShapeFile {
   readonly name: string

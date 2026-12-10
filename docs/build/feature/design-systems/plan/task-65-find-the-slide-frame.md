@@ -42,7 +42,7 @@ Read the files in the given order. Give the reading of the first file whose `fra
 | 7 | `frame` is the first 12 taken candidates, as `FrameShape` values of the first shape of each key, not rounded. `overLimit` is the count of the other taken candidates |
 | 8 | `from` is `{ file: <name of the file>, location: 'slides' }` |
 
-- [ ] **Step 1: Write the failing test `packages/presentation/design/tests/slide-frame.test.mjs`**
+- [x] **Step 1: Write the failing test `packages/presentation/design/tests/slide-frame.test.mjs`**
 
 ```js
 /**
@@ -109,24 +109,24 @@ test('No file, and a shape on one slide only, give no frame', () => {
 })
 ```
 
-- [ ] **Step 2: Run the test and make sure that it fails**
+- [x] **Step 2: Run the test and make sure that it fails**
 
 Run: `corepack pnpm@11.28.5 build && node --test packages/presentation/design/tests/slide-frame.test.mjs`
 Expected: FAIL. The output contains `slideFrameFromShapes`.
 
-- [ ] **Step 3: Implement `slideFrameFromShapes` in `packages/presentation/design/src/slide-frame.ts`**
+- [x] **Step 3: Implement `slideFrameFromShapes` in `packages/presentation/design/src/slide-frame.ts`**
 
 Obey the rules table of this task. The contrast ratio is `(L1 + 0.05) / (L2 + 0.05)` of the WCAG 2 relative luminance, where `L1` is the larger value. Add `SlideFrameReading` to `contracts.ts`, and export the function and the type from `index.ts`.
 
-- [ ] **Step 4: Add the test to `test:design-systems`**
+- [x] **Step 4: Add the test to `test:design-systems`**
 
 Append ` packages/presentation/design/tests/slide-frame.test.mjs` to the end of the script `test:design-systems` in `package.json`.
 
-- [ ] **Step 5: Run the tests**
+- [x] **Step 5: Run the tests**
 
 Run: `corepack pnpm@11.28.5 build && node --test packages/presentation/design/tests/slide-frame.test.mjs && corepack pnpm@11.28.5 lint && corepack pnpm@11.28.5 format && corepack pnpm@11.28.5 format:check`
 Expected: PASS. The `node --test` output contains `ℹ fail 0`. Each other command exits with code 0.
 
-- [ ] **Step 6: Write the report file and stop**
+- [x] **Step 6: Write the report file and stop**
 
 Do the step `Write the report file and stop` of the Task protocol.

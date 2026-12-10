@@ -156,7 +156,7 @@ Each task obeys this protocol. A task file adds only its special conditions and 
 | 62 | Done | [Task 62](task-62-remove-assets-in-the-review.md) |
 | 63 | Done | [Task 63](task-63-record-revision-9-decisions.md), [report](../reports/task-63-record-revision-9-decisions.md) |
 | 64 | Done | [Task 64](task-64-add-the-frame-to-the-design-package.md), [report](../reports/task-64-add-the-frame-to-the-design-package.md) |
-| 65 | Pending | [Task 65](task-65-find-the-slide-frame.md) |
+| 65 | Done | [Task 65](task-65-find-the-slide-frame.md), [report](../reports/task-65-find-the-slide-frame.md) |
 | 66 | Pending | [Task 66](task-66-read-the-shapes-and-the-style-of-a-sample-pptx.md) |
 | 67 | Pending | [Task 67](task-67-check-the-real-sample-files.md) |
 | 68 | Pending | [Task 68](task-68-propose-and-save-the-frame.md) |
