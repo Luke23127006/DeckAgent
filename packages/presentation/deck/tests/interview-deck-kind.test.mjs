@@ -8,7 +8,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { builtInDesignCatalog } from '@deckagent/design'
-import { interviewState } from '../lib/index.js'
+import { interviewState, validateBriefDraft } from '../lib/index.js'
 import { brief } from './fixtures/brief.mjs'
 
 const { designSystem: _designSystem, template: _template, ...open } = brief()
@@ -44,4 +44,15 @@ test('A skipped kind lists each design system', () => {
   const draft = { ...open, answers: [{ topic: 'deck-kind', value: 'Skipped by user' }] }
   assert.equal(question(draft, 'deck-kind'), undefined)
   assert.equal(question(draft, 'design-system').suggestions.length, builtInDesignCatalog.designSystems.length)
+})
+
+test('The Host takes the deck kind from the selected design system', () => {
+  const pitch = { ...open, designSystem: { id: 'pitch-minimal', version: 1 } }
+  assert.equal(validateBriefDraft(pitch, builtInDesignCatalog).deckKind, 'pitch')
+  const neutral = { ...open, designSystem: { id: 'deckagent-neutral', version: 1 } }
+  assert.equal(validateBriefDraft(neutral, builtInDesignCatalog).deckKind, undefined)
+  const other = { ...pitch, answers: [{ topic: 'deck-kind', value: 'Other' }] }
+  assert.equal(validateBriefDraft(other, builtInDesignCatalog).deckKind, undefined)
+  const chosen = { ...pitch, deckKind: 'lecture' }
+  assert.equal(validateBriefDraft(chosen, builtInDesignCatalog).deckKind, 'lecture')
 })

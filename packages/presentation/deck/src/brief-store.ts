@@ -1,13 +1,19 @@
 import { randomUUID } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
-import { decodeDesignSnapshot, resolveDesign, DesignError, type DesignCatalog } from '@deckagent/design'
+import {
+  builtInDesignCatalog,
+  decodeDesignSnapshot,
+  resolveDesign,
+  DesignError,
+  type DesignCatalog,
+} from '@deckagent/design'
 import { DeckError, isRecord, validId } from './errors.ts'
 import type { BriefDraft, BriefRecord, BriefSnapshot } from './brief-contracts.ts'
 import { decodeBriefDraft } from './brief.ts'
 import type { ValidationIssue } from '@deckagent/presentation-document'
 
 /** Structural contract plus a check of each catalog reference against the given catalog. Use it only where the model or the user makes a new choice. */
-export function validateBriefDraft(value: unknown, catalog: DesignCatalog): BriefDraft {
+export function validateBriefDraft(value: unknown, catalog: DesignCatalog = builtInDesignCatalog): BriefDraft {
   let draft: BriefDraft | undefined
   const issues: ValidationIssue[] = []
 
@@ -60,7 +66,19 @@ export function validateBriefDraft(value: unknown, catalog: DesignCatalog): Brie
       issues.slice(0, 65),
     )
 
-  return draft
+  return withDeckKind(draft, catalog)
+}
+
+/**
+ * The Host gives the Brief the deck kind of its design system when the Brief has no deck kind and the user did not
+ * answer the deck kind question (FR-021.m). A design system without a deck kind gives none.
+ */
+function withDeckKind(draft: BriefDraft, catalog: DesignCatalog): BriefDraft {
+  if (draft.deckKind !== undefined || !draft.designSystem || draft.answers.some(a => a.topic === 'deck-kind'))
+    return draft
+  const ref = draft.designSystem
+  const deckKind = catalog.designSystems.find(item => item.id === ref.id && item.version === ref.version)?.deckKind
+  return deckKind === undefined ? draft : { ...draft, deckKind }
 }
 
 /** Internal implementation; DeckStore owns all transactions. */

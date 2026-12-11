@@ -30,7 +30,7 @@ Read this file to learn the result of Task 97, which asks the deck kind in the i
 
 ## What the commands do not prove
 
-- When the Brief has a design system, the interview does not ask the kind. Then `deckKind` stays unset, and the outline does not use the outline parts.
+- DeckAgent Neutral and a custom design system without a kind give no deck kind. Then `deckKind` stays unset, and the outline does not use the outline parts.
 
 ## Follow-up
 
@@ -44,3 +44,9 @@ The batch ran only the commands of the plan. A later run of the other test scrip
 | `corepack pnpm@11.28.5 test:tools-browser` | The view fixture of `packages/contracts/tests/validation.test.mjs` had a theme of 15 roles | The fixture has `color.accent2` and `color.accent3` |
 
 After the commit: `check:boundaries`, `test:brief-foundation` (`tests 28`, `fail 0`), `test:deck-review` (`tests 35`, `fail 0`), `test:tools-browser` (`tests 47`, `fail 0`), `lint`, `format:check` and `test:layouts` exit with code 0. `test:outline-workflow`, `test:local-foundation`, `test:local-web`, `test:model-requests`, `test:source-permissions`, `test:attachments`, `test:research`, `test:images`, `test:slide-pipeline`, `test:session-persistence`, `test:http-edge`, `test:env-startup` and `test:browser-smoke` have `fail 0`. The scripts `test:research-live` and `test:opencode-live` did not run, because they use a real model. The 3 `EPERM` failures of `test:design-systems` stay: each of the 3 tests passes alone and with the other two, but not in the full parallel run.
+
+## Decision of the user
+
+The user selected option (b) for the condition of the row `Known`. The interview does not ask the deck kind when the Brief has a design system. `validateBriefDraft` gives the Brief the `deckKind` of that design system when the Brief has no `deckKind` and no answer of the topic `deck-kind`. A design system without a deck kind gives none. FR-021.m of `docs/UCs/deck.md` records the rule. The test `The Host takes the deck kind from the selected design system` of `packages/presentation/deck/tests/interview-deck-kind.test.mjs` covers it.
+
+After the change: `test:brief-foundation` (`tests 28`, `fail 0`), `test:deck-review` (`tests 35`, `fail 0`), `test:outline-workflow`, `test:layouts`, `test:generation-publication`, `test:direct-edit`, `lint`, `format:check` and `check:docs` exit with code 0. `test:design-systems` has `tests 156` and `fail 1`: the `EPERM` failure of `e2e/deck-design-change.test.mjs`, which passes alone.
