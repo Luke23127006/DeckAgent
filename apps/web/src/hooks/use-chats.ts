@@ -20,6 +20,11 @@ export function useChats() {
   return useQuery({ queryKey: chatsKeys.list, queryFn: ({ signal }) => listChats(signal) })
 }
 
+/** The chats that an earlier query loaded. It sends no request, so the deck reads a chat title from the cache. */
+export function useLoadedChats() {
+  return useQuery({ queryKey: chatsKeys.list, queryFn: ({ signal }) => listChats(signal), enabled: false })
+}
+
 /**
  * The chats that the list shows under one workspace, newest first (UC-006 S1, BR-004.V1). A chat with nothing in it
  * stays out of the list unless it is open or holds a draft, and the new chat that the page of the workspace shows is

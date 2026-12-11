@@ -126,6 +126,7 @@ const garden = {
   theme,
   rules: ['Use generous white space.'],
   brandAssets: [],
+  frame: [],
   savedAt: '2026-11-12T09:00:00.000Z',
 } as const
 

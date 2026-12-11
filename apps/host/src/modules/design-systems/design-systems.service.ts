@@ -44,7 +44,7 @@ export class DesignSystemService {
 
   list(): DesignSystemList {
     const savedAt = new Map(this.store.rows().map(row => [row.id, row.savedAt]))
-    // A view names its fields: the frame of a design system is not in the view (BR-017.V9).
+    // A view names its fields: the slide layout of a design system is not in the view (BR-017.V10).
     const designSystems: DesignSystemView[] = this.catalog().designSystems.map(item => ({
       id: item.id,
       version: item.version,
@@ -52,6 +52,7 @@ export class DesignSystemService {
       theme: item.theme,
       rules: item.rules,
       brandAssets: item.brandAssets,
+      frame: item.frame ?? [],
       origin: isBuiltIn(item.id) ? 'built-in' : 'custom',
       savedAt: isBuiltIn(item.id) ? null : (savedAt.get(item.id) ?? null),
     }))
@@ -76,6 +77,7 @@ export class DesignSystemService {
       rules: proposal.rules,
       brandAssets,
       ...(proposal.frame.length > 0 ? { frame: proposal.frame } : {}),
+      ...(proposal.slideLayout ? { slideLayout: proposal.slideLayout } : {}),
     })
     if (proposal.target) {
       if (name !== null) throw new DesignSystemError('DESIGN_SYSTEM_NAME_INVALID')

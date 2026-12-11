@@ -52,6 +52,8 @@ export interface DeckSlide {
   readonly order: number
   readonly status: 'pending' | 'published'
   readonly revision: number
+  /** The layout of the published revision, from its artifact (FR-099.l). A pending slide has none. */
+  readonly layout?: string
 }
 
 /** Full metadata only: HTML is fetched separately for an immutable revision. */

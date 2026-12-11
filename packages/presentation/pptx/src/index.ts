@@ -1,6 +1,6 @@
 import PptxGenJS from 'pptxgenjs'
 import JSZip from 'jszip'
-import type { DesignSnapshot, FrameShape } from '@deckagent/design'
+import { designForLayout, type DesignSnapshot, type FrameShape } from '@deckagent/design'
 import { decodeSlideDocument, FormatError } from '@deckagent/presentation-document'
 import type {
   BuiltArtifact,
@@ -101,8 +101,9 @@ export class PptxFormatAdapter implements FormatAdapter {
 
   async build(_source: string, input: FormatContext): Promise<BuiltArtifact> {
     const d = decodeSlideDocument(input.document)
-    const solved = solvePptxSlide(d, input.design, input.assets, this.fonts)
-    const logo = this.logo(input.design)
+    const design = designForLayout(input.design, input.layoutId)
+    const solved = solvePptxSlide(d, design, input.assets, this.fonts)
+    const logo = this.logo(design)
 
     const images = d.nodes.filter(n => n.kind === 'image')
     const words = d.nodes.filter(n => n.kind !== 'image')
@@ -131,7 +132,7 @@ export class PptxFormatAdapter implements FormatAdapter {
     const slide = pptx.addSlide()
     slide.background = { color: solved.backgroundColor.replace(/^#/, '') }
 
-    for (const shape of input.design.frame ?? [])
+    for (const shape of design.frame ?? [])
       slide.addShape(FRAME_SHAPES[shape.kind], {
         x: pxToInches(shape.x * STAGE_WIDTH),
         y: pxToInches(shape.y * STAGE_HEIGHT),
@@ -191,7 +192,7 @@ export class PptxFormatAdapter implements FormatAdapter {
         documentVersion: 1,
         template: { id: 'native-basic-proof', version: 1 },
       },
-      previewPayload: renderSolvedSlideToSvgDataUrl(solved, logo, input.design.frame),
+      previewPayload: renderSolvedSlideToSvgDataUrl(solved, logo, design.frame),
       regions: solved.regions,
       layoutWarnings: solved.warnings,
     }
@@ -203,8 +204,9 @@ export class PptxFormatAdapter implements FormatAdapter {
 
   readPreview(input: FormatReadPreviewInput): SlidePreviewPayload {
     const d = decodeSlideDocument(input.document)
-    const solved = solvePptxSlide(d, input.design, input.assets, this.fonts)
-    return renderSolvedSlideToSvgDataUrl(solved, this.logo(input.design), input.design.frame)
+    const design = designForLayout(input.design, d.layoutIntent)
+    const solved = solvePptxSlide(d, design, input.assets, this.fonts)
+    return renderSolvedSlideToSvgDataUrl(solved, this.logo(design), design.frame)
   }
 }
 

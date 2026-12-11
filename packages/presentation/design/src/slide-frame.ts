@@ -1,7 +1,7 @@
 import type { FrameShape, PptxShape, PptxShapeFile, SlideFrameReading } from './contracts.ts'
 
 const FRAME_LIMIT = 12
-const MIN_CONTRAST = 4.5
+export const MIN_CONTRAST = 4.5
 
 const round = (value: number) => Math.round(value * 100) / 100
 
@@ -19,7 +19,7 @@ function luminance(hex: string): number {
   return 0.2126 * channel(1) + 0.7152 * channel(3) + 0.0722 * channel(5)
 }
 
-function contrast(a: string, b: string): number {
+export function contrast(a: string, b: string): number {
   const [light, dark] = [luminance(a), luminance(b)].toSorted((x, y) => y - x)
   return ((light ?? 0) + 0.05) / ((dark ?? 0) + 0.05)
 }

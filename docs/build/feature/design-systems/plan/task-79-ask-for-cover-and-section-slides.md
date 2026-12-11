@@ -30,7 +30,7 @@ Read this file to learn the steps of Task 79, which asks the outline model for c
 | Catalog entry | Each entry of `catalog.designSystems` in the workflow context gets `slideKinds: ('cover' \| 'section')[]` in this order, only for the kinds that `slideLayout` has. No key when the list is empty |
 | Instruction | `buildDeckInstructions` adds this sentence after the sentence about `designSystemMatch`: `When the designSystem of the Brief has slideKinds in catalog.designSystems, plan the outline with them: with cover, slide 1 is a cover slide with one subtitle block; with section, a deck of 6 or more slides opens each main part with a section slide with one lead block.` |
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 ```js
 /**
@@ -64,8 +64,8 @@ test('Each design system entry names the slide kinds that it styles', () => {
   assert.deepEqual(context.catalog.designSystems, [
     { id: 'deckagent-neutral', version: 1, name: 'DeckAgent Neutral' },
     { id: 'ds-both', version: 1, name: 'ds-both', slideKinds: ['cover', 'section'] },
-    { id: 'ds-margin', version: 1, name: 'ds-margin' },
     { id: 'ds-section', version: 1, name: 'ds-section', slideKinds: ['section'] },
+    { id: 'ds-margin', version: 1, name: 'ds-margin' },
   ])
 })
 
@@ -78,20 +78,20 @@ test('The instructions ask for cover and section slides', () => {
 })
 ```
 
-- [ ] **Step 2: Run the test and make sure that it fails**
+- [x] **Step 2: Run the test and make sure that it fails**
 
 Run: `corepack pnpm@11.28.5 build && node --test apps/host/tests/outline-slide-kinds.test.mjs`
 Expected: FAIL.
 
-- [ ] **Step 3: Implement the rules table of this task**
+- [x] **Step 3: Implement the rules table of this task**
 
 Add `apps/host/tests/outline-slide-kinds.test.mjs` to the end of the script `test:design-systems` in `package.json`.
 
-- [ ] **Step 4: Run the tests and the checks**
+- [x] **Step 4: Run the tests and the checks**
 
 Run: `corepack pnpm@11.28.5 build && node --test apps/host/tests/outline-slide-kinds.test.mjs apps/host/tests/deck-run-plan.test.mjs && corepack pnpm@11.28.5 test:design-systems && corepack pnpm@11.28.5 lint && corepack pnpm@11.28.5 format && corepack pnpm@11.28.5 format:check`
 Expected: PASS. Each command exits with code 0.
 
-- [ ] **Step 5: Write the report file and stop**
+- [x] **Step 5: Write the report file and stop**
 
 Do the step `Write the report file and stop` of the Task protocol.

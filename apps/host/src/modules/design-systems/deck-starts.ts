@@ -39,6 +39,7 @@ export async function deckStarts(chats: ChatLister, decks: DeckReader): Promise<
       rules: design.rules,
       brandAssets: design.brandAssets,
       frame: design.frame ?? [],
+      slideLayout: design.slideLayout ?? null,
     })
   }
   return items.toSorted(

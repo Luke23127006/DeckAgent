@@ -4,7 +4,7 @@
 // propose_design_system with the reading of `<log>.workflow.json`. The sample PPTX comes from
 // `apps/host/tests/fixtures/sample-pptx.mjs`.
 // Run: corepack pnpm@11.28.5 build && node --test e2e/design-system-frame.test.mjs
-// Expected values source: docs/UCs/design-systems.md (BR-017.V9, FR-096.g, FR-099.j) and the rules table of
+// Expected values source: docs/UCs/design-systems.md (BR-017.V9, FR-096.g, FR-099.j, FR-144.d) and the rules table of
 // docs/build/feature/design-systems/plan/task-68-propose-and-save-the-frame.md.
 import assert from 'node:assert/strict'
 import test from 'node:test'
@@ -102,9 +102,11 @@ test('A saved frame is kept by the next proposal', async t => {
   const view = await read('setup-g', empty)
   const saved = await save({ requestId: view.requestId, name: 'Framed', expectedVersion: await version() })
   assert.equal(saved.status, 200)
-  // The Browser decodes the save result and the list with these decoders. A view does not show the frame.
+  // The Browser decodes the save result and the list with these decoders. A view shows the frame (FR-144.d).
   assert.deepEqual(decodeDesignSystemSaveResult(saved.data).saved, saved.data.saved)
-  assert.equal(decodeDesignSystemList((await f.call('design-systems')).data).designSystems.length, 2)
+  const list = decodeDesignSystemList((await f.call('design-systems')).data)
+  assert.deepEqual(list.designSystems.find(item => item.name === 'Framed').frame, frame)
+  assert.deepEqual(list.designSystems.find(item => item.name === 'DeckAgent Neutral').frame, [])
   const next = (await read('setup-h', empty, saved.data.saved)).proposal
   assert.deepEqual(next.frame, frame)
   assert.equal(next.frameFrom, 'kept')

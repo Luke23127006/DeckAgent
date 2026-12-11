@@ -94,6 +94,9 @@ export function decodeDeckSnapshot(value: unknown, sessionId: string): DeckSnaps
       order: position,
       revision: slide.revision,
       status: slide.revision ? ('published' as const) : ('pending' as const),
+      ...(typeof slide.layout === 'string' && slide.layout.length >= 1 && slide.layout.length <= 100
+        ? { layout: slide.layout }
+        : {}),
     }
   })
 

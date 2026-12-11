@@ -61,6 +61,7 @@ const neutralDesignSystem = {
   },
   rules: [],
   brandAssets: [],
+  frame: [],
   savedAt: null,
 }
 

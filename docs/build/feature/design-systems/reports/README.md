@@ -76,3 +76,15 @@ Read this file to find the execution report of each task of the [Design Systems 
 | 70 | [Draw the frame on PPTX slides](task-70-draw-the-frame-on-pptx-slides.md) |
 | 71 | [Show and remove the frame in the review](task-71-show-and-remove-the-frame-in-the-review.md) |
 | 72 | [Record the Revision 10 decisions](task-72-record-revision-10-decisions.md) |
+| 73 | [Add the slide layout to the design package](task-73-add-the-slide-layout-to-the-design-package.md) |
+| 74 | [Find the slide layout](task-74-find-the-slide-layout.md) |
+| 75 | [Read the slides of a sample PPTX](task-75-read-the-slides-of-a-sample-pptx.md) |
+| 76 | [Propose and save the slide layout](task-76-propose-and-save-the-slide-layout.md) |
+| 77 | [Draw the slide layout on HTML slides](task-77-draw-the-slide-layout-on-html-slides.md) |
+| 78 | [Draw the slide layout on PPTX slides](task-78-draw-the-slide-layout-on-pptx-slides.md) |
+| 79 | [Ask for cover and section slides](task-79-ask-for-cover-and-section-slides.md) |
+| 80 | [Give the layout of each slide](task-80-give-the-layout-of-each-slide.md) |
+| 81 | [Show the chrome on slides](task-81-show-the-chrome-on-slides.md) |
+| 82 | [Show and remove the slide layout in the review](task-82-show-and-remove-the-slide-layout-in-the-review.md) |
+| 83 | [Show the frame on library cards](task-83-show-the-frame-on-library-cards.md) |
+| 84 | [Check the real sample files](task-84-check-the-real-sample-files.md) |

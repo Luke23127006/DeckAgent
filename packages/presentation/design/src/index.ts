@@ -9,6 +9,9 @@ import type {
   DesignSystem,
   FrameShape,
   SlideContentPlan,
+  SlideKindStyle,
+  SlideLayout,
+  ChromeItem,
   Template,
   ThemeValues,
   LayoutIssue,
@@ -28,6 +31,7 @@ export {
 
 import { brandFontValue, validPlacement } from './brand-reading.ts'
 export { frameSvg, slideFrameFromShapes } from './slide-frame.ts'
+export { slideLayoutFromSlides } from './slide-layout.ts'
 export { DesignError } from './contracts.ts'
 export type { WebImageIntent } from './contracts.ts'
 
@@ -50,6 +54,13 @@ export type {
   PptxShapeFile,
   SlideFrameReading,
   SlideContentPlan,
+  SlideKindStyle,
+  SlideLayoutReading,
+  PptxSlideFacts,
+  PptxSlideText,
+  SlideLayout,
+  ChromeItem,
+  ChromeRole,
   Template,
   ThemeValues,
   LayoutIssue,
@@ -184,7 +195,7 @@ function validDesignSystem(value: unknown): DesignSystem {
   }
   if (
     !isRecord(value) ||
-    !only(value, ['id', 'version', 'name', 'theme', 'rules', 'brandAssets', 'frame']) ||
+    !only(value, ['id', 'version', 'name', 'theme', 'rules', 'brandAssets', 'frame', 'slideLayout']) ||
     typeof value.id !== 'string' ||
     !/^[a-z0-9-]{1,100}$/.test(value.id) ||
     !Number.isSafeInteger(value.version) ||
@@ -200,6 +211,9 @@ function validDesignSystem(value: unknown): DesignSystem {
   const brandAssets = validBrandAssets(value.brandAssets)
   if (!brandAssets) return invalid()
   const frame = Object.hasOwn(value, 'frame') ? (validFrame(value.frame) ?? invalid()) : undefined
+  const slideLayout = Object.hasOwn(value, 'slideLayout')
+    ? (validSlideLayout(value.slideLayout) ?? invalid())
+    : undefined
   let theme: ThemeValues
   try {
     theme = validateTheme(value.theme, brandAssets)
@@ -215,6 +229,7 @@ function validDesignSystem(value: unknown): DesignSystem {
     rules: value.rules.map(String),
     brandAssets,
     ...(frame ? { frame } : {}),
+    ...(slideLayout ? { slideLayout } : {}),
   }
 }
 
@@ -287,6 +302,7 @@ export function resolveDesign(value: unknown = {}, catalog: DesignCatalog = buil
     rules: [...chosenSystem.rules],
     brandAssets: chosenSystem.brandAssets.map(asset => ({ ...asset })),
     ...(chosenSystem.frame ? { frame: chosenSystem.frame.map(shape => ({ ...shape })) } : {}),
+    ...(chosenSystem.slideLayout ? { slideLayout: copySlideLayout(chosenSystem.slideLayout) } : {}),
     viewport: { width: 1280 as const, height: 720 as const },
   }
   return immutable({ ...snapshot, fingerprint: createHash('sha256').update(JSON.stringify(snapshot)).digest('hex') })
@@ -307,6 +323,7 @@ export function decodeDesignSnapshot(value: unknown): DesignSnapshot {
       'rules',
       'brandAssets',
       'frame',
+      'slideLayout',
       'viewport',
       'fingerprint',
     ]) ||
@@ -325,6 +342,9 @@ export function decodeDesignSnapshot(value: unknown): DesignSnapshot {
 
   const brandAssets = validBrandAssets(value.brandAssets) ?? invalid()
   const frame = Object.hasOwn(value, 'frame') ? (validFrame(value.frame) ?? invalid()) : undefined
+  const slideLayout = Object.hasOwn(value, 'slideLayout')
+    ? (validSlideLayout(value.slideLayout) ?? invalid())
+    : undefined
   let theme: ThemeValues
   try {
     theme = validateTheme(value.theme, brandAssets)
@@ -353,6 +373,7 @@ export function decodeDesignSnapshot(value: unknown): DesignSnapshot {
     rules: value.rules.map(String),
     brandAssets,
     ...(frame ? { frame } : {}),
+    ...(slideLayout ? { slideLayout } : {}),
     viewport: { width: 1280 as const, height: 720 as const },
   }
   const fingerprint = createHash('sha256').update(JSON.stringify(snapshot)).digest('hex')
@@ -401,6 +422,89 @@ function validBrandAssets(value: readonly unknown[]): BrandAsset[] | undefined {
   }
   if (new Set(assets.map(asset => asset.role ?? 'logo')).size !== assets.length) return undefined
   return assets
+}
+
+const CORNERS = ['top-left', 'top-right', 'bottom-left', 'bottom-right'] as const
+const ROLES = ['page-number', 'deck-title', 'section-title'] as const
+const hexColor = (value: unknown): value is string => typeof value === 'string' && /^#[0-9A-F]{6}$/.test(value)
+
+function validKindStyle(value: unknown): SlideKindStyle | undefined {
+  if (
+    !isRecord(value) ||
+    Object.keys(value).length !== 4 ||
+    !only(value, ['background', 'text', 'align', 'frame']) ||
+    !hexColor(value.background) ||
+    !hexColor(value.text) ||
+    (value.align !== 'left' && value.align !== 'center') ||
+    typeof value.frame !== 'boolean'
+  )
+    return undefined
+  return { background: value.background, text: value.text, align: value.align, frame: value.frame }
+}
+
+function validChrome(value: unknown): readonly ChromeItem[] | undefined {
+  if (!Array.isArray(value) || value.length < 1 || value.length > 3) return undefined
+  const items: ChromeItem[] = []
+  for (const item of value) {
+    if (!isRecord(item) || Object.keys(item).length !== 2 || !only(item, ['role', 'corner'])) return undefined
+    const role = ROLES.find(r => r === item.role)
+    const corner = CORNERS.find(c => c === item.corner)
+    if (!role || !corner) return undefined
+    items.push({ role, corner })
+  }
+  if (new Set(items.map(item => item.role)).size !== items.length) return undefined
+  if (new Set(items.map(item => item.corner)).size !== items.length) return undefined
+  return items
+}
+
+/** Checks a slide layout: a margin of 24 to 96 px, the styles, and 1 to 3 chrome items in other corners (BR-017.V10). */
+function validSlideLayout(value: unknown): SlideLayout | undefined {
+  if (!isRecord(value) || Object.keys(value).length < 1) return undefined
+  if (!only(value, ['margin', 'titleAlign', 'cover', 'section', 'chrome'])) return undefined
+  const { margin, titleAlign } = value
+  if (margin !== undefined && (!Number.isSafeInteger(margin) || Number(margin) < 24 || Number(margin) > 96))
+    return undefined
+  if (titleAlign !== undefined && titleAlign !== 'left' && titleAlign !== 'center') return undefined
+  const cover = value.cover === undefined ? undefined : validKindStyle(value.cover)
+  const section = value.section === undefined ? undefined : validKindStyle(value.section)
+  const chrome = value.chrome === undefined ? undefined : validChrome(value.chrome)
+  if ((value.cover !== undefined && !cover) || (value.section !== undefined && !section)) return undefined
+  if (value.chrome !== undefined && !chrome) return undefined
+  return {
+    ...(margin !== undefined ? { margin: Number(margin) } : {}),
+    ...(titleAlign !== undefined ? { titleAlign } : {}),
+    ...(cover ? { cover } : {}),
+    ...(section ? { section } : {}),
+    ...(chrome ? { chrome } : {}),
+  }
+}
+
+function copySlideLayout(layout: SlideLayout): SlideLayout {
+  return {
+    ...layout,
+    ...(layout.cover ? { cover: { ...layout.cover } } : {}),
+    ...(layout.section ? { section: { ...layout.section } } : {}),
+    ...(layout.chrome ? { chrome: layout.chrome.map(item => ({ ...item })) } : {}),
+  }
+}
+
+/** The design that a slide of this layout shows: the style of cover and section slides (BR-017.V10). */
+export function designForLayout(design: DesignSnapshot, layoutId: string): DesignSnapshot {
+  const style =
+    layoutId === 'cover' ? design.slideLayout?.cover : layoutId === 'section' ? design.slideLayout?.section : undefined
+  if (!style || !design.slideLayout) return design
+  const { frame, ...rest } = design
+  return immutable({
+    ...rest,
+    theme: {
+      ...design.theme,
+      'color.background': style.background,
+      'color.text': style.text,
+      'color.muted': style.text,
+    },
+    ...(frame && style.frame ? { frame } : {}),
+    slideLayout: { ...design.slideLayout, titleAlign: style.align },
+  })
 }
 
 const isFrameKind = (value: unknown): value is FrameShape['kind'] =>

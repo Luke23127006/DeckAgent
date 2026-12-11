@@ -48,7 +48,7 @@ Read this file to learn the steps of Task 82, which shows the slide layout in th
 | `chromeLine` | The role name, then ` in the `, then the corner with a space in place of `-`, then ` corner`. The role names are `Page number`, `Deck title` and `Section title` |
 | `removeSlideLayout` | `'Remove the slide layout'` |
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 Add this test to the end of `apps/web/tests/design-system-review.test.tsx`:
 
@@ -83,18 +83,18 @@ it('shows the slide layout and removes it', async () => {
 
 Add `FR-096.h` to the Expected values source line of the top comment.
 
-- [ ] **Step 2: Run the test and make sure that it fails**
+- [x] **Step 2: Run the test and make sure that it fails**
 
 Run: `corepack pnpm@11.28.5 test:web design-system-review`
 Expected: FAIL. The output contains `shows the slide layout and removes it`.
 
-- [ ] **Step 3: Implement the rules table of this task**
+- [x] **Step 3: Implement the rules table of this task**
 
-- [ ] **Step 4: Run the tests and the checks**
+- [x] **Step 4: Run the tests and the checks**
 
 Run: `corepack pnpm@11.28.5 build && corepack pnpm@11.28.5 test:web --maxWorkers=2 --testTimeout=15000 && corepack pnpm@11.28.5 check:ui-style && corepack pnpm@11.28.5 test:ui-visual && corepack pnpm@11.28.5 lint && corepack pnpm@11.28.5 format && corepack pnpm@11.28.5 format:check`
 Expected: PASS. The fail counts are the counts of the report of Task 72. Each other command exits with code 0.
 
-- [ ] **Step 5: Write the report file and stop**
+- [x] **Step 5: Write the report file and stop**
 
 Do the step `Write the report file and stop` of the Task protocol.

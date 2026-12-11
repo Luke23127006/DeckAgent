@@ -73,6 +73,41 @@ const frameShapeSchema = z.strictObject({
 /** A slide frame: 1 to 12 filled shapes behind the content of each slide (BR-017.V9). */
 export const frameSchema = z.array(frameShapeSchema).min(1).max(12)
 
+const hexColorSchema = z.string().regex(/^#[0-9A-F]{6}$/)
+
+const slideKindStyleSchema = z.strictObject({
+  background: hexColorSchema,
+  text: hexColorSchema,
+  align: z.enum(['left', 'center']),
+  frame: z.boolean(),
+})
+
+const chromeSchema = z
+  .array(
+    z.strictObject({
+      role: z.enum(['page-number', 'deck-title', 'section-title']),
+      corner: z.enum(['top-left', 'top-right', 'bottom-left', 'bottom-right']),
+    }),
+  )
+  .min(1)
+  .max(3)
+  .refine(
+    items =>
+      new Set(items.map(item => item.role)).size === items.length &&
+      new Set(items.map(item => item.corner)).size === items.length,
+  )
+
+/** A slide layout: a margin of 24 to 96 px, the styles, and 1 to 3 chrome items in other corners (BR-017.V10). */
+export const slideLayoutSchema = z
+  .strictObject({
+    margin: z.number().int().min(24).max(96).exactOptional(),
+    titleAlign: z.enum(['left', 'center']).exactOptional(),
+    cover: slideKindStyleSchema.exactOptional(),
+    section: slideKindStyleSchema.exactOptional(),
+    chrome: chromeSchema.exactOptional(),
+  })
+  .refine(layout => Object.keys(layout).length > 0)
+
 /** The frame of a proposal or a deck start: empty when there is no frame. */
 const frameListSchema = z.array(frameShapeSchema).max(12)
 
@@ -85,6 +120,7 @@ const designSystemViewSchema = z
     theme: themeSchema,
     rules: z.array(z.string()),
     brandAssets: brandAssetsSchema,
+    frame: frameListSchema,
     savedAt: z.iso.datetime().nullable(),
   })
   .refine(view => (view.origin === 'built-in') === (view.savedAt === null))
@@ -164,6 +200,9 @@ const proposalSchema = z
     frame: frameListSchema,
     frameFrom: z.enum(['kept', 'file']).nullable(),
     frameFile: brandSourceSchema.nullable(),
+    slideLayout: slideLayoutSchema.nullable(),
+    slideLayoutFrom: z.enum(['kept', 'file']).nullable(),
+    slideLayoutFile: brandSourceSchema.nullable(),
   })
   .refine(
     proposal =>
@@ -277,6 +316,7 @@ const deckStartListSchema = z.strictObject({
       rules: z.array(z.string()),
       brandAssets: brandAssetsSchema,
       frame: frameListSchema,
+      slideLayout: slideLayoutSchema.nullable(),
     }),
   ),
 })

@@ -25,6 +25,7 @@ import {
   useDesignSystemProposal,
   useRemoveProposalAsset,
   useRemoveProposalFrame,
+  useRemoveProposalSlideLayout,
   useSaveDesignSystem,
   useStartDesignSystemProposal,
   useStopDesignSystemProposal,
@@ -123,7 +124,7 @@ function DeckChoices(props: {
                 aria-hidden
                 className="size-4 shrink-0 rounded-full border-[1.5px] border-(--line-strong) bg-(--card) peer-checked:border-[5px] peer-checked:border-(--accent-fill) peer-focus-visible:outline-2 peer-focus-visible:outline-(--ring)"
               />
-              <DesignSample theme={item.theme} size="row" assets={item.brandAssets} />
+              <DesignSample theme={item.theme} size="row" assets={item.brandAssets} frame={item.frame} />
               <span className="min-w-0 truncate text-(length:--t-sm) font-medium">
                 {item.title ?? text.untitledDeck}
               </span>
@@ -619,6 +620,7 @@ function ProposalBody(props: {
   readonly logoFields?: ReactNode
   readonly onRemove?: (assetId: string) => void
   readonly onRemoveFrame?: () => void
+  readonly onRemoveSlideLayout?: () => void
   readonly removing?: boolean
 }) {
   const { proposal } = props
@@ -720,6 +722,61 @@ function ProposalBody(props: {
             </p>
           </section>
         )}
+        {proposal.slideLayout && (
+          <section className="grid gap-1.5">
+            <h3 className="m-0 text-(length:--t-sm) font-semibold text-(--mut)">{text.slideLayoutTitle}</h3>
+            <p className="m-0 flex min-h-6 items-center gap-1 text-(length:--t-sm)">
+              <span className="min-w-0 truncate">
+                {proposal.slideLayoutFrom === 'file' && proposal.slideLayoutFile
+                  ? text.slideLayoutFromFile(proposal.slideLayoutFile.file, proposal.slideLayoutFile.location)
+                  : text.slideLayoutKept(proposal.from.name)}
+              </span>
+              {props.onRemoveSlideLayout && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="compact"
+                  aria-label={text.removeSlideLayout}
+                  title={text.removeSlideLayout}
+                  disabled={props.removing}
+                  onClick={props.onRemoveSlideLayout}
+                >
+                  <X size={14} strokeWidth={1.75} aria-hidden />
+                </Button>
+              )}
+            </p>
+            <ul className="m-0 grid list-none gap-1 p-0 text-(length:--t-sm)">
+              {proposal.slideLayout.margin !== undefined && <li>{text.marginLine(proposal.slideLayout.margin)}</li>}
+              {proposal.slideLayout.titleAlign && <li>{text.titleAlignLine(proposal.slideLayout.titleAlign)}</li>}
+              {(
+                [
+                  ['cover', text.coverLine],
+                  ['section', text.sectionLine],
+                ] as const
+              ).map(([kind, label]) => {
+                const style = proposal.slideLayout?.[kind]
+                return (
+                  style && (
+                    <li key={kind} className="flex items-center gap-1.5">
+                      <span>{label}</span>
+                      {[style.background, style.text].map((colour, at) => (
+                        <span
+                          key={at}
+                          aria-hidden
+                          className="size-3 shrink-0 rounded-full border border-(--line)"
+                          style={{ backgroundColor: colour }}
+                        />
+                      ))}
+                    </li>
+                  )
+                )
+              })}
+              {proposal.slideLayout.chrome?.map(item => (
+                <li key={item.role}>{text.chromeLine(item.role, item.corner)}</li>
+              ))}
+            </ul>
+          </section>
+        )}
       </div>
       <div className="grid gap-4">
         <section className="grid gap-1.5">
@@ -797,6 +854,8 @@ function ReviewStep(props: {
   const logo = proposal.brandAssets.find(asset => asset.kind === 'logo')
   const remove = useRemoveProposalAsset(props.requestId)
   const removeFrame = useRemoveProposalFrame(props.requestId)
+  const removeSlideLayout = useRemoveProposalSlideLayout(props.requestId)
+  const removeError = remove.error ?? removeFrame.error ?? removeSlideLayout.error
   return (
     <>
       <section className="grid gap-4">
@@ -815,16 +874,17 @@ function ReviewStep(props: {
             </Button>
           </div>
         ))}
-        {(remove.error ?? removeFrame.error) && (
+        {removeError && (
           <p role="alert" className="m-0 text-(length:--t-sm) text-(--err)">
-            {errorText[designSystemsError(remove.error ?? removeFrame.error)]}
+            {errorText[designSystemsError(removeError)]}
           </p>
         )}
         <ProposalBody
           proposal={proposal}
           onRemove={assetId => remove.mutate(assetId)}
           onRemoveFrame={() => removeFrame.mutate()}
-          removing={remove.isPending || removeFrame.isPending}
+          onRemoveSlideLayout={() => removeSlideLayout.mutate()}
+          removing={remove.isPending || removeFrame.isPending || removeSlideLayout.isPending}
           logoFields={
             logo && (
               <LogoPlacementFields

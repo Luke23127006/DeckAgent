@@ -858,6 +858,7 @@ const neutralView = {
   },
   rules: ['Keep content readable with little decoration.'],
   brandAssets: [],
+  frame: [],
   savedAt: null,
 }
 

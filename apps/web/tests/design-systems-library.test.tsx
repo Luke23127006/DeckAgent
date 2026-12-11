@@ -3,7 +3,7 @@
 // Runs in Vitest and jsdom. MSW replaces only the Host HTTP boundary. jsdom has no modal dialog, so the showModal and
 // close fakes only set the open attribute.
 // Run: corepack pnpm@11.28.5 test:web
-// Expected values source: docs/UCs/design-systems.md (FR-098.c, FR-112, FR-144).
+// Expected values source: docs/UCs/design-systems.md (FR-098.c, FR-112, FR-144, FR-144.d).
 import '@testing-library/jest-dom/vitest'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
@@ -43,6 +43,7 @@ const garden = {
   theme,
   rules: ['Use generous white space.'],
   brandAssets: [],
+  frame: [],
   savedAt: '2026-11-12T09:00:00.000Z',
 } as const
 
@@ -174,4 +175,25 @@ it('opens the setup from the button New design system, from a click on a card an
   await user.click(await screen.findByRole('button', { name: 'New design system from Garden Editorial' }))
   expect(screen.getByRole('heading', { name: 'Tell DeckAgent about the brand' })).toBeVisible()
   expect(screen.getByText('Starts from Garden Editorial')).toBeVisible()
+})
+
+it('draws the frame of a design system on its card', async () => {
+  const frame = [{ kind: 'ellipse', x: 0.75, y: -0.25, width: 0.5, height: 0.5, fill: '#E8F6F8' }] as const
+  server.use(
+    http.get(`${origin}/api/design-systems`, () =>
+      HttpResponse.json({
+        version: 3,
+        designSystems: [
+          { ...neutral, frame: [] },
+          { ...garden, frame },
+        ],
+      }),
+    ),
+  )
+  mount()
+  const card = await screen.findByRole('article', { name: 'Garden Editorial' })
+  const ellipse = card.querySelector('[data-part="design-sample"] svg[data-part="slide-frame"] ellipse')
+  expect(ellipse).toHaveAttribute('fill', '#E8F6F8')
+  const plain = screen.getByRole('article', { name: 'DeckAgent Neutral' })
+  expect(plain.querySelector('svg[data-part="slide-frame"]')).toBeNull()
 })

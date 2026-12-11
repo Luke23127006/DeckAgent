@@ -161,15 +161,15 @@ Each task obeys this protocol. A task file adds only its special conditions and 
 | 70 | Done | [Task 70](task-70-draw-the-frame-on-pptx-slides.md), [report](../reports/task-70-draw-the-frame-on-pptx-slides.md) |
 | 71 | Done | [Task 71](task-71-show-and-remove-the-frame-in-the-review.md), [report](../reports/task-71-show-and-remove-the-frame-in-the-review.md) |
 | 72 | Done | [Task 72](task-72-record-revision-10-decisions.md), [report](../reports/task-72-record-revision-10-decisions.md) |
-| 73 | Pending | [Task 73](task-73-add-the-slide-layout-to-the-design-package.md) |
-| 74 | Pending | [Task 74](task-74-find-the-slide-layout.md) |
-| 75 | Pending | [Task 75](task-75-read-the-slides-of-a-sample-pptx.md) |
-| 76 | Pending | [Task 76](task-76-propose-and-save-the-slide-layout.md) |
-| 77 | Pending | [Task 77](task-77-draw-the-slide-layout-on-html-slides.md) |
-| 78 | Pending | [Task 78](task-78-draw-the-slide-layout-on-pptx-slides.md) |
-| 79 | Pending | [Task 79](task-79-ask-for-cover-and-section-slides.md) |
-| 80 | Pending | [Task 80](task-80-give-the-layout-of-each-slide.md) |
-| 81 | Pending | [Task 81](task-81-show-the-chrome-on-slides.md) |
-| 82 | Pending | [Task 82](task-82-show-and-remove-the-slide-layout-in-the-review.md) |
-| 83 | Pending | [Task 83](task-83-show-the-frame-on-library-cards.md) |
-| 84 | Pending | [Task 84](task-84-check-the-real-sample-files.md) |
+| 73 | Done | [Task 73](task-73-add-the-slide-layout-to-the-design-package.md), [report](../reports/task-73-add-the-slide-layout-to-the-design-package.md) |
+| 74 | Done | [Task 74](task-74-find-the-slide-layout.md), [report](../reports/task-74-find-the-slide-layout.md) |
+| 75 | Done | [Task 75](task-75-read-the-slides-of-a-sample-pptx.md), [report](../reports/task-75-read-the-slides-of-a-sample-pptx.md) |
+| 76 | Done | [Task 76](task-76-propose-and-save-the-slide-layout.md), [report](../reports/task-76-propose-and-save-the-slide-layout.md) |
+| 77 | Done | [Task 77](task-77-draw-the-slide-layout-on-html-slides.md), [report](../reports/task-77-draw-the-slide-layout-on-html-slides.md) |
+| 78 | Done | [Task 78](task-78-draw-the-slide-layout-on-pptx-slides.md), [report](../reports/task-78-draw-the-slide-layout-on-pptx-slides.md) |
+| 79 | Done | [Task 79](task-79-ask-for-cover-and-section-slides.md), [report](../reports/task-79-ask-for-cover-and-section-slides.md) |
+| 80 | Done | [Task 80](task-80-give-the-layout-of-each-slide.md), [report](../reports/task-80-give-the-layout-of-each-slide.md) |
+| 81 | Done | [Task 81](task-81-show-the-chrome-on-slides.md), [report](../reports/task-81-show-the-chrome-on-slides.md) |
+| 82 | Done | [Task 82](task-82-show-and-remove-the-slide-layout-in-the-review.md), [report](../reports/task-82-show-and-remove-the-slide-layout-in-the-review.md) |
+| 83 | Done | [Task 83](task-83-show-the-frame-on-library-cards.md), [report](../reports/task-83-show-the-frame-on-library-cards.md) |
+| 84 | Done | [Task 84](task-84-check-the-real-sample-files.md), [report](../reports/task-84-check-the-real-sample-files.md) |

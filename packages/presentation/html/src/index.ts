@@ -274,7 +274,14 @@ export class HtmlFormatAdapter implements FormatAdapter {
         input.allowUserStyleOverrides ? collectAllowedStyleOverrides(input.document) : undefined,
         input.allowUserBoxOverrides ? collectAllowedBoxOverrides(input.document) : undefined,
       )
-      const html = compileArtifact(source, input.design, input.assets, allowedOverrides, this.logo(input.design))
+      const html = compileArtifact(
+        source,
+        input.design,
+        input.assets,
+        allowedOverrides,
+        this.logo(input.design),
+        input.layoutId,
+      )
       if (!this.template && input.design.template.version === 3) verifyControlledLayout(source, input)
       return {
         bytes: new TextEncoder().encode(html),

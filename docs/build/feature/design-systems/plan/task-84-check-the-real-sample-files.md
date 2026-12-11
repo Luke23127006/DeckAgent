@@ -18,7 +18,7 @@ Read this file to learn the steps of Task 84, which measures the slide layout of
 
 **Forbidden:** Copy, move or change a file of `C:/My Workspace/My Project/ttse/slide_output`. Put such a file or its text in the repository.
 
-- [ ] **Step 1: Measure each deck**
+- [x] **Step 1: Measure each deck**
 
 Run `corepack pnpm@11.28.5 build`. Then, from the repository root, for each row of the table `Criteria`, run:
 
@@ -32,10 +32,10 @@ Run `corepack pnpm@11.28.5 build`. Then, from the repository root, for each row 
 | `invig_deck/Invigilation_Scheduling.pptx` | `section.background` is `#1D262B`, `titleAlign` is `left`, `chrome` has `page-number` at `bottom-right` |
 | `semh_demo.pptx` | The command exits with code 0 |
 
-- [ ] **Step 2: Write the tables**
+- [x] **Step 2: Write the tables**
 
 Write the table `Criteria` with the columns `File | Criterion | Result | Pass` and the table `Slide layouts` with the columns `File | margin | titleAlign | cover | section | chrome | lowContrast | pictures | sharedCorners`. Do not copy text of the decks other than colours.
 
-- [ ] **Step 3: Write the report file and stop**
+- [x] **Step 3: Write the report file and stop**
 
 Do the step `Write the report file and stop` of the Task protocol.

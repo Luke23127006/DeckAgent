@@ -54,6 +54,7 @@ const system = {
   theme,
   rules: [],
   brandAssets: [logo, heading],
+  frame: [],
   savedAt: '2026-12-10T00:00:00.000Z',
 }
 
@@ -77,6 +78,9 @@ const proposal = {
   frame: [],
   frameFrom: null,
   frameFile: null,
+  slideLayout: null,
+  slideLayoutFrom: null,
+  slideLayoutFile: null,
 }
 
 const view = proposal => ({
@@ -106,6 +110,7 @@ const deck = {
   rules: ['One idea per slide.'],
   brandAssets: [{ ...logo, placement }],
   frame: [],
+  slideLayout: null,
 }
 
 const refused = error => error instanceof RequestValidationError && error.code === 'INVALID_REQUEST'

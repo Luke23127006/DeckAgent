@@ -273,6 +273,7 @@ export function solvePptxSlide(
   }
 
   const isCenteredHero = document.layoutIntent === 'cover' || document.layoutIntent === 'section'
+  const titleAlign: 'left' | 'center' = design.slideLayout?.titleAlign ?? (isCenteredHero ? 'center' : 'left')
   const titleFontSize = isCenteredHero ? theme['type.display'] : theme['type.heading']
   const titleBounds: NodeBoxOverride = isCenteredHero
     ? { x: MARGIN_X, y: 180, width: CONTENT_WIDTH, height: 120 }
@@ -285,7 +286,7 @@ export function solvePptxSlide(
     fontFace: headingFont,
     fontSizePx: titleFontSize,
     fontWeight: 'bold',
-    textAlign: isCenteredHero ? 'center' : 'left',
+    textAlign: titleAlign,
     color: theme['color.text'],
   })
 
@@ -297,7 +298,7 @@ export function solvePptxSlide(
           ? Math.round(theme['type.body'] * 1.15)
           : theme['type.body']
     const color = node.kind === 'source-note' || node.kind === 'subtitle' ? theme['color.muted'] : theme['color.text']
-    const textAlign: 'left' | 'center' | 'right' = isCenteredHero ? 'center' : 'left'
+    const textAlign: 'left' | 'center' | 'right' = titleAlign
 
     if (node.kind === 'bullets') {
       const itemCount = Math.max(1, node.items.length)

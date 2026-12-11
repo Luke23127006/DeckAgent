@@ -53,12 +53,12 @@ test('A slide without a logo placement has the same text as a slide without a lo
 test('A slide shows the logo in the margin at its corner and size', async () => {
   const data = `url(data:image/png;base64,${Buffer.from(bytes).toString('base64')})`
   const top = await build('ds-top')
-  assert.ok(top.includes('top:calc((var(--space-unit)*4 - min(32px, var(--space-unit)*4 - 8px))/2)'))
-  assert.ok(top.includes('right:calc(var(--space-unit)*4)'))
+  assert.ok(top.includes('top:calc((var(--slide-margin) - min(32px, var(--slide-margin) - 8px))/2)'))
+  assert.ok(top.includes('right:calc(var(--slide-margin))'))
   assert.ok(top.includes(`background:${data} right center/contain no-repeat`))
   const bottom = await build('ds-bottom')
-  assert.ok(bottom.includes('bottom:calc((var(--space-unit)*4 - min(40px, var(--space-unit)*4 - 8px))/2)'))
-  assert.ok(bottom.includes('left:calc(var(--space-unit)*4)'))
+  assert.ok(bottom.includes('bottom:calc((var(--slide-margin) - min(40px, var(--slide-margin) - 8px))/2)'))
+  assert.ok(bottom.includes('left:calc(var(--slide-margin))'))
   assert.equal(html.read(new TextEncoder().encode(top), []).includes('body::after'), true)
 })
 

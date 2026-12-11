@@ -38,7 +38,7 @@ Read this file to learn the steps of Task 73, which adds the slide layout to the
 | `designForLayout` | When `layoutId` is `cover` or `section` and `design.slideLayout` has the style of that kind: the theme gets `color.background` = style background, `color.text` and `color.muted` = style text. The result has no `frame` key when the style `frame` is `false`. `slideLayout.titleAlign` becomes the style `align`. In each other case the function returns `design` |
 | Contracts | `slideLayoutSchema` is a strict Zod object of the same rules. `designSnapshotSchema` has `slideLayout: slideLayoutSchema.exactOptional()` |
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 ```js
 /**
@@ -121,20 +121,20 @@ test('designForLayout gives the colours, the frame and the alignment of cover an
 })
 ```
 
-- [ ] **Step 2: Run the test and make sure that it fails**
+- [x] **Step 2: Run the test and make sure that it fails**
 
 Run: `corepack pnpm@11.28.5 build && node --test packages/presentation/design/tests/slide-layout-data.test.mjs`
 Expected: FAIL. The output contains `designForLayout`.
 
-- [ ] **Step 3: Implement the rules table of this task**
+- [x] **Step 3: Implement the rules table of this task**
 
 Add `packages/presentation/design/tests/slide-layout-data.test.mjs` to the end of the script `test:design-systems` in `package.json`.
 
-- [ ] **Step 4: Run the tests and the checks**
+- [x] **Step 4: Run the tests and the checks**
 
 Run: `corepack pnpm@11.28.5 build && node --test packages/presentation/design/tests/slide-layout-data.test.mjs && node --test "packages/contracts/tests/*.test.mjs" && corepack pnpm@11.28.5 test:design-systems && corepack pnpm@11.28.5 lint && corepack pnpm@11.28.5 format && corepack pnpm@11.28.5 format:check`
 Expected: PASS. Each command exits with code 0.
 
-- [ ] **Step 5: Write the report file and stop**
+- [x] **Step 5: Write the report file and stop**
 
 Do the step `Write the report file and stop` of the Task protocol.

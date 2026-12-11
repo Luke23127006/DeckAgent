@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import type { PptxPicture, PptxPictureFile, PptxShape, PptxShapeFile } from '@deckagent/design'
+import type { PptxPicture, PptxPictureFile, PptxShape, PptxShapeFile, PptxSlideFacts } from '@deckagent/design'
 import type { BrandFileKind, BrandFileList, BrandFileUse, BrandFileView } from '@deckagent/host-contracts'
 import { DesignSystemError } from './design-systems.errors.ts'
 import type { PptxStyle } from './pptx-pictures.ts'
@@ -94,7 +94,11 @@ interface StoredFile {
   readonly parts: BrandTextFile['parts']
   readonly kept?: { readonly mediaType: KeptMediaType; readonly bytes: Uint8Array }
   readonly pictures?: readonly PptxPicture[]
-  readonly style?: { readonly slideCount: number; readonly shapes: readonly PptxShape[] }
+  readonly style?: {
+    readonly slideCount: number
+    readonly shapes: readonly PptxShape[]
+    readonly slides: readonly PptxSlideFacts[]
+  }
 }
 
 interface Setup {
@@ -151,6 +155,7 @@ export class BrandFileStore {
       slideCount: 0,
       shapes: [],
       summary: null,
+      slides: [],
     }),
   ) {}
 
@@ -197,7 +202,7 @@ export class BrandFileStore {
           const bytes = new Uint8Array(Buffer.concat(chunks))
           pictures = await this.readPictures(bytes)
           const read = await this.readStyle(bytes)
-          style = { slideCount: read.slideCount, shapes: read.shapes }
+          style = { slideCount: read.slideCount, shapes: read.shapes, slides: read.slides }
           if (read.summary !== null) parts = [{ label: 'style summary', text: read.summary }, ...parts]
         }
       } catch (error) {
@@ -294,7 +299,16 @@ export class BrandFileStore {
   /** The filled shapes of each ready sample PPTX, in the upload order (FR-099.j). */
   pptxShapes(setupId: string): readonly PptxShapeFile[] {
     return (this.setups.get(setupId)?.files ?? []).flatMap(file =>
-      file.style && file.view.state === 'ready' ? [{ name: file.view.name, ...file.style }] : [],
+      file.style && file.view.state === 'ready'
+        ? [{ name: file.view.name, slideCount: file.style.slideCount, shapes: file.style.shapes }]
+        : [],
+    )
+  }
+
+  /** The slides of each ready sample PPTX, in the upload order (FR-099.k). */
+  pptxSlides(setupId: string): readonly { readonly name: string; readonly slides: readonly PptxSlideFacts[] }[] {
+    return (this.setups.get(setupId)?.files ?? []).flatMap(file =>
+      file.style && file.view.state === 'ready' ? [{ name: file.view.name, slides: file.style.slides }] : [],
     )
   }
 

@@ -40,7 +40,7 @@ Read this file to learn the steps of Task 76, which puts the slide layout in the
 | Deck start | `DeckStartView.slideLayout` is the slide layout of the deck design, else `null`. A start from a deck keeps it |
 | Fixtures | Add `slideLayout: null, slideLayoutFrom: null, slideLayoutFile: null` after `frameFile` of each proposal object, and `slideLayout: null` after `frame` of each deck start object |
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 Create `e2e/design-system-slide-layout.test.mjs`. Copy the imports, `neutral`, `empty`, `setup` and `uploadFile` of `e2e/design-system-frame.test.mjs` without change, and add `import { encodePng } from '../scripts/lib/png.mjs'`. Then add:
 
@@ -113,20 +113,20 @@ test('A saved slide layout is kept, and a removed one is not saved', async t => 
 })
 ```
 
-- [ ] **Step 2: Run the test and make sure that it fails**
+- [x] **Step 2: Run the test and make sure that it fails**
 
 Run: `corepack pnpm@11.28.5 build && node --test e2e/design-system-slide-layout.test.mjs`
 Expected: FAIL.
 
-- [ ] **Step 3: Implement the rules table of this task**
+- [x] **Step 3: Implement the rules table of this task**
 
 Add `e2e/design-system-slide-layout.test.mjs` to the end of the script `test:design-systems` in `package.json`.
 
-- [ ] **Step 4: Run the tests and the checks**
+- [x] **Step 4: Run the tests and the checks**
 
 Run: `corepack pnpm@11.28.5 build && node --test e2e/design-system-slide-layout.test.mjs && node --test "packages/contracts/tests/*.test.mjs" && corepack pnpm@11.28.5 test:design-systems && corepack pnpm@11.28.5 test:web --maxWorkers=2 --testTimeout=15000 && corepack pnpm@11.28.5 lint && corepack pnpm@11.28.5 format && corepack pnpm@11.28.5 format:check`
 Expected: PASS. Each command exits with code 0.
 
-- [ ] **Step 5: Write the report file and stop**
+- [x] **Step 5: Write the report file and stop**
 
 Do the step `Write the report file and stop` of the Task protocol.

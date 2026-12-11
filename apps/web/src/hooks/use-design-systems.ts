@@ -23,6 +23,7 @@ import {
   removeBrandFile,
   removeProposalAsset,
   removeProposalFrame,
+  removeProposalSlideLayout,
   saveDesignSystem,
   setBrandFileUse,
   startDesignSystemProposal,
@@ -119,6 +120,15 @@ export function useRemoveProposalFrame(requestId: string) {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: () => removeProposalFrame(requestId),
+    onSuccess: view => queryClient.setQueryData(designSystemKeys.proposal(requestId), view),
+  })
+}
+
+/** Takes away the slide layout of a proposal. Only the proposal changes (FR-096.h). */
+export function useRemoveProposalSlideLayout(requestId: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: () => removeProposalSlideLayout(requestId),
     onSuccess: view => queryClient.setQueryData(designSystemKeys.proposal(requestId), view),
   })
 }

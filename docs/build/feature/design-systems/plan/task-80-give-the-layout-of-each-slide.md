@@ -32,7 +32,7 @@ Read this file to learn the steps of Task 80, which adds the layout of each publ
 | Key | `layout` is in the slide only when the value is a string. A pending slide has no `layout` |
 | Decoder | `decodeDeckSnapshot` keeps `layout` when it is a string of 1 to 100 characters, and leaves it out in each other case |
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 In `e2e/deck-design-change.test.mjs`, in the test `A generated deck changes to a custom design system over HTTP`, add after the line `assert.equal(snapshot.generation?.state, 'generated')`:
 
@@ -58,18 +58,18 @@ And add after the line `assert.equal(changed.data.checked.slides, 2)`:
 
 Add `import { decodeDeckSnapshot } from '@deckagent/host-contracts'` to the imports, and `FR-099.l` to the Expected values source line.
 
-- [ ] **Step 2: Run the test and make sure that it fails**
+- [x] **Step 2: Run the test and make sure that it fails**
 
 Run: `corepack pnpm@11.28.5 build && node --test e2e/deck-design-change.test.mjs`
 Expected: FAIL.
 
-- [ ] **Step 3: Implement the rules table of this task**
+- [x] **Step 3: Implement the rules table of this task**
 
-- [ ] **Step 4: Run the tests and the checks**
+- [x] **Step 4: Run the tests and the checks**
 
 Run: `corepack pnpm@11.28.5 build && node --test e2e/deck-design-change.test.mjs && node --test "packages/contracts/tests/*.test.mjs" && corepack pnpm@11.28.5 test:direct-edit && corepack pnpm@11.28.5 test:generation-publication && corepack pnpm@11.28.5 test:design-systems && corepack pnpm@11.28.5 lint && corepack pnpm@11.28.5 format && corepack pnpm@11.28.5 format:check`
 Expected: PASS. The fail counts are the counts of the report of Task 72. Each other command exits with code 0.
 
-- [ ] **Step 5: Write the report file and stop**
+- [x] **Step 5: Write the report file and stop**
 
 Do the step `Write the report file and stop` of the Task protocol.

@@ -70,6 +70,15 @@ export function removeProposalFrame(requestId: string) {
   )
 }
 
+/** Takes away the slide layout of a proposal and returns the new view (FR-096.h). */
+export function removeProposalSlideLayout(requestId: string) {
+  return apiJson(
+    `/api/design-systems/proposals/${encodeURIComponent(requestId)}/slide-layout`,
+    decodeDesignSystemProposalView,
+    { method: 'DELETE' },
+  )
+}
+
 /** Stops a reading that runs and returns its view. */
 export function stopDesignSystemProposal(requestId: string) {
   return apiJson(

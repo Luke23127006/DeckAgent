@@ -6,12 +6,16 @@ import {
   logoPlacementFromPictures,
   removeBrandAsset,
   slideFrameFromShapes,
+  slideLayoutFromSlides,
   withBrandAssets,
   type BrandAsset,
   type BrandReading,
   type BrandSource,
   type FrameShape,
   type SlideFrameReading,
+  type SlideLayout,
+  type SlideLayoutReading,
+  type ChromeItem,
   type DesignCatalog,
   type DesignSystem,
 } from '@deckagent/design'
@@ -45,12 +49,25 @@ const UNCLEAR_LOGO_REASON = 'The logo is not in the same corner on each slide of
 const TEXT_SHAPE_REASON = 'A design system does not take the text of a presentation. Each slide shows its own text.'
 const LOW_CONTRAST_REASON = 'The shape is behind the text, and the text is hard to read on its colour.'
 const OVER_LIMIT_REASON = 'A slide frame has at most 12 shapes.'
+const LOGO_CORNER_REASON = 'The logo is in this corner.'
+const SLIDE_STYLE_REASON = 'The text is hard to read on the background of this kind of slide.'
+const SLIDE_PICTURE_REASON = 'A design system does not keep a picture of a sample slide.'
+const SHARED_CORNER_REASON = 'Two kinds of text are in the same corner.'
+
+const ROLE_NAMES: Readonly<Record<ChromeItem['role'], string>> = {
+  'page-number': 'Page number',
+  'deck-title': 'Deck title',
+  'section-title': 'Section title',
+}
 
 export interface DesignSystemProposalsOptions {
   readonly runs: Pick<RunController, 'start' | 'get' | 'stop'>
   readonly selectable: (selection: ModelSelection) => boolean
   readonly catalog: () => DesignCatalog
-  readonly files: Pick<BrandFileStore, 'readFiles' | 'list' | 'keptFiles' | 'pptxPictures' | 'pptxShapes'>
+  readonly files: Pick<
+    BrandFileStore,
+    'readFiles' | 'list' | 'keptFiles' | 'pptxPictures' | 'pptxShapes' | 'pptxSlides'
+  >
   readonly assets: Pick<SqliteBrandAssetStore, 'put'>
   /** The decks that a setup can start from (FR-097.h). */
   readonly decks: () => Promise<readonly DeckStartView[]>
@@ -66,6 +83,7 @@ interface HeldProposal {
   reading?: BrandReading
   brandAssets?: readonly BrandAsset[]
   frame?: ProposalFrame
+  slideLayout?: ProposalSlideLayout
 }
 
 /** The frame of a proposal, where it comes from, and the not used items of the frame (FR-099.j). */
@@ -98,6 +116,62 @@ function proposalFrame(from: DesignSystem, reading: SlideFrameReading | null): P
       ...(reading.overLimit > 0 ? [item('Frame shape', OVER_LIMIT_REASON)] : []),
     ],
   }
+}
+
+/** The slide layout of a proposal, where it comes from, and the not used items of the slide layout (FR-099.k). */
+interface ProposalSlideLayout {
+  readonly slideLayout: SlideLayout | null
+  readonly slideLayoutFrom: 'kept' | 'file' | null
+  readonly slideLayoutFile: BrandSource | null
+  readonly notUsed: readonly DesignSystemNotUsed[]
+}
+
+/**
+ * The slide layout of the first sample PPTX that gives one, else the slide layout of the starting design system,
+ * else none. A chrome item in the corner of the logo is not used.
+ */
+function proposalSlideLayout(
+  from: DesignSystem,
+  reading: SlideLayoutReading | null,
+  logoCorner: ChromeItem['corner'] | undefined,
+): ProposalSlideLayout {
+  if (!reading)
+    return from.slideLayout
+      ? { slideLayout: from.slideLayout, slideLayoutFrom: 'kept', slideLayoutFile: null, notUsed: [] }
+      : { slideLayout: null, slideLayoutFrom: null, slideLayoutFile: null, notUsed: [] }
+  const item = (text: string, reason: string): DesignSystemNotUsed => ({
+    kind: 'other',
+    text,
+    reason,
+    from: reading.from,
+  })
+  const { chrome = [], ...rest } = reading.slideLayout
+  const atLogo = chrome.filter(entry => entry.corner === logoCorner)
+  const kept = chrome.filter(entry => entry.corner !== logoCorner)
+  const layout: SlideLayout = { ...rest, ...(kept.length > 0 ? { chrome: kept } : {}) }
+  const has = Object.keys(layout).length > 0
+  return {
+    slideLayout: has ? layout : null,
+    slideLayoutFrom: has ? 'file' : null,
+    slideLayoutFile: has ? reading.from : null,
+    notUsed: [
+      ...atLogo.map(entry => item(ROLE_NAMES[entry.role], LOGO_CORNER_REASON)),
+      ...(reading.lowContrast > 0 ? [item('Slide style', SLIDE_STYLE_REASON)] : []),
+      ...(reading.pictures > 0 ? [item('Picture that fills a slide', SLIDE_PICTURE_REASON)] : []),
+      ...(reading.sharedCorners > 0 ? [item('Corner text', SHARED_CORNER_REASON)] : []),
+    ],
+  }
+}
+
+/** The slide layout of the first sample PPTX in upload order that gives one. */
+function firstSlideLayout(
+  files: readonly { readonly name: string; readonly slides: Parameters<typeof slideLayoutFromSlides>[1] }[],
+) {
+  for (const file of files) {
+    const reading = slideLayoutFromSlides(file.name, file.slides)
+    if (reading) return reading
+  }
+  return null
 }
 
 function toolResult(isError: boolean, value: unknown): ToolResult {
@@ -167,6 +241,7 @@ export class DesignSystemProposals {
         : []),
     ]
     const shapes = this.options.files.pptxShapes(body.setupId)
+    const layoutReading = firstSlideLayout(this.options.files.pptxSlides(body.setupId))
     const pptxLogo =
       fromPptx?.kind === 'placed'
         ? { placement: fromPptx.placement, from: fromPptx.from }
@@ -197,6 +272,8 @@ export class DesignSystemProposals {
           entry.reading = result.reading
           entry.brandAssets = result.brandAssets
           entry.frame = proposalFrame(from, slideFrameFromShapes(shapes, result.reading.theme['color.text']))
+          const logoCorner = result.brandAssets.find(asset => asset.kind === 'logo')?.placement?.corner
+          entry.slideLayout = proposalSlideLayout(from, layoutReading, logoCorner)
           return toolResult(false, { proposed: true })
         } catch (error) {
           if (!(error instanceof DesignError)) throw error
@@ -254,6 +331,7 @@ export class DesignSystemProposals {
       rules: deck.rules,
       brandAssets: deck.brandAssets,
       ...(deck.frame.length > 0 ? { frame: deck.frame } : {}),
+      ...(deck.slideLayout ? { slideLayout: deck.slideLayout } : {}),
     }
   }
 
@@ -275,12 +353,20 @@ export class DesignSystemProposals {
           from,
           target: entry.change ? from : null,
           ...entry.reading,
-          notUsed: [...entry.reading.notUsed, ...entry.extraNotUsed, ...(entry.frame?.notUsed ?? [])],
+          notUsed: [
+            ...entry.reading.notUsed,
+            ...entry.extraNotUsed,
+            ...(entry.frame?.notUsed ?? []),
+            ...(entry.slideLayout?.notUsed ?? []),
+          ],
           brandAssets: entry.brandAssets ?? [],
           deck: entry.deck,
           frame: entry.frame?.frame ?? [],
           frameFrom: entry.frame?.frameFrom ?? null,
           frameFile: entry.frame?.frameFile ?? null,
+          slideLayout: entry.slideLayout?.slideLayout ?? null,
+          slideLayoutFrom: entry.slideLayout?.slideLayoutFrom ?? null,
+          slideLayoutFile: entry.slideLayout?.slideLayoutFile ?? null,
         },
       }
     }
@@ -313,6 +399,20 @@ export class DesignSystemProposals {
     if (!entry || this.view(requestId).status !== 'proposed' || !entry.reading)
       throw new DesignSystemError('DESIGN_PROPOSAL_NOT_FOUND')
     entry.frame = { frame: [], frameFrom: null, frameFile: null, notUsed: entry.frame?.notUsed ?? [] }
+    return this.view(requestId)
+  }
+
+  /** Takes away the slide layout of a proposal. Only the proposal changes (FR-096.h). */
+  removeSlideLayout(requestId: string): DesignSystemProposalView {
+    const entry = this.held.get(requestId)
+    if (!entry || this.view(requestId).status !== 'proposed' || !entry.reading)
+      throw new DesignSystemError('DESIGN_PROPOSAL_NOT_FOUND')
+    entry.slideLayout = {
+      slideLayout: null,
+      slideLayoutFrom: null,
+      slideLayoutFile: null,
+      notUsed: entry.slideLayout?.notUsed ?? [],
+    }
     return this.view(requestId)
   }
 

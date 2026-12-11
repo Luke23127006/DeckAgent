@@ -3,7 +3,7 @@
 // Runs in Vitest and jsdom. MSW replaces only the Host HTTP boundary.
 // Run: corepack pnpm@11.28.5 test:web
 // Expected values source: docs/UCs/design-systems.md (UC-010 steps 3 and 4, UC-010.A2, UC-010.A7, UC-010.A10,
-// FR-096 to FR-096.c, FR-097.b, FR-097.d, FR-096.g, FR-099.j) and the Decisions of docs/build/feature/design-systems/plan/README.md.
+// FR-096 to FR-096.c, FR-097.b, FR-097.d, FR-096.g, FR-096.h, FR-099.j) and the Decisions of docs/build/feature/design-systems/plan/README.md.
 import '@testing-library/jest-dom/vitest'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
@@ -43,6 +43,7 @@ const neutral = {
   theme,
   rules: [],
   brandAssets: [],
+  frame: [],
   savedAt: null,
 } as const
 
@@ -148,6 +149,9 @@ const proposal = (extra: Record<string, unknown> = {}) => ({
   frame: [],
   frameFrom: null,
   frameFile: null,
+  slideLayout: null,
+  slideLayoutFrom: null,
+  slideLayoutFile: null,
   ...extra,
 })
 
@@ -373,4 +377,35 @@ it('shows the slide frame on the sample and removes it', async () => {
   await waitFor(() => expect(screen.queryByRole('heading', { name: 'Slide frame' })).toBeNull())
   expect(removed).toBe(1)
   expect(document.querySelector('svg[data-part="slide-frame"]')).toBeNull()
+})
+
+it('shows the slide layout and removes it', async () => {
+  const slideLayout = {
+    margin: 58,
+    titleAlign: 'left',
+    section: { background: '#1D262B', text: '#FFFFFF', align: 'center', frame: false },
+    chrome: [{ role: 'page-number', corner: 'bottom-right' }],
+  } as const
+  let removed = 0
+  server.use(
+    http.delete(`${origin}/api/design-systems/proposals/req-1/slide-layout`, () => {
+      removed += 1
+      return HttpResponse.json(view('proposed', { proposal: proposal() }))
+    }),
+  )
+  const laid = proposal({
+    slideLayout,
+    slideLayoutFrom: 'file',
+    slideLayoutFile: { file: 'brand.pptx', location: 'slides' },
+  })
+  const { user } = await review(laid, { from: neutral, change: false, chooseStart: false })
+  expect(screen.getByRole('heading', { name: 'Slide layout' })).toBeVisible()
+  expect(screen.getByText('From brand.pptx (slides)')).toBeVisible()
+  expect(screen.getByText('Margin 58 px')).toBeVisible()
+  expect(screen.getByText('Titles on the left')).toBeVisible()
+  expect(screen.getByText('Section slide')).toBeVisible()
+  expect(screen.getByText('Page number in the bottom right corner')).toBeVisible()
+  await user.click(screen.getByRole('button', { name: 'Remove the slide layout' }))
+  await waitFor(() => expect(screen.queryByRole('heading', { name: 'Slide layout' })).toBeNull())
+  expect(removed).toBe(1)
 })

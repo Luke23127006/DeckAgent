@@ -67,6 +67,9 @@ const proposal = {
   frame: [],
   frameFrom: null,
   frameFile: null,
+  slideLayout: null,
+  slideLayoutFrom: null,
+  slideLayoutFile: null,
 }
 
 const fileProposal = {
@@ -148,6 +151,7 @@ test('A save result has the saved reference and the list', () => {
           theme,
           rules: [],
           brandAssets: [],
+          frame: [],
           savedAt: '2026-12-07T10:00:00.000Z',
         },
       ],
@@ -261,6 +265,7 @@ test('A design system and a proposal have at most one logo and one font for each
     theme,
     rules: [],
     brandAssets: [logo, heading],
+    frame: [],
     savedAt: '2026-12-09T00:00:00.000Z',
   }
   assert.deepEqual(decodeDesignSystemList({ version: 1, designSystems: [system] }).designSystems[0].brandAssets, [

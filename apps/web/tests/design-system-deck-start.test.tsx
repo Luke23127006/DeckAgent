@@ -43,6 +43,7 @@ const neutral = {
   theme,
   rules: [],
   brandAssets: [],
+  frame: [],
   savedAt: null,
 } as const
 
@@ -154,6 +155,7 @@ const deck = {
   rules: [],
   brandAssets: [],
   frame: [],
+  slideLayout: null,
 }
 
 const logo = { id: `ba-${'f'.repeat(64)}`, kind: 'logo', name: 'logo.png', mediaType: 'image/png', role: null }
@@ -176,6 +178,9 @@ const proposal = (extra: Record<string, unknown>) => ({
   frame: [],
   frameFrom: null,
   frameFile: null,
+  slideLayout: null,
+  slideLayoutFrom: null,
+  slideLayoutFile: null,
   ...extra,
 })
 

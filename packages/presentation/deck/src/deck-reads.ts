@@ -32,7 +32,14 @@ export class DeckReads implements DeckReader {
       host.db.exec('BEGIN')
       try {
         const deck = host.db.prepare('SELECT outline_id,version FROM decks WHERE session_id=?').get(sessionId)
-        const slides = host.db.prepare('SELECT * FROM slides WHERE session_id=? ORDER BY position').all(sessionId)
+        const slides = host.db
+          .prepare(
+            `SELECT s.*, coalesce(json_extract(a.manifest, '$.layoutId'), json_extract(a.manifest, '$.document.layoutIntent')) AS layout
+             FROM slides s LEFT JOIN artifact_revisions a
+             ON a.session_id=s.session_id AND a.slide_id=s.slide_id AND a.revision=s.revision
+             WHERE s.session_id=? ORDER BY s.position`,
+          )
+          .all(sessionId)
         const generation = host.generations.get(sessionId)
         const design = currentDeckDesign(host.db, generation, sessionId)
         const result: DeckSnapshot = {
@@ -48,6 +55,7 @@ export class DeckReads implements DeckReader {
             order: Number(s.position),
             revision: Number(s.revision),
             status: Number(s.revision) ? 'published' : 'pending',
+            ...(Number(s.revision) && typeof s.layout === 'string' ? { layout: s.layout } : {}),
           })),
         }
         host.db.exec('COMMIT')

@@ -49,7 +49,7 @@ Slide `k` is the slide at index `k - 1`. `n` is the slide count.
 | `chrome` | The roles in the order `page-number`, `deck-title`, `section-title`. A role at a corner that an earlier role took is not kept, and `sharedCorners` counts it. When the reading keeps no role, there is no `chrome` key |
 | `from` | `{ file, location: 'slides' }` |
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 ```js
 /**
@@ -121,20 +121,20 @@ test('Two roles at one corner keep the first role', () => {
 })
 ```
 
-- [ ] **Step 2: Run the test and make sure that it fails**
+- [x] **Step 2: Run the test and make sure that it fails**
 
 Run: `corepack pnpm@11.28.5 build && node --test packages/presentation/design/tests/slide-layout.test.mjs`
 Expected: FAIL. The output contains `slideLayoutFromSlides`.
 
-- [ ] **Step 3: Implement `slideLayoutFromSlides` in `packages/presentation/design/src/slide-layout.ts`**
+- [x] **Step 3: Implement `slideLayoutFromSlides` in `packages/presentation/design/src/slide-layout.ts`**
 
 Export it and the types from `packages/presentation/design/src/index.ts`. Add `packages/presentation/design/tests/slide-layout.test.mjs` to the end of the script `test:design-systems` in `package.json`.
 
-- [ ] **Step 4: Run the tests and the checks**
+- [x] **Step 4: Run the tests and the checks**
 
 Run: `corepack pnpm@11.28.5 build && node --test packages/presentation/design/tests/slide-layout.test.mjs && corepack pnpm@11.28.5 lint && corepack pnpm@11.28.5 format && corepack pnpm@11.28.5 format:check`
 Expected: PASS. Each command exits with code 0.
 
-- [ ] **Step 5: Write the report file and stop**
+- [x] **Step 5: Write the report file and stop**
 
 Do the step `Write the report file and stop` of the Task protocol.

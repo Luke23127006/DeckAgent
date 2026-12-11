@@ -34,7 +34,10 @@ export function buildDeckWorkflowContext(
     imageProviderChoice: initial.images.provider ?? 'tavily',
     selectedAnswers: command.answers ?? [],
     catalog: {
-      designSystems: listDesignSystems(catalog).map(({ id, version, name }) => ({ id, version, name })),
+      designSystems: listDesignSystems(catalog).map(({ id, version, name, slideLayout }) => {
+        const slideKinds = (['cover', 'section'] as const).filter(kind => slideLayout?.[kind] !== undefined)
+        return { id, version, name, ...(slideKinds.length > 0 ? { slideKinds } : {}) }
+      }),
       templates: listTemplates('html'),
     },
     expectedBriefVersion: command.expectedBriefVersion,
@@ -106,6 +109,7 @@ export function buildDeckInstructions(context: unknown): string {
     'Host formatChoice/imageChoice/imageProviderChoice are admitted user selections. Apply those choices when proposing the next Brief; preserve unmet needs when no choice was supplied. Use only the supplied catalog references and supported HTML format.',
     'Host selectedAnswers are answers that the user selected in the interview card for the named BR-013 topics. Treat each one as the own answer of the user to that topic, the same as typed text, and do not ask that topic again.',
     'When the words of the user name or describe a design system of catalog.designSystems, set designSystemMatch to that design system and copy the exact words into quote; keep designSystem unset. When selectedAnswers has the topic design-system, set designSystem to the catalog entry whose name equals the answer, and omit designSystemMatch.',
+    'When the designSystem of the Brief has slideKinds in catalog.designSystems, plan the outline with them: with cover, slide 1 is a cover slide with one subtitle block; with section, a deck of 6 or more slides opens each main part with a section slide with one lead block.',
     'For a new HTML Basic selection, use the first supplied template catalog entry, the current default version. Preserve an existing explicit template version during review unless the user asks to change it.',
     'Use the complete Brief JSON Schema in Host briefContract as the field contract. Optional unknown fields are omitted, never null. Use canonical format IDs. Never fabricate source IDs or versions. Set presenterNotes only when requested.',
     'A failed stage_brief returns issues with exact field paths and a remaining repair budget. Repair technical payload errors yourself within this same request using the schema and admitted choices; do not ask the user to reconfirm unchanged information to fix JSON. At most two repair submissions follow the initial rejection. On BRIEF_REPAIR_LIMIT stop submitting mutations and explain the remaining field errors. Missing business answers are Interview questions or explicit user skips, never invented values. A repair must not enable sources, replace the model/template or reset theme values.',

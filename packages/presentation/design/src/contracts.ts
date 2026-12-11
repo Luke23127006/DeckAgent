@@ -97,6 +97,59 @@ export interface PptxShape {
   readonly text: boolean
 }
 
+/** The look of a cover slide or a section slide (BR-017.V10). */
+export interface SlideKindStyle {
+  readonly background: string
+  readonly text: string
+  readonly align: 'left' | 'center'
+  readonly frame: boolean
+}
+
+/** A text that the browser shows in a corner of each slide, except a cover slide (FR-099.l). */
+export type ChromeRole = 'page-number' | 'deck-title' | 'section-title'
+
+export interface ChromeItem {
+  readonly role: ChromeRole
+  readonly corner: LogoPlacement['corner']
+}
+
+/** The slide layout of a design system (BR-017.V10). Each key is optional, and at least one key is present. */
+export interface SlideLayout {
+  readonly margin?: number
+  readonly titleAlign?: 'left' | 'center'
+  readonly cover?: SlideKindStyle
+  readonly section?: SlideKindStyle
+  readonly chrome?: readonly ChromeItem[]
+}
+
+/** A text box of a sample slide. The box is in fractions of the slide, and `size` is in px of a 1280 px slide. */
+export interface PptxSlideText {
+  readonly text: string
+  readonly x: number
+  readonly y: number
+  readonly width: number
+  readonly height: number
+  readonly size: number
+  readonly align: 'left' | 'center' | 'right'
+  readonly colour: string | null
+}
+
+/** The facts of one sample slide: its solid background, a picture that fills it, and its text boxes. */
+export interface PptxSlideFacts {
+  readonly background: string | null
+  readonly picture: boolean
+  readonly texts: readonly PptxSlideText[]
+}
+
+/** The slide layout that a sample PPTX gives, with the counts of the parts that it does not take (FR-099.k). */
+export interface SlideLayoutReading {
+  readonly slideLayout: SlideLayout
+  readonly from: BrandSource
+  readonly lowContrast: number
+  readonly pictures: number
+  readonly sharedCorners: number
+}
+
 /** The frame that a sample PPTX gives, with the counts of the repeated shapes that it does not take (FR-099.j). */
 export interface SlideFrameReading {
   readonly frame: readonly FrameShape[]
@@ -135,6 +188,7 @@ export interface DesignSystem extends CatalogRef {
   readonly rules: readonly string[]
   readonly brandAssets: readonly BrandAsset[]
   readonly frame?: readonly FrameShape[]
+  readonly slideLayout?: SlideLayout
 }
 
 export interface DesignCatalog {
@@ -163,6 +217,7 @@ export interface DesignSnapshot {
   readonly rules: readonly string[]
   readonly brandAssets: readonly BrandAsset[]
   readonly frame?: readonly FrameShape[]
+  readonly slideLayout?: SlideLayout
   readonly viewport: { readonly width: 1280; readonly height: 720 }
   readonly fingerprint: string
 }

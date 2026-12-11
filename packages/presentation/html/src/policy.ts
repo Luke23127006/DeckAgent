@@ -2,7 +2,7 @@ import { parseFragment, serialize, parse } from 'parse5'
 import type { DefaultTreeAdapterMap } from 'parse5'
 import { parse as parseCss, walk, generate, lexer } from 'css-tree'
 import { FormatError as DeckError } from '@deckagent/presentation-document'
-import { frameSvg, type DesignSnapshot, type FrameShape, type LogoPlacement } from '@deckagent/design'
+import { designForLayout, frameSvg, type DesignSnapshot, type FrameShape, type LogoPlacement } from '@deckagent/design'
 
 type ArtifactAsset = { readonly assetId: string; readonly byteSize: number }
 
@@ -128,6 +128,7 @@ export function compileArtifact(
   assets: readonly ArtifactAsset[],
   allowedOverrides?: ReadonlyMap<string, ReadonlyMap<string, string>>,
   logo?: EmbeddedLogo,
+  layoutId?: string,
 ): string {
   try {
     if (!source.trim() || !source.isWellFormed() || source.includes('\0') || Buffer.byteLength(source) > 256 * 1024)
@@ -175,13 +176,16 @@ export function compileArtifact(
       if (node.tagName === 'style') css(node.childNodes.map(n => ('value' in n ? n.value : '')).join(''), false, design)
     })
     if (assets.some(asset => !usedAssets.has(asset.assetId))) throw new DeckError('ARTIFACT_ASSET_INVALID')
-    const vars = Object.entries(design.theme)
+    const look = layoutId ? designForLayout(design, layoutId) : design
+    const margin = look.slideLayout?.margin ?? look.theme['space.unit'] * 4
+    const vars = Object.entries(look.theme)
       .map(
         ([role, value]) =>
           `--${role.replaceAll('.', '-')}:${value}${typeof value === 'number' && role !== 'type.lineHeight' ? 'px' : ''}`,
       )
       .join(';')
-    const theme = `:root{${vars}}*{box-sizing:border-box}html,body{margin:0;width:1280px;height:720px;background:var(--color-background);color:var(--color-text);font-family:var(--font-body);font-size:var(--type-body);line-height:var(--type-lineHeight)}body{padding:calc(var(--space-unit)*4)}h1{font-family:var(--font-heading);font-size:var(--type-display)}h2,h3{font-family:var(--font-heading);font-size:var(--type-heading)}small,figcaption{font-size:var(--type-caption)}img{max-width:100%;max-height:100%;object-fit:contain}${design.frame ? frameRule(design.frame) : ''}${logo ? logoRule(logo) : ''}`
+    const titleRule = look.slideLayout?.titleAlign === 'center' ? 'h1,.da3-words{text-align:center}' : ''
+    const theme = `:root{${vars};--slide-margin:${margin}px}*{box-sizing:border-box}html,body{margin:0;width:1280px;height:720px;background:var(--color-background);color:var(--color-text);font-family:var(--font-body);font-size:var(--type-body);line-height:var(--type-lineHeight)}body{padding:var(--slide-margin)}h1{font-family:var(--font-heading);font-size:var(--type-display)}h2,h3{font-family:var(--font-heading);font-size:var(--type-heading)}small,figcaption{font-size:var(--type-caption)}img{max-width:100%;max-height:100%;object-fit:contain}${titleRule}${look.frame ? frameRule(look.frame) : ''}${logo ? logoRule(logo) : ''}`
     const layoutPolicy =
       design.template.id === 'html-basic' && design.template.version === 3
         ? '<meta name="deckagent-layout-policy" content="html-layout-v3">'
@@ -209,11 +213,11 @@ const LOGO_HEIGHT = { small: 24, medium: 32, large: 40 } as const
 
 /** The rule that draws the logo in the margin of the slide. It adds no element, so no content moves. */
 function logoRule(logo: EmbeddedLogo): string {
-  const box = `min(${LOGO_HEIGHT[logo.placement.size]}px, var(--space-unit)*4 - 8px)`
+  const box = `min(${LOGO_HEIGHT[logo.placement.size]}px, var(--slide-margin) - 8px)`
   const vertical = logo.placement.corner.startsWith('top') ? 'top' : 'bottom'
   const side = logo.placement.corner.endsWith('left') ? 'left' : 'right'
   const data = Buffer.from(logo.bytes).toString('base64')
-  return `body::after{content:"";position:absolute;${vertical}:calc((var(--space-unit)*4 - ${box})/2);${side}:calc(var(--space-unit)*4);width:calc(${box}*4);height:${box};background:url(data:${logo.mediaType};base64,${data}) ${side} center/contain no-repeat;pointer-events:none}`
+  return `body::after{content:"";position:absolute;${vertical}:calc((var(--slide-margin) - ${box})/2);${side}:calc(var(--slide-margin));width:calc(${box}*4);height:${box};background:url(data:${logo.mediaType};base64,${data}) ${side} center/contain no-repeat;pointer-events:none}`
 }
 
 /** A font that a slide embeds: the family of the theme value and the bytes of the font asset. */

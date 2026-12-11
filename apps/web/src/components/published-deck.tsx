@@ -18,17 +18,18 @@ import { useDeckEditor, useSlideContent } from '../hooks/use-deck-editor.ts'
 import type { DeckModel, DeckViewState } from '../hooks/use-deck-model.ts'
 import { useDeckModel } from '../hooks/use-deck-model.ts'
 import { useBrandFontCss } from '../hooks/use-brand-assets.ts'
+import { useLoadedChats } from '../hooks/use-chats.ts'
 import { designSystemName, useDesignSystemList } from '../hooks/use-design-systems.ts'
 import { usePanelResizer } from '../hooks/use-panel-resizer.ts'
 import { usePresentation } from '../hooks/use-presentation.ts'
 import { useSlidePreviews } from '../hooks/use-slide-previews.ts'
 import type { SlidePreview } from '../hooks/use-slide-previews.ts'
-import { deckText, errorText } from '../text.ts'
+import { chatListText, deckText, errorText } from '../text.ts'
 import { DeckDesignNotice, DeckDesignPicker } from './deck-design-picker.tsx'
 import type { DesignOutcome } from './deck-design-picker.tsx'
 import { Button } from './ui/button.tsx'
 import { SlideFormatBar } from './slide-format-bar.tsx'
-import { SlideFrame } from './slide-frame.tsx'
+import { SlideFrame, type SlideChrome, slideChromeTexts } from './slide-frame.tsx'
 import { SlideOverlay } from './slide-overlay.tsx'
 
 const text = deckText.canvas
@@ -67,6 +68,7 @@ function SlideButton(props: {
   readonly selected: boolean
   readonly preview: SlidePreview | undefined
   readonly fontCss: string
+  readonly chrome?: SlideChrome | undefined
   readonly draggable?: boolean
   readonly dragging?: boolean
   readonly dropTarget?: boolean
@@ -133,7 +135,15 @@ function SlideButton(props: {
       <span className={preview ? 'thumbnail has-preview' : 'thumbnail'} aria-hidden="true">
         <i />
         <i />
-        {preview && <SlideFrame html={preview.html} preview={preview.preview} fontCss={props.fontCss} decorative />}
+        {preview && (
+          <SlideFrame
+            html={preview.html}
+            preview={preview.preview}
+            fontCss={props.fontCss}
+            chrome={props.chrome}
+            decorative
+          />
+        )}
       </span>
       <span className="thumbnail-label">{text.slideShort(slide.order + 1, pending)}</span>
     </Button>
@@ -460,6 +470,16 @@ export function PublishedDeck(props: {
   const sessionId = snapshot?.sessionId
   const selectedIndex = slides.findIndex(slide => slide.slideId === state.selectedId)
   const selected = slides[selectedIndex]
+  const chats = useLoadedChats()
+  const deckTitle = chats.data?.find(chat => chat.sessionId === sessionId)?.title || chatListText.untitled
+  const chromeOf = (index: number): SlideChrome | undefined =>
+    snapshot?.design
+      ? {
+          texts: slideChromeTexts(snapshot.design, slides, index, deckTitle),
+          design: snapshot.design,
+          layout: slides[index]?.layout,
+        }
+      : undefined
   const { data: slideContent } = useSlideContent(sessionId, selected?.slideId, selected?.revision ?? 0)
   const editor = useDeckEditor(sessionId, snapshot?.version ?? 0, slideContent, {
     autoCommit: false,
@@ -644,6 +664,7 @@ export function PublishedDeck(props: {
                 html={html}
                 preview={preview}
                 fontCss={fontCss}
+                chrome={chromeOf(selectedIndex)}
                 hidden={!hasSlide}
                 interactive={!editMode}
               />
@@ -722,13 +743,14 @@ export function PublishedDeck(props: {
             </nav>
           </div>
           <nav ref={list} className="deck-slide-list" aria-label={text.slides}>
-            {slides.map(slide => (
+            {slides.map((slide, index) => (
               <SlideButton
                 key={slide.slideId}
                 slide={slide}
                 selected={slide.slideId === selectedId}
                 preview={previews.get(slide.slideId)}
                 fontCss={fontCss}
+                chrome={chromeOf(index)}
                 draggable={editMode && slides.length > 1}
                 dragging={draggedSlideId === slide.slideId}
                 dropTarget={dropTargetId === slide.slideId && draggedSlideId !== slide.slideId}

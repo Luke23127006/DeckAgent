@@ -96,8 +96,14 @@ test('A PPTX without styled runs and fills has no summary, and bytes that are no
     slideCount: 1,
     shapes: [],
     summary: null,
+    slides: [{ background: null, picture: false, texts: [] }],
   })
-  assert.deepEqual(await readPptxStyle(Uint8Array.from([9, 9, 9])), { slideCount: 0, shapes: [], summary: null })
+  assert.deepEqual(await readPptxStyle(Uint8Array.from([9, 9, 9])), {
+    slideCount: 0,
+    shapes: [],
+    summary: null,
+    slides: [],
+  })
 })
 
 test('The store puts the summary first and gives the shapes of each ready PPTX', async () => {

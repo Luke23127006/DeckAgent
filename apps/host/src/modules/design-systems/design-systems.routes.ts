@@ -116,6 +116,13 @@ export function createDesignSystemRoutes(
       json(res, 200, proposals.removeFrame(param(req, 'requestId')))
     }),
   )
+  router.delete(
+    '/api/design-systems/proposals/:requestId/slide-layout',
+    params({ requestId: WORD_ID }),
+    route(async (req, res) => {
+      json(res, 200, proposals.removeSlideLayout(param(req, 'requestId')))
+    }),
+  )
   router.post(
     '/api/design-systems/proposals/:requestId/stop',
     params({ requestId: WORD_ID }),

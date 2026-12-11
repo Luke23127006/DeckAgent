@@ -2,7 +2,8 @@
 // [image, x, y, cx, cy] in EMU, where image is 'logo' or 'other'. Each slide has one line of text.
 // masterShapes has the shapes of the master, and item i of slideShapes has the shapes of slide i + 1. A shape is
 // [prst, x, y, cx, cy, fill, run] in EMU: fill is 6 hex digits or null, and run is { text, font, size, color } with
-// size in hundredths of a point, or absent.
+// size in hundredths of a point, or absent. A run can have align ('l', 'ctr' or 'r'). Item i of backgrounds is 6 hex
+// digits or null, and gives the solid background of slide i + 1.
 import { TextReader, Uint8ArrayReader, Uint8ArrayWriter, ZipWriter } from '@zip.js/zip.js'
 
 const NS =
@@ -24,16 +25,28 @@ const shape = (index, [prst, x, y, cx, cy, fill, run]) =>
     fill === null ? '' : `<a:solidFill><a:srgbClr val="${fill}"/></a:solidFill>`
   }</p:spPr>${
     run
-      ? `<p:txBody><a:bodyPr/><a:p><a:r><a:rPr sz="${run.size}"><a:solidFill><a:srgbClr val="${run.color}"/></a:solidFill><a:latin typeface="${run.font}"/></a:rPr><a:t>${run.text}</a:t></a:r></a:p></p:txBody>`
+      ? `<p:txBody><a:bodyPr/><a:p>${run.align ? `<a:pPr algn="${run.align}"/>` : ''}<a:r><a:rPr sz="${run.size}"><a:solidFill><a:srgbClr val="${run.color}"/></a:solidFill><a:latin typeface="${run.font}"/></a:rPr><a:t>${run.text}</a:t></a:r></a:p></p:txBody>`
       : ''
   }</p:sp>`
 
-const tree = body =>
-  `<p:cSld><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/>${body}</p:spTree></p:cSld>`
+const tree = (body, background = null) =>
+  `<p:cSld>${
+    background === null
+      ? ''
+      : `<p:bg><p:bgPr><a:solidFill><a:srgbClr val="${background}"/></a:solidFill><a:effectLst/></p:bgPr></p:bg>`
+  }<p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/>${body}</p:spTree></p:cSld>`
 
 const pictureRels = list => rels(list.map(([image], index) => [`rIdP${index}`, 'image', `../${media[image]}`]))
 
-export async function samplePptx({ logo, other, master = [], slides = [[]], masterShapes = [], slideShapes = [] }) {
+export async function samplePptx({
+  logo,
+  other,
+  master = [],
+  slides = [[]],
+  masterShapes = [],
+  slideShapes = [],
+  backgrounds = [],
+}) {
   const files = {
     '[Content_Types].xml':
       '<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="png" ContentType="image/png"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/ppt/presentation.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml"/></Types>',
@@ -50,7 +63,7 @@ export async function samplePptx({ logo, other, master = [], slides = [[]], mast
   for (const [index, list] of slides.entries()) {
     const text = `<p:sp><p:txBody><a:p><a:r><a:t>Brand slide ${index + 1}</a:t></a:r></a:p></p:txBody></p:sp>`
     files[`ppt/slides/slide${index + 1}.xml`] =
-      `<?xml version="1.0"?><p:sld ${NS}>${tree(text + list.map((item, at) => picture(at, item)).join('') + (slideShapes[index] ?? []).map((item, at) => shape(at, item)).join(''))}</p:sld>`
+      `<?xml version="1.0"?><p:sld ${NS}>${tree(text + list.map((item, at) => picture(at, item)).join('') + (slideShapes[index] ?? []).map((item, at) => shape(at, item)).join(''), backgrounds[index] ?? null)}</p:sld>`
     files[`ppt/slides/_rels/slide${index + 1}.xml.rels`] = pictureRels(list)
   }
   const writer = new ZipWriter(new Uint8ArrayWriter())

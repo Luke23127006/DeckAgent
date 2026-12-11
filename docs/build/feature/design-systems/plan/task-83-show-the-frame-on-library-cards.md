@@ -36,7 +36,7 @@ Read this file to learn the steps of Task 83, which draws the frame on the libra
 | Cards | Each `DesignSample` with `assets={item.brandAssets}` of a `DesignSystemView` also gets `frame={item.frame}` |
 | Fixtures | Each design system view object of a test gets `frame: []` after `brandAssets`, when it has no `frame` |
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Add this test to the end of `apps/web/tests/design-systems-library.test.tsx`, and `FR-144.d` to the Expected values source line:
 
@@ -65,18 +65,18 @@ In `e2e/design-system-frame.test.mjs`, in the test `A saved frame is kept by the
   assert.deepEqual(list.designSystems.find(item => item.name === 'DeckAgent Neutral').frame, [])
 ```
 
-- [ ] **Step 2: Run the tests and make sure that they fail**
+- [x] **Step 2: Run the tests and make sure that they fail**
 
 Run: `corepack pnpm@11.28.5 build && node --test e2e/design-system-frame.test.mjs`
 Expected: FAIL.
 
-- [ ] **Step 3: Implement the rules table of this task**
+- [x] **Step 3: Implement the rules table of this task**
 
-- [ ] **Step 4: Run the tests and the checks**
+- [x] **Step 4: Run the tests and the checks**
 
 Run: `corepack pnpm@11.28.5 build && node --test e2e/design-system-frame.test.mjs && node --test "packages/contracts/tests/*.test.mjs" && corepack pnpm@11.28.5 test:design-systems && corepack pnpm@11.28.5 test:web --maxWorkers=2 --testTimeout=15000 && corepack pnpm@11.28.5 check:ui-style && corepack pnpm@11.28.5 lint && corepack pnpm@11.28.5 format && corepack pnpm@11.28.5 format:check`
 Expected: PASS. Each command exits with code 0.
 
-- [ ] **Step 5: Write the report file and stop**
+- [x] **Step 5: Write the report file and stop**
 
 Do the step `Write the report file and stop` of the Task protocol.

@@ -43,6 +43,7 @@ const neutral = {
   theme,
   rules: [],
   brandAssets: [],
+  frame: [],
   savedAt: null,
 } as const
 
@@ -105,6 +106,9 @@ const proposal = {
   frame: [],
   frameFrom: null,
   frameFile: null,
+  slideLayout: null,
+  slideLayoutFrom: null,
+  slideLayoutFile: null,
 }
 
 const view = (status: string, extra: Record<string, unknown> = {}) => ({

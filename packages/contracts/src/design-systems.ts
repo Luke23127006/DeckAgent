@@ -11,6 +11,8 @@ export interface DesignSystemView {
   readonly theme: ThemeValues
   readonly rules: readonly string[]
   readonly brandAssets: readonly BrandAssetView[]
+  /** The slide frame, drawn on the sample slide of the card (FR-144.d). Empty when there is no frame. */
+  readonly frame: readonly DesignSystemFrameShape[]
   readonly savedAt: string | null
 }
 
@@ -67,6 +69,31 @@ export interface BrandAssetView {
   readonly role: 'font.heading' | 'font.body' | null
   /** Only a logo has a placement. A logo without one is not on the slides. */
   readonly placement?: LogoPlacement
+}
+
+/** The look of a cover slide or a section slide (BR-017.V10). */
+export interface DesignSystemSlideKindStyle {
+  readonly background: string
+  readonly text: string
+  readonly align: 'left' | 'center'
+  readonly frame: boolean
+}
+
+/** A text that the browser shows in a corner of each slide, except a cover slide (FR-099.l). */
+export type DesignSystemChromeRole = 'page-number' | 'deck-title' | 'section-title'
+
+export interface DesignSystemChromeItem {
+  readonly role: DesignSystemChromeRole
+  readonly corner: LogoCorner
+}
+
+/** The slide layout of a design system (BR-017.V10). At least one key is present. */
+export interface DesignSystemSlideLayout {
+  readonly margin?: number
+  readonly titleAlign?: 'left' | 'center'
+  readonly cover?: DesignSystemSlideKindStyle
+  readonly section?: DesignSystemSlideKindStyle
+  readonly chrome?: readonly DesignSystemChromeItem[]
 }
 
 /** A filled shape of the slide frame, drawn behind the content (BR-017.V9). The box is in fractions of the slide. */
@@ -130,6 +157,9 @@ export interface DesignSystemProposal {
   readonly frame: readonly DesignSystemFrameShape[]
   readonly frameFrom: 'kept' | 'file' | null
   readonly frameFile: BrandSource | null
+  readonly slideLayout: DesignSystemSlideLayout | null
+  readonly slideLayoutFrom: 'kept' | 'file' | null
+  readonly slideLayoutFile: BrandSource | null
 }
 
 export type DesignSystemProposalStatus = 'reading' | 'proposed' | 'failed' | 'stopped'
@@ -166,6 +196,7 @@ export interface DeckStartView {
   readonly rules: readonly string[]
   readonly brandAssets: readonly BrandAssetView[]
   readonly frame: readonly DesignSystemFrameShape[]
+  readonly slideLayout: DesignSystemSlideLayout | null
 }
 
 export interface DeckStartList {

@@ -35,7 +35,7 @@ Read this file to learn the steps of Task 81, which shows the page number, the d
 | No texts | `SlideFrame` does not change `srcdoc` or the image |
 | Callers | `PublishedDeck` gives `chrome` to the stage `SlideFrame` and to each thumbnail `SlideFrame` when `snapshot.design` exists. `deckTitle` is the `title` of the chat in `useChats().data` with the `sessionId` of the deck, else `text.untitledDeck` |
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 ```tsx
 // Checks the chrome of a shown slide: the texts of the page number, the deck title and the section title, and
@@ -128,18 +128,18 @@ it('draws the texts over an image preview with the colour of the section style',
 })
 ```
 
-- [ ] **Step 2: Run the test and make sure that it fails**
+- [x] **Step 2: Run the test and make sure that it fails**
 
 Run: `corepack pnpm@11.28.5 test:web slide-chrome`
 Expected: FAIL.
 
-- [ ] **Step 3: Implement the rules table of this task**
+- [x] **Step 3: Implement the rules table of this task**
 
-- [ ] **Step 4: Run the tests and the checks**
+- [x] **Step 4: Run the tests and the checks**
 
 Run: `corepack pnpm@11.28.5 build && corepack pnpm@11.28.5 test:web --maxWorkers=2 --testTimeout=15000 && corepack pnpm@11.28.5 check:ui-style && corepack pnpm@11.28.5 lint && corepack pnpm@11.28.5 format && corepack pnpm@11.28.5 format:check`
 Expected: PASS. Each command exits with code 0.
 
-- [ ] **Step 5: Write the report file and stop**
+- [x] **Step 5: Write the report file and stop**
 
 Do the step `Write the report file and stop` of the Task protocol.

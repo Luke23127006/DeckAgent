@@ -40,7 +40,7 @@ Read this file to learn the steps of Task 75, which reads the slides of a sample
 | `colour` | The `a:srgbClr` of the first run as `#` and uppercase hex. Else `null` |
 | Fixture | `samplePptx` takes `backgrounds = []`: item `i` is 6 hex digits or `null`, and gives `<p:bg><p:bgPr><a:solidFill><a:srgbClr val="..."/></a:solidFill><a:effectLst/></p:bgPr></p:bg>` as the first child of `p:cSld` of slide `i + 1`. A run can have `align` (`l`, `ctr` or `r`), which gives `<a:pPr algn="..."/>` before the run |
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 ```js
 /**
@@ -96,20 +96,20 @@ test('A file that is not a PPTX gives no slides', async () => {
 })
 ```
 
-- [ ] **Step 2: Run the test and make sure that it fails**
+- [x] **Step 2: Run the test and make sure that it fails**
 
 Run: `corepack pnpm@11.28.5 build && node --test apps/host/tests/pptx-slides.test.mjs`
 Expected: FAIL.
 
-- [ ] **Step 3: Implement the rules table of this task**
+- [x] **Step 3: Implement the rules table of this task**
 
 `BrandFileStore` keeps `slides` in `StoredFile.style`. Add `apps/host/tests/pptx-slides.test.mjs` to the end of the script `test:design-systems` in `package.json`.
 
-- [ ] **Step 4: Run the tests and the checks**
+- [x] **Step 4: Run the tests and the checks**
 
 Run: `corepack pnpm@11.28.5 build && node --test apps/host/tests/pptx-slides.test.mjs apps/host/tests/pptx-styles.test.mjs && corepack pnpm@11.28.5 test:design-systems && corepack pnpm@11.28.5 lint && corepack pnpm@11.28.5 format && corepack pnpm@11.28.5 format:check`
 Expected: PASS. Each command exits with code 0.
 
-- [ ] **Step 5: Write the report file and stop**
+- [x] **Step 5: Write the report file and stop**
 
 Do the step `Write the report file and stop` of the Task protocol.

@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { posix } from 'node:path'
-import type { PptxPicture, PptxShape } from '@deckagent/design'
+import type { PptxPicture, PptxShape, PptxSlideFacts, PptxSlideText } from '@deckagent/design'
 import { Uint8ArrayReader, Uint8ArrayWriter, ZipReader } from '@zip.js/zip.js'
 import { XMLParser } from 'fast-xml-parser'
 
@@ -136,6 +136,8 @@ export interface PptxStyle {
   readonly slideCount: number
   readonly shapes: readonly PptxShape[]
   readonly summary: string | null
+  /** The facts of each slide, in the order of the slide parts (FR-099.k). */
+  readonly slides: readonly PptxSlideFacts[]
 }
 
 const SUMMARY_ITEMS = 8
@@ -167,6 +169,43 @@ const shapeText = (shape: unknown) =>
     .map(value => (typeof value === 'string' || typeof value === 'number' ? String(value) : ''))
     .join('')
 
+const hex = (value: unknown): string | null =>
+  typeof value === 'string' && /^[0-9a-f]{6}$/i.test(value) ? `#${value.toUpperCase()}` : null
+
+/** The text box of a shape of a slide: its box, the size of its first sized run, its alignment and colour. */
+function slideText(shape: unknown, size: { width: number; height: number }): PptxSlideText | undefined {
+  const xfrm = child(shape, 'p:spPr', 'a:xfrm')
+  const x = number(child(xfrm, 'a:off', '@_x'))
+  const y = number(child(xfrm, 'a:off', '@_y'))
+  const width = number(child(xfrm, 'a:ext', '@_cx'))
+  const height = number(child(xfrm, 'a:ext', '@_cy'))
+  if (x === undefined || y === undefined || width === undefined || height === undefined) return undefined
+  const paragraphs = list(child(shape, 'p:txBody', 'a:p'))
+  const runs = paragraphs.flatMap(paragraph => list(child(paragraph, 'a:r')))
+  const text = paragraphs
+    .map(paragraph =>
+      list(child(paragraph, 'a:r'))
+        .map(run => child(run, 'a:t'))
+        .map(value => (typeof value === 'string' || typeof value === 'number' ? String(value) : ''))
+        .join(''),
+    )
+    .join(' ')
+    .trim()
+  if (runs.length === 0 || !text) return undefined
+  const sz = runs.map(run => number(child(run, 'a:rPr', '@_sz'))).find(value => value !== undefined)
+  const algn = paragraphs.map(paragraph => child(paragraph, 'a:pPr')).find(isRecord)?.['@_algn']
+  return {
+    text,
+    x: x / size.width,
+    y: y / size.height,
+    width: width / size.width,
+    height: height / size.height,
+    size: sz === undefined ? 0 : pxOf(sz, size.width),
+    align: algn === 'ctr' ? 'center' : algn === 'r' ? 'right' : 'left',
+    colour: hex(child(runs[0], 'a:rPr', 'a:solidFill', 'a:srgbClr', '@_val')),
+  }
+}
+
 /**
  * Reads the top-level filled shapes of each master, layout and slide of a sample PPTX, and counts the fonts, the text
  * colours and the shape fills of its slides. The theme part is not read. A file that cannot be read gives no shape.
@@ -180,7 +219,7 @@ function pxOf(sz: number, slideWidth: number): number {
 }
 
 export async function readPptxStyle(bytes: Uint8Array): Promise<PptxStyle> {
-  const empty: PptxStyle = { slideCount: 0, shapes: [], summary: null }
+  const empty: PptxStyle = { slideCount: 0, shapes: [], summary: null, slides: [] }
   try {
     const files = await entries(bytes)
     const size = slideSize(files)
@@ -190,12 +229,14 @@ export async function readPptxStyle(bytes: Uint8Array): Promise<PptxStyle> {
     const colours = new Tally()
     const fills = new Tally()
     let slideCount = 0
+    const slides: PptxSlideFacts[] = []
     for (const kind of PARTS) {
       for (const { name, index } of partNames(files, kind)) {
         const xml = files.get(`${kind.folder}/${name}`)
         if (!xml) continue
         if (kind.part === 'slide') slideCount += 1
-        const tree = child(styleParser.parse(Buffer.from(xml).toString('utf8')), kind.root, 'p:cSld', 'p:spTree')
+        const cSld = child(styleParser.parse(Buffer.from(xml).toString('utf8')), kind.root, 'p:cSld')
+        const tree = child(cSld, 'p:spTree')
         const filled = list(child(tree, 'p:pic')).some(picture => {
           const width = number(child(picture, 'p:spPr', 'a:xfrm', 'a:ext', '@_cx'))
           const height = number(child(picture, 'p:spPr', 'a:xfrm', 'a:ext', '@_cy'))
@@ -206,6 +247,12 @@ export async function readPptxStyle(bytes: Uint8Array): Promise<PptxStyle> {
             height >= FILL_SHARE * size.height
           )
         })
+        if (kind.part === 'slide')
+          slides.push({
+            background: hex(child(cSld, 'p:bg', 'p:bgPr', 'a:solidFill', 'a:srgbClr', '@_val')),
+            picture: filled,
+            texts: list(child(tree, 'p:sp')).flatMap(shape => slideText(shape, size) ?? []),
+          })
         for (const shape of list(child(tree, 'p:sp'))) {
           if (kind.part === 'slide')
             for (const paragraph of list(child(shape, 'p:txBody', 'a:p')))
@@ -255,7 +302,7 @@ export async function readPptxStyle(bytes: Uint8Array): Promise<PptxStyle> {
       colours.line('Text colours, as the count of text runs'),
       fills.line('Shape fill colours, as the count of shapes'),
     ].filter(line => line !== undefined)
-    return { slideCount, shapes, summary: lines.length > 0 ? lines.join('\n') : null }
+    return { slideCount, shapes, summary: lines.length > 0 ? lines.join('\n') : null, slides }
   } catch {
     return empty
   }

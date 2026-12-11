@@ -5,7 +5,7 @@
  * Environment: a real Host from `startApp` with a fake generation runtime and the real CDP renderer, on a temporary
  * data folder. `insertDesignSystemRow` seeds a custom design system while the Host is closed.
  * Run: `corepack pnpm@11.28.5 build && node --test e2e/deck-design-change.test.mjs`
- * Expected values source: `docs/UCs/deck.md` (FR-093.c, FR-093.f, FR-093.g), `docs/UCs/design-systems.md` (BR-017.V9) and `acmePayload` of the fixture.
+ * Expected values source: `docs/UCs/deck.md` (FR-093.c, FR-093.f, FR-093.g), `docs/UCs/design-systems.md` (BR-017.V9, FR-099.l) and `acmePayload` of the fixture.
  */
 import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync } from 'node:fs'
@@ -13,6 +13,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 import { DeckStore } from '@deckagent/deck'
+import { decodeDeckSnapshot } from '@deckagent/host-contracts'
 import { startApp } from '../apps/host/tests/fixtures/b02-helpers.mjs'
 import { acmePayload, insertDesignSystemRow } from '../apps/host/tests/fixtures/design-system-rows.mjs'
 import { brief } from '../packages/presentation/deck/tests/fixtures/brief.mjs'
@@ -117,6 +118,14 @@ test('A generated deck changes to a custom design system over HTTP', { timeout: 
     await new Promise(resolve => setTimeout(resolve, 200))
   }
   assert.equal(snapshot.generation?.state, 'generated')
+  assert.deepEqual(
+    snapshot.slides.map(slide => slide.layout),
+    ['title-body', 'title-body'],
+  )
+  assert.deepEqual(
+    decodeDeckSnapshot(snapshot, sessionId).slides.map(slide => slide.layout),
+    ['title-body', 'title-body'],
+  )
 
   const route = `sessions/${sessionId}/deck/design-system`
   const body = { changeId: 'change-1', expectedVersion: snapshot.version, designSystem: { id: 'custom-a1', version: 1 } }
@@ -127,6 +136,10 @@ test('A generated deck changes to a custom design system over HTTP', { timeout: 
   assert.equal(changed.data.deck.design.theme['color.accent'], '#F26B1D')
   assert.deepEqual(changed.data.replaced, [])
   assert.equal(changed.data.checked.slides, 2)
+  assert.deepEqual(
+    changed.data.deck.slides.map(slide => slide.layout),
+    ['title-body', 'title-body'],
+  )
   assert.deepEqual(changed.data.deck.design.frame, frame)
 
   const retry = await f.call(route, 'PUT', body)
