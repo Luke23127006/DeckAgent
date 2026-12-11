@@ -12,8 +12,11 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 import { startLocalWeb } from '@deckagent/host'
+import { builtInDesignCatalog } from '@deckagent/design'
 import { fetchAuthorized } from './fixtures/browser-driver/http.mjs'
 import { acmePayload, insertDesignSystemRow } from '../apps/host/tests/fixtures/design-system-rows.mjs'
+
+const builtIns = builtInDesignCatalog.designSystems
 
 async function startSeededHost(t) {
   const dir = await mkdtemp(join(tmpdir(), 'deckagent-design-systems-http-'))
@@ -52,14 +55,11 @@ test('GET /api/design-systems lists the built-in design system first, then the c
   assert.equal(list.version, 0)
   assert.deepEqual(
     list.designSystems.map(item => [item.id, item.version, item.origin]),
-    [
-      ['deckagent-neutral', 1, 'built-in'],
-      ['custom-a1', 2, 'custom'],
-    ],
+    [...builtIns.map(item => [item.id, 1, 'built-in']), ['custom-a1', 2, 'custom']],
   )
   assert.deepEqual(
     list.designSystems.map(item => item.savedAt),
-    [null, '2026-11-28T09:00:00.000Z'],
+    [...builtIns.map(() => null), '2026-11-28T09:00:00.000Z'],
   )
 })
 
@@ -72,7 +72,7 @@ test('DELETE removes a custom design system and adds 1 to the list version', asy
   assert.equal(list.version, 1)
   assert.deepEqual(
     list.designSystems.map(item => item.id),
-    ['deckagent-neutral'],
+    builtIns.map(item => item.id),
   )
 })
 
@@ -83,7 +83,7 @@ test('A delete with an old version changes nothing', async t => {
   assert.equal((await response.json()).error.code, 'DESIGN_SYSTEMS_STALE')
   const list = await listOf(call)
   assert.equal(list.version, 0)
-  assert.equal(list.designSystems.length, 2)
+  assert.equal(list.designSystems.length, builtIns.length + 1)
 })
 
 test('The built-in design system, an unknown id and an invalid body are not deleted', async t => {
@@ -97,5 +97,5 @@ test('The built-in design system, an unknown id and an invalid body are not dele
   const invalid = await remove(call, 'custom-a1', {})
   assert.equal(invalid.status, 400)
   assert.equal((await invalid.json()).error.code, 'INVALID_REQUEST')
-  assert.equal((await listOf(call)).designSystems.length, 2)
+  assert.equal((await listOf(call)).designSystems.length, builtIns.length + 1)
 })

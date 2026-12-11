@@ -3,7 +3,13 @@ import { decodeBriefDraft } from './brief.ts'
 import { validateBriefDraft } from './brief-store.ts'
 import type { InterviewState } from './brief-contracts.ts'
 import { DeckError } from './errors.ts'
-import { builtInDesignCatalog, listDesignSystems, listTemplates, type DesignCatalog } from '@deckagent/design'
+import {
+  builtInDesignCatalog,
+  deckKinds,
+  listDesignSystems,
+  listTemplates,
+  type DesignCatalog,
+} from '@deckagent/design'
 
 const questions: readonly [InterviewTopic, string, readonly string[]][] = [
   ['topic', 'What topic do you want to present?', []],
@@ -18,6 +24,7 @@ const questions: readonly [InterviewTopic, string, readonly string[]][] = [
   ['language', 'Which language must the content use?', ['Vietnamese', 'English']],
   ['images', 'Which images does the presentation need?', ['No images', 'Use the attached images']],
   ['format', 'Which format do you want? HTML is available now, and you can see it directly in Preview.', ['HTML']],
+  ['deck-kind', 'Which kind of deck do you make?', [...deckKinds.map(kind => kind.name), 'Other']],
   ['template', 'Which template do you want to use?', ['HTML Basic']],
   ['design-system', 'Which Design System do you want to use?', ['DeckAgent Neutral']],
 ]
@@ -28,7 +35,10 @@ export function interviewState(
   catalog: DesignCatalog = builtInDesignCatalog,
 ): InterviewState {
   const d = decodeBriefDraft(input)
-  const names = listDesignSystems(catalog)
+  const all = listDesignSystems(catalog)
+  const names = d.deckKind
+    ? [...all.filter(item => item.deckKind === d.deckKind), ...all.filter(item => item.id === 'deckagent-neutral')]
+    : all
   const matched = liveMatch(d, catalog)
   const designSystemNames = matched
     ? [matched.name, ...names.filter(item => item.id !== matched.id).map(item => item.name)]
@@ -43,6 +53,7 @@ export function interviewState(
     language: !!d.language || answered('language'),
     images: answered('images') || d.images.mode === 'attachments',
     format: d.generationFormat === 'html' && (!d.requestedFormat || d.requestedFormat === 'html'),
+    'deck-kind': !!d.deckKind || answered('deck-kind') || !!d.designSystem,
     template: !!d.template,
     'design-system': !!d.designSystem,
   }

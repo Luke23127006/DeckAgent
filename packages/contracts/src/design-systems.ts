@@ -13,8 +13,12 @@ export interface DesignSystemView {
   readonly brandAssets: readonly BrandAssetView[]
   /** The slide frame, drawn on the sample slide of the card (FR-144.d). Empty when there is no frame. */
   readonly frame: readonly DesignSystemFrameShape[]
+  /** The kind of deck of the design system (BR-017.V11). */
+  readonly deckKind?: DesignSystemDeckKind
   readonly savedAt: string | null
 }
+
+export type DesignSystemDeckKind = 'pitch' | 'lecture' | 'student' | 'business'
 
 export interface DesignSystemList {
   readonly version: number
@@ -38,6 +42,10 @@ export interface DesignSystemProposalStart {
   readonly change: boolean
   /** The session ID of a deck to start from, in place of `from` (UC-010.A11). */
   readonly deck?: string
+  /** The kind of deck that the user selected (FR-096.i). */
+  readonly deckKind?: DesignSystemDeckKind
+  /** The content that the user wants to present (FR-096.j). */
+  readonly content?: string
 }
 
 export type DesignSystemThemeRole = keyof ThemeValues
@@ -76,7 +84,9 @@ export interface DesignSystemSlideKindStyle {
   readonly background: string
   readonly text: string
   readonly align: 'left' | 'center'
-  readonly frame: boolean
+  readonly frame: boolean | readonly DesignSystemFrameShape[]
+  readonly gradient?: string
+  readonly numbered?: boolean
 }
 
 /** A text that the browser shows in a corner of each slide, except a cover slide (FR-099.l). */
@@ -103,7 +113,9 @@ export interface DesignSystemFrameShape {
   readonly y: number
   readonly width: number
   readonly height: number
-  readonly fill: string
+  readonly fill: string | null
+  readonly opacity?: number
+  readonly stroke?: { readonly color: string; readonly width: number }
 }
 
 export interface BrandFileUseBody {
@@ -160,6 +172,11 @@ export interface DesignSystemProposal {
   readonly slideLayout: DesignSystemSlideLayout | null
   readonly slideLayoutFrom: 'kept' | 'file' | null
   readonly slideLayoutFile: BrandSource | null
+  readonly deckKind: DesignSystemDeckKind | null
+  /** The layouts that fit the content of the user (FR-096.j). */
+  readonly preferredLayouts: readonly string[]
+  /** Each part of the content that no layout fits. */
+  readonly uncoveredContent: readonly string[]
 }
 
 export type DesignSystemProposalStatus = 'reading' | 'proposed' | 'failed' | 'stopped'

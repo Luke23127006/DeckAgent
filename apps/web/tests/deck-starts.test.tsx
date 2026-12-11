@@ -40,6 +40,8 @@ const theme = {
   'color.text': '#0F172A',
   'color.muted': '#475569',
   'color.accent': '#123456',
+  'color.accent2': '#0D9488',
+  'color.accent3': '#D97706',
   'color.onAccent': '#FFFFFF',
   'color.border': '#CBD5E1',
   'font.heading': 'system-ui, sans-serif',

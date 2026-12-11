@@ -42,8 +42,19 @@ const review = {
 
 test('Each design system entry names the slide kinds that it styles', () => {
   const context = buildDeckWorkflowContext(command, brief(), undefined, review, null, catalog)
-  assert.deepEqual(context.catalog.designSystems, [
-    { id: 'deckagent-neutral', version: 1, name: 'DeckAgent Neutral' },
+  const builtIns = context.catalog.designSystems.slice(0, builtInDesignCatalog.designSystems.length)
+  assert.deepEqual(
+    builtIns.map(entry => entry.id),
+    builtInDesignCatalog.designSystems.map(item => item.id),
+  )
+  assert.deepEqual(context.catalog.designSystems.slice(builtIns.length - 1), [
+    {
+      id: 'business-green',
+      version: 1,
+      name: 'Business Green',
+      deckKind: 'business',
+      slideKinds: ['cover', 'section'],
+    },
     { id: 'ds-both', version: 1, name: 'ds-both', slideKinds: ['cover', 'section'] },
     { id: 'ds-section', version: 1, name: 'ds-section', slideKinds: ['section'] },
     { id: 'ds-margin', version: 1, name: 'ds-margin' },

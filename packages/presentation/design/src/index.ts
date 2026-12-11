@@ -6,6 +6,7 @@ import type {
   ContentBlock,
   DesignCatalog,
   DesignSnapshot,
+  DeckKind,
   DesignSystem,
   FrameShape,
   SlideContentPlan,
@@ -29,13 +30,16 @@ export {
   withBrandAssets,
 } from './brand-reading.ts'
 
-import { brandFontValue, validPlacement } from './brand-reading.ts'
+import { brandFontValue, validLayoutIds, validPlacement } from './brand-reading.ts'
+import { contrast, MIN_CONTRAST } from './slide-frame.ts'
+import { kindDesignSystems } from './built-in-design-systems.ts'
 export { frameSvg, slideFrameFromShapes } from './slide-frame.ts'
 export { slideLayoutFromSlides } from './slide-layout.ts'
 export { DesignError } from './contracts.ts'
 export type { WebImageIntent } from './contracts.ts'
 
 export type {
+  DeckKind,
   BrandAsset,
   BrandReading,
   CatalogRef,
@@ -89,6 +93,8 @@ const system: DesignSystem = immutable({
     'color.text': '#0F172A',
     'color.muted': '#475569',
     'color.accent': '#2563EB',
+    'color.accent2': '#0D9488',
+    'color.accent3': '#D97706',
     'color.onAccent': '#FFFFFF',
     'color.border': '#CBD5E1',
     'font.heading': 'system-ui, sans-serif',
@@ -163,12 +169,44 @@ const templateV3: Template = immutable({
   })),
 })
 
+const templateV4: Template = immutable({
+  ...templateV3,
+  version: 4,
+  layouts: [
+    ...templateV3.layouts,
+    { id: 'agenda', contentKinds: ['bullets'], capacity: { title: 80, minBullets: 2, maxBullets: 6, bullet: 60 } },
+    {
+      id: 'cards',
+      contentKinds: ['columns'],
+      capacity: { title: 80, minColumns: 2, maxColumns: 3, minBullets: 1, maxBullets: 3, bullet: 90 },
+    },
+    {
+      id: 'big-number',
+      contentKinds: ['metrics', 'source-note'],
+      capacity: { title: 80, minMetrics: 1, maxMetrics: 1, value: 12, label: 120, note: 160 },
+    },
+    {
+      id: 'timeline',
+      contentKinds: ['metrics'],
+      capacity: { title: 80, minMetrics: 3, maxMetrics: 5, value: 16, label: 70 },
+    },
+    { id: 'quote', contentKinds: ['lead', 'source-note'], capacity: { title: 80, lead: 220, note: 80 } },
+    {
+      id: 'table',
+      contentKinds: ['columns'],
+      capacity: { title: 80, minColumns: 2, maxColumns: 4, minBullets: 3, maxBullets: 6, bullet: 40 },
+    },
+    { id: 'closing', contentKinds: ['subtitle'], capacity: { title: 80, subtitle: 160 } },
+  ],
+})
+
 function selectedTemplate(value: unknown): Template {
-  if (value === undefined) return templateV3
+  if (value === undefined) return templateV4
   if (isRecord(value) && only(value, ['id', 'version']) && value.id === template.id) {
     if (value.version === 1) return template
     if (value.version === 2) return templateV2
     if (value.version === 3) return templateV3
+    if (value.version === 4) return templateV4
   }
   throw new DesignError('DESIGN_TEMPLATE_NOT_FOUND')
 }
@@ -176,7 +214,7 @@ function selectedTemplate(value: unknown): Template {
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   !!value && typeof value === 'object' && !Array.isArray(value)
 
-export const builtInDesignCatalog: DesignCatalog = immutable({ designSystems: [system] })
+export const builtInDesignCatalog: DesignCatalog = immutable({ designSystems: [system, ...kindDesignSystems] })
 
 export function createDesignCatalog(custom: readonly unknown[]): DesignCatalog {
   const ids = new Set(builtInDesignCatalog.designSystems.map(item => item.id))
@@ -195,7 +233,19 @@ function validDesignSystem(value: unknown): DesignSystem {
   }
   if (
     !isRecord(value) ||
-    !only(value, ['id', 'version', 'name', 'theme', 'rules', 'brandAssets', 'frame', 'slideLayout']) ||
+    !only(value, [
+      'id',
+      'version',
+      'name',
+      'deckKind',
+      'preferredLayouts',
+      'theme',
+      'rules',
+      'brandAssets',
+      'frame',
+      'slideLayout',
+    ]) ||
+    (value.deckKind !== undefined && !deckKinds.some(kind => kind.id === value.deckKind)) ||
     typeof value.id !== 'string' ||
     !/^[a-z0-9-]{1,100}$/.test(value.id) ||
     !Number.isSafeInteger(value.version) ||
@@ -214,6 +264,9 @@ function validDesignSystem(value: unknown): DesignSystem {
   const slideLayout = Object.hasOwn(value, 'slideLayout')
     ? (validSlideLayout(value.slideLayout) ?? invalid())
     : undefined
+  const preferredLayouts = Object.hasOwn(value, 'preferredLayouts')
+    ? (validLayoutIds(value.preferredLayouts) ?? invalid())
+    : undefined
   let theme: ThemeValues
   try {
     theme = validateTheme(value.theme, brandAssets)
@@ -225,6 +278,8 @@ function validDesignSystem(value: unknown): DesignSystem {
     id: value.id,
     version: Number(value.version),
     name: value.name,
+    ...(value.deckKind !== undefined ? { deckKind: deckKindOf(value.deckKind) } : {}),
+    ...(preferredLayouts ? { preferredLayouts } : {}),
     theme,
     rules: value.rules.map(String),
     brandAssets,
@@ -233,13 +288,65 @@ function validDesignSystem(value: unknown): DesignSystem {
   }
 }
 
+/** The kinds of deck and the main parts of the outline of each kind (FR-008.d). */
+export const deckKinds: readonly {
+  readonly id: DeckKind
+  readonly name: string
+  readonly outlineParts: readonly string[]
+}[] = immutable([
+  {
+    id: 'pitch',
+    name: 'Pitching',
+    outlineParts: [
+      'Problem',
+      'Solution',
+      'Market',
+      'Product',
+      'Business model',
+      'Traction',
+      'Competition',
+      'Team',
+      'Ask',
+    ],
+  },
+  {
+    id: 'lecture',
+    name: 'Lecture',
+    outlineParts: [
+      'Learning objectives',
+      'What you already know',
+      'Key concepts',
+      'Worked examples',
+      'Practice',
+      'Summary',
+      'Next lesson',
+    ],
+  },
+  {
+    id: 'student',
+    name: 'Student report',
+    outlineParts: ['Introduction', 'Objectives', 'Method', 'Results', 'Discussion', 'Conclusion', 'References'],
+  },
+  {
+    id: 'business',
+    name: 'Business report',
+    outlineParts: ['Executive summary', 'Context', 'Results', 'Analysis', 'Risks', 'Plan', 'Decisions needed'],
+  },
+])
+
+function deckKindOf(value: unknown): DeckKind {
+  const kind = deckKinds.find(entry => entry.id === value)
+  if (!kind) throw new DesignError('DESIGN_CATALOG_INVALID')
+  return kind.id
+}
+
 export function listDesignSystems(catalog: DesignCatalog = builtInDesignCatalog): readonly DesignSystem[] {
   return catalog.designSystems
 }
 
 export function listTemplates(format: string): readonly Template[] {
   if (format !== 'html') throw new DesignError('DESIGN_FORMAT_UNAVAILABLE')
-  return [templateV3, templateV2, template]
+  return [templateV4, templateV3, templateV2, template]
 }
 
 function selectedDesignSystem(value: unknown, catalog: DesignCatalog): DesignSystem {
@@ -252,13 +359,16 @@ function selectedDesignSystem(value: unknown, catalog: DesignCatalog): DesignSys
   return found
 }
 
+/** Roles that a theme of Revision 10 does not have. Each takes the value of `color.accent` (BR-017.V1). */
+const LATER_ROLES: readonly (keyof ThemeValues)[] = ['color.accent2', 'color.accent3']
+
 export function validateTheme(value: unknown, assets: readonly BrandAsset[] = []): ThemeValues {
-  if (!isRecord(value) || Object.keys(value).length !== Object.keys(system.theme).length)
+  if (!isRecord(value) || Object.keys(value).some(key => !Object.hasOwn(system.theme, key)))
     throw new DesignError('DESIGN_THEME_INVALID')
   const result = { ...system.theme }
   for (const role of Object.keys(system.theme) as (keyof ThemeValues)[]) {
-    const item = value[role]
-    if (!Object.hasOwn(value, role)) throw new DesignError('DESIGN_THEME_INVALID')
+    const item = !Object.hasOwn(value, role) && LATER_ROLES.includes(role) ? value['color.accent'] : value[role]
+    if (!Object.hasOwn(value, role) && !LATER_ROLES.includes(role)) throw new DesignError('DESIGN_THEME_INVALID')
     if (role.startsWith('color.')) {
       if (typeof item !== 'string' || !/^#[a-f0-9]{6}$/i.test(item)) throw new DesignError('DESIGN_THEME_INVALID')
     } else if (role.startsWith('font.')) {
@@ -301,7 +411,7 @@ export function resolveDesign(value: unknown = {}, catalog: DesignCatalog = buil
     theme,
     rules: [...chosenSystem.rules],
     brandAssets: chosenSystem.brandAssets.map(asset => ({ ...asset })),
-    ...(chosenSystem.frame ? { frame: chosenSystem.frame.map(shape => ({ ...shape })) } : {}),
+    ...(chosenSystem.frame ? { frame: chosenSystem.frame.map(shape => copyShape(shape)) } : {}),
     ...(chosenSystem.slideLayout ? { slideLayout: copySlideLayout(chosenSystem.slideLayout) } : {}),
     viewport: { width: 1280 as const, height: 720 as const },
   }
@@ -428,18 +538,29 @@ const CORNERS = ['top-left', 'top-right', 'bottom-left', 'bottom-right'] as cons
 const ROLES = ['page-number', 'deck-title', 'section-title'] as const
 const hexColor = (value: unknown): value is string => typeof value === 'string' && /^#[0-9A-F]{6}$/.test(value)
 
-function validKindStyle(value: unknown): SlideKindStyle | undefined {
+function validKindStyle(value: unknown, numbering: boolean): SlideKindStyle | undefined {
   if (
     !isRecord(value) ||
-    Object.keys(value).length !== 4 ||
-    !only(value, ['background', 'text', 'align', 'frame']) ||
+    !only(value, ['background', 'text', 'align', 'frame', 'gradient', 'numbered']) ||
     !hexColor(value.background) ||
     !hexColor(value.text) ||
     (value.align !== 'left' && value.align !== 'center') ||
-    typeof value.frame !== 'boolean'
+    (value.gradient !== undefined && !hexColor(value.gradient)) ||
+    (value.numbered !== undefined && (!numbering || typeof value.numbered !== 'boolean')) ||
+    contrast(value.text, value.background) < MIN_CONTRAST ||
+    (hexColor(value.gradient) && contrast(value.text, value.gradient) < MIN_CONTRAST)
   )
     return undefined
-  return { background: value.background, text: value.text, align: value.align, frame: value.frame }
+  const frame = typeof value.frame === 'boolean' ? value.frame : validFrame(value.frame)
+  if (frame === undefined) return undefined
+  return {
+    background: value.background,
+    text: value.text,
+    align: value.align,
+    frame,
+    ...(hexColor(value.gradient) ? { gradient: value.gradient } : {}),
+    ...(typeof value.numbered === 'boolean' ? { numbered: value.numbered } : {}),
+  }
 }
 
 function validChrome(value: unknown): readonly ChromeItem[] | undefined {
@@ -465,8 +586,8 @@ function validSlideLayout(value: unknown): SlideLayout | undefined {
   if (margin !== undefined && (!Number.isSafeInteger(margin) || Number(margin) < 24 || Number(margin) > 96))
     return undefined
   if (titleAlign !== undefined && titleAlign !== 'left' && titleAlign !== 'center') return undefined
-  const cover = value.cover === undefined ? undefined : validKindStyle(value.cover)
-  const section = value.section === undefined ? undefined : validKindStyle(value.section)
+  const cover = value.cover === undefined ? undefined : validKindStyle(value.cover, false)
+  const section = value.section === undefined ? undefined : validKindStyle(value.section, true)
   const chrome = value.chrome === undefined ? undefined : validChrome(value.chrome)
   if ((value.cover !== undefined && !cover) || (value.section !== undefined && !section)) return undefined
   if (value.chrome !== undefined && !chrome) return undefined
@@ -479,19 +600,29 @@ function validSlideLayout(value: unknown): SlideLayout | undefined {
   }
 }
 
+const copyStyle = (style: SlideKindStyle): SlideKindStyle => ({
+  ...style,
+  frame: typeof style.frame === 'boolean' ? style.frame : style.frame.map(shape => copyShape(shape)),
+})
+
 function copySlideLayout(layout: SlideLayout): SlideLayout {
   return {
     ...layout,
-    ...(layout.cover ? { cover: { ...layout.cover } } : {}),
-    ...(layout.section ? { section: { ...layout.section } } : {}),
+    ...(layout.cover ? { cover: copyStyle(layout.cover) } : {}),
+    ...(layout.section ? { section: copyStyle(layout.section) } : {}),
     ...(layout.chrome ? { chrome: layout.chrome.map(item => ({ ...item })) } : {}),
   }
 }
 
 /** The design that a slide of this layout shows: the style of cover and section slides (BR-017.V10). */
+/** The style of the slides of this layout: `cover` and `closing` take the cover style (BR-017.V10). */
+export function slideKindStyle(design: DesignSnapshot, layoutId: string): SlideKindStyle | undefined {
+  if (layoutId === 'cover' || layoutId === 'closing') return design.slideLayout?.cover
+  return layoutId === 'section' ? design.slideLayout?.section : undefined
+}
+
 export function designForLayout(design: DesignSnapshot, layoutId: string): DesignSnapshot {
-  const style =
-    layoutId === 'cover' ? design.slideLayout?.cover : layoutId === 'section' ? design.slideLayout?.section : undefined
+  const style = slideKindStyle(design, layoutId)
   if (!style || !design.slideLayout) return design
   const { frame, ...rest } = design
   return immutable({
@@ -502,7 +633,7 @@ export function designForLayout(design: DesignSnapshot, layoutId: string): Desig
       'color.text': style.text,
       'color.muted': style.text,
     },
-    ...(frame && style.frame ? { frame } : {}),
+    ...(typeof style.frame !== 'boolean' ? { frame: style.frame } : frame && style.frame ? { frame } : {}),
     slideLayout: { ...design.slideLayout, titleAlign: style.align },
   })
 }
@@ -510,15 +641,39 @@ export function designForLayout(design: DesignSnapshot, layoutId: string): Desig
 const isFrameKind = (value: unknown): value is FrameShape['kind'] =>
   value === 'rect' || value === 'roundRect' || value === 'ellipse'
 
-/** Checks a slide frame: 1 to 12 filled shapes with a finite box and an uppercase hex fill (BR-017.V9). */
+const copyShape = (shape: FrameShape): FrameShape => ({
+  ...shape,
+  ...(shape.stroke ? { stroke: { ...shape.stroke } } : {}),
+})
+
+function validStroke(value: unknown): FrameShape['stroke'] | null {
+  if (value === undefined) return undefined
+  if (
+    !isRecord(value) ||
+    Object.keys(value).length !== 2 ||
+    !only(value, ['color', 'width']) ||
+    !hexColor(value.color) ||
+    !Number.isSafeInteger(value.width) ||
+    Number(value.width) < 1 ||
+    Number(value.width) > 8
+  )
+    return null
+  return { color: value.color, width: Number(value.width) }
+}
+
+/** Checks a slide frame: 1 to 12 shapes with a finite box, a fill or a stroke, and an opacity (BR-017.V9). */
 function validFrame(value: unknown): readonly FrameShape[] | undefined {
   if (!Array.isArray(value) || value.length < 1 || value.length > 12) return undefined
   const shapes: FrameShape[] = []
   for (const item of value) {
+    if (!isRecord(item)) return undefined
+    const stroke = validStroke(item.stroke)
+    const fill = item.fill === null ? null : hexColor(item.fill) ? item.fill : undefined
+    const { opacity } = item
     if (
-      !isRecord(item) ||
-      Object.keys(item).length !== 6 ||
-      !only(item, ['kind', 'x', 'y', 'width', 'height', 'fill']) ||
+      stroke === null ||
+      (opacity !== undefined && (typeof opacity !== 'number' || !(opacity >= 0.05 && opacity <= 1))) ||
+      !only(item, ['kind', 'x', 'y', 'width', 'height', 'fill', 'opacity', 'stroke']) ||
       !isFrameKind(item.kind) ||
       typeof item.x !== 'number' ||
       !Number.isFinite(item.x) ||
@@ -530,8 +685,8 @@ function validFrame(value: unknown): readonly FrameShape[] | undefined {
       typeof item.height !== 'number' ||
       !Number.isFinite(item.height) ||
       item.height <= 0 ||
-      typeof item.fill !== 'string' ||
-      !/^#[0-9A-F]{6}$/.test(item.fill)
+      fill === undefined ||
+      (fill === null && stroke === undefined)
     )
       return undefined
     shapes.push({
@@ -540,7 +695,9 @@ function validFrame(value: unknown): readonly FrameShape[] | undefined {
       y: item.y,
       width: item.width,
       height: item.height,
-      fill: item.fill,
+      fill,
+      ...(typeof opacity === 'number' ? { opacity } : {}),
+      ...(stroke ? { stroke } : {}),
     })
   }
   return shapes
@@ -674,7 +831,43 @@ export function findCompatibleLayouts(
       plan.blocks.filter(b => (b.kind === 'web-image' ? 'image' : b.kind) === kind).length
     const bulletsFit = (items: readonly string[]) =>
       items.length >= c.minBullets! && items.length <= c.maxBullets! && items.every(item => length(item) <= c.bullet!)
-    if (layout.id === 'cover')
+    const columnsFit = (columns: readonly { readonly bullets: readonly string[] }[]) =>
+      columns.length >= (c.minColumns ?? 0) &&
+      columns.length <= (c.maxColumns ?? 0) &&
+      columns.every(col => bulletsFit(col.bullets))
+    const metricsFit = (items: readonly { readonly value: string; readonly label: string }[]) =>
+      items.length >= (c.minMetrics ?? 0) &&
+      items.length <= (c.maxMetrics ?? 0) &&
+      items.every(item => length(item.value) <= (c.value ?? 0) && length(item.label) <= (c.label ?? 0))
+    if (layout.id === 'agenda')
+      return plan.blocks.length === 1 && plan.blocks.every(b => b.kind === 'bullets' && bulletsFit(b.items))
+    if (layout.id === 'cards')
+      return plan.blocks.length === 1 && plan.blocks.every(b => b.kind === 'columns' && columnsFit(b.columns))
+    if (layout.id === 'table')
+      return (
+        plan.blocks.length === 1 &&
+        plan.blocks.every(
+          b =>
+            b.kind === 'columns' &&
+            columnsFit(b.columns) &&
+            b.columns.every(col => col.bullets.length === b.columns[0]?.bullets.length),
+        )
+      )
+    if (layout.id === 'big-number' || layout.id === 'timeline')
+      return (
+        count('metrics') === 1 &&
+        count('source-note') <= 1 &&
+        plan.blocks.every(b =>
+          b.kind === 'metrics' ? metricsFit(b.items) : 'text' in b && length(b.text) <= (c.note ?? 0),
+        )
+      )
+    if (layout.id === 'quote')
+      return (
+        count('lead') === 1 &&
+        count('source-note') <= 1 &&
+        plan.blocks.every(b => 'text' in b && length(b.text) <= (b.kind === 'lead' ? (c.lead ?? 0) : (c.note ?? 0)))
+      )
+    if (layout.id === 'cover' || layout.id === 'closing')
       return count('subtitle') <= 1 && plan.blocks.every(b => 'text' in b && length(b.text) <= c.subtitle!)
 
     if (layout.id === 'section')

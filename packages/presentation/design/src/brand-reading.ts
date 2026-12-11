@@ -4,6 +4,7 @@ import type {
   BrandReading,
   BrandSource,
   DesignSystem,
+  Layout,
   LogoPlacement,
   NotUsedRule,
   PptxLogoPlacement,
@@ -18,6 +19,33 @@ import type {
 const FONT_ROLES = ['font.heading', 'font.body'] as const
 const READING_KEYS = ['theme', 'rules', 'notUsed', 'conflicts', 'fileSources', 'ruleSources']
 const SYSTEM_FONT = 'system-ui, sans-serif'
+const LAYOUT_KEYS = ['layouts', 'uncovered']
+
+/** The ids of the layouts of template v4 (BR-017.V12). */
+export const LAYOUT_IDS: readonly Layout['id'][] = [
+  'cover',
+  'section',
+  'title-body',
+  'two-column',
+  'key-figures',
+  'image-text',
+  'image-pair',
+  'agenda',
+  'cards',
+  'big-number',
+  'timeline',
+  'quote',
+  'table',
+  'closing',
+]
+
+/** 1 to 14 unique ids of the layouts of template v4, or `undefined`. */
+export function validLayoutIds(value: unknown): readonly Layout['id'][] | undefined {
+  if (!Array.isArray(value) || value.length < 1 || value.length > LAYOUT_IDS.length) return undefined
+  const ids = value.flatMap(item => LAYOUT_IDS.filter(id => id === item))
+  return ids.length === value.length && new Set(ids).size === ids.length ? ids : undefined
+}
+
 const NAME_LIMIT = 200
 const LOCATION_LIMIT = 100
 
@@ -50,6 +78,8 @@ function eachRole<T>(pick: (role: ThemeRole) => T): Record<ThemeRole, T> {
     'color.text': pick('color.text'),
     'color.muted': pick('color.muted'),
     'color.accent': pick('color.accent'),
+    'color.accent2': pick('color.accent2'),
+    'color.accent3': pick('color.accent3'),
     'color.onAccent': pick('color.onAccent'),
     'color.border': pick('color.border'),
     'font.heading': pick('font.heading'),
@@ -103,12 +133,12 @@ function readValue(role: ThemeRole, value: unknown): string | number {
 
 /** Applies the reading of the brand rules of a user to the theme and the rules of the starting design system. */
 export function applyBrandReading(from: DesignSystem, reading: unknown, files: readonly string[]): BrandReading {
-  if (
-    !isRecord(reading) ||
-    !exactly(reading, Object.hasOwn(reading, 'logo') ? [...READING_KEYS, 'logo'] : READING_KEYS) ||
-    !isRecord(reading.theme) ||
-    !isRecord(reading.fileSources)
-  )
+  const keys = [
+    ...READING_KEYS,
+    ...(isRecord(reading) && Object.hasOwn(reading, 'logo') ? ['logo'] : []),
+    ...(isRecord(reading) && LAYOUT_KEYS.some(key => Object.hasOwn(reading, key)) ? LAYOUT_KEYS : []),
+  ]
+  if (!isRecord(reading) || !exactly(reading, keys) || !isRecord(reading.theme) || !isRecord(reading.fileSources))
     return invalid()
 
   const theme: ThemeValues = { ...from.theme }
@@ -116,6 +146,7 @@ export function applyBrandReading(from: DesignSystem, reading: unknown, files: r
   const fonts = new Map<ThemeRole, string>()
   for (const [key, entry] of Object.entries(reading.theme)) {
     if (!isRole(from.theme, key)) return invalid()
+    if (key === 'color.accent2' || key === 'color.accent3') continue
     const value = readValue(key, entry)
     if (key.startsWith('font.') && value !== SYSTEM_FONT) {
       fonts.set(key, String(value))
@@ -150,6 +181,9 @@ export function applyBrandReading(from: DesignSystem, reading: unknown, files: r
     if (values.length < 2) return invalid()
     return { subject: trimmed(item.subject), values }
   })
+  const preferredLayouts = reading.layouts === undefined ? [] : (validLayoutIds(reading.layouts) ?? invalid())
+  const uncoveredContent = reading.uncovered === undefined ? [] : list(reading.uncovered, trimmed)
+  if (uncoveredContent.length > 20) return invalid()
   const unusedFonts = FONT_ROLES.flatMap((role): NotUsedRule[] => {
     const value = fonts.get(role)
     return value === undefined ? [] : [{ kind: 'font', role, value }]
@@ -167,6 +201,8 @@ export function applyBrandReading(from: DesignSystem, reading: unknown, files: r
     ruleSources,
     logoPlacementFrom: null,
     logoPlacementFile: null,
+    preferredLayouts,
+    uncoveredContent,
   }
 }
 

@@ -53,6 +53,7 @@ export class DesignSystemService {
       rules: item.rules,
       brandAssets: item.brandAssets,
       frame: item.frame ?? [],
+      ...(item.deckKind !== undefined ? { deckKind: item.deckKind } : {}),
       origin: isBuiltIn(item.id) ? 'built-in' : 'custom',
       savedAt: isBuiltIn(item.id) ? null : (savedAt.get(item.id) ?? null),
     }))
@@ -78,6 +79,8 @@ export class DesignSystemService {
       brandAssets,
       ...(proposal.frame.length > 0 ? { frame: proposal.frame } : {}),
       ...(proposal.slideLayout ? { slideLayout: proposal.slideLayout } : {}),
+      ...(proposal.deckKind !== null ? { deckKind: proposal.deckKind } : {}),
+      ...(proposal.preferredLayouts.length > 0 ? { preferredLayouts: proposal.preferredLayouts } : {}),
     })
     if (proposal.target) {
       if (name !== null) throw new DesignSystemError('DESIGN_SYSTEM_NAME_INVALID')

@@ -17,8 +17,9 @@ const pick = id => ({ designSystem: { id, version: 1 }, template: { id: 'html-ba
 
 test('A design system keeps its frame, and a design system without a frame has no frame key', () => {
   const catalog = createDesignCatalog([system('ds-frame', { frame: [ellipse, bar] }), system('ds-plain', {})])
-  assert.deepEqual(catalog.designSystems[1].frame, [ellipse, bar])
-  assert.equal(Object.hasOwn(catalog.designSystems[2], 'frame'), false)
+  const byId = id => catalog.designSystems.find(item => item.id === id)
+  assert.deepEqual(byId('ds-frame').frame, [ellipse, bar])
+  assert.equal(Object.hasOwn(byId('ds-plain'), 'frame'), false)
 })
 
 test('The catalog refuses an empty frame, 13 shapes, an unknown kind and a fill that is not uppercase hex', () => {

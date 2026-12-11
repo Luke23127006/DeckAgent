@@ -129,7 +129,7 @@ export {
   type DraftSaveBody,
 } from './attachment-validation.ts'
 
-export { decodeBriefView } from './brief-validation.ts'
+export { decodeBriefView, isDesignSnapshot } from './brief-validation.ts'
 export { decodeDesignChangeRequest, decodeDesignChangeResult } from './deck-design-validation.ts'
 export { decodeBoundProposal } from './outline-validation.ts'
 export { decodeGeneration } from './generation-validation.ts'

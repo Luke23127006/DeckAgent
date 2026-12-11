@@ -23,6 +23,8 @@ const theme = {
   'color.text': '#0F172A',
   'color.muted': '#475569',
   'color.accent': '#2563EB',
+  'color.accent2': '#0D9488',
+  'color.accent3': '#D97706',
   'color.onAccent': '#FFFFFF',
   'color.border': '#CBD5E1',
   'font.heading': 'system-ui, sans-serif',
@@ -152,6 +154,9 @@ const proposal = (extra: Record<string, unknown> = {}) => ({
   slideLayout: null,
   slideLayoutFrom: null,
   slideLayoutFile: null,
+  deckKind: null,
+  preferredLayouts: [],
+  uncoveredContent: [],
   ...extra,
 })
 
@@ -192,7 +197,7 @@ it('shows the source of each value and the rules that are not used, and saves wi
     }),
   )
   const { user, container } = await review(proposal(), { from: neutral, change: false, chooseStart: false }, onDone)
-  const accent = within(screen.getByRole('row', { name: /color\.accent/ }))
+  const accent = within(screen.getByRole('row', { name: /^color\.accent / }))
   expect(accent.getByText('#F26B1D')).toBeVisible()
   expect(accent.getByText('Your rules')).toBeVisible()
   expect(
@@ -276,7 +281,7 @@ const fileProposal = () =>
 
 it('shows the file of each value and the note that rules can be missed', async () => {
   await review(fileProposal(), { from: neutral, change: false, chooseStart: false }, vi.fn())
-  const accent = within(screen.getByRole('row', { name: /color\.accent/ }))
+  const accent = within(screen.getByRole('row', { name: /^color\.accent / }))
   expect(accent.getByText('brand.pdf, p. 3')).toBeVisible()
   expect(
     within(screen.getByRole('row', { name: /color\.background/ })).getByText('Kept from DeckAgent Neutral'),

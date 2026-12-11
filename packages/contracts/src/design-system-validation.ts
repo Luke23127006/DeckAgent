@@ -18,12 +18,14 @@ const color = z.string().regex(/^#[0-9a-f]{6}$/i)
 const font = z.string().min(1).max(200)
 const size = z.number().positive().finite()
 
-const themeSchema = z.strictObject({
+const themeFields = z.strictObject({
   'color.background': color,
   'color.surface': color,
   'color.text': color,
   'color.muted': color,
   'color.accent': color,
+  'color.accent2': color.exactOptional(),
+  'color.accent3': color.exactOptional(),
   'color.onAccent': color,
   'color.border': color,
   'font.heading': font,
@@ -35,6 +37,19 @@ const themeSchema = z.strictObject({
   'space.unit': size,
   'type.lineHeight': size,
 })
+
+const themeSchema = themeFields.transform(withAccentRoles)
+
+/** A theme of Revision 10 has no `color.accent2` and `color.accent3`. Each takes the value of `color.accent` (BR-017.V1). */
+function withAccentRoles<
+  T extends { readonly 'color.accent': string; readonly 'color.accent2'?: string; readonly 'color.accent3'?: string },
+>(theme: T): T & { readonly 'color.accent2': string; readonly 'color.accent3': string } {
+  return {
+    ...theme,
+    'color.accent2': theme['color.accent2'] ?? theme['color.accent'],
+    'color.accent3': theme['color.accent3'] ?? theme['color.accent'],
+  }
+}
 
 const logoPlacementSchema = z.strictObject({
   corner: z.enum(['top-left', 'top-right', 'bottom-left', 'bottom-right']),
@@ -61,14 +76,23 @@ export const brandAssetsSchema = z
   .array(brandAssetSchema)
   .refine(assets => new Set(assets.map(asset => asset.role ?? 'logo')).size === assets.length)
 
-const frameShapeSchema = z.strictObject({
-  kind: z.enum(['rect', 'roundRect', 'ellipse']),
-  x: z.number().finite(),
-  y: z.number().finite(),
-  width: z.number().finite().positive(),
-  height: z.number().finite().positive(),
-  fill: z.string().regex(/^#[0-9A-F]{6}$/),
-})
+const frameShapeSchema = z
+  .strictObject({
+    kind: z.enum(['rect', 'roundRect', 'ellipse']),
+    x: z.number().finite(),
+    y: z.number().finite(),
+    width: z.number().finite().positive(),
+    height: z.number().finite().positive(),
+    fill: z
+      .string()
+      .regex(/^#[0-9A-F]{6}$/)
+      .nullable(),
+    opacity: z.number().min(0.05).max(1).exactOptional(),
+    stroke: z
+      .strictObject({ color: z.string().regex(/^#[0-9A-F]{6}$/), width: z.number().int().min(1).max(8) })
+      .exactOptional(),
+  })
+  .refine(shape => shape.fill !== null || shape.stroke !== undefined)
 
 /** A slide frame: 1 to 12 filled shapes behind the content of each slide (BR-017.V9). */
 export const frameSchema = z.array(frameShapeSchema).min(1).max(12)
@@ -79,7 +103,9 @@ const slideKindStyleSchema = z.strictObject({
   background: hexColorSchema,
   text: hexColorSchema,
   align: z.enum(['left', 'center']),
-  frame: z.boolean(),
+  frame: z.union([z.boolean(), frameSchema]),
+  gradient: hexColorSchema.exactOptional(),
+  numbered: z.boolean().exactOptional(),
 })
 
 const chromeSchema = z
@@ -121,6 +147,7 @@ const designSystemViewSchema = z
     rules: z.array(z.string()),
     brandAssets: brandAssetsSchema,
     frame: frameListSchema,
+    deckKind: z.enum(['pitch', 'lecture', 'student', 'business']).exactOptional(),
     savedAt: z.iso.datetime().nullable(),
   })
   .refine(view => (view.origin === 'built-in') === (view.savedAt === null))
@@ -163,6 +190,8 @@ const proposalStartSchema = z
     from: designSystemRefSchema,
     change: z.boolean(),
     deck: wordId.exactOptional(),
+    deckKind: z.enum(['pitch', 'lecture', 'student', 'business']).exactOptional(),
+    content: z.string().max(2000).exactOptional(),
   })
   .refine(start => start.deck === undefined || !start.change)
 
@@ -173,8 +202,8 @@ const proposalSchema = z
     from: namedRefSchema,
     target: namedRefSchema.nullable(),
     theme: themeSchema,
-    sources: z.record(themeSchema.keyof(), z.enum(['kept', 'words', 'file'])),
-    fileSources: z.partialRecord(themeSchema.keyof(), brandSourceSchema),
+    sources: z.record(themeFields.keyof(), z.enum(['kept', 'words', 'file'])),
+    fileSources: z.partialRecord(themeFields.keyof(), brandSourceSchema),
     ruleSources: z.array(brandSourceSchema.nullable()),
     rules: z.array(z.string().min(1)),
     notUsed: z.array(
@@ -203,6 +232,9 @@ const proposalSchema = z
     slideLayout: slideLayoutSchema.nullable(),
     slideLayoutFrom: z.enum(['kept', 'file']).nullable(),
     slideLayoutFile: brandSourceSchema.nullable(),
+    deckKind: z.enum(['pitch', 'lecture', 'student', 'business']).nullable(),
+    preferredLayouts: z.array(z.string().min(1)),
+    uncoveredContent: z.array(z.string().min(1)),
   })
   .refine(
     proposal =>

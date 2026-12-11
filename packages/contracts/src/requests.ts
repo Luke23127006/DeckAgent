@@ -23,7 +23,7 @@ export interface AgentRequest {
 /** The interview topics that the user can answer by a selection. Sources, images and format use their own choices. */
 export type AnswerTopic = Extract<
   InterviewTopic,
-  'topic' | 'audience' | 'duration' | 'purpose' | 'language' | 'template' | 'design-system'
+  'topic' | 'audience' | 'duration' | 'purpose' | 'language' | 'deck-kind' | 'template' | 'design-system'
 >
 
 /** An answer that the user selected in the interview card, not typed text. */

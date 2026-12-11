@@ -9,6 +9,8 @@ export interface ThemeValues {
   readonly 'color.text': string
   readonly 'color.muted': string
   readonly 'color.accent': string
+  readonly 'color.accent2': string
+  readonly 'color.accent3': string
   readonly 'color.onAccent': string
   readonly 'color.border': string
   readonly 'font.heading': string
@@ -50,6 +52,10 @@ export interface BrandReading {
   readonly ruleSources: readonly (BrandSource | null)[]
   readonly logoPlacementFrom: 'kept' | 'words' | 'file' | null
   readonly logoPlacementFile: BrandSource | null
+  /** The layouts of template v4 that fit the content of the user (FR-096.j). */
+  readonly preferredLayouts: readonly Layout['id'][]
+  /** Each part of the content that no layout fits, in the words of the user. */
+  readonly uncoveredContent: readonly string[]
 }
 
 /** Where the logo goes on each slide: a corner and a size (BR-017.V8). */
@@ -81,7 +87,12 @@ export interface FrameShape {
   readonly y: number
   readonly width: number
   readonly height: number
-  readonly fill: string
+  /** `null` only with a stroke. */
+  readonly fill: string | null
+  /** 0.05 to 1. */
+  readonly opacity?: number
+  /** A line of 1 to 8 px on the edge of the shape. */
+  readonly stroke?: { readonly color: string; readonly width: number }
 }
 
 /** A filled shape of a sample PPTX, with its box in fractions of the slide size and whether it has text. */
@@ -102,7 +113,12 @@ export interface SlideKindStyle {
   readonly background: string
   readonly text: string
   readonly align: 'left' | 'center'
-  readonly frame: boolean
+  /** `true`: the frame of the design system. A list: the frame of this slide kind. */
+  readonly frame: boolean | readonly FrameShape[]
+  /** The end colour of a 135° gradient from `background`. */
+  readonly gradient?: string
+  /** Only on section slides: the browser numbers the parts (FR-099.m). */
+  readonly numbered?: boolean
 }
 
 /** A text that the browser shows in a corner of each slide, except a cover slide (FR-099.l). */
@@ -182,8 +198,13 @@ export interface BrandAsset {
   readonly placement?: LogoPlacement
 }
 
+/** A kind of deck that the user selects (BR-017.V12). */
+export type DeckKind = 'pitch' | 'lecture' | 'student' | 'business'
+
 export interface DesignSystem extends CatalogRef {
   readonly name: string
+  readonly deckKind?: DeckKind
+  readonly preferredLayouts?: readonly Layout['id'][]
   readonly theme: ThemeValues
   readonly rules: readonly string[]
   readonly brandAssets: readonly BrandAsset[]
@@ -196,7 +217,21 @@ export interface DesignCatalog {
 }
 
 export interface Layout {
-  readonly id: 'cover' | 'section' | 'title-body' | 'two-column' | 'key-figures' | 'image-text' | 'image-pair'
+  readonly id:
+    | 'cover'
+    | 'section'
+    | 'title-body'
+    | 'two-column'
+    | 'key-figures'
+    | 'image-text'
+    | 'image-pair'
+    | 'agenda'
+    | 'cards'
+    | 'big-number'
+    | 'timeline'
+    | 'quote'
+    | 'table'
+    | 'closing'
   readonly contentKinds: readonly ContentBlock['kind'][]
   readonly capacity: Readonly<Record<string, number>>
 }

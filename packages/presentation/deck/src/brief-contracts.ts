@@ -1,4 +1,4 @@
-import type { CatalogRef, DesignSnapshot, ThemeValues } from '@deckagent/design'
+import type { CatalogRef, DeckKind, DesignSnapshot, ThemeValues } from '@deckagent/design'
 import type { SourceReference } from '@deckagent/presentation-document'
 import type { briefTopics } from './brief.ts'
 import type { OutlineTarget } from './outline-contracts.ts'
@@ -8,6 +8,7 @@ export type InterviewTopic = (typeof briefTopics)[number]
 
 export interface BriefDraft {
   readonly presenterNotes?: boolean
+  readonly deckKind?: DeckKind
   readonly topic?: string
   readonly audience?: string
   readonly durationMinutes?: number

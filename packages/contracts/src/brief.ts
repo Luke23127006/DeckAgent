@@ -12,6 +12,7 @@ export type InterviewTopic =
   | 'language'
   | 'images'
   | 'format'
+  | 'deck-kind'
   | 'template'
   | 'design-system'
 
@@ -26,6 +27,8 @@ export interface ThemeValues {
   readonly 'color.text': string
   readonly 'color.muted': string
   readonly 'color.accent': string
+  readonly 'color.accent2': string
+  readonly 'color.accent3': string
   readonly 'color.onAccent': string
   readonly 'color.border': string
   readonly 'font.heading': string
@@ -80,6 +83,7 @@ export interface BriefDraft {
   readonly generationFormat?: 'html'
   readonly template?: CatalogRef
   readonly designSystem?: CatalogRef
+  readonly deckKind?: 'pitch' | 'lecture' | 'student' | 'business'
   /** A catalog design system that the words of the user name, with those exact words. Not a choice of the user. */
   readonly designSystemMatch?: { readonly designSystem: CatalogRef; readonly quote: string }
   readonly themeOverrides?: Partial<ThemeValues>

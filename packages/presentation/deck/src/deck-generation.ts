@@ -95,7 +95,7 @@ export class GenerationWorkflow {
     brief: NonNullable<ReturnType<BriefStorage['snapshot']>['current']>,
     proposal: OutlineProposal,
   ): void {
-    if (!brief.design || brief.design.template.id !== 'html-basic' || brief.design.template.version !== 3) return
+    if (!brief.design || brief.design.template.id !== 'html-basic' || brief.design.template.version < 3) return
     const issues = reviewLayouts(
       proposal.slides.map(s => ({ title: s.title, blocks: s.blocks ?? [] })),
       brief.design.template,

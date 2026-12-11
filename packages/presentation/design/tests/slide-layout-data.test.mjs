@@ -35,7 +35,7 @@ const pick = id => ({ designSystem: { id, version: 1 }, template: { id: 'html-ba
 const catalog = createDesignCatalog([system('ds-layout', { frame, slideLayout: layout }), system('ds-plain', {})])
 
 test('A design system keeps its slide layout, and the snapshot copies it', () => {
-  assert.deepEqual(catalog.designSystems[1].slideLayout, layout)
+  assert.deepEqual(catalog.designSystems.find(item => item.id === 'ds-layout').slideLayout, layout)
   const snapshot = resolveDesign(pick('ds-layout'), catalog)
   assert.deepEqual(snapshot.slideLayout, layout)
   assert.equal(Object.hasOwn(resolveDesign(pick('ds-plain'), catalog), 'slideLayout'), false)

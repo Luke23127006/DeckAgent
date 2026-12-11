@@ -24,6 +24,13 @@ export const SUPPORTED_PPTX_LAYOUTS = [
   'key-figures',
   'image-text',
   'image-pair',
+  'agenda',
+  'cards',
+  'big-number',
+  'timeline',
+  'quote',
+  'table',
+  'closing',
 ] as const
 
 export type SupportedPptxLayout = (typeof SUPPORTED_PPTX_LAYOUTS)[number]
@@ -272,7 +279,8 @@ export function solvePptxSlide(
     return el
   }
 
-  const isCenteredHero = document.layoutIntent === 'cover' || document.layoutIntent === 'section'
+  const isCenteredHero =
+    document.layoutIntent === 'cover' || document.layoutIntent === 'section' || document.layoutIntent === 'closing'
   const titleAlign: 'left' | 'center' = design.slideLayout?.titleAlign ?? (isCenteredHero ? 'center' : 'left')
   const titleFontSize = isCenteredHero ? theme['type.display'] : theme['type.heading']
   const titleBounds: NodeBoxOverride = isCenteredHero
@@ -387,7 +395,7 @@ export function solvePptxSlide(
           bounds: { x: cardX, y: box.y, width: cardWidth, height: valueHeight },
           lines: [metric.value],
           fontFace: headingFont,
-          fontSizePx: theme['type.heading'],
+          fontSizePx: document.layoutIntent === 'big-number' ? theme['type.display'] : theme['type.heading'],
           fontWeight: 'bold',
           textAlign: 'center',
           color: theme['color.accent'],

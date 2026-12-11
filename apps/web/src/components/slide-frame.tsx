@@ -20,6 +20,8 @@ export interface SlideChrome {
   readonly texts: readonly ChromeText[]
   readonly design: DesignSnapshot
   readonly layout: string | undefined
+  /** The part number of a numbered section slide (FR-099.m). */
+  readonly part?: string
 }
 
 /**
@@ -45,20 +47,40 @@ export function slideChromeTexts(
   })
 }
 
+/**
+ * The part number of slide `index`: the count of section slides up to it in the order of now, with two digits. Only a
+ * section slide of a design whose section style is numbered has one (FR-099.m).
+ */
+export function slidePartNumber(
+  design: DesignSnapshot | undefined,
+  slides: readonly DeckSlide[],
+  index: number,
+): string | undefined {
+  if (slides[index]?.layout !== 'section' || design?.slideLayout?.section?.numbered !== true) return undefined
+  const count = slides.slice(0, index + 1).filter(item => item.layout === 'section').length
+  return String(count).padStart(2, '0')
+}
+
 const MARGIN = 'var(--slide-margin, calc(var(--space-unit)*4))'
 const PSEUDO = ['html::before', 'html::after', 'body::before'] as const
 
 const cssString = (value: string) => `"${value.replaceAll('\\', '\\\\').replaceAll('"', '\\"')}"`
 
 /** The CSS that draws the chrome texts over an HTML slide. It adds no element to the slide. */
-function chromeCss(texts: readonly ChromeText[]): string {
-  return texts
-    .map((item, at) => {
-      const vertical = item.corner.startsWith('top') ? 'top' : 'bottom'
-      const side = item.corner.endsWith('left') ? 'left' : 'right'
-      return `${PSEUDO[at]}{content:${cssString(item.text)};position:absolute;${vertical}:calc((${MARGIN} - var(--type-caption)*1.35)/2);${side}:${MARGIN};font-family:var(--font-body);font-size:var(--type-caption);line-height:1.35;color:var(--color-muted);white-space:nowrap;pointer-events:none}`
-    })
-    .join('')
+function chromeCss(texts: readonly ChromeText[], part: string | undefined): string {
+  const number =
+    part === undefined
+      ? ''
+      : `h1::before{content:${cssString(part)};position:absolute;top:${MARGIN};left:${MARGIN};font-family:var(--font-heading);font-size:var(--type-display);font-weight:700;line-height:1;color:var(--color-text);pointer-events:none}`
+  return (
+    texts
+      .map((item, at) => {
+        const vertical = item.corner.startsWith('top') ? 'top' : 'bottom'
+        const side = item.corner.endsWith('left') ? 'left' : 'right'
+        return `${PSEUDO[at]}{content:${cssString(item.text)};position:absolute;${vertical}:calc((${MARGIN} - var(--type-caption)*1.35)/2);${side}:${MARGIN};font-family:var(--font-body);font-size:var(--type-caption);line-height:1.35;color:var(--color-muted);white-space:nowrap;pointer-events:none}`
+      })
+      .join('') + number
+  )
 }
 
 const xml = (value: string) =>
@@ -78,7 +100,11 @@ function chromeImage(dataUrl: string, chrome: SlideChrome): string {
       return `<text x="${left ? margin : 1280 - margin}" y="${top ? margin / 2 : 720 - margin / 2}" text-anchor="${left ? 'start' : 'end'}" dominant-baseline="middle" font-family="${xml(design.theme['font.body'])}" font-size="${design.theme['type.caption']}" fill="${xml(fill)}">${xml(item.text)}</text>`
     })
     .join('')
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="720" viewBox="0 0 1280 720"><image href="${xml(dataUrl)}" width="1280" height="720"/>${texts}</svg>`
+  const part =
+    chrome.part === undefined
+      ? ''
+      : `<text x="${margin}" y="${margin}" text-anchor="start" dominant-baseline="hanging" font-family="${xml(design.theme['font.heading'])}" font-size="${design.theme['type.display']}" font-weight="700" fill="${xml(style?.text ?? design.theme['color.text'])}">${xml(chrome.part)}</text>`
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="720" viewBox="0 0 1280 720"><image href="${xml(dataUrl)}" width="1280" height="720"/>${texts}${part}</svg>`
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`
 }
 
@@ -101,7 +127,8 @@ export function SlideFrame(props: {
   /** The page number, the deck title and the section title over the slide (FR-099.l). */
   readonly chrome?: SlideChrome | undefined
 }) {
-  const chrome = props.chrome && props.chrome.texts.length > 0 ? props.chrome : undefined
+  const chrome =
+    props.chrome && (props.chrome.texts.length > 0 || props.chrome.part !== undefined) ? props.chrome : undefined
   if (props.preview?.kind === 'image') {
     return (
       <img
@@ -127,7 +154,7 @@ export function SlideFrame(props: {
       srcDoc={
         effectiveHtml === undefined
           ? undefined
-          : `${slideCsp}${props.fontCss ? `<style>${props.fontCss}</style>` : ''}${chrome ? `<style>${chromeCss(chrome.texts)}</style>` : ''}${effectiveHtml}`
+          : `${slideCsp}${props.fontCss ? `<style>${props.fontCss}</style>` : ''}${chrome ? `<style>${chromeCss(chrome.texts, chrome.part)}</style>` : ''}${effectiveHtml}`
       }
       hidden={props.hidden}
       aria-hidden={props.decorative ? 'true' : undefined}

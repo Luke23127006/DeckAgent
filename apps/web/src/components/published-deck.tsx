@@ -29,7 +29,7 @@ import { DeckDesignNotice, DeckDesignPicker } from './deck-design-picker.tsx'
 import type { DesignOutcome } from './deck-design-picker.tsx'
 import { Button } from './ui/button.tsx'
 import { SlideFormatBar } from './slide-format-bar.tsx'
-import { SlideFrame, type SlideChrome, slideChromeTexts } from './slide-frame.tsx'
+import { SlideFrame, type SlideChrome, slideChromeTexts, slidePartNumber } from './slide-frame.tsx'
 import { SlideOverlay } from './slide-overlay.tsx'
 
 const text = deckText.canvas
@@ -472,12 +472,17 @@ export function PublishedDeck(props: {
   const selected = slides[selectedIndex]
   const chats = useLoadedChats()
   const deckTitle = chats.data?.find(chat => chat.sessionId === sessionId)?.title || chatListText.untitled
+  const partOf = (design: NonNullable<typeof snapshot>['design'], index: number) => {
+    const part = slidePartNumber(design ?? undefined, slides, index)
+    return part === undefined ? {} : { part }
+  }
   const chromeOf = (index: number): SlideChrome | undefined =>
     snapshot?.design
       ? {
           texts: slideChromeTexts(snapshot.design, slides, index, deckTitle),
           design: snapshot.design,
           layout: slides[index]?.layout,
+          ...partOf(snapshot.design, index),
         }
       : undefined
   const { data: slideContent } = useSlideContent(sessionId, selected?.slideId, selected?.revision ?? 0)

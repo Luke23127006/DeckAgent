@@ -57,8 +57,39 @@ interface PreparedInsertSlide {
   readonly manifest: string
 }
 
-function starterNodesForLayout(layoutIntent: string, title: string): readonly SlideNode[] {
+export function starterNodesForLayout(layoutIntent: string, title: string): readonly SlideNode[] {
   switch (layoutIntent) {
+    case 'agenda':
+      return [{ id: 'n1', kind: 'bullets', items: ['First part', 'Second part'] }]
+    case 'cards':
+    case 'table':
+      return [
+        {
+          id: 'n1',
+          kind: 'columns',
+          columns: [{ bullets: ['Heading', 'Point', 'Point'] }, { bullets: ['Heading', 'Point', 'Point'] }],
+        },
+      ]
+    case 'big-number':
+      return [{ id: 'n1', kind: 'metrics', items: [{ value: '0', label: 'Key number' }] }]
+    case 'timeline':
+      return [
+        {
+          id: 'n1',
+          kind: 'metrics',
+          items: [
+            { value: 'Step 1', label: 'Event' },
+            { value: 'Step 2', label: 'Event' },
+            { value: 'Step 3', label: 'Event' },
+          ],
+        },
+      ]
+    case 'quote':
+      return [
+        { id: 'n1', kind: 'lead', text: title },
+        { id: 'n2', kind: 'source-note', text: 'Speaker' },
+      ]
+    case 'closing':
     case 'cover':
       return [{ id: 'n1', kind: 'subtitle', text: title }]
     case 'section':

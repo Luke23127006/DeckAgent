@@ -21,6 +21,7 @@ const briefTopics = [
   'language',
   'images',
   'format',
+  'deck-kind',
   'template',
   'design-system',
 ] as const
@@ -52,6 +53,8 @@ const themeFields = {
   'color.text': color,
   'color.muted': color,
   'color.accent': color,
+  'color.accent2': color.exactOptional(),
+  'color.accent3': color.exactOptional(),
   'color.onAccent': color,
   'color.border': color,
   'font.heading': nonEmptyText,
@@ -65,7 +68,18 @@ const themeFields = {
 }
 
 const overrides = z.strictObject(themeFields).partial()
-const themeSchema = z.strictObject(themeFields)
+const themeSchema = z.strictObject(themeFields).transform(withAccentRoles)
+
+/** A theme of Revision 10 has no `color.accent2` and `color.accent3`. Each takes the value of `color.accent` (BR-017.V1). */
+function withAccentRoles<
+  T extends { readonly 'color.accent': string; readonly 'color.accent2'?: string; readonly 'color.accent3'?: string },
+>(theme: T): T & { readonly 'color.accent2': string; readonly 'color.accent3': string } {
+  return {
+    ...theme,
+    'color.accent2': theme['color.accent2'] ?? theme['color.accent'],
+    'color.accent3': theme['color.accent3'] ?? theme['color.accent'],
+  }
+}
 
 const shape = z.strictObject({
   topic: nonEmptyText.optional(),
@@ -78,6 +92,7 @@ const shape = z.strictObject({
   generationFormat: z.literal('html').optional(),
   template: reference.optional(),
   designSystem: reference.optional(),
+  deckKind: z.enum(['pitch', 'lecture', 'student', 'business']).optional(),
   designSystemMatch: z
     .strictObject({
       designSystem: reference,

@@ -9,6 +9,7 @@ import {
   slideLayoutFromSlides,
   withBrandAssets,
   type BrandAsset,
+  type DeckKind,
   type BrandReading,
   type BrandSource,
   type FrameShape,
@@ -79,6 +80,7 @@ interface HeldProposal {
   readonly from: DesignSystem
   readonly change: boolean
   readonly deck: string | null
+  readonly deckKind: DeckKind | null
   readonly extraNotUsed: readonly DesignSystemNotUsed[]
   reading?: BrandReading
   brandAssets?: readonly BrandAsset[]
@@ -216,7 +218,13 @@ export class DesignSystemProposals {
 
     const files = this.options.files.readFiles(body.setupId)
     const kept = this.options.files.keptFiles(body.setupId)
-    if (body.deck === undefined && body.words.trim() === '' && files.length === 0 && kept.length === 0)
+    if (
+      body.deck === undefined &&
+      body.words.trim() === '' &&
+      (body.content ?? '').trim() === '' &&
+      files.length === 0 &&
+      kept.length === 0
+    )
       throw new DesignSystemError('DESIGN_RULES_EMPTY')
     const uses: BrandAsset[] = kept.map(file => ({
       id: this.options.assets.put(file.bytes, file.mediaType),
@@ -225,7 +233,7 @@ export class DesignSystemProposals {
       mediaType: file.mediaType,
       role: file.use === 'logo' ? null : file.use,
     }))
-    const input = designSystemReadingInput(body.words, files)
+    const input = designSystemReadingInput(body.words, files, body.content)
     const names = files.map(file => file.name)
     const unread = this.options.files
       .list(body.setupId)
@@ -254,6 +262,7 @@ export class DesignSystemProposals {
       from,
       change: body.change,
       deck: body.deck ?? null,
+      deckKind: body.deckKind ?? from.deckKind ?? null,
       extraNotUsed,
     }
     let failures = 0
@@ -327,7 +336,11 @@ export class DesignSystemProposals {
     return {
       ...deck.designSystem,
       name: deck.title ?? 'Untitled chat',
-      theme: deck.theme,
+      theme: {
+        ...deck.theme,
+        'color.accent2': deck.theme['color.accent2'] ?? deck.theme['color.accent'],
+        'color.accent3': deck.theme['color.accent3'] ?? deck.theme['color.accent'],
+      },
       rules: deck.rules,
       brandAssets: deck.brandAssets,
       ...(deck.frame.length > 0 ? { frame: deck.frame } : {}),
@@ -367,6 +380,11 @@ export class DesignSystemProposals {
           slideLayout: entry.slideLayout?.slideLayout ?? null,
           slideLayoutFrom: entry.slideLayout?.slideLayoutFrom ?? null,
           slideLayoutFile: entry.slideLayout?.slideLayoutFile ?? null,
+          deckKind: entry.deckKind,
+          preferredLayouts:
+            entry.reading.preferredLayouts.length > 0
+              ? entry.reading.preferredLayouts
+              : (entry.from.preferredLayouts ?? []),
         },
       }
     }

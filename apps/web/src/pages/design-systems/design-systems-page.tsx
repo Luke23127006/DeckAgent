@@ -32,6 +32,13 @@ function shortDate(iso: string): string {
 }
 
 /** The library of design systems, a page in the frame of the chat screen that opened it (FR-144, FR-144.b). */
+const kindIds = ['pitch', 'lecture', 'student', 'business'] as const
+
+/** The meta line of a card, with the name of its deck kind when it has one (FR-144.e). */
+function withKindName(meta: string, kind: DesignSystemView['deckKind']): string {
+  return kind === undefined ? meta : text.withKind(meta, text.deckKindNames[kind])
+}
+
 export function DesignSystemsPage(props: { readonly background: string }) {
   const designSystems = useDesignSystems()
   const [target, setTarget] = useState<DesignSystemView | undefined>()
@@ -80,14 +87,34 @@ export function DesignSystemsPage(props: { readonly background: string }) {
             <InfoTip text={text.builtInNote} />
           </div>
           <div className={grid}>
-            {builtIn.map(item => (
-              <DesignSystemCard
-                key={item.id}
-                item={item}
-                onNewFrom={() => setSetup({ from: item, change: false, chooseStart: false })}
-              />
-            ))}
+            {builtIn
+              .filter(item => item.deckKind === undefined)
+              .map(item => (
+                <DesignSystemCard
+                  key={item.id}
+                  item={item}
+                  onNewFrom={() => setSetup({ from: item, change: false, chooseStart: false })}
+                />
+              ))}
           </div>
+          {kindIds.map(kind => {
+            const items = builtIn.filter(item => item.deckKind === kind)
+            if (items.length === 0) return null
+            return (
+              <div key={kind} className="grid gap-2">
+                <h4 className="m-0 text-(length:--t-sm) font-semibold">{text.deckKindNames[kind]}</h4>
+                <div className={grid}>
+                  {items.map(item => (
+                    <DesignSystemCard
+                      key={item.id}
+                      item={item}
+                      onNewFrom={() => setSetup({ from: item, change: false, chooseStart: false })}
+                    />
+                  ))}
+                </div>
+              </div>
+            )
+          })}
         </section>
         <section className="grid gap-3">
           <h3 className="m-0 text-(length:--t-sm) font-semibold text-(--mut)">{text.yours}</h3>
@@ -185,7 +212,7 @@ function DesignSystemCard(props: {
       <div className="flex items-center gap-2.5">
         <Swatches theme={item.theme} />
         <span className="text-xs text-(--mut)">
-          {item.savedAt === null ? text.builtInMeta : text.saved(shortDate(item.savedAt))}
+          {withKindName(item.savedAt === null ? text.builtInMeta : text.saved(shortDate(item.savedAt)), item.deckKind)}
         </span>
       </div>
     </article>

@@ -48,6 +48,8 @@ test('A reading sets only the roles of the words, keeps each other value and nam
     'color.text': 'kept',
     'color.muted': 'kept',
     'color.accent': 'words',
+    'color.accent2': 'kept',
+    'color.accent3': 'kept',
     'color.onAccent': 'kept',
     'color.border': 'kept',
     'font.heading': 'kept',

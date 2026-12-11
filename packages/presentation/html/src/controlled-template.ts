@@ -41,6 +41,34 @@ const style = `
 .da3-image-pair .da3-words ul{gap:8px}
 `
 
+/** The CSS of the layouts of template v4 (BR-018.V3). A slide of v3 does not get it. */
+const styleV4 = `
+.da3-closing{display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;gap:32px}
+.da3-closing h1{max-width:1080px}
+.da3-agenda ul{padding-left:0;gap:20px}
+.da3-agenda li{display:block;padding-left:20px;font-size:var(--type-heading);border-width:0 0 0 6px;border-style:solid;border-color:var(--color-accent)}
+.da3-cards .da3-column-grid{grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:32px}
+.da3-cards .da3-column-grid ul{padding:32px;gap:12px;background-color:var(--color-surface);border-width:1px;border-style:solid;border-color:var(--color-border);border-radius:16px}
+.da3-cards li{display:block;padding-left:0}
+.da3-cards li:first-child{font-family:var(--font-heading);font-size:var(--type-heading);font-weight:700;color:var(--color-accent)}
+.da3-big-number .da3-metric{min-height:0;padding:0;background-color:transparent;border-width:0}
+.da3-big-number .da3-metric strong{font-size:var(--type-display)}
+.da3-big-number .da3-metric p{font-size:var(--type-heading)}
+.da3-timeline .da3-metric-grid{grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:16px}
+.da3-timeline .da3-metric{min-height:0;padding:24px 0 0;background-color:transparent;border-width:4px 0 0;border-color:var(--color-accent);border-radius:0;justify-content:flex-start;gap:12px}
+.da3-quote{display:flex;flex-direction:column;justify-content:center;gap:32px}
+.da3-quote .da3-lead{font-family:var(--font-heading);font-size:var(--type-display);padding-left:32px;border-width:0 0 0 6px;border-style:solid;border-color:var(--color-accent)}
+.da3-quote .da3-note{font-size:var(--type-body)}
+.da3-table .da3-column-grid{grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:0;align-content:center}
+.da3-rows-3{grid-template-rows:repeat(3,auto)}
+.da3-rows-4{grid-template-rows:repeat(4,auto)}
+.da3-rows-5{grid-template-rows:repeat(5,auto)}
+.da3-rows-6{grid-template-rows:repeat(6,auto)}
+.da3-table .da3-column-grid ul{padding:0;gap:0;display:grid;grid-row:1 / -1;grid-template-rows:subgrid}
+.da3-table li{display:block;padding:12px 16px;border-width:0 0 1px;border-style:solid;border-color:var(--color-border)}
+.da3-table li:first-child{font-weight:700;background-color:var(--color-accent);color:var(--color-onAccent)}
+`
+
 const escapeAttr = (value: string): string =>
   value.replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
 
@@ -56,7 +84,7 @@ function renderNodeStyleAttr(
   return parts.length > 0 ? ` style="${escapeAttr(parts.join(';'))}"` : ''
 }
 
-function node(n: SlideNode, allowBoxOverrides: boolean): string {
+function node(n: SlideNode, allowBoxOverrides: boolean, layoutId: string): string {
   const key = `data-node-id="${escapeHtml(n.id)}"${renderNodeStyleAttr(n.styleOverrides, n.boxOverride, allowBoxOverrides)}`
   switch (n.kind) {
     case 'image':
@@ -64,7 +92,7 @@ function node(n: SlideNode, allowBoxOverrides: boolean): string {
     case 'bullets':
       return `<ul ${key}>${n.items.map(s => `<li>${escapeHtml(s)}</li>`).join('')}</ul>`
     case 'columns':
-      return `<div class="da3-column-grid" ${key}>${n.columns.map(c => `<ul>${c.bullets.map(s => `<li>${escapeHtml(s)}</li>`).join('')}</ul>`).join('')}</div>`
+      return `<div class="${layoutId === 'table' ? `da3-column-grid da3-rows-${n.columns[0]?.bullets.length ?? 0}` : 'da3-column-grid'}" ${key}>${n.columns.map(c => `<ul>${c.bullets.map(s => `<li>${escapeHtml(s)}</li>`).join('')}</ul>`).join('')}</div>`
     case 'metrics':
       return `<div class="da3-metric-grid da3-count-${n.items.length}" ${key}>${n.items.map(m => `<div class="da3-metric"><strong>${escapeHtml(m.value)}</strong><p>${escapeHtml(m.label)}</p></div>`).join('')}</div>`
     default:
@@ -98,7 +126,22 @@ export function controlledStarter(input: FormatContext, validate = false): strin
 
   const visualLayout =
     expectedImages && imageCount < expectedImages ? (imageCount === 1 ? 'image-text' : 'title-body') : input.layoutId
-  const layouts = ['cover', 'section', 'title-body', 'two-column', 'key-figures', 'image-text', 'image-pair']
+  const layouts = [
+    'cover',
+    'section',
+    'title-body',
+    'two-column',
+    'key-figures',
+    'image-text',
+    'image-pair',
+    'agenda',
+    'cards',
+    'big-number',
+    'timeline',
+    'quote',
+    'table',
+    'closing',
+  ]
   if (
     d.layoutIntent !== input.layoutId ||
     !layouts.includes(input.layoutId) ||
@@ -117,26 +160,33 @@ export function controlledStarter(input: FormatContext, validate = false): strin
   const allowBoxOverrides = input.allowUserBoxOverrides === true
   const words = d.nodes
     .filter(n => n.kind !== 'image')
-    .map(n => node(n, allowBoxOverrides))
+    .map(n => node(n, allowBoxOverrides, input.layoutId))
     .join('')
   const images = d.nodes
     .filter(n => n.kind === 'image')
-    .map(n => node(n, allowBoxOverrides))
+    .map(n => node(n, allowBoxOverrides, input.layoutId))
     .join('')
   let content: string
 
   switch (visualLayout) {
     case 'cover':
     case 'section':
+    case 'closing':
+    case 'quote':
       content = `<div class="da3-words">${words}</div>`
       break
     case 'title-body':
+    case 'agenda':
       content = `<div class="da3-composition"><div class="da3-words">${words}</div></div>`
       break
     case 'two-column':
+    case 'cards':
+    case 'table':
       content = `<div class="da3-composition">${words}</div>`
       break
     case 'key-figures':
+    case 'big-number':
+    case 'timeline':
       content = `<div class="da3-composition da3-words">${words}</div>`
       break
     case 'image-text':
@@ -146,7 +196,7 @@ export function controlledStarter(input: FormatContext, validate = false): strin
       content = `<div class="da3-composition"><div class="da3-pair">${images}</div><div class="da3-words">${words}</div></div>`
   }
 
-  return `<style>${style}</style><section class="da3-slide da3-${visualLayout} da3-plan-${input.layoutId}"><h1 data-node-id="__title"${renderNodeStyleAttr(d.titleStyleOverrides, d.titleBoxOverride, allowBoxOverrides)}>${escapeHtml(d.title)}</h1>${content}</section>`
+  return `<style>${style}${input.design.template.version >= 4 ? styleV4 : ''}</style><section class="da3-slide da3-${visualLayout} da3-plan-${input.layoutId}"><h1 data-node-id="__title"${renderNodeStyleAttr(d.titleStyleOverrides, d.titleBoxOverride, allowBoxOverrides)}>${escapeHtml(d.title)}</h1>${content}</section>`
 }
 
 /** Ignore source formatting, but keep the exact template structure and geometry owned by this adapter. */

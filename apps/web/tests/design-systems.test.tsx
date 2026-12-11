@@ -24,6 +24,8 @@ const theme = {
   'color.text': '#1E1B18',
   'color.muted': '#6B625A',
   'color.accent': '#2F6F4F',
+  'color.accent2': '#0D9488',
+  'color.accent3': '#D97706',
   'color.onAccent': '#FFFFFF',
   'color.border': '#E8DDD3',
   'font.heading': 'Georgia, serif',

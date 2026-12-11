@@ -12,9 +12,12 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import test, { after } from 'node:test'
+import { builtInDesignCatalog } from '@deckagent/design'
 import { SettingsDatabase } from '../lib/types/db/index.js'
 import { DesignSystemService, SqliteDesignSystemStore } from '../lib/types/modules/design-systems/index.js'
 import { acmePayload, insertDesignSystemRow } from './fixtures/design-system-rows.mjs'
+
+const builtIns = builtInDesignCatalog.designSystems
 
 const root = await mkdtemp(join(tmpdir(), 'deckagent-design-systems-'))
 after(() => rm(root, { recursive: true, force: true }))
@@ -149,28 +152,22 @@ test('The list shows the built-in design system first, then the custom ones', as
   assert.equal(list.version, 0)
   assert.deepEqual(
     list.designSystems.map(item => [item.id, item.version, item.name, item.origin]),
-    [
-      ['deckagent-neutral', 1, 'DeckAgent Neutral', 'built-in'],
-      ['custom-a1', 2, 'Acme', 'custom'],
-    ],
+    [...builtIns.map(item => [item.id, 1, item.name, 'built-in']), ['custom-a1', 2, 'Acme', 'custom']],
   )
-  assert.equal(list.designSystems[1].theme['color.accent'], '#F26B1D')
-  assert.deepEqual(list.designSystems[1].rules, ['Put the logo in the bottom-right corner.'])
+  assert.equal(list.designSystems.at(-1).theme['color.accent'], '#F26B1D')
+  assert.deepEqual(list.designSystems.at(-1).rules, ['Put the logo in the bottom-right corner.'])
 })
 
 test('The catalog of the service contains the stored design systems of this moment', async t => {
   const { service } = await seededService(t, [{ id: 'custom-a1', version: 2, name: 'Acme' }])
   assert.deepEqual(
     service.catalog().designSystems.map(item => [item.id, item.version]),
-    [
-      ['deckagent-neutral', 1],
-      ['custom-a1', 2],
-    ],
+    [...builtIns.map(item => [item.id, 1]), ['custom-a1', 2]],
   )
   service.deleteDesignSystem('custom-a1', 0)
   assert.deepEqual(
     service.catalog().designSystems.map(item => item.id),
-    ['deckagent-neutral'],
+    builtIns.map(item => item.id),
   )
 })
 
@@ -188,7 +185,7 @@ test('A delete of a custom design system returns the new list', async t => {
   assert.equal(list.version, 1)
   assert.deepEqual(
     list.designSystems.map(item => item.id),
-    ['deckagent-neutral'],
+    builtIns.map(item => item.id),
   )
 })
 
@@ -210,9 +207,6 @@ test('The store and the list give the saved time of each custom design system', 
   )
   assert.deepEqual(
     new DesignSystemService(store).list().designSystems.map(item => [item.id, item.savedAt]),
-    [
-      ['deckagent-neutral', null],
-      ['custom-a1', '2026-11-28T09:30:00.000Z'],
-    ],
+    [...builtIns.map(item => [item.id, null]), ['custom-a1', '2026-11-28T09:30:00.000Z']],
   )
 })

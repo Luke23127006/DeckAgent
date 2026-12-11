@@ -127,7 +127,22 @@ const layoutIssueSchema = z.object({
   message: nonEmptyText.refine(s => s.length <= 1000),
   expected: nonEmptyText.refine(s => s.length <= 1000),
   layoutId: z
-    .enum(['cover', 'section', 'title-body', 'two-column', 'key-figures', 'image-text', 'image-pair'])
+    .enum([
+      'cover',
+      'section',
+      'title-body',
+      'two-column',
+      'key-figures',
+      'image-text',
+      'image-pair',
+      'agenda',
+      'cards',
+      'big-number',
+      'timeline',
+      'quote',
+      'table',
+      'closing',
+    ])
     .optional(),
   actual: z.number().int().refine(Number.isSafeInteger).optional(),
   limit: nonNegativeInt.optional(),

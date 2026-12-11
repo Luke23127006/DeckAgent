@@ -41,7 +41,21 @@ export interface LayoutIssue {
   readonly path: string
   readonly message: string
   readonly expected: string
-  readonly layoutId?: 'cover' | 'section' | 'title-body' | 'two-column' | 'key-figures' | 'image-text' | 'image-pair'
+  readonly layoutId?:
+    | 'cover'
+    | 'section'
+    | 'title-body'
+    | 'two-column'
+    | 'key-figures'
+    | 'image-text'
+    | 'image-pair'
+    | 'agenda'
+    | 'cards'
+    | 'big-number'
+    | 'timeline'
+    | 'quote'
+    | 'table'
+    | 'closing'
   readonly actual?: number
   readonly limit?: number
 }

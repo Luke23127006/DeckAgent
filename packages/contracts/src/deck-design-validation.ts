@@ -10,6 +10,8 @@ const themeRoles = [
   'color.text',
   'color.muted',
   'color.accent',
+  'color.accent2',
+  'color.accent3',
   'color.onAccent',
   'color.border',
   'font.heading',

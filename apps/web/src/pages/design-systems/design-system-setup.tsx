@@ -32,7 +32,7 @@ import {
 } from '../../hooks/use-design-systems.ts'
 import { useSettings } from '../../hooks/use-settings.ts'
 import { useWorkspaces } from '../../hooks/use-workspaces.ts'
-import { designSystemSetupText as text, designSystemsText, errorText } from '../../text.ts'
+import { deckText, designSystemSetupText as text, designSystemsText, errorText } from '../../text.ts'
 import { BrandFilesArea } from './brand-files.tsx'
 import { InfoTip } from './info-tip.tsx'
 import { PageBar } from './page-bar.tsx'
@@ -44,6 +44,17 @@ export interface SetupStart {
 }
 
 type Step = 'start' | 'rules'
+
+type KindChoice = (typeof text.kinds)[number][0]
+
+/** The design systems that a setup can start from: those of the kind, then DeckAgent Neutral, or each one for `other`. */
+function startList(designSystems: readonly DesignSystemView[], kind: KindChoice): readonly DesignSystemView[] {
+  if (kind === 'other') return designSystems
+  return [
+    ...designSystems.filter(item => item.deckKind === kind),
+    ...designSystems.filter(item => item.id === 'deckagent-neutral'),
+  ]
+}
 
 type Stage = 'review' | 'save'
 
@@ -228,6 +239,10 @@ export function DesignSystemSetup(props: {
   const [deck, setDeck] = useState<DeckStartView | undefined>()
   const [choice, setChoice] = useState<PlacementChoice>({})
   const [words, setWords] = useState('')
+  const [kind, setKind] = useState<KindChoice>(
+    props.designSystems.find(item => item.id === start.from.id)?.deckKind ?? 'other',
+  )
+  const [content, setContent] = useState('')
   const [chosen, setChosen] = useState<ModelSelection | undefined>()
   const [requestId, setRequestId] = useState<string | undefined>()
   const [ended, setEnded] = useState<Ended | undefined>()
@@ -339,6 +354,31 @@ export function DesignSystemSetup(props: {
             <h2 className="m-0 text-xl font-semibold">{text.startTitle}</h2>
             <InfoTip text={text.startIntro} />
           </div>
+          <div role="radiogroup" aria-label={text.kindLabel} className="flex flex-wrap items-center gap-2">
+            <span className="text-(length:--t-sm) font-semibold">{text.kindLabel}</span>
+            {text.kinds.map(([value, label]) => (
+              <label
+                key={value}
+                className="flex cursor-pointer items-center gap-2 rounded-full border border-(--line) px-3 py-1 text-(length:--t-sm) has-checked:border-(--accent-fill) has-checked:bg-(--accent-soft)"
+              >
+                <input
+                  type="radio"
+                  className="accent-(--accent-fill)"
+                  name={`kind-${setupId}`}
+                  checked={kind === value}
+                  onChange={() => {
+                    setKind(value)
+                    const list = startList(props.designSystems, value)
+                    if (!list.some(item => item.id === from.id)) {
+                      const neutral = list.find(item => item.id === 'deckagent-neutral')
+                      if (neutral) setFrom(neutral)
+                    }
+                  }}
+                />
+                {label}
+              </label>
+            ))}
+          </div>
           <div className={cn(panel, 'grid gap-3 p-4 ring-2 ring-(--ring)')}>
             <div className="flex items-start gap-3 px-1">
               <span
@@ -351,7 +391,7 @@ export function DesignSystemSetup(props: {
               </div>
             </div>
             <div role="radiogroup" aria-label={text.steps[0]} className="grid gap-0.5 pl-7">
-              {props.designSystems.map(item => (
+              {startList(props.designSystems, kind).map(item => (
                 <label
                   key={item.id}
                   className="flex cursor-pointer flex-row items-center gap-3 rounded-xl px-2.5 py-2 has-checked:bg-(--accent-soft)"
@@ -436,6 +476,23 @@ export function DesignSystemSetup(props: {
                   onChange={event => setWords(event.target.value)}
                 />
               </div>
+              <div className="grid gap-1.5">
+                <label htmlFor={`${ids}-content`} className="text-(length:--t-sm) font-semibold">
+                  {text.contentLabel}
+                </label>
+                <textarea
+                  id={`${ids}-content`}
+                  rows={3}
+                  maxLength={2000}
+                  aria-describedby={`${ids}-content-hint`}
+                  className={cn(field, 'resize-y leading-relaxed')}
+                  value={content}
+                  onChange={event => setContent(event.target.value)}
+                />
+                <p id={`${ids}-content-hint`} className="m-0 text-xs text-(--mut)">
+                  {text.contentHint}
+                </p>
+              </div>
               <BrandFilesArea files={files} />
               {ended?.kind === 'stopped' && (
                 <p role="status" className="m-0 text-(length:--t-sm) text-(--mut)">
@@ -504,6 +561,7 @@ export function DesignSystemSetup(props: {
             disabled={
               (!deck &&
                 !words.trim() &&
+                !content.trim() &&
                 !files.readable &&
                 !files.rows.some(row => row.state === 'ready' && row.use !== null)) ||
               files.uploading ||
@@ -523,6 +581,8 @@ export function DesignSystemSetup(props: {
                   from: deck ? deck.designSystem : { id: from.id, version: from.version },
                   change: start.change,
                   ...(deck ? { deck: deck.sessionId } : {}),
+                  ...(kind !== 'other' ? { deckKind: kind } : {}),
+                  ...(content.trim() ? { content } : {}),
                 },
                 { onSuccess: view => setRequestId(view.requestId) },
               )
@@ -878,6 +938,14 @@ function ReviewStep(props: {
           <p role="alert" className="m-0 text-(length:--t-sm) text-(--err)">
             {errorText[designSystemsError(removeError)]}
           </p>
+        )}
+        {proposal.preferredLayouts.length > 0 && (
+          <p className="m-0 text-(length:--t-sm)">
+            {text.preferredLayouts(proposal.preferredLayouts.map(id => deckText.editor.layouts[id] ?? id))}
+          </p>
+        )}
+        {proposal.uncoveredContent.length > 0 && (
+          <p className="m-0 text-(length:--t-sm) text-(--mut)">{text.uncoveredContent(proposal.uncoveredContent)}</p>
         )}
         <ProposalBody
           proposal={proposal}

@@ -25,6 +25,8 @@ const theme = {
   'color.text': '#0F172A',
   'color.muted': '#475569',
   'color.accent': '#F26B1D',
+  'color.accent2': '#0D9488',
+  'color.accent3': '#D97706',
   'color.onAccent': '#FFFFFF',
   'color.border': '#CBD5E1',
   'font.heading': 'system-ui, sans-serif',
@@ -70,6 +72,9 @@ const proposal = {
   slideLayout: null,
   slideLayoutFrom: null,
   slideLayoutFile: null,
+  deckKind: null,
+  preferredLayouts: [],
+  uncoveredContent: [],
 }
 
 const fileProposal = {

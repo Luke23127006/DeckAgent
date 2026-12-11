@@ -138,8 +138,18 @@ export class PptxFormatAdapter implements FormatAdapter {
         y: pxToInches(shape.y * STAGE_HEIGHT),
         w: pxToInches(shape.width * STAGE_WIDTH),
         h: pxToInches(shape.height * STAGE_HEIGHT),
-        fill: { color: shape.fill.replace(/^#/, '') },
-        line: { type: 'none' },
+        // pptxgenjs writes <a:noFill/> for a shape without a fill.
+        ...(shape.fill === null
+          ? {}
+          : {
+              fill: {
+                color: shape.fill.replace(/^#/, ''),
+                ...(shape.opacity === undefined ? {} : { transparency: Math.round((1 - shape.opacity) * 100) }),
+              },
+            }),
+        line: shape.stroke
+          ? { color: shape.stroke.color.replace(/^#/, ''), width: shape.stroke.width * 0.75 }
+          : { type: 'none' },
       })
 
     for (const element of solved.elements) {

@@ -23,6 +23,8 @@ const theme = {
   'color.text': '#1E1B18',
   'color.muted': '#6B625A',
   'color.accent': '#2F6F4F',
+  'color.accent2': '#0D9488',
+  'color.accent3': '#D97706',
   'color.onAccent': '#FFFFFF',
   'color.border': '#E8DDD3',
   'font.heading': 'Georgia, serif',
@@ -196,4 +198,34 @@ it('draws the frame of a design system on its card', async () => {
   expect(ellipse).toHaveAttribute('fill', '#E8F6F8')
   const plain = screen.getByRole('article', { name: 'DeckAgent Neutral' })
   expect(plain.querySelector('svg[data-part="slide-frame"]')).toBeNull()
+})
+
+const pitch = { ...neutral, id: 'pitch-minimal', name: 'Pitch Minimal', deckKind: 'pitch' } as const
+const lecture = { ...neutral, id: 'lecture-calm', name: 'Lecture Calm', deckKind: 'lecture' } as const
+
+it('groups the built-in design systems by deck kind', async () => {
+  server.use(
+    http.get(`${origin}/api/design-systems`, () =>
+      HttpResponse.json({ version: 3, designSystems: [neutral, pitch, lecture, garden] }),
+    ),
+  )
+  mount()
+  const pitchCard = await screen.findByRole('article', { name: 'Pitch Minimal' })
+  expect(within(pitchCard).getByText('Built-in design system · Pitching')).toBeVisible()
+  expect(
+    within(screen.getByRole('article', { name: 'DeckAgent Neutral' })).getByText('Built-in design system'),
+  ).toBeVisible()
+  const headings = screen.getAllByRole('heading', { level: 4 }).map(item => item.textContent)
+  expect(headings.filter(name => name === 'Pitching' || name === 'Lecture')).toEqual(['Pitching', 'Lecture'])
+})
+
+it('names the deck kind on a custom card', async () => {
+  server.use(
+    http.get(`${origin}/api/design-systems`, () =>
+      HttpResponse.json({ version: 3, designSystems: [neutral, { ...garden, deckKind: 'student' }] }),
+    ),
+  )
+  mount()
+  const gardenCard = await screen.findByRole('article', { name: 'Garden Editorial' })
+  expect(within(gardenCard).getByText('Saved Nov 12 · Student report')).toBeVisible()
 })

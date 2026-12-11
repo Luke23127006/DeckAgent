@@ -2,7 +2,14 @@ import { parseFragment, serialize, parse } from 'parse5'
 import type { DefaultTreeAdapterMap } from 'parse5'
 import { parse as parseCss, walk, generate, lexer } from 'css-tree'
 import { FormatError as DeckError } from '@deckagent/presentation-document'
-import { designForLayout, frameSvg, type DesignSnapshot, type FrameShape, type LogoPlacement } from '@deckagent/design'
+import {
+  designForLayout,
+  frameSvg,
+  slideKindStyle,
+  type DesignSnapshot,
+  type FrameShape,
+  type LogoPlacement,
+} from '@deckagent/design'
 
 type ArtifactAsset = { readonly assetId: string; readonly byteSize: number }
 
@@ -188,9 +195,9 @@ export function compileArtifact(
       look.slideLayout?.titleAlign === 'center'
         ? 'section.da3-slide h1,section.da3-slide .da3-words{text-align:center;align-self:center}'
         : ''
-    const theme = `:root{${vars};--slide-margin:${margin}px}*{box-sizing:border-box}html,body{margin:0;width:1280px;height:720px;background:var(--color-background);color:var(--color-text);font-family:var(--font-body);font-size:var(--type-body);line-height:var(--type-lineHeight)}body{padding:var(--slide-margin)}h1{font-family:var(--font-heading);font-size:var(--type-display)}h2,h3{font-family:var(--font-heading);font-size:var(--type-heading)}small,figcaption{font-size:var(--type-caption)}img{max-width:100%;max-height:100%;object-fit:contain}${titleRule}${look.frame ? frameRule(look.frame) : ''}${logo ? logoRule(logo) : ''}`
+    const theme = `:root{${vars};--slide-margin:${margin}px}*{box-sizing:border-box}html,body{margin:0;width:1280px;height:720px;background:var(--color-background);color:var(--color-text);font-family:var(--font-body);font-size:var(--type-body);line-height:var(--type-lineHeight)}body{padding:var(--slide-margin)}h1{font-family:var(--font-heading);font-size:var(--type-display)}h2,h3{font-family:var(--font-heading);font-size:var(--type-heading)}small,figcaption{font-size:var(--type-caption)}img{max-width:100%;max-height:100%;object-fit:contain}${titleRule}${backgroundRule(look.frame, layoutId ? slideKindStyle(design, layoutId)?.gradient : undefined)}${logo ? logoRule(logo) : ''}`
     const layoutPolicy =
-      design.template.id === 'html-basic' && design.template.version === 3
+      design.template.id === 'html-basic' && design.template.version >= 3
         ? '<meta name="deckagent-layout-policy" content="html-layout-v3">'
         : ''
     return `<!doctype html><html><head><meta charset="utf-8">${layoutPolicy}<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; font-src data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"><style>${theme}</style></head><body>${serialize(root)}</body></html>`
@@ -200,9 +207,12 @@ export function compileArtifact(
 }
 
 /** The rule that draws the frame as the first background layer of the slide. It adds no element (BR-017.V9). */
-function frameRule(frame: readonly FrameShape[]): string {
+/** The body background: the frame over the colour or the 135° gradient of the slide kind (BR-017.V9, BR-017.V10). */
+function backgroundRule(frame: readonly FrameShape[] | undefined, gradient: string | undefined): string {
+  const base = gradient ? `linear-gradient(135deg,var(--color-background),${gradient})` : 'var(--color-background)'
+  if (!frame) return gradient ? `body{background:${base}}` : ''
   const data = Buffer.from(frameSvg(frame)).toString('base64')
-  return `body{background:url(data:image/svg+xml;base64,${data}) 0 0/1280px 720px no-repeat,var(--color-background)}`
+  return `body{background:url(data:image/svg+xml;base64,${data}) 0 0/1280px 720px no-repeat,${base}}`
 }
 
 /** The logo that a slide shows, with its placement (BR-017.V8, FR-099.g). */

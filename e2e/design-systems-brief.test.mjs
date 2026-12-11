@@ -4,6 +4,7 @@ import test from 'node:test'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { builtInDesignCatalog } from '@deckagent/design'
 import { startApp, finished, MemoryCredentials } from '../apps/host/tests/fixtures/b02-helpers.mjs'
 import { acmePayload, insertDesignSystemRow } from '../apps/host/tests/fixtures/design-system-rows.mjs'
 import { brief } from '../packages/presentation/deck/tests/fixtures/brief.mjs'
@@ -55,6 +56,6 @@ test('A deleted design system keeps the Brief readable and the interview asks ag
   assert.equal(view.brief.version, 2)
   assert.deepEqual(
     view.state.questions.find(q => q.topic === 'design-system').suggestions,
-    ['DeckAgent Neutral', 'Garden'],
+    [...builtInDesignCatalog.designSystems.map(item => item.name), 'Garden'],
   )
 })

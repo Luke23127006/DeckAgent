@@ -68,7 +68,10 @@ function SampleFrame(props: { readonly frame: readonly DesignSystemFrameShape[] 
               cy={y + height / 2}
               rx={width / 2}
               ry={height / 2}
-              fill={shape.fill}
+              fill={shape.fill ?? 'none'}
+              opacity={shape.opacity}
+              stroke={shape.stroke?.color}
+              strokeWidth={shape.stroke?.width}
             />
           )
         return (
@@ -79,7 +82,10 @@ function SampleFrame(props: { readonly frame: readonly DesignSystemFrameShape[] 
             width={width}
             height={height}
             rx={shape.kind === 'roundRect' ? Math.min(width, height) * ROUND_CORNER : undefined}
-            fill={shape.fill}
+            fill={shape.fill ?? 'none'}
+            opacity={shape.opacity}
+            stroke={shape.stroke?.color}
+            strokeWidth={shape.stroke?.width}
           />
         )
       })}
