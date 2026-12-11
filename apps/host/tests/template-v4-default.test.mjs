@@ -8,7 +8,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { findCompatibleLayouts, listTemplates } from '@deckagent/design'
-import { starterNodesForLayout } from '../../../packages/presentation/deck/lib/types/deck-editing.js'
+import { starterNodesForLayout } from '@deckagent/deck'
 import { buildDeckInstructions } from '../lib/types/modules/deck/brief/brief-prompts.js'
 
 const v4 = { id: 'html-basic', version: 4 }

@@ -91,7 +91,11 @@ function chromeImage(dataUrl: string, chrome: SlideChrome): string {
   const { design, layout } = chrome
   const margin = design.slideLayout?.margin ?? design.theme['space.unit'] * 4
   const style =
-    layout === 'cover' ? design.slideLayout?.cover : layout === 'section' ? design.slideLayout?.section : undefined
+    layout === 'cover' || layout === 'closing'
+      ? design.slideLayout?.cover
+      : layout === 'section'
+        ? design.slideLayout?.section
+        : undefined
   const fill = style?.text ?? design.theme['color.muted']
   const texts = chrome.texts
     .map(item => {

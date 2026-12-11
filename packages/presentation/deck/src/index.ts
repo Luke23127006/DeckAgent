@@ -3,6 +3,7 @@ export { DeckError, ImagePreparationError, deckFailureMessage } from './errors.t
 export { briefContractVersion, briefJsonSchema, decodeBriefDraft } from './brief.ts'
 export { validateBriefDraft } from './brief-store.ts'
 export { interviewState, skipInterview } from './interview.ts'
+export { starterNodesForLayout } from './deck-editing.ts'
 export { validateBoundOutline } from './bound-outline.ts'
 export { validateConfirmation } from './generation-store.ts'
 export { outlineImageNeeds } from './image-store.ts'

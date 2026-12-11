@@ -10,7 +10,7 @@ test('skip keeps unknown topic and sources blocked, records assumptions, and pre
     sources: { material: false, modelKnowledge: false, publicResearch: false, refs: [] },
     images: { mode: 'none', attachmentIds: [], unmetRequirements: [] },
   }
-  assert.equal(interviewState(empty).questions.length, 10)
+  assert.equal(interviewState(empty).questions.length, 11)
   const skipped = skipInterview(empty)
   assert.equal(skipped.topic, undefined)
   assert.deepEqual(

@@ -30,12 +30,14 @@ The command of Step 4 gave lines in these files. Each other line names `deckagen
 | `apps/host/tests/design-systems.test.mjs` | 153, 166, 173, 191, 214 | The list and the catalog have only DeckAgent Neutral before the custom ones | Compare with the list of the built-in design systems of Revision 11 |
 | `apps/host/tests/outline-slide-kinds.test.mjs` | 45, 46 | `catalog.designSystems` has only DeckAgent Neutral before the custom ones | Compare with the list of the built-in design systems of Revision 11 |
 | `e2e/design-systems-http.test.mjs` | 56, 75 | The HTTP list has only DeckAgent Neutral before the custom one | Compare with the list of the built-in design systems of Revision 11 |
-| `packages/presentation/design/tests/design-catalog.test.mjs` | 92 to 216 | `designSystems[0]` is DeckAgent Neutral, and the catalog keeps its id | Keep |
+| `packages/presentation/design/tests/design-catalog.test.mjs` | 92 | `designSystems[0]` is DeckAgent Neutral | Keep |
+| `packages/presentation/design/tests/design-catalog.test.mjs` | 192, 196, 204 | The built-in catalog has only DeckAgent Neutral | Compare with the list of the built-in design systems of Revision 11 |
 | The other files of the command | each | DeckAgent Neutral as the default or a fallback | Keep |
 
 ## Open items
 
 - `e2e/design-systems-brief.test.mjs` compares the interview suggestions with `['DeckAgent Neutral', 'Garden']`. The command of Step 4 does not find it. Task 96 changed it.
+- The first version of this report gave `Keep` for lines 192, 196 and 204 of `design-catalog.test.mjs`. `test:brief-foundation` found the error after the batch. The follow-up commit changed these tests.
 - The baseline ran before the code of Revision 11. The fail count of each command is 0, so each later task expects a fail count of 0.
 
 ## STOP and retries

@@ -99,9 +99,9 @@ test('offline catalog resolves accepted defaults and retains an immutable effect
   assert.equal(snapshot.theme['color.accent'], '#CC3311')
   assert.ok(Object.isFrozen(snapshot.theme))
   assert.equal(listDesignSystems()[0].theme['color.accent'], '#2563EB')
-  assert.equal(listTemplates('html')[0].layouts.length, 7)
+  assert.equal(listTemplates('html')[0].layouts.length, 14)
   assert.equal(listTemplates('html').find(t => t.version === 1).layouts.length, 6)
-  assert.equal(snapshot.template.version, 3)
+  assert.equal(snapshot.template.version, 4)
   assert.throws(() => resolveDesign({ format: 'pptx' }), { code: 'DESIGN_FORMAT_UNAVAILABLE' })
   assert.throws(() => resolveDesign({ format: 'html', template: { id: 'missing', version: 1 } }), {
     code: 'DESIGN_TEMPLATE_NOT_FOUND',
@@ -183,17 +183,16 @@ test('A version that the catalog does not contain is not found', () => {
   })
 })
 
-test('The built-in catalog contains only DeckAgent Neutral', () => {
+test('The built-in catalog contains DeckAgent Neutral, then the design systems of the deck kinds', () => {
   assert.throws(() => resolveDesign({ designSystem: { id: acme.id, version: 2 } }), {
     code: 'DESIGN_SYSTEM_NOT_FOUND',
   })
+  const ids = builtInDesignCatalog.designSystems.map(item => item.id)
+  assert.equal(ids[0], 'deckagent-neutral')
+  assert.equal(ids.length, 11)
   assert.deepEqual(
     listDesignSystems().map(item => item.id),
-    ['deckagent-neutral'],
-  )
-  assert.deepEqual(
-    builtInDesignCatalog.designSystems.map(item => item.id),
-    ['deckagent-neutral'],
+    ids,
   )
 })
 
@@ -201,7 +200,11 @@ test('The catalog lists the built-in design system first, then the custom ones i
   const beta = { ...acme, id: 'custom-beta', name: 'Beta' }
   assert.deepEqual(
     listDesignSystems(createDesignCatalog([beta, acme])).map(item => item.id),
-    ['deckagent-neutral', 'custom-beta', 'custom-0f8fad5b-d9cb-469f-a165-70867728950e'],
+    [
+      ...builtInDesignCatalog.designSystems.map(item => item.id),
+      'custom-beta',
+      'custom-0f8fad5b-d9cb-469f-a165-70867728950e',
+    ],
   )
 })
 

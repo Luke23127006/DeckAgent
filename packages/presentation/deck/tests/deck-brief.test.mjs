@@ -281,12 +281,13 @@ test('Only a write checks the live catalog; the structural decode and the interv
 test('The design system question suggests each design system of the catalog, the built-in one first', () => {
   const draft = withoutDesignSystem()
   const ask = catalog => interviewState(draft, false, catalog).questions.find(q => q.topic === 'design-system')
+  const builtIns = listDesignSystems().map(item => item.name)
   assert.deepEqual(ask(createDesignCatalog([acme, garden])).suggestions, [
-    'DeckAgent Neutral',
+    ...builtIns,
     'Acme Brand',
     'Garden Editorial',
   ])
-  assert.deepEqual(ask(undefined).suggestions, ['DeckAgent Neutral'])
+  assert.deepEqual(ask(undefined).suggestions, builtIns)
 })
 
 const acmeMatch = { designSystem: { id: 'custom-acme', version: 2 }, quote: 'our Acme brand' }
@@ -295,7 +296,11 @@ test('A design system that the words of the user name comes first and is recomme
   const catalog = createDesignCatalog([garden, acme])
   const matched = withoutDesignSystem({ designSystemMatch: acmeMatch })
   const question = interviewState(matched, false, catalog).questions.find(q => q.topic === 'design-system')
-  assert.deepEqual(question.suggestions, ['Acme Brand', 'DeckAgent Neutral', 'Garden Editorial'])
+  assert.deepEqual(question.suggestions, [
+    'Acme Brand',
+    ...listDesignSystems().map(item => item.name),
+    'Garden Editorial',
+  ])
   assert.deepEqual(question.recommended, { value: 'Acme Brand', quote: 'our Acme brand' })
   assert.deepEqual(skipInterview(matched, catalog).designSystem, acmeRef)
   const plain = withoutDesignSystem()
