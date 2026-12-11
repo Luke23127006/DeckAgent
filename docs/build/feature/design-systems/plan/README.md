@@ -6,11 +6,11 @@ Read this file to learn the goal, the decisions, the global constraints and the 
 
 **Goal:** The user sets up custom design systems once and selects them for each deck (UC-010).
 
-**Approach:** Revisions 1 to 6 added the catalog, the store and the library. They also added the setup from words, the reading of brand files, and the logo and font files. Revision 7 added the start from a deck and the placement of the logo. Revision 8 added the rules in the generation prompt and the logo placement from a sample PPTX. It also added the removal of an asset and the cleanup of unused bytes. In Revision 9 a sample PPTX gives a style summary for the theme. It also gives a slide frame: the filled shapes that repeat on the slides. Each slide shows the frame behind its content.
+**Approach:** Revisions 1 to 9 added the catalog, the library, the setup, brand files, the logo, the style summary and the slide frame. In Revision 10 a sample PPTX also gives the slide layout. The slide layout has the look of cover and section slides, the margin and the title alignment. It also has the corners of the page number, the deck title and the section title. The library cards show the frame.
 
-**Tech stack:** Node.js 22.19.0, TypeScript 6.0.3 (`tsc -b`), `node:sqlite`, Zod 4.6.7, Express 5.2.1, `node:test`, React 19.3.1, TanStack Query 5.108.4, Vitest 5.1.2, MSW 3.0.8.
+**Tech stack:** Node.js 22.19.0, TypeScript 6.0.3, `node:sqlite`, Zod 4.6.7, Express 5.2.1, `node:test`, React 19.3.1, TanStack Query 5.108.4, Vitest 5.1.2.
 
-**Spec:** `docs/UCs/design-systems.md` (UC-010, BR-017, BR-017.V9, FR-096 to FR-099, FR-099.i, FR-099.j, FR-106, FR-112, FR-135, FR-144), OQ-035 in `docs/open-questions.md`, `docs/UCs/deck.md` (BR-003, FR-021, FR-093, UC-002.A21), ADR-001 and ADR-004 in `docs/architecture/30-decisions.md`.
+**Spec:** `docs/UCs/design-systems.md` (UC-010, BR-017, BR-017.V9, BR-017.V10, FR-096 to FR-099, FR-099.i to FR-099.l, FR-106, FR-112, FR-135, FR-144), OQ-035 in `docs/open-questions.md`, `docs/UCs/deck.md` (BR-003, FR-021, FR-093, UC-002.A21), ADR-001 and ADR-004 in `docs/architecture/30-decisions.md`.
 
 **Reports:** [Reports](../reports/README.md)
 
@@ -18,32 +18,30 @@ Read this file to learn the goal, the decisions, the global constraints and the 
 
 | Topic | Decision |
 | --- | --- |
-| Revision 1 to 8 decisions | See the tasks 1 to 62 and their reports. These rules stay, except the rows of this table that change them |
-| Scope of Revision 9 | The user chose this. A sample PPTX gives a style summary for the reading model, and a slide frame. These items are not in scope: the box and the alignment of the title, and page numbers. Also text that repeats on the slides, pictures that fill a slide, cover and section slides, and the theme part of a PPTX. A later revision can add cover and section slides |
-| Frame shape | `FrameShape = { kind: 'rect' \| 'roundRect' \| 'ellipse'; x: number; y: number; width: number; height: number; fill: string }`. The box is in fractions of the slide size. It can go out of the slide. `fill` is `#` and 6 uppercase hex digits. A frame has 1 to 12 shapes |
-| Frame in the data | `DesignSystem.frame` and `DesignSnapshot.frame` are optional. They have no key when there is no frame. The snapshot copies the frame, so the fingerprint changes with it. The proposal has `frame: readonly FrameShape[]` (empty for no frame), `frameFrom: 'kept' \| 'file' \| null` and `frameFile: BrandSource \| null`. The payload of a `design_systems` row has `frame` only when the frame is not empty |
-| Frame on slides | The frame is behind the content of each slide. It adds no element, so no content moves and the layout checks do not change. HTML: the first layer of the `background` of `body`, one SVG data URL of 1280 x 720 px. PPTX: shapes that the build adds before the content. The SVG preview of a PPTX slide and `DesignSample` of the browser also draw it. Paint order: frame, content, logo |
-| Frame order in a proposal | The frame of the first `.pptx` file in upload order that gives a frame. When no file gives a frame, the frame of the starting design system or deck, with `frameFrom: 'kept'`. When that has no frame, `frame` is empty and `frameFrom` is `null` |
-| Remove the frame | `DELETE /api/design-systems/proposals/:requestId/frame` gives `200` and the `DesignSystemProposalView`. It makes `frame` empty, and `frameFrom` and `frameFile` `null`. It changes only the proposal. A proposal that is not `proposed` gives `DESIGN_PROPOSAL_NOT_FOUND` (404) |
-| Style summary | The Host adds one text part with the label `style summary` to each read `.pptx` brand file. The reading model takes theme values from it like from other text, with the file and the location `style summary` as the source |
+| Revision 1 to 9 decisions | They stay, except where this table changes them |
+| Scope of Revision 10 | The user chose this. A sample PPTX gives a slide layout. The browser shows the page number, the deck title and the section title. The library cards show the frame. Not in scope: pictures that fill a slide (not used items), the PPTX margin (64 px), the title box position, the PPTX theme part |
+| Slide layout data | `SlideKindStyle = { background: string; text: string; align: 'left' \| 'center'; frame: boolean }`. `ChromeRole = 'page-number' \| 'deck-title' \| 'section-title'`. `ChromeItem = { role: ChromeRole; corner: LogoCorner }`. `SlideLayout = { margin?: number; titleAlign?: 'left' \| 'center'; cover?: SlideKindStyle; section?: SlideKindStyle; chrome?: readonly ChromeItem[] }`. A colour is `#` and 6 uppercase hex digits. `margin` is an integer from 24 to 96 px. `chrome` has 1 to 3 items, each role and each corner one time. A slide layout has at least one key |
+| Slide layout in the data | `DesignSystem.slideLayout` and `DesignSnapshot.slideLayout` are optional. The snapshot copies it. The proposal has `slideLayout: SlideLayout \| null`, `slideLayoutFrom: 'kept' \| 'file' \| null` and `slideLayoutFile: BrandSource \| null`. The payload of a `design_systems` row has `slideLayout` only when it is not `null` |
+| Slide layout order in a proposal | The slide layout of the first `.pptx` file in upload order that gives one. Else the slide layout of the starting design system or deck (`'kept'`). Else `null`. A chrome item at the corner of the logo placement goes to the not used items with the reason `The logo is in this corner.` |
+| Look of a slide | `designForLayout(design, layoutId)` gives the design that a slide shows. For `cover` and `section` with a style, `color.background` is the style background, and `color.text` and `color.muted` are the style text. There is no frame when `frame` is `false`, and the title alignment is the style alignment. Else the design does not change |
 
 ## Global Constraints
 
 - Shell: Git Bash on Windows. Run each command from the repository root.
 - Package manager: `corepack pnpm@11.28.5`. Do not add, remove or update a dependency.
 - Tests import the built files in `lib/`. Run `corepack pnpm@11.28.5 build` before each `node --test` command.
-- Code, test names, comments and error messages are in English. Documents in `docs/UCs/` are in Vietnamese.
+- Code, tests and messages are in English. `docs/UCs/` is in Vietnamese.
 - Validation at a boundary uses Zod. The schema is in a `<topic>-validation.ts` file of `packages/contracts/src/`. The file exports `decode<Thing>(value: unknown)`.
 - A test file starts with a comment (`docs/conventions/testware.md`). The comment tells the checked behavior, the environment, the command and the source of the expected values.
 - An expected value in a test is a literal from the requirement. Do not take an expected value from a constant or a function of the code under test.
-- Production code does not export a function, a constant or a type that only a test uses. A test seeds data through a fixture.
+- Production code does not export a function, a constant or a type that only a test uses.
 - Do not use `any`, a type assertion or a non-null assertion to stop a type error.
-- Run `corepack pnpm@11.28.5 format` before `format:check`. It can change the layout of the code in a task file. Do not change the code itself.
+- Run `corepack pnpm@11.28.5 format` before `format:check`. Do not change the code itself.
 - Browser code obeys `docs/build/refactor/web-react/web-rules.md` and `apps/web/DESIGN.md`. Do not add CSS to `apps/web/src/styles/`. Each text that the user reads is in `apps/web/src/text.ts`.
-- Failures before Revision 9: the table of the report of Task 63. For these commands, Expected is the same fail count. Each other command gives `ℹ fail 0` or exit code 0.
+- Failures before Revision 10: the table of the report of Task 72. For these commands, Expected is the same fail count. Each other command gives `ℹ fail 0` or exit code 0.
 - Set `TEMP` and `TMP` to `C:\Users\THIEN DUC\AppData\Local\Temp` before each `node --test` command and each `test:` script: `export TEMP='C:\Users\THIEN DUC\AppData\Local\Temp' TMP='C:\Users\THIEN DUC\AppData\Local\Temp'`. When a test fails with `EPERM` on a folder in `Temp`, run only that test file again one time. Record each such retry in the report.
 - A sample PPTX of a test comes from `apps/host/tests/fixtures/sample-pptx.mjs`. Do not copy a PPTX file into the repository.
-- Error codes: each task names the codes that it uses. `apps/host/src/modules/design-systems/design-systems.errors.ts` has the status of each code.
+- `test:web` runs with `--maxWorkers=2 --testTimeout=15000`. Without these flags it gives timeouts on this computer.
 - An e2e test with a model uses `startApp` of `apps/host/tests/fixtures/b02-helpers.mjs`, the fake OpenCode of `apps/host/tests/fixtures/fake-opencode.mjs` and the provider `test` with the model `model-a`.
 
 ### Task protocol
@@ -81,12 +79,11 @@ Each task obeys this protocol. A task file adds only its special conditions and 
 
 ## Review Focus
 
-- A repeated dark shape behind dark text does not go into the frame. Test `A dark shape behind the text and a repeated text box stay out of the frame` in [Task 65](task-65-find-the-slide-frame.md).
-- The HTML layout check accepts a slide with a frame. Test `A slide with a frame passes the layout check and has the same elements` in [Task 69](task-69-draw-the-frame-on-html-slides.md).
-- A change of the frame changes the snapshot fingerprint, so the deck builds the slides again. Test in [Task 64](task-64-add-the-frame-to-the-design-package.md).
-- A deck that changes to a design system with a frame keeps the frame in its snapshot and builds each slide. Test `A generated deck changes to a custom design system over HTTP` in [Task 69](task-69-draw-the-frame-on-html-slides.md).
-- A save after the removal of the frame stores no `frame` key. Test `The review removes the frame, and the save stores no frame` in [Task 68](task-68-propose-and-save-the-frame.md).
-- The style summary does not count the text colour of a slide that a picture fills. Test in [Task 66](task-66-read-the-shapes-and-the-style-of-a-sample-pptx.md).
+- A chrome item at the corner of the logo goes to the not used items. Test in [Task 76](task-76-propose-and-save-the-slide-layout.md).
+- A cover or section style with low contrast is not kept. Test in [Task 74](task-74-find-the-slide-layout.md).
+- The HTML layout check accepts a cover slide with its style. Test in [Task 77](task-77-draw-the-slide-layout-on-html-slides.md).
+- The page number follows the order after a move. Test in [Task 81](task-81-show-the-chrome-on-slides.md).
+- The library list with a frame decodes in the browser. Test in [Task 83](task-83-show-the-frame-on-library-cards.md).
 
 ## Tasks
 
@@ -163,3 +160,16 @@ Each task obeys this protocol. A task file adds only its special conditions and 
 | 69 | Done | [Task 69](task-69-draw-the-frame-on-html-slides.md), [report](../reports/task-69-draw-the-frame-on-html-slides.md) |
 | 70 | Done | [Task 70](task-70-draw-the-frame-on-pptx-slides.md), [report](../reports/task-70-draw-the-frame-on-pptx-slides.md) |
 | 71 | Done | [Task 71](task-71-show-and-remove-the-frame-in-the-review.md), [report](../reports/task-71-show-and-remove-the-frame-in-the-review.md) |
+| 72 | Pending | [Task 72](task-72-record-revision-10-decisions.md) |
+| 73 | Pending | [Task 73](task-73-add-the-slide-layout-to-the-design-package.md) |
+| 74 | Pending | [Task 74](task-74-find-the-slide-layout.md) |
+| 75 | Pending | [Task 75](task-75-read-the-slides-of-a-sample-pptx.md) |
+| 76 | Pending | [Task 76](task-76-propose-and-save-the-slide-layout.md) |
+| 77 | Pending | [Task 77](task-77-draw-the-slide-layout-on-html-slides.md) |
+| 78 | Pending | [Task 78](task-78-draw-the-slide-layout-on-pptx-slides.md) |
+| 79 | Pending | [Task 79](task-79-ask-for-cover-and-section-slides.md) |
+| 80 | Pending | [Task 80](task-80-give-the-layout-of-each-slide.md) |
+| 81 | Pending | [Task 81](task-81-show-the-chrome-on-slides.md) |
+| 82 | Pending | [Task 82](task-82-show-and-remove-the-slide-layout-in-the-review.md) |
+| 83 | Pending | [Task 83](task-83-show-the-frame-on-library-cards.md) |
+| 84 | Pending | [Task 84](task-84-check-the-real-sample-files.md) |
