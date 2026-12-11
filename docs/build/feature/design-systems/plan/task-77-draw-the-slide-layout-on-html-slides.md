@@ -31,7 +31,7 @@ Read this file to learn the steps of Task 77, which draws the slide layout on HT
 | --- | --- |
 | Look | `compileArtifact` checks the source with `design`, as now. It takes the theme variables, the frame and the title alignment from `look = layoutId ? designForLayout(design, layoutId) : design` |
 | Margin | The `:root` rule gets `--slide-margin:<m>px` after the theme variables. `<m>` is `look.slideLayout.margin`, else `space.unit × 4`. The `body` rule has `padding:var(--slide-margin)` in place of `padding:calc(var(--space-unit)*4)`. `logoRule` uses `var(--slide-margin)` in place of each `var(--space-unit)*4`, and keeps each `calc(`. In `html-logo.test.mjs`, the four expected strings get the same change |
-| Title alignment | When `look.slideLayout.titleAlign` is `center`: the rule `h1,.da3-words{text-align:center}` after the theme rules. Else no rule |
+| Title alignment | When `look.slideLayout.titleAlign` is `center`: the rule `section.da3-slide h1,section.da3-slide .da3-words{text-align:center;align-self:center}` after the theme rules. Else no rule |
 | Call | `HtmlFormatAdapter.build` gives `input.layoutId` as `layoutId` |
 
 - [x] **Step 1: Write the failing test**
@@ -77,7 +77,7 @@ test('A cover slide takes the colours, the alignment and no frame from its style
   assert.ok(cover.includes('--color-background:#1D262B'))
   assert.ok(cover.includes('--color-text:#FFFFFF'))
   assert.ok(cover.includes('--slide-margin:58px'))
-  assert.ok(cover.includes('h1,.da3-words{text-align:center}'))
+  assert.ok(cover.includes('section.da3-slide h1,section.da3-slide .da3-words{text-align:center;align-self:center}'))
   assert.ok(cover.includes('body{padding:var(--slide-margin)}'))
   assert.equal(cover.includes('image/svg+xml'), false)
 })

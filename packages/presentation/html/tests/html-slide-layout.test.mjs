@@ -52,7 +52,7 @@ test('A cover slide takes the colours, the alignment and no frame from its style
   assert.ok(cover.includes('--color-background:#1D262B'))
   assert.ok(cover.includes('--color-text:#FFFFFF'))
   assert.ok(cover.includes('--slide-margin:58px'))
-  assert.ok(cover.includes('h1,.da3-words{text-align:center}'))
+  assert.ok(cover.includes('section.da3-slide h1,section.da3-slide .da3-words{text-align:center;align-self:center}'))
   assert.ok(cover.includes('body{padding:var(--slide-margin)}'))
   assert.equal(cover.includes('image/svg+xml'), false)
 })

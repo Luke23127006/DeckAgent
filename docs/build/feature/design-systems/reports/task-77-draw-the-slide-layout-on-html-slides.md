@@ -30,3 +30,7 @@ Read this file to learn the result of Task 77, which draws the slide layout on H
 ## What the commands do not prove
 
 - A slide that the Host built before this task keeps its old CSS (`calc(var(--space-unit)*4)`), until the Host builds it again.
+
+## Fix after the live run
+
+The live run showed the title of a section slide on the left. The rule `h1,.da3-words{text-align:center}` applied, but the template rule `.da3-slide h1{align-self:start}` made the title box as narrow as its text, at the left margin. The rule is now `section.da3-slide h1,section.da3-slide .da3-words{text-align:center;align-self:center}`. On the real section slide, the centre of the title and the centre of the words are both at x 640 of 1280. A slide that was published before this fix keeps its stored HTML.

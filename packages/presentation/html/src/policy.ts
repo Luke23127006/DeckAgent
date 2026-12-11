@@ -184,7 +184,10 @@ export function compileArtifact(
           `--${role.replaceAll('.', '-')}:${value}${typeof value === 'number' && role !== 'type.lineHeight' ? 'px' : ''}`,
       )
       .join(';')
-    const titleRule = look.slideLayout?.titleAlign === 'center' ? 'h1,.da3-words{text-align:center}' : ''
+    const titleRule =
+      look.slideLayout?.titleAlign === 'center'
+        ? 'section.da3-slide h1,section.da3-slide .da3-words{text-align:center;align-self:center}'
+        : ''
     const theme = `:root{${vars};--slide-margin:${margin}px}*{box-sizing:border-box}html,body{margin:0;width:1280px;height:720px;background:var(--color-background);color:var(--color-text);font-family:var(--font-body);font-size:var(--type-body);line-height:var(--type-lineHeight)}body{padding:var(--slide-margin)}h1{font-family:var(--font-heading);font-size:var(--type-display)}h2,h3{font-family:var(--font-heading);font-size:var(--type-heading)}small,figcaption{font-size:var(--type-caption)}img{max-width:100%;max-height:100%;object-fit:contain}${titleRule}${look.frame ? frameRule(look.frame) : ''}${logo ? logoRule(logo) : ''}`
     const layoutPolicy =
       design.template.id === 'html-basic' && design.template.version === 3
