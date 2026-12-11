@@ -37,11 +37,15 @@ Add these rows. Put each row after the row with the nearest lower ID in its file
 | File | ID | Text | Measure | When |
 | --- | --- | --- | --- | --- |
 | `design-systems.md` | BR-017.V11 | Hệ thống có 11 design system có sẵn: DeckAgent Neutral, rồi Pitch Minimal, Pitch Bold Dark, Pitch Playful (pitching), Lecture Calm, Lecture Kids (bài giảng), Student Report, Student Creative, Heritage (học tập), Business Corporate, Business Green (doanh nghiệp). Mỗi design system có sẵn trừ DeckAgent Neutral thuộc một loại deck | 11 design system, 4 loại deck | Khi xem thư viện, khi chọn design system |
+| `design-systems.md` | BR-017.V12 | Design system có thể có một loại deck và một danh sách layout ưu tiên. Layout ưu tiên là các layout của template HTML Basic phiên bản 4, không lặp lại | 1 đến 14 layout | Khi lưu |
+| `design-systems.md` | FR-096.i | Khi tạo design system mới, người dùng chọn loại deck trước: pitching, bài giảng, học tập, doanh nghiệp hoặc loại khác. Danh sách để bắt đầu có các design system của loại đó và DeckAgent Neutral. Với loại khác, danh sách có mọi design system. Design system mới thuộc loại đã chọn | 4 loại deck | Khi bắt đầu |
+| `design-systems.md` | FR-096.j | Người dùng có thể mô tả nội dung muốn trình bày. Hệ thống chọn các layout của template phù hợp với nội dung đó và hiển thị chúng khi xem đề xuất. Phần nội dung không có layout nào phù hợp được liệt kê. Màu, font, logo, khung và bố cục slide lấy từ lời và file của người dùng trước, phần không có thì lấy từ design system bắt đầu | Mô tả tối đa 2000 ký tự | Khi xem đề xuất |
 | `design-systems.md` | FR-099.m | Khi kiểu của slide phân đoạn có đánh số phần, mỗi slide phân đoạn hiển thị số thứ tự của phần đó với hai chữ số. Số theo thứ tự hiện tại của các slide. File PPTX không có số phần | — | Khi xem deck |
-| `design-systems.md` | FR-144.e | Thẻ của design system có sẵn trong thư viện hiển thị loại deck của design system đó | — | Khi xem thư viện |
+| `design-systems.md` | FR-099.n | Khi design system của deck có layout ưu tiên, outline dùng layout ưu tiên cho nội dung phù hợp với layout đó | — | Khi lập outline |
+| `design-systems.md` | FR-144.e | Thư viện nhóm các design system theo loại deck. Thẻ của design system có loại deck hiển thị loại deck đó | — | Khi xem thư viện |
 | `deck.md` | BR-018.V3 | Template HTML Basic phiên bản 4 có các layout của phiên bản 3 và thêm các layout: mục lục, thẻ, con số lớn, mốc thời gian, trích dẫn, bảng và slide kết thúc. Deck đang dùng phiên bản 3 giữ phiên bản 3. Một lựa chọn template mới dùng phiên bản 4 | 7 layout mới | Khi chọn template, khi dựng slide |
 | `deck.md` | FR-008.d | Khi loại deck là pitching, bài giảng, học tập hoặc doanh nghiệp, outline sắp các phần chính theo các phần thường có của loại deck đó, bỏ phần mà nguồn không hỗ trợ và giữ mỗi phần người dùng yêu cầu | 4 loại deck | Khi lập outline |
-| `deck.md` | FR-021.m | Khi lời người dùng không nêu design system nào trong danh sách và loại deck là pitching, bài giảng, học tập hoặc doanh nghiệp, hệ thống chọn sẵn design system có sẵn đầu tiên của loại deck đó và hiển thị đoạn lời cho biết loại deck. Người dùng đổi được lựa chọn này | — | Khi phỏng vấn |
+| `deck.md` | FR-021.m | Phỏng vấn hỏi loại deck trước câu hỏi design system. Khi người dùng chọn một loại, câu hỏi design system đưa ra các design system của loại đó và DeckAgent Neutral. Khi người dùng bỏ qua câu hỏi loại deck, câu hỏi design system đưa ra mọi design system | 4 loại deck | Khi phỏng vấn |
 
 - [ ] **Step 3: Measure the baseline**
 

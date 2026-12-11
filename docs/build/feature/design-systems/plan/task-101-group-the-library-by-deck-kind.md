@@ -1,13 +1,11 @@
-# Task 97: Show the deck kind in the library
+# Task 101: Group the library by deck kind
 
-Read this file to learn the steps of Task 97, which shows the deck kind of a built-in design system on its library card.
+Read this file to learn the steps of Task 101, which groups the library by deck kind and names the kind on each card.
 
 **Type:** Code
 
 **Read first:**
 - [Global Constraints and Task protocol](README.md#global-constraints) in `README.md`
-- `packages/contracts/src/design-systems.ts` (the interface `DesignSystemView`), `packages/contracts/src/design-system-validation.ts` (the schema `designSystemViewSchema`)
-- `apps/host/src/modules/design-systems/design-systems.service.ts` (the method `list`)
 - `apps/web/src/pages/design-systems/design-systems-page.tsx` (the card of a design system)
 - `apps/web/src/text.ts` (the key `builtInMeta`)
 - `apps/web/tests/design-systems-library.test.tsx`
@@ -15,17 +13,14 @@ Read this file to learn the steps of Task 97, which shows the deck kind of a bui
 - `.agents/skills/tdd/SKILL.md`
 
 **Files:**
-- Change: `packages/contracts/src/design-systems.ts`, `packages/contracts/src/design-system-validation.ts`
-- Change: `apps/host/src/modules/design-systems/design-systems.service.ts`
 - Change: `apps/web/src/pages/design-systems/design-systems-page.tsx`, `apps/web/src/text.ts`
 - Change: the approved screenshots of `e2e/ui-visual.test.mjs` that change because the library has 11 built-in design systems
-- Test: `apps/web/tests/design-systems-library.test.tsx` (add one test)
+- Test: `apps/web/tests/design-systems-library.test.tsx` (add two tests)
 
 **Interfaces:**
-- Uses: `DesignSystem.deckKind?: 'pitch' | 'lecture' | 'student' | 'business'` of `@deckagent/design`.
-- Produces: `DesignSystemView.deckKind?: 'pitch' | 'lecture' | 'student' | 'business'`.
+- Uses: `DesignSystemView.deckKind?: 'pitch' | 'lecture' | 'student' | 'business'`.
 
-**STOP when:** A screenshot changes on a screen that does not show the list of design systems or the design system question of the interview.
+**STOP when:** A screenshot changes on a screen that does not show the library, the setup of a design system or the interview.
 
 **Forbidden:** Change the layout of the card. Run `UPDATE_UI_BASELINE=1` before the checks of Step 4 pass.
 
@@ -33,24 +28,41 @@ Read this file to learn the steps of Task 97, which shows the deck kind of a bui
 
 | Item | Rule |
 | --- | --- |
-| View | `deckKind` is optional. The schema uses `.exactOptional()` with the enum of the 4 ids. `list()` adds it only when the design system has one |
-| Text | `deckKindNames: { pitch: 'Pitching', lecture: 'Lecture', student: 'Student report', business: 'Business report' }` and `builtInKindMeta: (kind: string) => \`Built-in · ${kind}\`` in the text of the design systems page |
-| Card | A built-in card with `deckKind` shows `builtInKindMeta(deckKindNames[deckKind])` in place of `builtInMeta`. Other cards do not change |
+| Text | `deckKindNames: { pitch: 'Pitching', lecture: 'Lecture', student: 'Student report', business: 'Business report' }` and `withKind: (meta: string, kind: string) => \`${meta} · ${kind}\`` in the text of the design systems page |
+| Groups | Under the heading `Built-in`, the cards without `deckKind` come first. Then each kind of `deckKindNames` that has a card has an `h4` heading with the kind name and its cards, in the order of `deckKindNames` |
+| Card | A card with `deckKind` shows `withKind(<meta of now>, deckKindNames[deckKind])` in place of its meta. This is also true for a custom card |
 
 - [ ] **Step 1: Write the failing test**
 
-Add this test to the end of `apps/web/tests/design-systems-library.test.tsx`:
+Add these tests to the end of `apps/web/tests/design-systems-library.test.tsx`:
 
 ```tsx
-it('names the deck kind of a built-in design system', async () => {
-  const pitch = { ...neutral, id: 'pitch-minimal', name: 'Pitch Minimal', deckKind: 'pitch' }
+const pitch = { ...neutral, id: 'pitch-minimal', name: 'Pitch Minimal', deckKind: 'pitch' } as const
+const lecture = { ...neutral, id: 'lecture-calm', name: 'Lecture Calm', deckKind: 'lecture' } as const
+
+it('groups the built-in design systems by deck kind', async () => {
   server.use(
-    http.get(`${origin}/api/design-systems`, () => HttpResponse.json({ version: 3, designSystems: [neutral, pitch, garden] })),
+    http.get(`${origin}/api/design-systems`, () =>
+      HttpResponse.json({ version: 3, designSystems: [neutral, pitch, lecture, garden] }),
+    ),
   )
   mount()
   const pitchCard = await screen.findByRole('article', { name: 'Pitch Minimal' })
-  expect(within(pitchCard).getByText('Built-in · Pitching')).toBeVisible()
+  expect(within(pitchCard).getByText('Built-in design system · Pitching')).toBeVisible()
   expect(within(screen.getByRole('article', { name: 'DeckAgent Neutral' })).getByText('Built-in design system')).toBeVisible()
+  const headings = screen.getAllByRole('heading', { level: 4 }).map(item => item.textContent)
+  expect(headings.filter(name => name === 'Pitching' || name === 'Lecture')).toEqual(['Pitching', 'Lecture'])
+})
+
+it('names the deck kind on a custom card', async () => {
+  server.use(
+    http.get(`${origin}/api/design-systems`, () =>
+      HttpResponse.json({ version: 3, designSystems: [neutral, { ...garden, deckKind: 'student' }] }),
+    ),
+  )
+  mount()
+  const gardenCard = await screen.findByRole('article', { name: 'Garden Editorial' })
+  expect(within(gardenCard).getByText('Saved Nov 12 · Student report')).toBeVisible()
 })
 ```
 

@@ -6,11 +6,11 @@ Read this file to learn the goal, the decisions, the global constraints and the 
 
 **Goal:** The user sets up custom design systems once and selects them for each deck (UC-010).
 
-**Approach:** Revisions 1 to 10 added the catalog, the library, the setup, brand files, the logo and the style summary. They also added the slide frame and the slide layout. Revision 11 adds 10 built-in design systems in 4 deck kinds and two accent colours. It adds a richer frame, gradient cover and section slides, and part numbers. It adds the template HTML Basic v4 with 7 more layouts. The model suggests a design system and the outline parts from the kind of the deck.
+**Approach:** Revisions 1 to 10 added the catalog, the library, the setup, brand files, the logo and the style summary. They also added the slide frame and the slide layout. Revision 11 adds 10 built-in design systems in 4 deck kinds and two accent colours. It adds a richer frame, gradient cover and section slides, and part numbers. It adds the template HTML Basic v4 with 7 more layouts. The user selects a deck kind, then a design system of that kind, then gives brand rules and a description of the content. The agent takes the brand from the user, the layouts from the template, and the layouts that fit the content.
 
 **Tech stack:** Node.js 22.19.0, TypeScript 6.0.3, `node:sqlite`, Zod 4.6.7, Express 5.2.1, `node:test`, React 19.3.1, TanStack Query 5.108.4, Vitest 5.1.2.
 
-**Spec:** `docs/UCs/design-systems.md` (UC-010, BR-017, BR-017.V9 to BR-017.V11, FR-096 to FR-099.m, FR-106, FR-112, FR-135, FR-144). OQ-035 in `docs/open-questions.md`. `docs/UCs/deck.md` (BR-003, BR-018, FR-008, FR-021, FR-022, FR-093, UC-002.A21), ADR-001 and ADR-004 in `docs/architecture/30-decisions.md`.
+**Spec:** `docs/UCs/design-systems.md` (UC-010, BR-017, BR-017.V9 to BR-017.V11, FR-096 to FR-096.j, FR-097 to FR-099.n, FR-106, FR-112, FR-135, FR-144). OQ-035 in `docs/open-questions.md`. `docs/UCs/deck.md` (BR-003, BR-018, FR-008, FR-021, FR-022, FR-093, UC-002.A21), ADR-001 and ADR-004 in `docs/architecture/30-decisions.md`.
 
 **Reports:** [Reports](../reports/README.md)
 
@@ -19,14 +19,12 @@ Read this file to learn the goal, the decisions, the global constraints and the 
 | Topic | Decision |
 | --- | --- |
 | Revision 1 to 10 decisions | They stay, except where this table changes them. The plan of Revision 10 is in the Git history of this file |
-| Scope of Revision 11 | The user approved the preview on 2026-12-11. Fonts of the built-in design systems wait for Task 99 (see [Next revision](#next-revision)). Until then each built-in design system uses `system-ui, sans-serif` |
-| Accent roles | `ThemeRole` adds `color.accent2` and `color.accent3`. A theme without them takes the value of `color.accent` for each. Brand reading does not propose them: a proposal keeps the values of the start design system or deck. DeckAgent Neutral: `color.accent2` `#0D9488`, `color.accent3` `#D97706` |
-| Frame shape | `FrameShape = { kind; x; y; width; height; fill: string \| null; opacity?: number; stroke?: { color: string; width: number } }`. `fill` is `null` only with a `stroke`. `opacity` is 0.05 to 1. `stroke.width` is an integer from 1 to 8 (px). Colours are `#RRGGBB` in capitals |
-| Slide kind style | `SlideKindStyle = { background; text; align; frame: boolean \| readonly FrameShape[]; gradient?: string; numbered?: boolean }`. A list of 1 to 12 shapes is the frame of that kind in place of the design frame. `gradient` is the end colour of a 135° linear gradient from `background`. `numbered` is only on `section`. The contrast of `text` with `background`, and with `gradient`, is at least `MIN_CONTRAST`, else the style is not valid |
-| Look of a slide | `designForLayout(design, layoutId)`: `cover` and `closing` take the cover style, `section` the section style. `color.background` is the style background, `color.text` and `color.muted` are the style text, the title alignment is the style alignment. The frame is the style list, none for `false`, the design frame for `true`. PPTX draws `background` and no gradient |
+| Scope of Revision 11 | The user approved the preview on 2026-12-11. Fonts of the built-in design systems wait for Task 103 (see [Next revision](#next-revision)). Until then each built-in design system uses `system-ui, sans-serif` |
 | Template v4 | `html-basic` version 4 has the layouts of v3 and `agenda`, `cards`, `big-number`, `timeline`, `quote`, `table`, `closing`. A deck on v3 stays on v3. A new selection uses v4. The capacities are in Task 90. PPTX draws the new layouts with the placement of their block kinds |
 | Part number | When `slideLayout.section.numbered` is `true`, the Browser shows a number at the top left of each `section` slide. The number is the count of `section` slides at or before the slide, with two digits. It is a part of the slide chrome, not of the slide HTML. The PPTX file has no part number |
-| Deck kinds | `DeckKind = 'pitch' \| 'lecture' \| 'student' \| 'business'`. The Brief has `deckKind?: DeckKind`. A built-in design system has `deckKind?: DeckKind`. The outline parts of each kind are in Task 95 |
+| Deck kinds | `DeckKind = 'pitch' \| 'lecture' \| 'student' \| 'business'`. The Brief and a design system have `deckKind?: DeckKind`. The user selects the kind: in the interview and in the setup. The model does not select a kind or a design system from the topic. The outline parts of each kind are in Task 95 |
+| Combination | In a proposal, a value from the words or the files of the user replaces the value of the start design system. This is true for theme roles, rules, logo, frame and slide layout. The start design system gives each value that the user does not give. The layouts come from the template |
+| Preferred layouts | A design system has `preferredLayouts?: LayoutId[]`, 1 to 14 unique layout ids of the template v4. The agent selects them from the content description of the setup. Content that no layout fits goes to `uncoveredContent` of the proposal. The outline uses a preferred layout for content that fits it |
 
 ## Global Constraints
 
@@ -82,10 +80,10 @@ Each task obeys this protocol. A task file adds only its special conditions and 
 ## Review Focus
 
 - A stored design system and a deck snapshot with 15 theme roles still decode. Test in [Task 86](task-86-add-the-accent-roles.md).
-- A gradient style with low text contrast is not valid. Test in [Task 87](task-87-extend-the-frame-and-the-slide-kind-style.md).
-- A table with columns of different lengths fits no layout. Test in [Task 90](task-90-add-template-v4-to-the-design-package.md).
 - A slide on v3 keeps the layouts of v3. Test in [Task 90](task-90-add-template-v4-to-the-design-package.md).
-- The part number follows the order after a move. Test in [Task 98](task-98-show-the-part-number.md).
+- A preferred layout that is not a layout of v4 makes the proposal not valid. Test in [Task 98](task-98-propose-the-deck-kind-and-the-preferred-layouts.md).
+- A skipped deck kind question lists each design system. Test in [Task 97](task-97-ask-the-deck-kind-in-the-interview.md).
+- The part number follows the order after a move. Test in [Task 102](task-102-show-the-part-number.md).
 
 ## Tasks
 
@@ -108,10 +106,14 @@ Each task obeys this protocol. A task file adds only its special conditions and 
 | 94 | Pending | [Task 94](task-94-use-the-new-layouts-in-generation-and-editing.md) |
 | 95 | Pending | [Task 95](task-95-add-the-deck-kinds.md) |
 | 96 | Pending | [Task 96](task-96-add-the-ten-built-in-design-systems.md) |
-| 97 | Pending | [Task 97](task-97-show-the-deck-kind-in-the-library.md) |
-| 98 | Pending | [Task 98](task-98-show-the-part-number.md) |
-| 99 | Pending | [Task 99](task-99-investigate-the-font-files.md) |
+| 97 | Pending | [Task 97](task-97-ask-the-deck-kind-in-the-interview.md) |
+| 98 | Pending | [Task 98](task-98-propose-the-deck-kind-and-the-preferred-layouts.md) |
+| 99 | Pending | [Task 99](task-99-show-the-deck-kind-and-the-content-in-the-setup.md) |
+| 100 | Pending | [Task 100](task-100-use-the-preferred-layouts-in-the-outline.md) |
+| 101 | Pending | [Task 101](task-101-group-the-library-by-deck-kind.md) |
+| 102 | Pending | [Task 102](task-102-show-the-part-number.md) |
+| 103 | Pending | [Task 103](task-103-investigate-the-font-files.md) |
 
 ## Next revision
 
-- Bundle the font files of the built-in design systems, embed them in HTML slides and name them in PPTX slides. These tasks use the result of Task 99.
+- Bundle the font files of the built-in design systems, embed them in HTML slides and name them in PPTX slides. These tasks use the result of Task 103.

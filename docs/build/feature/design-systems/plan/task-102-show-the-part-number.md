@@ -1,6 +1,6 @@
-# Task 98: Show the part number
+# Task 102: Show the part number
 
-Read this file to learn the steps of Task 98, which shows the number of the part on each numbered section slide.
+Read this file to learn the steps of Task 102, which shows the number of the part on each numbered section slide.
 
 **Type:** Code
 
@@ -41,7 +41,7 @@ Read this file to learn the steps of Task 98, which shows the number of the part
 // Runs in Vitest and jsdom. No fake.
 // Run: corepack pnpm@11.28.5 test:web
 // Expected values source: docs/UCs/design-systems.md (FR-099.m) and the rules table of
-// docs/build/feature/design-systems/plan/task-98-show-the-part-number.md.
+// docs/build/feature/design-systems/plan/task-102-show-the-part-number.md.
 import '@testing-library/jest-dom/vitest'
 import type { DeckSnapshot } from '@deckagent/host-contracts'
 import { cleanup, render } from '@testing-library/react'

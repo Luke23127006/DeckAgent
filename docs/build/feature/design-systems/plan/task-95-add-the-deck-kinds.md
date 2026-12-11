@@ -42,15 +42,15 @@ Read this file to learn the steps of Task 95, which adds the deck kinds to the B
 | Item | Rule |
 | --- | --- |
 | Design system | `deckKind` is optional. A value that is not one of the 4 ids makes the design system not valid |
-| Brief schemas | `deckKind` is an optional enum of the 4 ids in the deck schema and in the contracts schema. The deck schema describes it with `The kind of the deck from the topic of the request: pitch, lecture, student or business. Omit it for another kind.` |
+| Brief schemas | `deckKind` is an optional enum of the 4 ids in the deck schema and in the contracts schema. The deck schema describes it with `The kind of the deck that the user selected: pitch, lecture, student or business. Omit it when the user did not select a kind.` |
 | Context | Each entry of `catalog.designSystems` adds `deckKind` when the design system has one. `catalog.deckKinds` is `deckKinds` |
-| Instructions | `buildDeckInstructions` adds the two sentences of the test after the sentence that starts with `When the words of the user name or describe a design system` |
+| Instructions | `buildDeckInstructions` adds the two sentences of the test after the sentence that starts with `When the words of the user name or describe a design system`. The model does not set `deckKind` from the topic |
 
 - [ ] **Step 1: Write the failing test**
 
 ```js
 /**
- * Tests: the Brief and a design system have a deck kind, and the instructions use it for the suggestion and the outline.
+ * Tests: the Brief and a design system have a deck kind, and the instructions take it from the answer of the user.
  * Environment: the built packages and Host module in `lib/`. No fake.
  * Run: corepack pnpm@11.28.5 build && node --test apps/host/tests/deck-kinds.test.mjs
  * Expected values source: docs/UCs/deck.md (FR-008.d, FR-021.m) and the tables of
@@ -91,11 +91,11 @@ test('The context names the deck kind of each design system and the deck kinds',
   assert.deepEqual(context.catalog.deckKinds, deckKinds)
 })
 
-test('The instructions suggest a design system and plan the parts from the deck kind', () => {
+test('The instructions take the deck kind from the answer of the user and plan the parts from it', () => {
   const text = buildDeckInstructions({})
   assert.ok(
     text.includes(
-      'Set deckKind when the topic of the request is a pitch, a lecture, a student report or a business report. When the words of the user do not name or describe a design system of catalog.designSystems and deckKind is set, set designSystemMatch to the first entry of catalog.designSystems with that deckKind, and copy into quote the exact words of the user that show the kind.',
+      'When selectedAnswers has the topic deck-kind, set deckKind to the id of the entry of catalog.deckKinds whose name equals the answer, and omit deckKind for the answer Other. Do not set deckKind in another case.',
     ),
   )
   assert.ok(
