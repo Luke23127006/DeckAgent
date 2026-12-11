@@ -33,3 +33,7 @@ Read this file to learn the result of Task 81, which shows the page number, the 
 
 - jsdom does not draw CSS. The place of the texts on a real slide is checked in the live run of Task 84.
 - The chrome is also on the stage in edit mode. The editor reads the slide HTML, not the `srcdoc`, so the chrome is not saved.
+
+## Fix after the live run
+
+The live run showed the chat title as the deck title, and the chat title was the first request of the user ("Make an 8-slide deck in English that introduces…"). `slideChromeTexts` now uses the title of the cover slide as the deck title, and uses the chat title only when the deck has no cover slide. The test `names the deck with the title of the cover slide, else with the chat title` failed before the change and passes after it.

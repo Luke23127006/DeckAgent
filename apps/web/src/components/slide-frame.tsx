@@ -24,18 +24,20 @@ export interface SlideChrome {
 
 /**
  * The chrome texts of slide `index`, in the order of the chrome of the slide layout. A cover slide has none. The page
- * number follows the order of now, and the section title is the title of the last section slide at or before it.
+ * number follows the order of now, and the section title is the title of the last section slide at or before it. The
+ * deck title is the title of the cover slide, or `chatTitle` when the deck has no cover slide.
  */
 export function slideChromeTexts(
   design: DesignSnapshot | undefined,
   slides: readonly DeckSlide[],
   index: number,
-  deckTitle: string,
+  chatTitle: string,
 ): readonly ChromeText[] {
   const slide = slides[index]
   const chrome = design?.slideLayout?.chrome
   if (!slide || !chrome || slide.layout === 'cover') return []
   const section = slides.slice(0, index + 1).findLast(item => item.layout === 'section')
+  const deckTitle = slides.find(item => item.layout === 'cover')?.title ?? chatTitle
   return chrome.flatMap(item => {
     if (item.role === 'page-number') return [{ corner: item.corner, text: String(index + 1) }]
     if (item.role === 'deck-title') return [{ corner: item.corner, text: deckTitle }]

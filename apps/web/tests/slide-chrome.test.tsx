@@ -73,15 +73,23 @@ it('gives no text on a cover, the page number after a move, and the last section
   expect(slideChromeTexts(design, slides, 0, 'Smart Hub')).toEqual([])
   expect(slideChromeTexts(design, slides, 1, 'Smart Hub')).toEqual([
     { corner: 'bottom-right', text: '2' },
-    { corner: 'top-right', text: 'Smart Hub' },
+    { corner: 'top-right', text: 'Brand deck' },
   ])
   const moved = [slides[0], slides[2], slides[3], slides[1]]
   expect(slideChromeTexts(design, moved, 3, 'Smart Hub')).toEqual([
     { corner: 'bottom-right', text: '4' },
-    { corner: 'top-right', text: 'Smart Hub' },
+    { corner: 'top-right', text: 'Brand deck' },
     { corner: 'bottom-left', text: 'Requirements' },
   ])
   expect(slideChromeTexts(undefined, slides, 1, 'Smart Hub')).toEqual([])
+})
+
+it('names the deck with the title of the cover slide, else with the chat title', () => {
+  const noCover = slides.slice(1)
+  expect(slideChromeTexts(design, noCover, 0, 'Smart Hub')).toEqual([
+    { corner: 'bottom-right', text: '1' },
+    { corner: 'top-right', text: 'Smart Hub' },
+  ])
 })
 
 it('draws the texts over an HTML slide with CSS', () => {
