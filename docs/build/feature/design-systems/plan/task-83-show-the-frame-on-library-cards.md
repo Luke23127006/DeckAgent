@@ -38,7 +38,7 @@ Read this file to learn the steps of Task 83, which draws the frame on the libra
 
 - [ ] **Step 1: Write the failing tests**
 
-Add this test to the end of `apps/web/tests/design-systems-library.test.tsx`, and `FR-093.h` to the Expected values source line:
+Add this test to the end of `apps/web/tests/design-systems-library.test.tsx`, and `FR-144.d` to the Expected values source line:
 
 ```tsx
 it('draws the frame of a design system on its card', async () => {

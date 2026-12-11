@@ -160,7 +160,7 @@ Each task obeys this protocol. A task file adds only its special conditions and 
 | 69 | Done | [Task 69](task-69-draw-the-frame-on-html-slides.md), [report](../reports/task-69-draw-the-frame-on-html-slides.md) |
 | 70 | Done | [Task 70](task-70-draw-the-frame-on-pptx-slides.md), [report](../reports/task-70-draw-the-frame-on-pptx-slides.md) |
 | 71 | Done | [Task 71](task-71-show-and-remove-the-frame-in-the-review.md), [report](../reports/task-71-show-and-remove-the-frame-in-the-review.md) |
-| 72 | Pending | [Task 72](task-72-record-revision-10-decisions.md) |
+| 72 | Done | [Task 72](task-72-record-revision-10-decisions.md), [report](../reports/task-72-record-revision-10-decisions.md) |
 | 73 | Pending | [Task 73](task-73-add-the-slide-layout-to-the-design-package.md) |
 | 74 | Pending | [Task 74](task-74-find-the-slide-layout.md) |
 | 75 | Pending | [Task 75](task-75-read-the-slides-of-a-sample-pptx.md) |
