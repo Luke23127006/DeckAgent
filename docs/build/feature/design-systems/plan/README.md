@@ -94,25 +94,25 @@ Each task obeys this protocol. A task file adds only its special conditions and 
 | 41 to 60 | Done | [41](task-41-add-the-brand-asset-contracts.md) [42](task-42-add-brand-assets-to-the-design-package.md) [43](task-43-keep-logo-and-font-files-in-the-setup.md) [44](task-44-save-the-assets-of-a-proposal.md) [45](task-45-embed-fonts-in-the-slides.md) [46](task-46-add-the-asset-data-to-the-browser.md) [47](task-47-show-the-uses-and-the-assets-in-the-setup.md) [48](task-48-record-revision-7-decisions.md) [49](task-49-add-the-logo-placement-and-deck-start-contracts.md) [50](task-50-add-the-logo-placement-to-the-design-package.md) [51](task-51-put-the-logo-on-html-slides.md) [52](task-52-put-the-logo-on-pptx-slides.md) [53](task-53-start-from-a-deck-and-save-the-placement.md) [54](task-54-add-the-deck-start-and-placement-data-to-the-browser.md) [55](task-55-show-the-deck-start-and-the-logo-placement.md) [56](task-56-record-revision-8-decisions.md) [57](task-57-quote-the-rules-in-the-generation-prompt.md) [58](task-58-add-the-pptx-placement-and-the-asset-removal-to-the-design-package.md) [59](task-59-read-the-logo-placement-from-a-sample-pptx.md) [60](task-60-remove-a-logo-or-font-from-a-proposal.md) |
 | 61 to 80 | Done | [61](task-61-delete-unused-brand-assets-at-start.md) [62](task-62-remove-assets-in-the-review.md) [63](task-63-record-revision-9-decisions.md) [64](task-64-add-the-frame-to-the-design-package.md) [65](task-65-find-the-slide-frame.md) [66](task-66-read-the-shapes-and-the-style-of-a-sample-pptx.md) [67](task-67-check-the-real-sample-files.md) [68](task-68-propose-and-save-the-frame.md) [69](task-69-draw-the-frame-on-html-slides.md) [70](task-70-draw-the-frame-on-pptx-slides.md) [71](task-71-show-and-remove-the-frame-in-the-review.md) [72](task-72-record-revision-10-decisions.md) [73](task-73-add-the-slide-layout-to-the-design-package.md) [74](task-74-find-the-slide-layout.md) [75](task-75-read-the-slides-of-a-sample-pptx.md) [76](task-76-propose-and-save-the-slide-layout.md) [77](task-77-draw-the-slide-layout-on-html-slides.md) [78](task-78-draw-the-slide-layout-on-pptx-slides.md) [79](task-79-ask-for-cover-and-section-slides.md) [80](task-80-give-the-layout-of-each-slide.md) |
 | 81 to 84 | Done | [81](task-81-show-the-chrome-on-slides.md) [82](task-82-show-and-remove-the-slide-layout-in-the-review.md) [83](task-83-show-the-frame-on-library-cards.md) [84](task-84-check-the-real-sample-files.md) |
-| 85 | Pending | [Task 85](task-85-record-revision-11-decisions.md) |
-| 86 | Pending | [Task 86](task-86-add-the-accent-roles.md) |
-| 87 | Pending | [Task 87](task-87-extend-the-frame-and-the-slide-kind-style.md) |
-| 88 | Pending | [Task 88](task-88-draw-the-new-frame-on-html-slides.md) |
-| 89 | Pending | [Task 89](task-89-draw-the-new-frame-on-pptx-slides.md) |
-| 90 | Pending | [Task 90](task-90-add-template-v4-to-the-design-package.md) |
-| 91 | Pending | [Task 91](task-91-draw-agenda-cards-big-number-and-closing-in-html.md) |
-| 92 | Pending | [Task 92](task-92-draw-timeline-quote-and-table-in-html.md) |
-| 93 | Pending | [Task 93](task-93-draw-the-v4-layouts-in-pptx.md) |
-| 94 | Pending | [Task 94](task-94-use-the-new-layouts-in-generation-and-editing.md) |
-| 95 | Pending | [Task 95](task-95-add-the-deck-kinds.md) |
-| 96 | Pending | [Task 96](task-96-add-the-ten-built-in-design-systems.md) |
-| 97 | Pending | [Task 97](task-97-ask-the-deck-kind-in-the-interview.md) |
-| 98 | Pending | [Task 98](task-98-propose-the-deck-kind-and-the-preferred-layouts.md) |
-| 99 | Pending | [Task 99](task-99-show-the-deck-kind-and-the-content-in-the-setup.md) |
-| 100 | Pending | [Task 100](task-100-use-the-preferred-layouts-in-the-outline.md) |
-| 101 | Pending | [Task 101](task-101-group-the-library-by-deck-kind.md) |
-| 102 | Pending | [Task 102](task-102-show-the-part-number.md) |
-| 103 | Pending | [Task 103](task-103-investigate-the-font-files.md) |
+| 85 | Done | [Task 85](task-85-record-revision-11-decisions.md), [report](../reports/task-85-record-revision-11-decisions.md) |
+| 86 | Done | [Task 86](task-86-add-the-accent-roles.md), [report](../reports/task-86-add-the-accent-roles.md) |
+| 87 | Done | [Task 87](task-87-extend-the-frame-and-the-slide-kind-style.md), [report](../reports/task-87-extend-the-frame-and-the-slide-kind-style.md) |
+| 88 | Done | [Task 88](task-88-draw-the-new-frame-on-html-slides.md), [report](../reports/task-88-draw-the-new-frame-on-html-slides.md) |
+| 89 | Done | [Task 89](task-89-draw-the-new-frame-on-pptx-slides.md), [report](../reports/task-89-draw-the-new-frame-on-pptx-slides.md) |
+| 90 | Done | [Task 90](task-90-add-template-v4-to-the-design-package.md), [report](../reports/task-90-add-template-v4-to-the-design-package.md) |
+| 91 | Done | [Task 91](task-91-draw-agenda-cards-big-number-and-closing-in-html.md), [report](../reports/task-91-draw-agenda-cards-big-number-and-closing-in-html.md) |
+| 92 | Done | [Task 92](task-92-draw-timeline-quote-and-table-in-html.md), [report](../reports/task-92-draw-timeline-quote-and-table-in-html.md) |
+| 93 | Done | [Task 93](task-93-draw-the-v4-layouts-in-pptx.md), [report](../reports/task-93-draw-the-v4-layouts-in-pptx.md) |
+| 94 | Done | [Task 94](task-94-use-the-new-layouts-in-generation-and-editing.md), [report](../reports/task-94-use-the-new-layouts-in-generation-and-editing.md) |
+| 95 | Done | [Task 95](task-95-add-the-deck-kinds.md), [report](../reports/task-95-add-the-deck-kinds.md) |
+| 96 | Done | [Task 96](task-96-add-the-ten-built-in-design-systems.md), [report](../reports/task-96-add-the-ten-built-in-design-systems.md) |
+| 97 | Done | [Task 97](task-97-ask-the-deck-kind-in-the-interview.md), [report](../reports/task-97-ask-the-deck-kind-in-the-interview.md) |
+| 98 | Done | [Task 98](task-98-propose-the-deck-kind-and-the-preferred-layouts.md), [report](../reports/task-98-propose-the-deck-kind-and-the-preferred-layouts.md) |
+| 99 | Done | [Task 99](task-99-show-the-deck-kind-and-the-content-in-the-setup.md), [report](../reports/task-99-show-the-deck-kind-and-the-content-in-the-setup.md) |
+| 100 | Done | [Task 100](task-100-use-the-preferred-layouts-in-the-outline.md), [report](../reports/task-100-use-the-preferred-layouts-in-the-outline.md) |
+| 101 | Done | [Task 101](task-101-group-the-library-by-deck-kind.md), [report](../reports/task-101-group-the-library-by-deck-kind.md) |
+| 102 | Done | [Task 102](task-102-show-the-part-number.md), [report](../reports/task-102-show-the-part-number.md) |
+| 103 | Done | [Task 103](task-103-investigate-the-font-files.md), [report](../reports/task-103-investigate-the-font-files.md) |
 
 ## Next revision
 

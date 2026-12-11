@@ -40,7 +40,7 @@ Read this file to learn the steps of Task 94, which makes v4 the default and add
 | Starter `closing` | `[{ id: 'n1', kind: 'subtitle', text: title }]` |
 | Browser names | `agenda: 'Agenda'`, `cards: 'Cards'`, `'big-number': 'Big Number'`, `timeline: 'Timeline'`, `quote: 'Quote'`, `table: 'Table'`, `closing: 'Closing'` |
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 ```js
 /**
@@ -81,16 +81,16 @@ for (const layoutId of added)
   })
 ```
 
-- [ ] **Step 2: Run the test and make sure that it fails**
+- [x] **Step 2: Run the test and make sure that it fails**
 
 Run: `corepack pnpm@11.28.5 build && node --test apps/host/tests/template-v4-default.test.mjs`
 Expected: FAIL.
 
-- [ ] **Step 3: Implement the rules table of this task**
+- [x] **Step 3: Implement the rules table of this task**
 
 Add `apps/host/tests/template-v4-default.test.mjs` to the end of the script `test:layouts` in `package.json`.
 
-- [ ] **Step 4: Run the tests and correct the tests that expect v3 as the default**
+- [x] **Step 4: Run the tests and correct the tests that expect v3 as the default**
 
 Run: `corepack pnpm@11.28.5 build && corepack pnpm@11.28.5 test:layouts && corepack pnpm@11.28.5 test:design-systems && corepack pnpm@11.28.5 test:generation-publication && corepack pnpm@11.28.5 test:direct-edit && corepack pnpm@11.28.5 test:web --maxWorkers=2 --testTimeout=15000`
 
@@ -102,11 +102,11 @@ For each test that fails and did not fail in the report of Task 85, use this tab
 | The test compares `listTemplates('html')` with v3, v2, v1 | Add v4 first. Write the test in the table `Changed tests` |
 | No row matches | Add the test to the report. Do not change it. STOP |
 
-- [ ] **Step 5: Run the checks**
+- [x] **Step 5: Run the checks**
 
 Run: `corepack pnpm@11.28.5 build && corepack pnpm@11.28.5 test:layouts && corepack pnpm@11.28.5 test:design-systems && corepack pnpm@11.28.5 test:generation-publication && corepack pnpm@11.28.5 test:direct-edit && corepack pnpm@11.28.5 test:web --maxWorkers=2 --testTimeout=15000 && corepack pnpm@11.28.5 lint && corepack pnpm@11.28.5 format && corepack pnpm@11.28.5 format:check`
 Expected: PASS. The fail counts are the counts of the report of Task 85. Each other command exits with code 0.
 
-- [ ] **Step 6: Write the report file and stop**
+- [x] **Step 6: Write the report file and stop**
 
 Do the step `Write the report file and stop` of the Task protocol. Add the table `Changed tests` with the columns `File | Test | Expected value that changed`.

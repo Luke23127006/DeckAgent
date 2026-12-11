@@ -42,7 +42,7 @@ Read this file to learn the steps of Task 98, which adds the deck kind and the l
 | View | `DesignSystemView.deckKind` is optional: `.exactOptional()` with the enum of the 4 ids. `list()` adds it only when the design system has one |
 | Save | The saved design system gets `deckKind` from the proposal when it is not `null`. It gets `preferredLayouts` when the list is not empty |
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 `packages/presentation/design/tests/preferred-layouts.test.mjs`:
 
@@ -115,20 +115,20 @@ test('The instructions ask for the layouts that fit the content', () => {
 })
 ```
 
-- [ ] **Step 2: Run the tests and make sure that they fail**
+- [x] **Step 2: Run the tests and make sure that they fail**
 
 Run: `corepack pnpm@11.28.5 build && node --test packages/presentation/design/tests/preferred-layouts.test.mjs apps/host/tests/design-system-content.test.mjs`
 Expected: FAIL.
 
-- [ ] **Step 3: Implement the rules table of this task**
+- [x] **Step 3: Implement the rules table of this task**
 
 Add the two test files to the end of the script `test:design-systems` in `package.json`. Find the proposal fixtures with `git grep -n -l "slideLayoutFile" -- "*.test.mjs" "*.test.tsx"` and add the three keys to each fixture of a proposal.
 
-- [ ] **Step 4: Run the tests and the checks**
+- [x] **Step 4: Run the tests and the checks**
 
 Run: `corepack pnpm@11.28.5 build && node --test "packages/presentation/design/tests/*.test.mjs" "packages/contracts/tests/*.test.mjs" && corepack pnpm@11.28.5 test:design-systems && corepack pnpm@11.28.5 test:web --maxWorkers=2 --testTimeout=15000 && corepack pnpm@11.28.5 lint && corepack pnpm@11.28.5 format && corepack pnpm@11.28.5 format:check`
 Expected: PASS. The fail counts are the counts of the report of Task 85. Each other command exits with code 0.
 
-- [ ] **Step 5: Write the report file and stop**
+- [x] **Step 5: Write the report file and stop**
 
 Do the step `Write the report file and stop` of the Task protocol.

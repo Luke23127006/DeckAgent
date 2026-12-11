@@ -33,7 +33,7 @@ Read this file to learn the steps of Task 102, which shows the number of the par
 | HTML slide | The logo uses `body::after` and the chrome texts use `html::before`, `html::after`, `body::before`. `chromeCss` adds `h1::before{content:"<part>";position:absolute;top:var(--slide-margin, calc(var(--space-unit)*4));left:var(--slide-margin, calc(var(--space-unit)*4));font-family:var(--font-heading);font-size:var(--type-display);font-weight:700;line-height:1;color:var(--color-text);pointer-events:none}` |
 | PPTX preview | `chromeImage` adds `<text x="<margin>" y="<margin>" text-anchor="start" dominant-baseline="hanging" font-family="<font.heading>" font-size="<type.display>" font-weight="700" fill="<section text>"><part></text>` |
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 ```tsx
 // Checks the part number of a section slide: its value follows the current order of the slides, and the slide frame
@@ -118,18 +118,18 @@ it('draws the part number on an HTML slide', () => {
 })
 ```
 
-- [ ] **Step 2: Run the test and make sure that it fails**
+- [x] **Step 2: Run the test and make sure that it fails**
 
 Run: `corepack pnpm@11.28.5 test:web --maxWorkers=2 --testTimeout=15000 apps/web/tests/slide-part-number.test.tsx`
 Expected: FAIL.
 
-- [ ] **Step 3: Implement the rules table of this task**
+- [x] **Step 3: Implement the rules table of this task**
 
-- [ ] **Step 4: Run the tests and the checks**
+- [x] **Step 4: Run the tests and the checks**
 
 Run: `corepack pnpm@11.28.5 test:web --maxWorkers=2 --testTimeout=15000 && corepack pnpm@11.28.5 check:ui-style && corepack pnpm@11.28.5 lint && corepack pnpm@11.28.5 format && corepack pnpm@11.28.5 format:check && corepack pnpm@11.28.5 build && corepack pnpm@11.28.5 test:ui-visual`
 Expected: PASS. The fail counts are the counts of the report of Task 85. Each other command exits with code 0.
 
-- [ ] **Step 5: Write the report file and stop**
+- [x] **Step 5: Write the report file and stop**
 
 Do the step `Write the report file and stop` of the Task protocol.

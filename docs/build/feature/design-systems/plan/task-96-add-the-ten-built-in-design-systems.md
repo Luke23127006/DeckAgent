@@ -111,7 +111,7 @@ export const builtIns = [
 ]
 ```
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 ```js
 /**
@@ -161,20 +161,20 @@ test('A built-in design system has 17 theme roles, the rules of its kind and a n
 })
 ```
 
-- [ ] **Step 2: Run the test and make sure that it fails**
+- [x] **Step 2: Run the test and make sure that it fails**
 
 Run: `corepack pnpm@11.28.5 build && node --test packages/presentation/design/tests/built-in-design-systems.test.mjs`
 Expected: FAIL.
 
-- [ ] **Step 3: Implement the rules table and the data of this task**
+- [x] **Step 3: Implement the rules table and the data of this task**
 
 Add `packages/presentation/design/tests/built-in-design-systems.test.mjs` to the end of the script `test:design-systems` in `package.json`. Change the expected list or length of each test of the table `One built-in` with the action `Compare with the list of the built-in design systems of Revision 11`.
 
-- [ ] **Step 4: Run the tests and the checks**
+- [x] **Step 4: Run the tests and the checks**
 
 Run: `corepack pnpm@11.28.5 build && node --test "packages/presentation/design/tests/*.test.mjs" && corepack pnpm@11.28.5 test:design-systems && corepack pnpm@11.28.5 test:generation-publication && corepack pnpm@11.28.5 test:web --maxWorkers=2 --testTimeout=15000 && corepack pnpm@11.28.5 lint && corepack pnpm@11.28.5 format && corepack pnpm@11.28.5 format:check`
 Expected: PASS. The fail counts are the counts of the report of Task 85. Each other command exits with code 0.
 
-- [ ] **Step 5: Write the report file and stop**
+- [x] **Step 5: Write the report file and stop**
 
 Do the step `Write the report file and stop` of the Task protocol. Add the table `Changed tests` with the columns `File | Test | Expected value that changed`.

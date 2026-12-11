@@ -20,7 +20,7 @@ Read this file to learn the steps of Task 85, which records the Revision 11 deci
 
 **Forbidden:** Change a row of a use case that this task does not name.
 
-- [ ] **Step 1: Change the rows**
+- [x] **Step 1: Change the rows**
 
 In `docs/UCs/design-systems.md`, change the text of these rows. Keep the other columns.
 
@@ -30,7 +30,7 @@ In `docs/UCs/design-systems.md`, change the text of these rows. Keep the other c
 | BR-017.V9 | Khung slide của design system là danh sách từ 1 đến 12 hình. Mỗi hình là hình chữ nhật, hình chữ nhật bo góc hoặc hình elip, với một vị trí, một kích thước, một màu nền hoặc không có màu nền, có thể có độ đục từ 5% đến 100% và có thể có một đường viền dày 1 đến 8 px. Hình không có màu nền thì phải có đường viền. Khung nằm phía sau nội dung của mỗi slide, nên khung không che nội dung và không đẩy nội dung. Khung không có chữ |
 | BR-017.V10 | Bố cục slide của design system có thể có: lề trái và phải của slide, cách căn tiêu đề, kiểu của slide bìa, kiểu của slide phân đoạn, và góc của số trang, tên deck và tên phần. Kiểu của slide bìa hoặc slide phân đoạn có màu nền, màu chữ, cách căn tiêu đề, và không có khung, có khung của design system hoặc có khung riêng. Kiểu đó có thể có nền chuyển màu sang một màu thứ hai. Kiểu của slide phân đoạn có thể đánh số phần. Chữ của kiểu đọc được trên cả hai màu nền. Slide kết thúc dùng kiểu của slide bìa. Bố cục slide không có chữ của deck mẫu |
 
-- [ ] **Step 2: Add the rows**
+- [x] **Step 2: Add the rows**
 
 Add these rows. Put each row after the row with the nearest lower ID in its file. Each row has the columns of the table where it goes. The source of each row is `Người dùng (duyệt bản xem trước của Revision 11)` and the status is `Confirmed`.
 
@@ -47,7 +47,7 @@ Add these rows. Put each row after the row with the nearest lower ID in its file
 | `deck.md` | FR-008.d | Khi loại deck là pitching, bài giảng, học tập hoặc doanh nghiệp, outline sắp các phần chính theo các phần thường có của loại deck đó, bỏ phần mà nguồn không hỗ trợ và giữ mỗi phần người dùng yêu cầu | 4 loại deck | Khi lập outline |
 | `deck.md` | FR-021.m | Phỏng vấn hỏi loại deck trước câu hỏi design system. Khi người dùng chọn một loại, câu hỏi design system đưa ra các design system của loại đó và DeckAgent Neutral. Khi người dùng bỏ qua câu hỏi loại deck, câu hỏi design system đưa ra mọi design system | 4 loại deck | Khi phỏng vấn |
 
-- [ ] **Step 3: Measure the baseline**
+- [x] **Step 3: Measure the baseline**
 
 Run each command and write its fail count in the table `Baseline` of the report, with the columns `Command | Exit code | Fail count`:
 
@@ -55,7 +55,7 @@ Run each command and write its fail count in the table `Baseline` of the report,
 
 Expected: each command runs to the end. A fail count that is not 0 is not a STOP in this step.
 
-- [ ] **Step 4: Record the tests that expect one built-in design system**
+- [x] **Step 4: Record the tests that expect one built-in design system**
 
 Run: `git grep -n -E "builtInDesignCatalog\.designSystems(\.length|\))|designSystems\)\.toHaveLength\(|designSystems, \[|designSystems\.length, 1|'deckagent-neutral'" -- "*.test.mjs" "*.test.tsx"`
 
@@ -71,6 +71,6 @@ Read each line and the test around it. Write the table `One built-in` with the c
 | The test names `deckagent-neutral` as the default or as a fallback | `Keep` |
 | No row matches | Write `unknown` and add the line to `Open items` in the report. |
 
-- [ ] **Step 5: Write the report file and stop**
+- [x] **Step 5: Write the report file and stop**
 
 Do the step `Write the report file and stop` of the Task protocol.

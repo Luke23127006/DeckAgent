@@ -88,3 +88,22 @@ Read this file to find the execution report of each task of the [Design Systems 
 | 82 | [Show and remove the slide layout in the review](task-82-show-and-remove-the-slide-layout-in-the-review.md) |
 | 83 | [Show the frame on library cards](task-83-show-the-frame-on-library-cards.md) |
 | 84 | [Check the real sample files](task-84-check-the-real-sample-files.md) |
+| 85 | [Record the Revision 11 decisions](task-85-record-revision-11-decisions.md) |
+| 86 | [Add the accent roles](task-86-add-the-accent-roles.md) |
+| 87 | [Extend the frame and the slide kind style](task-87-extend-the-frame-and-the-slide-kind-style.md) |
+| 88 | [Draw the new frame on HTML slides](task-88-draw-the-new-frame-on-html-slides.md) |
+| 89 | [Draw the new frame on PPTX slides](task-89-draw-the-new-frame-on-pptx-slides.md) |
+| 90 | [Add template v4 to the design package](task-90-add-template-v4-to-the-design-package.md) |
+| 91 | [Draw agenda, cards, big-number and closing in HTML](task-91-draw-agenda-cards-big-number-and-closing-in-html.md) |
+| 92 | [Draw timeline, quote and table in HTML](task-92-draw-timeline-quote-and-table-in-html.md) |
+| 93 | [Draw the v4 layouts in PPTX](task-93-draw-the-v4-layouts-in-pptx.md) |
+| 94 | [Use the new layouts in generation and editing](task-94-use-the-new-layouts-in-generation-and-editing.md) |
+| 95 | [Add the deck kinds](task-95-add-the-deck-kinds.md) |
+| 96 | [Add the ten built-in design systems](task-96-add-the-ten-built-in-design-systems.md) |
+| 97 | [Ask the deck kind in the interview](task-97-ask-the-deck-kind-in-the-interview.md) |
+| 98 | [Propose the deck kind and the preferred layouts](task-98-propose-the-deck-kind-and-the-preferred-layouts.md) |
+| 99 | [Show the deck kind and the content in the setup](task-99-show-the-deck-kind-and-the-content-in-the-setup.md) |
+| 100 | [Use the preferred layouts in the outline](task-100-use-the-preferred-layouts-in-the-outline.md) |
+| 101 | [Group the library by deck kind](task-101-group-the-library-by-deck-kind.md) |
+| 102 | [Show the part number](task-102-show-the-part-number.md) |
+| 103 | [Investigate the font files](task-103-investigate-the-font-files.md) |

@@ -34,7 +34,7 @@ Read this file to learn the steps of Task 99, which adds the deck kind and the c
 | Start body | It adds `deckKind` when the kind is not `Other`, and `content` when it is not empty after trim |
 | Review | When `preferredLayouts` is not empty, the review shows `Layouts for your content: <names>`, with the names of the editor layouts, joined by `, `. When `uncoveredContent` is not empty, it shows `No layout fits: <texts>`, joined by `; ` |
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Add these tests to the end of `apps/web/tests/design-system-setup.test.tsx`:
 
@@ -96,18 +96,18 @@ it('shows the layouts for the content and the content that no layout fits', asyn
 })
 ```
 
-- [ ] **Step 2: Run the tests and make sure that they fail**
+- [x] **Step 2: Run the tests and make sure that they fail**
 
 Run: `corepack pnpm@11.28.5 test:web --maxWorkers=2 --testTimeout=15000 apps/web/tests/design-system-setup.test.tsx`
 Expected: FAIL.
 
-- [ ] **Step 3: Implement the rules table of this task**
+- [x] **Step 3: Implement the rules table of this task**
 
-- [ ] **Step 4: Run the tests and the checks**
+- [x] **Step 4: Run the tests and the checks**
 
 Run: `corepack pnpm@11.28.5 test:web --maxWorkers=2 --testTimeout=15000 && corepack pnpm@11.28.5 check:ui-style && corepack pnpm@11.28.5 lint && corepack pnpm@11.28.5 format && corepack pnpm@11.28.5 format:check`
 Expected: PASS. The fail counts are the counts of the report of Task 85. Each other command exits with code 0.
 
-- [ ] **Step 5: Write the report file and stop**
+- [x] **Step 5: Write the report file and stop**
 
 Do the step `Write the report file and stop` of the Task protocol.

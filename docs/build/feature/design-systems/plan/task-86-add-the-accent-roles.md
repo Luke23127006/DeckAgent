@@ -40,7 +40,7 @@ Read this file to learn the steps of Task 86, which adds the theme roles `color.
 | Stored data | A stored design system or deck snapshot does not change. A deck snapshot with 15 roles keeps its fingerprint |
 | HTML | No change in code: the `:root` rule writes each role of the theme, so it writes `--color-accent2` and `--color-accent3` |
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 ```js
 /**
@@ -89,20 +89,20 @@ test('A stored design system and a deck snapshot with 15 roles stay valid', () =
 })
 ```
 
-- [ ] **Step 2: Run the test and make sure that it fails**
+- [x] **Step 2: Run the test and make sure that it fails**
 
 Run: `corepack pnpm@11.28.5 build && node --test apps/host/tests/accent-roles.test.mjs`
 Expected: FAIL.
 
-- [ ] **Step 3: Implement the rules table of this task**
+- [x] **Step 3: Implement the rules table of this task**
 
 Add `apps/host/tests/accent-roles.test.mjs` to the end of the script `test:design-systems` in `package.json`.
 
-- [ ] **Step 4: Run the tests and the checks**
+- [x] **Step 4: Run the tests and the checks**
 
 Run: `corepack pnpm@11.28.5 build && node --test apps/host/tests/accent-roles.test.mjs "packages/contracts/tests/*.test.mjs" && corepack pnpm@11.28.5 test:design-systems && corepack pnpm@11.28.5 test:generation-publication && corepack pnpm@11.28.5 test:web --maxWorkers=2 --testTimeout=15000 && corepack pnpm@11.28.5 lint && corepack pnpm@11.28.5 format && corepack pnpm@11.28.5 format:check`
 Expected: PASS. The fail counts are the counts of the report of Task 85. Each other command exits with code 0.
 
-- [ ] **Step 5: Write the report file and stop**
+- [x] **Step 5: Write the report file and stop**
 
 Do the step `Write the report file and stop` of the Task protocol. Add the table `Changed tests` with the columns `File | Expected value that changed`.

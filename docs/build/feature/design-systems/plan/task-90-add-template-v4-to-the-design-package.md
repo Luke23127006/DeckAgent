@@ -47,7 +47,7 @@ v4 has each layout of v3 with the capacity of v3, then these layouts in this ord
 | Field paths of `reviewLayouts` | No change: the new layouts use the block kinds and the capacity keys `bullet`, `value`, `label`, `note`, `lead`, `subtitle` that it checks now |
 | Layout id lists | `packages/contracts/src/deck.ts` and the enum of `layoutIssueSchema` add the 7 ids in the order of the table |
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 ```js
 /**
@@ -105,20 +105,20 @@ test('quote and closing take their text kinds', () => {
 })
 ```
 
-- [ ] **Step 2: Run the test and make sure that it fails**
+- [x] **Step 2: Run the test and make sure that it fails**
 
 Run: `corepack pnpm@11.28.5 build && node --test packages/presentation/design/tests/template-v4.test.mjs`
 Expected: FAIL.
 
-- [ ] **Step 3: Implement the tables of this task**
+- [x] **Step 3: Implement the tables of this task**
 
 Add `packages/presentation/design/tests/template-v4.test.mjs` to the end of the script `test:layouts` in `package.json`.
 
-- [ ] **Step 4: Run the tests and the checks**
+- [x] **Step 4: Run the tests and the checks**
 
 Run: `corepack pnpm@11.28.5 build && node --test "packages/presentation/design/tests/*.test.mjs" "packages/contracts/tests/*.test.mjs" && corepack pnpm@11.28.5 test:layouts && corepack pnpm@11.28.5 test:design-systems && corepack pnpm@11.28.5 lint && corepack pnpm@11.28.5 format && corepack pnpm@11.28.5 format:check`
 Expected: PASS. The fail counts are the counts of the report of Task 85. Each other command exits with code 0.
 
-- [ ] **Step 5: Write the report file and stop**
+- [x] **Step 5: Write the report file and stop**
 
 Do the step `Write the report file and stop` of the Task protocol.

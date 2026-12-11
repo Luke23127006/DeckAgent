@@ -33,21 +33,21 @@ Read this file to learn the steps of Task 103, which measures the font files of 
 | Business Corporate | IBM Plex Sans 600 | IBM Plex Sans 400 |
 | Business Green | Manrope 800 | Manrope 400 |
 
-- [ ] **Step 1: Find the source of each family**
+- [x] **Step 1: Find the source of each family**
 
 For each family, find the repository `github.com/google/fonts` folder of the family. Read its `METADATA.pb` and its `OFL.txt`. Write the table `Sources` with the columns `Family | Folder | Licence | Variable or static | Subsets`.
 
 Expected: each row has `OFL` and the subset `vietnamese`. A row without one of them is a finding, not a STOP.
 
-- [ ] **Step 2: Measure the files**
+- [x] **Step 2: Measure the files**
 
 For each family and weight of the table `Families`, download the WOFF2 file with the subsets `latin` and `vietnamese` only. Write the table `Sizes` with the columns `Family | Weight | Bytes`. Write the total of all files.
 
-- [ ] **Step 3: Measure one slide**
+- [x] **Step 3: Measure one slide**
 
 Make one HTML file outside the repository. It has the two `@font-face` rules of Heritage as base64 data URLs and one slide of 10 lines of Vietnamese text. Write the size of the file in bytes in the report. Also write if Chrome draws the Vietnamese marks with the embedded fonts.
 
-- [ ] **Step 4: Write the report file and stop**
+- [x] **Step 4: Write the report file and stop**
 
 Do the step `Write the report file and stop` of the Task protocol. Add the section `Results` with these answers:
 

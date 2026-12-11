@@ -36,7 +36,7 @@ Read this file to learn the steps of Task 97, which asks the deck kind before th
 | Known | The interview does not ask `deck-kind` when the Brief has `deckKind` or an answer of the topic `deck-kind` |
 | Design system list | When the Brief has `deckKind`, the suggestions of `design-system` are the names of the design systems with that `deckKind`, in catalog order, then `DeckAgent Neutral`. Else they are the names of all design systems. A matched design system stays first, as now |
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 ```js
 /**
@@ -74,16 +74,16 @@ test('A skipped kind lists each design system', () => {
 })
 ```
 
-- [ ] **Step 2: Run the test and make sure that it fails**
+- [x] **Step 2: Run the test and make sure that it fails**
 
 Run: `corepack pnpm@11.28.5 build && node --test packages/presentation/deck/tests/interview-deck-kind.test.mjs`
 Expected: FAIL.
 
-- [ ] **Step 3: Implement the rules table of this task**
+- [x] **Step 3: Implement the rules table of this task**
 
 Add `packages/presentation/deck/tests/interview-deck-kind.test.mjs` to the end of the script `test:design-systems` in `package.json`.
 
-- [ ] **Step 4: Run the tests and correct the tests that list the interview questions**
+- [x] **Step 4: Run the tests and correct the tests that list the interview questions**
 
 Run: `corepack pnpm@11.28.5 build && node --test "packages/presentation/deck/tests/*.test.mjs" "packages/contracts/tests/*.test.mjs" && corepack pnpm@11.28.5 test:design-systems && corepack pnpm@11.28.5 test:generation-publication && corepack pnpm@11.28.5 test:web --maxWorkers=2 --testTimeout=15000`
 
@@ -94,11 +94,11 @@ For each test that fails and did not fail in the report of Task 85, use this tab
 | The test compares the full list or the count of the interview questions or topics | Add `deck-kind` before `template` in the expected value. Write the test in the table `Changed tests` |
 | No row matches | Add the test to the report. Do not change it. STOP |
 
-- [ ] **Step 5: Run the checks**
+- [x] **Step 5: Run the checks**
 
 Run: `corepack pnpm@11.28.5 build && corepack pnpm@11.28.5 test:design-systems && corepack pnpm@11.28.5 test:generation-publication && corepack pnpm@11.28.5 test:web --maxWorkers=2 --testTimeout=15000 && corepack pnpm@11.28.5 lint && corepack pnpm@11.28.5 format && corepack pnpm@11.28.5 format:check`
 Expected: PASS. The fail counts are the counts of the report of Task 85. Each other command exits with code 0.
 
-- [ ] **Step 6: Write the report file and stop**
+- [x] **Step 6: Write the report file and stop**
 
 Do the step `Write the report file and stop` of the Task protocol. Add the table `Changed tests` with the columns `File | Test | Expected value that changed`.

@@ -46,7 +46,7 @@ Read this file to learn the steps of Task 95, which adds the deck kinds to the B
 | Context | Each entry of `catalog.designSystems` adds `deckKind` when the design system has one. `catalog.deckKinds` is `deckKinds` |
 | Instructions | `buildDeckInstructions` adds the two sentences of the test after the sentence that starts with `When the words of the user name or describe a design system`. The model does not set `deckKind` from the topic |
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 ```js
 /**
@@ -106,20 +106,20 @@ test('The instructions take the deck kind from the answer of the user and plan t
 })
 ```
 
-- [ ] **Step 2: Run the test and make sure that it fails**
+- [x] **Step 2: Run the test and make sure that it fails**
 
 Run: `corepack pnpm@11.28.5 build && node --test apps/host/tests/deck-kinds.test.mjs`
 Expected: FAIL.
 
-- [ ] **Step 3: Implement the tables of this task**
+- [x] **Step 3: Implement the tables of this task**
 
 Add `apps/host/tests/deck-kinds.test.mjs` to the end of the script `test:design-systems` in `package.json`.
 
-- [ ] **Step 4: Run the tests and the checks**
+- [x] **Step 4: Run the tests and the checks**
 
 Run: `corepack pnpm@11.28.5 build && node --test apps/host/tests/deck-kinds.test.mjs apps/host/tests/outline-slide-kinds.test.mjs "packages/presentation/deck/tests/*.test.mjs" "packages/contracts/tests/*.test.mjs" && corepack pnpm@11.28.5 test:design-systems && corepack pnpm@11.28.5 test:generation-publication && corepack pnpm@11.28.5 lint && corepack pnpm@11.28.5 format && corepack pnpm@11.28.5 format:check`
 Expected: PASS. The fail counts are the counts of the report of Task 85. Each other command exits with code 0.
 
-- [ ] **Step 5: Write the report file and stop**
+- [x] **Step 5: Write the report file and stop**
 
 Do the step `Write the report file and stop` of the Task protocol.

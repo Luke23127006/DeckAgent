@@ -178,6 +178,7 @@ Các định dạng tạo deck được chia theo nhóm (BR-011.V1). Nhóm khôn
 | BR-018 | Rule này nêu các template có sẵn của mỗi định dạng tạo deck có sẵn, và template mà một deck dùng khi người dùng không chọn template nào | — | — | Product owner | Confirmed |
 | BR-018.V1 | Định dạng HTML có template HTML Basic. Các giá trị của rule này không thêm định dạng tạo deck có sẵn nào khác | — | — | Product owner | Confirmed |
 | BR-018.V2 | Định dạng HTML dùng template HTML Basic làm mặc định | — | — | Product owner | Confirmed |
+| BR-018.V3 | Template HTML Basic phiên bản 4 có các layout của phiên bản 3 và thêm các layout: mục lục, thẻ, con số lớn, mốc thời gian, trích dẫn, bảng và slide kết thúc. Deck đang dùng phiên bản 3 giữ phiên bản 3. Một lựa chọn template mới dùng phiên bản 4 | 7 layout mới | Khi chọn template, khi dựng slide | Người dùng (duyệt bản xem trước của Revision 11) | Confirmed |
 | FR-001 | Với request đầu tiên của một chat, hệ thống hiển thị một đề xuất outline làm outline hiện tại trước khi dựng slide nào | — | — | Product owner | Confirmed |
 | FR-001.b | Cho tới khi người dùng xác nhận outline, hệ thống không dựng slide nào, không hiển thị deck canvas, và nói điều đó | — | — | Product owner | Confirmed |
 | FR-003 | Hệ thống đề nghị xác nhận một outline hiện tại không rỗng. Một xác nhận rõ ràng chỉ xác nhận outline hiện tại và brief hiển thị cùng outline đó, và bắt đầu việc dựng slide | — | — | Product owner | Confirmed |
@@ -189,6 +190,7 @@ Các định dạng tạo deck được chia theo nhóm (BR-011.V1). Nhóm khôn
 | FR-008 | Hệ thống soạn outline từ request, tài liệu, các câu trả lời phỏng vấn và các nguồn người dùng đã chọn, theo chủ đề, khán giả, thời lượng, mục đích và ngôn ngữ của deck | — | — | Product owner | Confirmed |
 | FR-008.b | Mỗi slide dự kiến nêu luận điểm của slide và nội dung chính của slide, giữ nghĩa của tài liệu | — | — | Product owner | Confirmed |
 | FR-008.c | Outline giữ đúng số slide người dùng yêu cầu, hoặc nêu số slide dự kiến, và nêu giả định đã dùng cho mỗi câu hỏi bị bỏ qua | — | — | Product owner | Confirmed |
+| FR-008.d | Khi loại deck là pitching, bài giảng, học tập hoặc doanh nghiệp, outline sắp các phần chính theo các phần thường có của loại deck đó, bỏ phần mà nguồn không hỗ trợ và giữ mỗi phần người dùng yêu cầu | 4 loại deck | Khi lập outline | Người dùng (duyệt bản xem trước của Revision 11) | Confirmed |
 | FR-009 | Hệ thống không dùng gì từ một file đã được nhận mà không chứa gì dùng được, và không nói đã lấy nội dung nào từ file đó | — | — | Product owner | Confirmed |
 | FR-009.b | Hệ thống nêu tên file và lý do kèm outline, và soạn outline từ phần còn lại của request và tài liệu | — | — | Product owner | Confirmed |
 | FR-010 | Khi outline cần nội dung thuộc loại cần nguồn (BR-015) và không nguồn nào cho nội dung đó, hệ thống viết placeholder thay vì bịa ra nội dung | — | — | Product owner | Confirmed |
@@ -207,6 +209,7 @@ Các định dạng tạo deck được chia theo nhóm (BR-011.V1). Nhóm khôn
 | FR-021.j | Khi người dùng bỏ qua câu hỏi chọn design system và lời người dùng nêu một design system trong danh sách, hệ thống dùng design system đó. Khi lời người dùng không nêu design system nào trong danh sách, hệ thống dùng design system mặc định (BR-003) | — | — | Product owner | Confirmed |
 | FR-021.k | Khi brief chưa khóa dùng một design system tự tạo đã bị xoá, request kế tiếp hỏi lại câu hỏi chọn design system | — | — | Product owner (duyệt đề xuất của agent: một tham chiếu không còn trong danh sách không được chặn chat) | Confirmed |
 | FR-021.l | Mỗi lựa chọn của câu hỏi design system hiển thị một slide mẫu và các màu chính dựng từ theme của design system đó | — | — | Product owner (duyệt plan Revision 3) | Confirmed |
+| FR-021.m | Phỏng vấn hỏi loại deck trước câu hỏi design system. Khi người dùng chọn một loại, câu hỏi design system đưa ra các design system của loại đó và DeckAgent Neutral. Khi người dùng bỏ qua câu hỏi loại deck, câu hỏi design system đưa ra mọi design system | 4 loại deck | Khi phỏng vấn | Người dùng (duyệt bản xem trước của Revision 11) | Confirmed |
 | FR-022 | Sau khi người dùng xác nhận outline, hệ thống dựng slide từ outline đã xác nhận, theo định dạng tạo deck của deck. Mỗi slide dự kiến cho một slide, theo thứ tự của outline, giữ nghĩa của nội dung dự kiến | — | — | Product owner | Confirmed |
 | FR-022.b | Mỗi slide dùng một layout hợp với nội dung dự kiến của slide, lấy từ template đã chọn của định dạng tạo deck, hoặc từ template mặc định khi người dùng không chọn (BR-018), hoặc một layout mới khi không layout nào hợp | — | — | Product owner | Confirmed |
 | FR-022.c | Slide dùng theme của design system đã chọn, hoặc của design system mặc định khi người dùng không chọn (BR-003) | — | — | Product owner | Confirmed |

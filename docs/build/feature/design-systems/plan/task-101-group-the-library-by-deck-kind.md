@@ -32,7 +32,7 @@ Read this file to learn the steps of Task 101, which groups the library by deck 
 | Groups | Under the heading `Built-in`, the cards without `deckKind` come first. Then each kind of `deckKindNames` that has a card has an `h4` heading with the kind name and its cards, in the order of `deckKindNames` |
 | Card | A card with `deckKind` shows `withKind(<meta of now>, deckKindNames[deckKind])` in place of its meta. This is also true for a custom card |
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 Add these tests to the end of `apps/web/tests/design-systems-library.test.tsx`:
 
@@ -66,19 +66,19 @@ it('names the deck kind on a custom card', async () => {
 })
 ```
 
-- [ ] **Step 2: Run the test and make sure that it fails**
+- [x] **Step 2: Run the test and make sure that it fails**
 
 Run: `corepack pnpm@11.28.5 test:web --maxWorkers=2 --testTimeout=15000 apps/web/tests/design-systems-library.test.tsx`
 Expected: FAIL.
 
-- [ ] **Step 3: Implement the rules table of this task**
+- [x] **Step 3: Implement the rules table of this task**
 
-- [ ] **Step 4: Run the tests and the checks**
+- [x] **Step 4: Run the tests and the checks**
 
 Run: `corepack pnpm@11.28.5 build && node --test "packages/contracts/tests/*.test.mjs" && corepack pnpm@11.28.5 test:design-systems && corepack pnpm@11.28.5 test:web --maxWorkers=2 --testTimeout=15000 && corepack pnpm@11.28.5 check:ui-style && corepack pnpm@11.28.5 lint && corepack pnpm@11.28.5 format && corepack pnpm@11.28.5 format:check`
 Expected: PASS. The fail counts are the counts of the report of Task 85. Each other command exits with code 0.
 
-- [ ] **Step 5: Approve the new screenshots**
+- [x] **Step 5: Approve the new screenshots**
 
 Run: `corepack pnpm@11.28.5 test:ui-visual`
 Expected: the failures are only on the screens of the `STOP when` line. Write each failed screenshot in the table `Screenshots` of the report, with the columns `Name | Different pixels`.
@@ -86,6 +86,6 @@ Expected: the failures are only on the screens of the `STOP when` line. Write ea
 Run: `UPDATE_UI_BASELINE=1 corepack pnpm@11.28.5 test:ui-visual && corepack pnpm@11.28.5 test:ui-visual`
 Expected: exit code 0 for each command. Open each changed PNG and write in the table what it shows.
 
-- [ ] **Step 6: Write the report file and stop**
+- [x] **Step 6: Write the report file and stop**
 
 Do the step `Write the report file and stop` of the Task protocol.
