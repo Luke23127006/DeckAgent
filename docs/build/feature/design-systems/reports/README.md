@@ -107,3 +107,6 @@ Read this file to find the execution report of each task of the [Design Systems 
 | 101 | [Group the library by deck kind](task-101-group-the-library-by-deck-kind.md) |
 | 102 | [Show the part number](task-102-show-the-part-number.md) |
 | 103 | [Investigate the font files](task-103-investigate-the-font-files.md) |
+| 104 | [Record the Revision 12 decisions](task-104-record-revision-12-decisions.md) |
+| 105 | [Diagnose the stored old data](task-105-diagnose-the-stored-old-data.md) |
+| 106 | [Investigate the layout definitions](task-106-investigate-the-layout-definitions.md) |
