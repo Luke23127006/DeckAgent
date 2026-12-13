@@ -2,7 +2,7 @@ import type { DatabaseSync } from 'node:sqlite'
 import { DatabaseError } from './records.ts'
 
 const applicationId = 1145132866
-const schemaVersion = 4
+const schemaVersion = 5
 
 const changeVersionsTable = `
   CREATE TABLE change_versions (
@@ -29,7 +29,8 @@ export function migrateSettingsDatabase(db: DatabaseSync): void {
     !db.prepare("SELECT name FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' LIMIT 1").get()
   if (
     !fresh &&
-    (owner !== applicationId || (version !== 1 && version !== 2 && version !== 3 && version !== schemaVersion))
+    (owner !== applicationId ||
+      (version !== 1 && version !== 2 && version !== 3 && version !== 4 && version !== schemaVersion))
   )
     throw new DatabaseError('SETTINGS_SCHEMA', 'Unsupported settings database format')
 
@@ -55,11 +56,15 @@ export function migrateSettingsDatabase(db: DatabaseSync): void {
       db.exec(`
         INSERT OR IGNORE INTO change_versions (topic, key, version) VALUES ('design-systems', 'host', 0);
         PRAGMA user_version=${schemaVersion};`)
+    else if (version === 4) db.exec(`PRAGMA user_version=${schemaVersion};`)
     // Added after schema version 1 shipped: created on demand so existing data files keep working.
     db.exec('CREATE TABLE IF NOT EXISTS preferences (key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT')
     db.exec(
       'CREATE TABLE IF NOT EXISTS design_systems (id TEXT PRIMARY KEY, version INTEGER NOT NULL CHECK (version >= 1), name TEXT NOT NULL, payload TEXT NOT NULL, saved_at TEXT NOT NULL) STRICT',
     )
+    if (!fresh && version < schemaVersion)
+      db.exec(`UPDATE design_systems SET payload = json_remove(payload, '$.deckKind', '$.preferredLayouts')
+        WHERE json_type(payload, '$.deckKind') IS NOT NULL OR json_type(payload, '$.preferredLayouts') IS NOT NULL`)
     db.exec(
       'CREATE TABLE IF NOT EXISTS brand_assets (id TEXT PRIMARY KEY, media_type TEXT NOT NULL, bytes BLOB NOT NULL) STRICT',
     )

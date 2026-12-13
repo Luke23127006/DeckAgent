@@ -1,4 +1,5 @@
 import type { DesignSnapshot } from '@deckagent/design'
+import { layoutIds } from '@deckagent/design'
 import { FormatError } from '@deckagent/presentation-document'
 import type {
   EditableRegion,
@@ -16,22 +17,7 @@ const STAGE_HEIGHT = 720
 const MARGIN_X = 64
 const CONTENT_WIDTH = STAGE_WIDTH - MARGIN_X * 2
 
-export const SUPPORTED_PPTX_LAYOUTS = [
-  'cover',
-  'section',
-  'title-body',
-  'two-column',
-  'key-figures',
-  'image-text',
-  'image-pair',
-  'agenda',
-  'cards',
-  'big-number',
-  'timeline',
-  'quote',
-  'table',
-  'closing',
-] as const
+export const SUPPORTED_PPTX_LAYOUTS = layoutIds
 
 export type SupportedPptxLayout = (typeof SUPPORTED_PPTX_LAYOUTS)[number]
 

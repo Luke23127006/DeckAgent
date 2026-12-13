@@ -30,7 +30,7 @@ function stageResult(value) {
 
 // The CLI and renderer are real. The loopback provider is deterministic and costs nothing;
 // it does not replace acceptance with the user's selected cloud model.
-for (const portable of [false, true])
+for (const portable of [true])
   test(`real CLI generation publishes three ${portable ? 'portable' : 'legacy'} slides through MCP beyond eight model steps`, {
     skip: !enabled,
     timeout: 180000,
@@ -152,7 +152,7 @@ for (const portable of [false, true])
     try {
       const draft = {
         ...brief(),
-        template: { id: 'html-basic', version: portable ? 2 : 1 },
+        template: { id: 'html-basic', version: 4 },
         purpose: 'Explain',
         proposedSlideCount: 3,
         answers: [{ topic: 'images', value: 'None' }],

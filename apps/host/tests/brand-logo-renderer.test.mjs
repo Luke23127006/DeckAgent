@@ -39,7 +39,7 @@ const document = {
 const page = async sid => {
   const context = {
     design: resolveDesign(
-      { designSystem: { id: sid, version: 1 }, template: { id: 'html-basic', version: 3 } },
+      { designSystem: { id: sid, version: 1 }, template: { id: 'html-basic', version: 4 } },
       catalog,
     ),
     layoutId: 'title-body',

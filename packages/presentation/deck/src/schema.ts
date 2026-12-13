@@ -29,7 +29,7 @@ export function initialize(db: DatabaseSync): void {
         PRAGMA application_id=1145128004;
         PRAGMA user_version=1;
       `)
-    } else if (owner !== 1145128004 || ![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].includes(version))
+    } else if (owner !== 1145128004 || ![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].includes(version))
       throw new DeckError('DECK_SCHEMA')
     applyMigrations(db, version)
     verifySchema(db)
@@ -103,6 +103,82 @@ function applyMigrations(db: DatabaseSync, version: number): void {
   if (version < 11)
     db.exec(`CREATE TABLE deck_designs(session_id TEXT PRIMARY KEY REFERENCES decks(session_id),design TEXT NOT NULL) STRICT;
       PRAGMA user_version=11;`)
+
+  if (version < 12) {
+    migrateToVersion12(db)
+    db.exec('PRAGMA user_version=12')
+  }
+}
+
+const OLD_CHATS = `
+  SELECT d.session_id FROM decks d WHERE NOT EXISTS (SELECT 1 FROM generation_intents g WHERE g.session_id = d.session_id)
+  UNION SELECT session_id FROM generation_intents WHERE json_extract(payload, '$.design.template.version') < 4
+  UNION SELECT session_id FROM deck_designs WHERE json_extract(design, '$.template.version') < 4
+  UNION SELECT v.session_id FROM brief_heads h JOIN brief_versions v ON v.brief_id = h.brief_id AND v.version = h.version
+    WHERE json_extract(v.payload, '$.template.version') < 4 OR json_extract(v.design, '$.template.version') < 4`
+
+const OLD_CHAT_TABLES = [
+  'artifact_revisions',
+  'revisions',
+  'slides',
+  'publications',
+  'generation_intents',
+  'deck_designs',
+  'decks',
+  'prepared_images',
+  'outline_details',
+  'outline_proposals',
+  'outline_heads',
+  'brief_request_receipts',
+  'brief_versions',
+  'brief_heads',
+  'image_search_attempts',
+] as const
+
+const REMOVED_DESIGN_SYSTEMS = new Set([
+  'pitch-minimal',
+  'pitch-bold',
+  'pitch-playful',
+  'lecture-calm',
+  'lecture-kids',
+  'student-report',
+  'student-creative',
+  'student-heritage',
+  'business-corporate',
+  'business-green',
+])
+
+/** Removes the chats on templates v1 to v3 and the deck kind values of the other Briefs (FR-145, FR-145.b). */
+function migrateToVersion12(db: DatabaseSync): void {
+  for (const { session_id: chat } of db.prepare(OLD_CHATS).all()) {
+    if (typeof chat !== 'string') continue
+    for (const table of OLD_CHAT_TABLES) db.prepare(`DELETE FROM ${table} WHERE session_id=?`).run(chat)
+  }
+  const update = db.prepare('UPDATE brief_versions SET payload=? WHERE brief_id=? AND version=?')
+  for (const row of db.prepare('SELECT brief_id,version,payload FROM brief_versions').all()) {
+    const { brief_id: briefId, version, payload } = row
+    if (typeof payload !== 'string' || typeof briefId !== 'string' || typeof version !== 'number') continue
+    const stripped = strippedBrief(JSON.parse(payload))
+    if (stripped !== undefined) update.run(JSON.stringify(stripped), briefId, version)
+  }
+}
+
+/** Returns the Brief without its removed values, or undefined when it has none. */
+function strippedBrief(payload: unknown): Record<string, unknown> | undefined {
+  if (!isObject(payload)) return undefined
+  const next: Record<string, unknown> = { ...payload }
+  delete next.deckKind
+  if (Array.isArray(next.answers))
+    next.answers = next.answers.filter(answer => !isObject(answer) || answer.topic !== 'deck-kind')
+  if (isObject(next.designSystem) && REMOVED_DESIGN_SYSTEMS.has(String(next.designSystem.id))) delete next.designSystem
+  const match = next.designSystemMatch
+  if (isObject(match) && isObject(match.designSystem) && REMOVED_DESIGN_SYSTEMS.has(String(match.designSystem.id)))
+    delete next.designSystemMatch
+  return JSON.stringify(next) === JSON.stringify(payload) ? undefined : next
+}
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
 function verifySchema(db: DatabaseSync): void {

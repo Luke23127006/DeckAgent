@@ -54,7 +54,7 @@ const documents = {
 
 const context = layoutId => ({
   design: resolveDesign(
-    { designSystem: { id: 'ds-style', version: 1 }, template: { id: 'html-basic', version: 3 } },
+    { designSystem: { id: 'ds-style', version: 1 }, template: { id: 'html-basic', version: 4 } },
     catalog,
   ),
   layoutId,

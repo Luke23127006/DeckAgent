@@ -4,9 +4,8 @@ import { mkdtemp, rm, readdir, writeFile, readFile, mkdir, symlink } from 'node:
 import { DatabaseSync } from 'node:sqlite'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { DeckStore, DeckError, outlineImageNeeds } from '../lib/index.js'
+import { DeckStore, outlineImageNeeds } from '../lib/index.js'
 import { HtmlFormatAdapter } from '@deckagent/html-format'
-import { createHash } from 'node:crypto'
 import { brief } from './fixtures/brief.mjs'
 
 async function fixture(t, options = {}, image) {
@@ -83,171 +82,12 @@ async function fixture(t, options = {}, image) {
   }
 }
 
-test('public image bytes and attribution survive reopen; missing essential images never publish', async t => {
-  const bytes = await readFile(new URL('../../../../apps/host/tests/fixtures/attachments/sample.png', import.meta.url))
-  const digest = createHash('sha256').update(bytes).digest('hex')
-  let calls = 0
-  const credit = {
-    url: 'https://commons.wikimedia.org/wiki/File:Example.png',
-    author: 'Fixture author',
-    license: 'CC BY',
-    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
-    unknownLicense: false,
-    retrievedAt: '2026-11-21T00:00:00Z',
-  }
-  const f = await fixture(
-    t,
-    {
-      researchImage: async () => {
-        calls++
-        return {
-          bytes,
-          originalDigest: digest,
-          parsedDigest: digest,
-          source: { sourceId: 'src-image-fixture', version: 1, kind: 'research' },
-          credit,
-        }
-      },
-    },
-    { web: true },
-  )
-  const cap = f.decks.generationCapability(f.grant, new AbortController().signal)
-  const slideId = f.p.slides[0].slideId
-  const stage = cap.begin(slideId, 'image-text')
-  await assert.rejects(cap.researchImage(stage.stageId, slideId, 'unconfirmed query'), {
-    code: 'ARTIFACT_ASSET_UNAVAILABLE',
-  })
-  assert.equal(calls, 0)
-  const asset = await cap.researchImage(stage.stageId, slideId, 'solar energy')
-  assert.deepEqual(await cap.researchImage(stage.stageId, slideId, 'solar energy'), asset)
-  assert.equal(calls, 1)
-  cap.append(stage.stageId, {
-    sequence: 0,
-    final: true,
-    text: `<h1>Purpose</h1><ul><li>Explain the purpose</li></ul><img src="asset:${asset.assetId}" alt="Solar">`,
-  })
-  await cap.publish({ stageId: stage.stageId, slideId, expectedRevision: 0, publicationId: 'web-publish' })
-  const reopened = new DeckStore(join(f.dir, 'deck.sqlite'), {
-    formats: [new HtmlFormatAdapter()],
-    artifactRoot: join(f.dir, 'artifacts'),
-    renderCheck: async () => {},
-    researchImage: async () => {
-      throw new Error('must not refetch saved images')
-    },
-  })
-  f.closeAfter.push(reopened)
-  const content = reopened.content('chat', slideId, 1)
-  assert.deepEqual(content.imageCredits, [credit])
-  assert.match(content.html, /data:image\/png;base64,/)
-  assert.equal(content.html.includes('https://upload.wikimedia.org'), false)
-  const missing = cap.begin(slideId, 'image-text')
-  cap.append(missing.stageId, {
-    sequence: 0,
-    final: true,
-    text: '<h1>Purpose</h1><ul><li>Explain the purpose</li></ul>',
-  })
-  await assert.rejects(
-    cap.publish({ stageId: missing.stageId, slideId, expectedRevision: 1, publicationId: 'missing-image' }),
-    { code: 'ARTIFACT_ASSET_UNAVAILABLE' },
-  )
-  assert.equal(f.decks.snapshot('chat').slides[0].revision, 1)
-  cap.discard(missing.stageId)
-  const unused = cap.begin(slideId, 'image-text')
-  await cap.researchImage(unused.stageId, slideId, 'solar energy')
-  cap.append(unused.stageId, {
-    sequence: 0,
-    final: true,
-    text: '<h1>Purpose</h1><ul><li>Explain the purpose</li></ul>',
-  })
-  await assert.rejects(
-    cap.publish({ stageId: unused.stageId, slideId, expectedRevision: 1, publicationId: 'unused-image' }),
-    { code: 'ARTIFACT_ASSET_INVALID' },
-  )
-  assert.equal(f.decks.snapshot('chat').slides[0].revision, 1)
-})
-
-test('layout retries reuse fetched web images without exhausting the request image budget', async t => {
-  const bytes = await readFile(new URL('../../../../apps/host/tests/fixtures/attachments/sample.png', import.meta.url))
-  const digest = createHash('sha256').update(bytes).digest('hex')
-  let calls = 0
-  let renderCalls = 0
-  const f = await fixture(
-    t,
-    {
-      renderCheck: async () => {
-        if (renderCalls++ < 4) throw new DeckError('ARTIFACT_OVERFLOW')
-      },
-      researchImage: async () => {
-        calls++
-        return {
-          bytes,
-          originalDigest: digest,
-          parsedDigest: digest,
-          source: { sourceId: 'src-image-retry', version: 1, kind: 'research' },
-          credit: {
-            url: 'https://commons.wikimedia.org/wiki/File:Example.png',
-            author: 'Fixture author',
-            license: 'CC0',
-            licenseUrl: 'https://creativecommons.org/publicdomain/zero/1.0/',
-            unknownLicense: false,
-            retrievedAt: '2026-11-21T00:00:00Z',
-          },
-        }
-      },
-    },
-    { web: true },
-  )
-  const cap = f.decks.generationCapability(f.grant, new AbortController().signal)
-  const slideId = f.p.slides[0].slideId
-  let previous
-  for (let attempt = 0; attempt < 5; attempt++) {
-    const stage = cap.begin(slideId, 'image-text')
-    const [image, repeated] = await Promise.all([
-      cap.researchImage(stage.stageId, slideId, 'solar energy'),
-      cap.researchImage(stage.stageId, slideId, 'solar energy'),
-    ])
-    assert.equal(repeated.assetId, image.assetId, 'Concurrent identical image calls must register one stage asset')
-    assert.notEqual(image.assetId, previous, 'A new stage gets its own managed asset identity')
-    previous = image.assetId
-    assert.equal(calls, 1, 'Layout retries must not search/download the same image again')
-    cap.append(stage.stageId, {
-      sequence: 0,
-      final: true,
-      text: `<h1>Purpose</h1><ul><li>Explain the purpose</li></ul><img src="asset:${image.assetId}" alt="Solar">`,
-    })
-    if (attempt < 4) {
-      await assert.rejects(
-        cap.publish({ stageId: stage.stageId, slideId, expectedRevision: 0, publicationId: `overflow-${attempt}` }),
-        { code: 'ARTIFACT_OVERFLOW' },
-      )
-      assert.equal(f.decks.snapshot('chat').slides[0].revision, 0)
-      cap.discard(stage.stageId)
-    } else {
-      await cap.publish({ stageId: stage.stageId, slideId, expectedRevision: 0, publicationId: 'retried-image' })
-    }
-  }
-  assert.equal(f.decks.snapshot('chat').slides[0].revision, 1)
-  assert.equal(f.decks.content('chat', slideId, 1).imageCredits[0].author, 'Fixture author')
-})
-
-test('an unavailable optional web image is omitted with saved metadata', async t => {
-  const f = await fixture(
-    t,
-    {
-      researchImage: async () => {
-        throw new Error('offline')
-      },
-    },
-    { web: true, required: false },
-  )
-  const cap = f.decks.generationCapability(f.grant, new AbortController().signal)
-  const slideId = f.p.slides[0].slideId
-  const stage = cap.begin(slideId, 'image-text')
-  await assert.rejects(cap.researchImage(stage.stageId, slideId, 'solar energy'))
-  cap.append(stage.stageId, { sequence: 0, final: true, text: '<h1>Purpose</h1><ul><li>Explain the purpose</li></ul>' })
-  await cap.publish({ stageId: stage.stageId, slideId, expectedRevision: 0, publicationId: 'optional-image' })
-  assert.deepEqual(f.decks.content('chat', slideId, 1).imageOmissions, ['solar energy'])
-})
+/** Records the origin of each text of the planned slide, as the generation run does before publication. */
+const ready = (cap, stage) =>
+  cap.provenance(stage.stageId, [
+    { text: 'Purpose', kind: 'wording', origin: 'general-knowledge' },
+    { text: 'Explain the purpose', kind: 'wording', origin: 'general-knowledge' },
+  ])
 
 test('published provenance keeps real locations and rejects facts attributed only to model knowledge', async t => {
   const f = await fixture(t)
@@ -260,10 +100,13 @@ test('published provenance keeps real locations and rejects facts attributed onl
   )
   cap.provenance(
     stage.stageId,
-    [{ text: 'Explain the purpose', kind: 'wording', origin: 'general-knowledge' }],
+    [
+      { text: 'Purpose', kind: 'wording', origin: 'general-knowledge' },
+      { text: 'Explain the purpose', kind: 'wording', origin: 'general-knowledge' },
+    ],
     'Explain the purpose to the audience with a concrete example.',
   )
-  cap.append(stage.stageId, { sequence: 0, text: '<h1>Purpose</h1><p>Explain the purpose</p>', final: true })
+  cap.append(stage.stageId, { sequence: 0, text: stage.starter, final: true })
   await cap.publish({
     stageId: stage.stageId,
     slideId: slide.slideId,
@@ -271,6 +114,7 @@ test('published provenance keeps real locations and rejects facts attributed onl
     publicationId: 'with-provenance',
   })
   assert.deepEqual(f.decks.content('chat', slide.slideId, 1).provenance, [
+    { text: 'Purpose', kind: 'wording', origin: 'general-knowledge' },
     { text: 'Explain the purpose', kind: 'wording', origin: 'general-knowledge' },
   ])
   assert.equal(
@@ -284,7 +128,8 @@ test('chunk retries are exact, only finalized validated artifacts publish, and l
   const f = await fixture(t)
   const slideId = f.p.slides[0].slideId
   const stage = f.cap.begin(slideId, 'title-body')
-  const html = '<h1>Purpose</h1><ul><li>Explain the purpose</li></ul>'
+  ready(f.cap, stage)
+  const html = stage.starter
   const chunk = { sequence: 0, text: html, final: true }
   const final = f.cap.append(stage.stageId, chunk)
   assert.deepEqual(f.cap.append(stage.stageId, chunk), final)
@@ -328,20 +173,19 @@ test('foreign grants, partial chunks, bounds, revision conflicts and interrupted
   assert.throws(() => f.cap.append(a.stageId, { sequence: 1, text: 'x', final: true }), {
     code: 'STAGE_SEQUENCE_CONFLICT',
   })
-  f.cap.append(a.stageId, { sequence: 0, text: '<h1>Purpose</h1>', final: false })
+  ready(f.cap, a)
+  ready(f.cap, b)
+  const half = a.starter.indexOf('</h1>') + 5
+  f.cap.append(a.stageId, { sequence: 0, text: a.starter.slice(0, half), final: false })
   await assert.rejects(f.cap.publish({ stageId: a.stageId, slideId, publicationId: 'partial', expectedRevision: 0 }), {
     code: 'STAGE_INCOMPLETE',
   })
-  f.cap.append(a.stageId, { sequence: 1, text: '<p>Explain the purpose</p>', final: true })
+  f.cap.append(a.stageId, { sequence: 1, text: a.starter.slice(half), final: true })
   await assert.rejects(f.cap.publish({ stageId: a.stageId, slideId, publicationId: 'stale', expectedRevision: 1 }), {
     code: 'DECK_CONFLICT',
   })
   assert.equal(f.decks.snapshot('chat').slides[0].revision, 0)
-  f.cap.append(b.stageId, {
-    sequence: 0,
-    text: '<h1>Purpose</h1><p>Explain the purpose</p>',
-    final: true,
-  })
+  f.cap.append(b.stageId, { sequence: 0, text: b.starter, final: true })
   stop = () => f.stop()
   await assert.rejects(f.cap.publish({ stageId: b.stageId, slideId, publicationId: 'stopped', expectedRevision: 0 }), {
     code: 'GENERATION_REQUEST_INACTIVE',
@@ -354,11 +198,8 @@ test('metadata commit failure leaves last-good pointers intact; restart removes 
   const slideId = f.p.slides[0].slideId
   const make = () => {
     const s = f.cap.begin(slideId, 'title-body')
-    f.cap.append(s.stageId, {
-      sequence: 0,
-      text: '<h1>Purpose</h1><p>Explain the purpose</p>',
-      final: true,
-    })
+    ready(f.cap, s)
+    f.cap.append(s.stageId, { sequence: 0, text: s.starter, final: true })
     return s
   }
   const first = make()
@@ -427,11 +268,8 @@ test('managed PNG assets retain provenance, materialize only published bytes and
   const asset = await f.cap.image(stage.stageId, slideId, attachmentId)
   assert.deepEqual(asset.source, source)
   assert.equal(asset.originalDigest, 'a'.repeat(64))
-  f.cap.append(stage.stageId, {
-    sequence: 0,
-    text: `<h1>Purpose</h1><p>Explain the purpose</p><img src="asset:${asset.assetId}" alt="Attached image">`,
-    final: true,
-  })
+  ready(f.cap, stage)
+  f.cap.append(stage.stageId, { sequence: 0, text: f.cap.draft(stage.stageId).starter, final: true })
   await f.cap.publish({
     stageId: stage.stageId,
     slideId,
@@ -458,7 +296,7 @@ test('artifact storage refuses a redirected managed parent before creating files
 })
 
 test('corrupt prepared_images JSON fails with ARTIFACT_CORRUPT instead of DECK_STORAGE', async t => {
-  const f = await fixture(t, {}, { web: true })
+  const f = await fixture(t, {}, { web: true, required: false })
   const db = new DatabaseSync(join(f.dir, 'deck.sqlite'))
   f.closeAfter.push(db)
   db.prepare('INSERT INTO prepared_images VALUES(?,?,?,?)').run('chat', f.p.outlineId, 'corrupt-key', '{not-valid-json')

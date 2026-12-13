@@ -8,7 +8,7 @@ import { brief } from '../../deck/tests/fixtures/brief.mjs'
 import { HtmlFormatAdapter } from '../lib/index.js'
 import { resolveDesign, findCompatibleLayouts } from '@deckagent/design'
 
-const v3 = () => resolveDesign({ template: { id: 'html-basic', version: 3 } })
+const v4 = () => resolveDesign({ template: { id: 'html-basic', version: 4 } })
 
 const document = {
   schemaVersion: 1,
@@ -26,16 +26,15 @@ const document = {
   ],
 }
 
-test('version 3 supplies controlled image composition without changing the effective theme or legacy source', async () => {
+test('the controlled template supplies the image composition and keeps its geometry', async () => {
   const bytes = await readFile(new URL('../../../../apps/host/tests/fixtures/attachments/sample.png', import.meta.url))
   const html = new HtmlFormatAdapter()
   const context = {
-    design: v3(),
+    design: v4(),
     layoutId: 'image-text',
     document,
     assets: [{ assetId: 'asset-forest', byteSize: bytes.length, bytes }],
   }
-  assert.deepEqual(context.design.theme, resolveDesign({ template: { id: 'html-basic', version: 2 } }).theme)
   const draft = html.context(context)
   const built = html.build(draft.starter, context)
   assert.equal(built.descriptor.policyVersion, 'html-layout-v3')
@@ -51,16 +50,10 @@ test('version 3 supplies controlled image composition without changing the effec
   )
   const formatted = draft.starter.replaceAll('><', '>\n<')
   assert.doesNotThrow(() => html.build(formatted, context), 'Formatting whitespace is not a geometry change')
-  const legacyContext = { ...context, design: resolveDesign({ template: { id: 'html-basic', version: 2 } }) }
-  assert.match(html.context(legacyContext).starter, /da-slide da-image-text/)
-  assert.equal(
-    html.build(html.context(legacyContext).starter, legacyContext).descriptor.policyVersion,
-    'html-document-v2',
-  )
 })
 
-test('version 3 rejects excessive or incompatible content instead of offering unbounded custom layout', () => {
-  const ref = v3().template
+test('the controlled template rejects excessive or incompatible content', () => {
+  const ref = v4().template
   const fit = findCompatibleLayouts(
     {
       title: 'Protect the environment',
@@ -86,13 +79,12 @@ test('version 3 rejects excessive or incompatible content instead of offering un
     ref,
   )
   assert.deepEqual(excess.candidates, [])
-  assert.equal(excess.fallbackAllowed, false)
 })
 
 test('explicit optional image omissions use a bounded text variant without adding placeholder content', () => {
   const html = new HtmlFormatAdapter()
   const context = {
-    design: v3(),
+    design: v4(),
     layoutId: 'image-text',
     assets: [],
     document: { ...document, nodes: document.nodes.filter(n => n.kind !== 'image') },
@@ -104,7 +96,7 @@ test('explicit optional image omissions use a bounded text variant without addin
   assert.match(built.preview, /Forests retain soil/)
 })
 
-test('an over-capacity v3 Outline cannot create a generation intent or lock the reviewed proposal', async t => {
+test('an over-capacity Outline cannot create a generation intent or lock the reviewed proposal', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'v3-layout-capacity-'))
   const decks = new DeckStore(join(dir, 'deck.sqlite'))
   t.after(async () => {
@@ -115,7 +107,7 @@ test('an over-capacity v3 Outline cannot create a generation intent or lock the 
     expectedVersion: 0,
     draft: {
       ...brief(),
-      template: v3().template,
+      template: v4().template,
       purpose: 'Explain',
       proposedSlideCount: 1,
       sources: { material: false, modelKnowledge: true, publicResearch: false, refs: [] },

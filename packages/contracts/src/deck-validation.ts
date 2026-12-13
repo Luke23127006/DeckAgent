@@ -299,7 +299,6 @@ const interviewTopics = [
   'language',
   'images',
   'format',
-  'deck-kind',
   'template',
   'design-system',
 ] as const

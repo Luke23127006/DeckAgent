@@ -85,7 +85,7 @@ export class PreparedImageStore {
   ): Promise<object> {
     const brief = decodeBriefDraft(input.draft)
     const outline = input.outline ? validateBoundOutline(input.outline) : undefined
-    const needs = brief.template?.version === 1 || !outline ? [] : outlineImageNeeds(outline)
+    const needs = !outline ? [] : outlineImageNeeds(outline)
     if (needs.length && brief.images.mode !== 'public-research') throw new DeckError('IMAGE_CHOICE_REQUIRED')
     if (needs.length > 32) throw new DeckError('RESEARCH_IMAGE_BUDGET')
 
@@ -215,7 +215,7 @@ export class PreparedImageStore {
   }
 
   imageReview(sessionId: string, outline: OutlineProposal, verify = false): readonly OutlineImageReview[] {
-    if ((outline.brief?.design?.template.version ?? 1) < 2) return []
+    if (!outline.brief?.design) return []
     return outlineImageNeeds(outline).map(need => {
       const slide = outline.slides[need.slideIndex]
       if (!slide) throw new DeckError('DECK_CONTENT_NOT_FOUND')
@@ -302,7 +302,7 @@ export class PreparedImageStore {
   }
 
   imageBlockers(sessionId: string, outline: OutlineProposal): readonly { code: string; message: string }[] {
-    if ((outline.brief?.design?.template.version ?? 1) < 2) return []
+    if (!outline.brief?.design) return []
     return this.imageReview(sessionId, outline, true)
       .filter(n => n.required && n.status !== 'prepared')
       .map(n => ({

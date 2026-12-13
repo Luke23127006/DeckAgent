@@ -67,7 +67,7 @@ test('A generated deck changes to a custom design system over HTTP', { timeout: 
   let p
   try {
     const draft = brief()
-    draft.template = { id: 'html-basic', version: 3 }
+    draft.template = { id: 'html-basic', version: 4 }
     draft.sources.material = false
     draft.sources.modelKnowledge = true
     draft.proposedSlideCount = 2

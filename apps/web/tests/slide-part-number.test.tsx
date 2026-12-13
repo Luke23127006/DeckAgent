@@ -39,7 +39,7 @@ const section = { background: '#161616', text: '#FAFAF7', align: 'left', frame: 
 
 const design: DesignSnapshot = {
   format: 'html',
-  designSystem: { id: 'pitch-minimal', version: 1 },
+  designSystem: { id: 'deckagent-neutral', version: 1 },
   template: { id: 'html-basic', version: 4 },
   theme,
   rules: [],

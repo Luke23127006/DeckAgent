@@ -13,7 +13,7 @@ const neutral = builtInDesignCatalog.designSystems[0]
 const ellipse = { kind: 'ellipse', x: 0.83, y: -0.35, width: 0.33, height: 0.59, fill: '#E8F6F8' }
 const bar = { kind: 'rect', x: 0, y: 0.95, width: 1, height: 0.05, fill: '#7AB800' }
 const system = (id, extra) => ({ id, version: 1, name: id, theme: neutral.theme, rules: [], brandAssets: [], ...extra })
-const pick = id => ({ designSystem: { id, version: 1 }, template: { id: 'html-basic', version: 3 } })
+const pick = id => ({ designSystem: { id, version: 1 }, template: { id: 'html-basic', version: 4 } })
 
 test('A design system keeps its frame, and a design system without a frame has no frame key', () => {
   const catalog = createDesignCatalog([system('ds-frame', { frame: [ellipse, bar] }), system('ds-plain', {})])

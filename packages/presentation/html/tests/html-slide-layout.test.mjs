@@ -28,7 +28,7 @@ const documents = {
 }
 
 const context = (sid, layoutId) => ({
-  design: resolveDesign({ designSystem: { id: sid, version: 1 }, template: { id: 'html-basic', version: 3 } }, catalog),
+  design: resolveDesign({ designSystem: { id: sid, version: 1 }, template: { id: 'html-basic', version: 4 } }, catalog),
   layoutId,
   document: {
     schemaVersion: 1,
@@ -62,8 +62,8 @@ test('A content slide keeps the theme and the frame, and a plain design keeps a 
   assert.ok(content.includes(`--color-background:${neutral.theme['color.background']}`))
   assert.ok(content.includes('--slide-margin:58px'))
   assert.ok(content.includes('image/svg+xml'))
-  assert.equal(content.includes('text-align:center'), false)
+  assert.equal(content.includes('.da3-words{text-align:center'), false)
   const plain = await build('ds-plain', 'cover')
   assert.ok(plain.includes('--slide-margin:32px'))
-  assert.equal(plain.includes('text-align:center'), false)
+  assert.equal(plain.includes('.da3-words{text-align:center'), false)
 })

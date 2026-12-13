@@ -111,9 +111,6 @@ const proposal = {
   slideLayout: null,
   slideLayoutFrom: null,
   slideLayoutFile: null,
-  deckKind: null,
-  preferredLayouts: [],
-  uncoveredContent: [],
 }
 
 const view = (status: string, extra: Record<string, unknown> = {}) => ({
@@ -419,81 +416,4 @@ it('sets the use of a font file from its row', async () => {
   await user.selectOptions(use, 'Body font')
   await waitFor(() => expect(use).toHaveDisplayValue('Body font'))
   expect(bodies).toEqual([{ use: 'font.body' }])
-})
-
-const pitch = {
-  ...garden,
-  id: 'pitch-minimal',
-  version: 1,
-  name: 'Pitch Minimal',
-  origin: 'built-in',
-  deckKind: 'pitch',
-  savedAt: null,
-} as const
-
-function mountList(start: SetupStart) {
-  configureApiClient({ origin, token: 'test-token' })
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  return render(
-    <QueryClientProvider client={client}>
-      <DesignSystemSetup
-        start={start}
-        designSystems={[neutral, pitch, garden]}
-        listVersion={3}
-        background="/chats/chat-1"
-        onDone={() => {}}
-      />
-    </QueryClientProvider>,
-  )
-}
-
-it('lists the design systems of the deck kind and sends the kind and the content', async () => {
-  const user = userEvent.setup()
-  const bodies: unknown[] = []
-  server.use(
-    http.post(`${origin}/api/design-systems/proposals`, async ({ request }) => {
-      bodies.push(await request.json())
-      return HttpResponse.json(view('reading'), { status: 202 })
-    }),
-    http.get(`${origin}/api/design-systems/proposals/req-1`, () => HttpResponse.json(view('reading'))),
-  )
-  mountList({ from: neutral, change: false, chooseStart: true })
-  expect(screen.getByRole('radio', { name: 'Other' })).toBeChecked()
-  await user.click(screen.getByRole('radio', { name: 'Pitching' }))
-  expect(screen.getByRole('radio', { name: /Pitch Minimal/ })).toBeVisible()
-  expect(screen.getByRole('radio', { name: /DeckAgent Neutral/ })).toBeVisible()
-  expect(screen.queryByRole('radio', { name: /Garden Editorial/ })).toBeNull()
-  await user.click(screen.getByRole('radio', { name: /Pitch Minimal/ }))
-  await user.click(screen.getByRole('button', { name: 'Continue' }))
-  await waitFor(() =>
-    expect(screen.getByRole('combobox', { name: 'Read with' })).toHaveDisplayValue('River · river-large'),
-  )
-  await user.type(screen.getByRole('textbox', { name: 'Content you want to present' }), 'Growth numbers')
-  await user.click(screen.getByRole('button', { name: 'Read brand rules' }))
-  await waitFor(() => expect(bodies).toHaveLength(1))
-  expect(bodies[0]).toMatchObject({
-    words: '',
-    from: { id: 'pitch-minimal', version: 1 },
-    deckKind: 'pitch',
-    content: 'Growth numbers',
-  })
-})
-
-it('shows the layouts for the content and the content that no layout fits', async () => {
-  const user = userEvent.setup()
-  const found = { ...proposal, preferredLayouts: ['big-number', 'timeline'], uncoveredContent: ['A 3D model'] }
-  server.use(
-    http.post(`${origin}/api/design-systems/proposals`, () => HttpResponse.json(view('reading'), { status: 202 })),
-    http.get(`${origin}/api/design-systems/proposals/req-1`, () =>
-      HttpResponse.json(view('proposed', { proposal: found })),
-    ),
-  )
-  mountList({ from: neutral, change: false, chooseStart: false })
-  await waitFor(() =>
-    expect(screen.getByRole('combobox', { name: 'Read with' })).toHaveDisplayValue('River · river-large'),
-  )
-  await user.type(screen.getByRole('textbox', { name: 'Brand rules' }), 'Accent is #F26B1D.')
-  await user.click(screen.getByRole('button', { name: 'Read brand rules' }))
-  expect(await screen.findByText('Layouts for your content: Big Number, Timeline', {}, { timeout: 3000 })).toBeVisible()
-  expect(screen.getByText('No layout fits: A 3D model')).toBeVisible()
 })

@@ -112,7 +112,7 @@ async function fixture(t, { pexels = true, pause = false, preparedForest = false
   const id = (await f.call('sessions', 'POST', { selection: { provider: 'test', model: 'model-a' } })).data.sessionId
   const draft = {
     ...brief(),
-    template: { id: 'html-basic', version: 2 },
+    template: { id: 'html-basic', version: 4 },
     proposedSlideCount: 1,
     purpose: 'Explain ecosystems',
     sources: { material: false, modelKnowledge: true, publicResearch: false, refs: [] },

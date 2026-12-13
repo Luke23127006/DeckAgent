@@ -40,18 +40,6 @@ export function assertBriefChoices(draft: BriefDraft, initial: BriefDraft, comma
     throw new DeckError('IMAGE_CHOICE_REQUIRED')
 
   if (
-    draft.template?.version === 1 &&
-    command.imageProviderChoice === 'tavily' &&
-    draft.images.mode === 'public-research'
-  )
-    throwChoice(
-      'IMAGE_CHOICE_REQUIRED',
-      'template',
-      'Tavily candidate review requires HTML Basic version 2 or later. Keep the legacy Commons path only with an explicit Commons choice.',
-      'Choose HTML Basic version 2 or later for Tavily, or Commons for the pinned legacy template.',
-    )
-
-  if (
     draft.images.mode === 'public-research' &&
     initial.images.mode !== 'public-research' &&
     command.imageChoice !== 'public-research'

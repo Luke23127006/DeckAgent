@@ -72,9 +72,6 @@ const proposal = {
   slideLayout: null,
   slideLayoutFrom: null,
   slideLayoutFile: null,
-  deckKind: null,
-  preferredLayouts: [],
-  uncoveredContent: [],
 }
 
 const fileProposal = {

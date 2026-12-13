@@ -907,7 +907,7 @@ test('web-image Outline completion clears request controls and history reopens a
   const log = join(dir, 'opencode.log')
   const draft = {
     ...brief(),
-    template: { id: 'html-basic', version: 2 },
+    template: { id: 'html-basic', version: 4 },
     proposedSlideCount: 1,
     purpose: 'Explain',
     answers: [{ topic: 'images', value: 'Web illustration' }],

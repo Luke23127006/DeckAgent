@@ -11,5 +11,5 @@ export const brief = () => ({
   proposedSlideCount: 4,
   generationFormat: 'html',
   designSystem: { id: 'deckagent-neutral', version: 1 },
-  template: { id: 'html-basic', version: 1 },
+  template: { id: 'html-basic', version: 4 },
 })

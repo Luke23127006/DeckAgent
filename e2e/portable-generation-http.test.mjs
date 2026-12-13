@@ -7,7 +7,7 @@ import { DeckClient, BriefClient, OutlineClient } from './fixtures/browser-drive
 import { startApp, finished } from '../apps/host/tests/fixtures/b02-helpers.mjs'
 import { brief } from '../packages/presentation/deck/tests/fixtures/brief.mjs'
 
-for (const templateVersion of [2, 3])
+for (const templateVersion of [4])
   test(`Create deck prepares images, then MCP templates v${templateVersion} publish all seven layouts through the real local renderer`, {
     timeout: 180000,
   }, async t => {

@@ -600,7 +600,7 @@ test('schema 8 migration preserves the exact legacy prepared-image payload', asy
     await rm(dir, { recursive: true, force: true })
   })
   const db = new DatabaseSync(path)
-  assert.equal(db.prepare('PRAGMA user_version').get().user_version, 11)
+  assert.equal(db.prepare('PRAGMA user_version').get().user_version, 12)
   assert.equal(db.prepare('SELECT payload FROM prepared_images WHERE image_key=?').get('forest').payload, payload)
   db.close()
 })

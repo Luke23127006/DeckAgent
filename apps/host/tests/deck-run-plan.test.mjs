@@ -116,7 +116,7 @@ function readyBrief(images = false) {
     ...briefFixture(),
     purpose: 'Explain',
     proposedSlideCount: 1,
-    template: { id: 'html-basic', version: 2 },
+    template: { id: 'html-basic', version: 4 },
     sources: { material: false, modelKnowledge: true, publicResearch: false, refs: [] },
     answers: [{ topic: 'images', value: images ? 'Use an image' : 'No images' }],
     images: { mode: images ? 'public-research' : 'none', attachmentIds: [], unmetRequirements: [] },
@@ -133,7 +133,10 @@ function outlineDraft(images = false) {
         content: 'Explain the purpose',
         sources: [],
         blocks: images
-          ? [{ kind: 'web-image', query: 'forest', caption: 'Forest' }]
+          ? [
+              { kind: 'web-image', query: 'forest', caption: 'Forest' },
+              { kind: 'bullets', items: ['Explain the purpose'] },
+            ]
           : [{ kind: 'bullets', items: ['Explain the purpose'] }],
       },
     ],

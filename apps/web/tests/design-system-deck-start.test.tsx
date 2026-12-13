@@ -183,9 +183,6 @@ const proposal = (extra: Record<string, unknown>) => ({
   slideLayout: null,
   slideLayoutFrom: null,
   slideLayoutFile: null,
-  deckKind: null,
-  preferredLayouts: [],
-  uncoveredContent: [],
   ...extra,
 })
 

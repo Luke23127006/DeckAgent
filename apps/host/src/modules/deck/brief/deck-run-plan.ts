@@ -259,8 +259,7 @@ async function commitProposal(
       ...(outline ? { outline } : {}),
       ...(command.restoreOutlineId ? { restoredFrom: command.restoreOutlineId } : {}),
     }
-    const hasImages =
-      staged.template?.version !== 1 && outline?.slides.some(s => s.blocks.some(b => b.kind === 'web-image'))
+    const hasImages = outline?.slides.some(s => s.blocks.some(b => b.kind === 'web-image'))
     const imageActivity = `prepare-images-${randomUUID()}`
     const imageEvent = (status: 'running' | 'completed' | 'failed') =>
       run.emit({ kind: 'activity', id: imageActivity, label: 'prepare_slide_images', type: 'tool', status })

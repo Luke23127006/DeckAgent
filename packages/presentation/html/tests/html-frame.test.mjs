@@ -38,7 +38,7 @@ const document = {
 }
 
 const context = sid => ({
-  design: resolveDesign({ designSystem: { id: sid, version: 1 }, template: { id: 'html-basic', version: 3 } }, catalog),
+  design: resolveDesign({ designSystem: { id: sid, version: 1 }, template: { id: 'html-basic', version: 4 } }, catalog),
   layoutId: 'title-body',
   document,
   assets: [],

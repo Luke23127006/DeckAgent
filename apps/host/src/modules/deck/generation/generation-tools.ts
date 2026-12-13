@@ -112,7 +112,6 @@ export interface GenerationToolOptions {
   readonly attachments: readonly DeckAttachmentRecord[]
   readonly research: readonly ResearchSourceRecord[]
   readonly brief: BriefDraft
-  readonly portable: boolean
   readonly selected: (sourceId: string, version: number) => boolean
 }
 
@@ -335,7 +334,7 @@ async function dispatchGenerationTool(
 
 /** Adds only the tools of the confirmed plan; the Host owns source authority and evidence identity. */
 export function createGenerationTools(options: GenerationToolOptions): RunTools {
-  const { run, capability, context, brief, portable, schemas } = options
+  const { run, capability, context, brief, schemas } = options
   const sourceNames = selectedSourceNames(options)
   const evidence = createEvidenceLedger(options.attachments)
   const dispatch: DispatchContext = {
@@ -352,15 +351,14 @@ export function createGenerationTools(options: GenerationToolOptions): RunTools 
     manifest: JSON.stringify(context),
     schemas: [
       ...(run.tools?.schemas.filter(s => sourceNames.has(s.name)) ?? []),
-      ...schemas.filter(s => s.name !== 'find_slide_image' || (!portable && brief.images.mode === 'public-research')),
+      ...schemas.filter(s => s.name !== 'find_slide_image'),
     ],
     call: async (name, args) => {
       if (run.signal.aborted) return result('REQUEST_CLOSED', true)
       try {
         if (sourceNames.has(name) && run.tools)
           return await callAuthorizedSourceTool(options, evidence, run.tools, name, args)
-        if (!schemas.some(s => s.name === name) || (portable && name === 'find_slide_image'))
-          return result('TOOL_NOT_ALLOWED', true)
+        if (!schemas.some(s => s.name === name) || name === 'find_slide_image') return result('TOOL_NOT_ALLOWED', true)
         if (
           !object(args) ||
           Object.keys(args).join() !== 'json' ||

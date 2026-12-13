@@ -145,7 +145,7 @@ test('rejects edits during active run and enforces idempotency, optimistic locks
     let p
     try {
       const draft = brief()
-      draft.template = { id: 'html-basic', version: 3 }
+      draft.template = { id: 'html-basic', version: 4 }
       draft.sources.material = false
       draft.sources.modelKnowledge = true
       draft.proposedSlideCount = 2

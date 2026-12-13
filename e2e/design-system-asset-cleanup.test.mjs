@@ -103,7 +103,7 @@ test('The Host deletes unused asset bytes at the start and keeps the bytes of a 
   const decks = new DeckStore(join(dir, 'data', 'db', 'decks.sqlite'), { designCatalog: () => catalog })
   try {
     const draft = brief()
-    draft.template = { id: 'html-basic', version: 3 }
+    draft.template = { id: 'html-basic', version: 4 }
     draft.designSystem = { id: deckSystem.id, version: deckSystem.version }
     assert.deepEqual(
       decks.saveBrief(sessionId, { expectedVersion: 0, draft }).design.brandAssets.map(item => item.id),

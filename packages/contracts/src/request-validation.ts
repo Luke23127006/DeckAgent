@@ -46,7 +46,6 @@ export const answerTopics = [
   'duration',
   'purpose',
   'language',
-  'deck-kind',
   'template',
   'design-system',
 ] as const satisfies readonly AnswerTopic[]
@@ -57,7 +56,6 @@ const answerLabels: Readonly<Record<AnswerTopic, string>> = {
   duration: 'Duration',
   purpose: 'Purpose',
   language: 'Language',
-  'deck-kind': 'Deck kind',
   template: 'Template',
   'design-system': 'Design system',
 }

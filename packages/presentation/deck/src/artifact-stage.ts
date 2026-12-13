@@ -149,16 +149,14 @@ export class ArtifactStaging {
 
     resolveLayout({ title: slide.title, blocks: slide.blocks }, layoutId, generation.design.template)
 
-    if (generation.design.template.version >= 2) {
-      let attempts = this.stageAttempts.get(grant)
-      if (!attempts) {
-        attempts = new Map()
-        this.stageAttempts.set(grant, attempts)
-      }
-      const count = attempts.get(slide.slideId) ?? 0
-      if (count >= 4) throw new DeckError('SLIDE_CORRECTION_LIMIT')
-      attempts.set(slide.slideId, count + 1)
+    let attempts = this.stageAttempts.get(grant)
+    if (!attempts) {
+      attempts = new Map()
+      this.stageAttempts.set(grant, attempts)
     }
+    const count = attempts.get(slide.slideId) ?? 0
+    if (count >= 4) throw new DeckError('SLIDE_CORRECTION_LIMIT')
+    attempts.set(slide.slideId, count + 1)
 
     const stage: Stage = {
       stageId: `stage-${randomUUID()}`,
@@ -179,32 +177,30 @@ export class ArtifactStaging {
     }
     this.stages.set(stage.stageId, stage)
 
-    if (generation.design.template.version >= 2) {
-      for (const [blockIndex, block] of (slide.blocks ?? []).entries())
-        if (block.kind === 'web-image') {
-          const asset = this.images.preparedRecord(
-            grant.sessionId,
-            generation.receipt.outlineId,
-            slide.slideId,
-            blockIndex,
-            block.query,
-          )?.asset
-          if (asset) {
-            if (
-              stage.assets.some(a => (a.imageNeedId ? a.imageNeedId === asset.imageNeedId : a.webQuery === block.query))
-            )
-              continue
-            const bytes = this.files.read(`${asset.assetId}.png`, asset.digest, 256 * 1024)
-            const copy = { ...asset, assetId: `asset-${randomUUID()}` }
-            this.files.write(`${copy.assetId}.png`, bytes)
-            stage.assets.push(copy)
-          } else if (block.required !== false) {
-            this.stages.delete(stage.stageId)
-            throw new DeckError('IMAGE_PREPARATION_REQUIRED')
-          }
+    for (const [blockIndex, block] of (slide.blocks ?? []).entries())
+      if (block.kind === 'web-image') {
+        const asset = this.images.preparedRecord(
+          grant.sessionId,
+          generation.receipt.outlineId,
+          slide.slideId,
+          blockIndex,
+          block.query,
+        )?.asset
+        if (asset) {
+          if (
+            stage.assets.some(a => (a.imageNeedId ? a.imageNeedId === asset.imageNeedId : a.webQuery === block.query))
+          )
+            continue
+          const bytes = this.files.read(`${asset.assetId}.png`, asset.digest, 256 * 1024)
+          const copy = { ...asset, assetId: `asset-${randomUUID()}` }
+          this.files.write(`${copy.assetId}.png`, bytes)
+          stage.assets.push(copy)
+        } else if (block.required !== false) {
+          this.stages.delete(stage.stageId)
+          throw new DeckError('IMAGE_PREPARATION_REQUIRED')
         }
-      this.documentFromPlan(stage)
-    }
+      }
+    this.documentFromPlan(stage)
 
     return this.status(stage)
   }

@@ -43,7 +43,7 @@ async function seed(dataDir) {
     renderCheck: async () => ({ regions: [{ nodeId: '__title', bounds: { x: 64, y: 48, width: 1152, height: 72 } }], warnings: [] }),
   })
   try {
-    const draft = { ...brief(), template: { id: 'html-basic', version: 3 }, purpose: 'Explain', proposedSlideCount: 2,
+    const draft = { ...brief(), template: { id: 'html-basic', version: 4 }, purpose: 'Explain', proposedSlideCount: 2,
       sources: { material: false, modelKnowledge: true, publicResearch: false, refs: [] }, answers: [{ topic: 'images', value: 'None' }] }
     const b = decks.saveBrief('editing-chat', { expectedVersion: 0, draft })
     const outline = decks.proposeBoundOutline('editing-chat', {

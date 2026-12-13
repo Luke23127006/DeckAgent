@@ -15,7 +15,7 @@ const draft = {
   ],
 }
 
-test('migration preserves a TASK-005 v1 published deck and enables independent outline workflows', async t => {
+test('migration removes a v1 deck and enables independent outline workflows', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'deckagent-migrate-'))
   const path = join(dir, 'decks.sqlite')
   const legacy = new DatabaseSync(path)
@@ -26,16 +26,12 @@ test('migration preserves a TASK-005 v1 published deck and enables independent o
     decks.close()
     await rm(dir, { recursive: true, force: true })
   })
-  assert.equal(decks.snapshot('legacy').version, 2)
-  assert.equal(decks.content('legacy', 'intro', 1).html, '<h1>Legacy content</h1>')
-  assert.deepEqual(decks.outlineSnapshot('legacy').proposals, [])
-  assert.throws(() => decks.proposeOutline('legacy', { requestId: 'bad', responseIndex: 1, draft }), {
-    code: 'OUTLINE_READ_ONLY',
-  })
+  const raw = new DatabaseSync(path)
+  assert.equal(raw.prepare("SELECT count(*) AS n FROM decks WHERE session_id='legacy'").get().n, 0)
+  raw.close()
   const proposal = decks.proposeOutline('new', { requestId: 'new-request', responseIndex: 1, draft })
   decks.confirmOutline('new', proposal)
   assert.equal(decks.snapshot('new').slides.length, 2)
-  assert.equal(decks.content('legacy', 'intro', 1).html, '<h1>Legacy content</h1>')
 })
 
 test('only the current outline can be confirmed; publication follows its stable identities and survives restart', async t => {

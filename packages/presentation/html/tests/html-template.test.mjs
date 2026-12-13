@@ -3,32 +3,8 @@ import test from 'node:test'
 import { HtmlFormatAdapter } from '../lib/index.js'
 import { resolveDesign } from '@deckagent/design'
 
-test('executable HTML templates preserve portable content and validate against the shipped policy', async () => {
+test('the shipped policy refuses unsafe CSS', async () => {
   const html = new HtmlFormatAdapter()
-  for (const layoutId of ['cover', 'section', 'title-body', 'two-column', 'key-figures', 'image-text', 'image-pair']) {
-    const document = {
-      schemaVersion: 1,
-      slideId: 'slide-template',
-      title: 'Environment',
-      layoutIntent: layoutId,
-      nodes:
-        layoutId === 'two-column'
-          ? [{ id: 'columns', kind: 'columns', columns: [{ bullets: ['Forest'] }, { bullets: ['Ocean'] }] }]
-          : [{ id: 'body', kind: 'bullets', items: ['Forest', 'Ocean'] }],
-      provenance: [],
-    }
-    const context = {
-      design: resolveDesign({ template: { id: 'html-basic', version: 2 } }),
-      layoutId,
-      document,
-      assets: [],
-    }
-    const draft = html.context(context)
-    const built = await html.build(draft.starter, context)
-    assert.equal(built.descriptor.format, 'html')
-    assert.match(built.preview, /Environment/)
-    assert.match(built.preview, /Forest/)
-  }
   const context = { design: resolveDesign(), layoutId: 'title-body', assets: [] }
   await assert.rejects(
     async () => html.build('<h1 style="border:1px solid red">Bad</h1>', context),

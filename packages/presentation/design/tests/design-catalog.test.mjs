@@ -18,22 +18,35 @@ import {
 } from '../lib/index.js'
 
 test('each catalog layout admits its content at capacity and refuses excess or duplicate blocks', () => {
-  const image = { kind: 'image', attachmentId: 'att-00000000-0000-0000-0000-000000000001', caption: 'c'.repeat(160) }
+  const image = { kind: 'image', attachmentId: 'att-00000000-0000-0000-0000-000000000001', caption: 'c'.repeat(120) }
   const cases = [
-    ['cover', [{ kind: 'subtitle', text: 's'.repeat(160) }], [{ kind: 'subtitle', text: 's'.repeat(161) }]],
-    ['section', [{ kind: 'lead', text: 'l'.repeat(240) }], [{ kind: 'lead', text: 'l'.repeat(241) }]],
+    [
+      'cover',
+      ['cover', 'closing'],
+      [{ kind: 'subtitle', text: 's'.repeat(160) }],
+      [{ kind: 'subtitle', text: 's'.repeat(161) }],
+    ],
+    [
+      'section',
+      ['section', 'quote'],
+      [{ kind: 'lead', text: 'l'.repeat(180) }],
+      [{ kind: 'lead', text: 'l'.repeat(181) }],
+    ],
     [
       'title-body',
+      ['title-body'],
       [{ kind: 'bullets', items: Array(5).fill('b'.repeat(140)) }],
       [{ kind: 'bullets', items: Array(6).fill('b') }],
     ],
     [
       'two-column',
+      ['two-column'],
       [{ kind: 'columns', columns: Array.from({ length: 2 }, () => ({ bullets: Array(3).fill('b'.repeat(120)) })) }],
       [{ kind: 'columns', columns: Array.from({ length: 3 }, () => ({ bullets: ['b'] })) }],
     ],
     [
       'key-figures',
+      ['key-figures'],
       [
         { kind: 'metrics', items: Array.from({ length: 3 }, () => ({ value: 'v'.repeat(24), label: 'l'.repeat(80) })) },
         { kind: 'source-note', text: 'n'.repeat(160) },
@@ -42,26 +55,23 @@ test('each catalog layout admits its content at capacity and refuses excess or d
     ],
     [
       'image-text',
-      [image, { kind: 'bullets', items: Array(3).fill('b'.repeat(140)) }],
+      ['image-text'],
+      [image, { kind: 'bullets', items: Array(3).fill('b'.repeat(100)) }],
       [
-        { ...image, caption: 'c'.repeat(161) },
+        { ...image, caption: 'c'.repeat(121) },
         { kind: 'bullets', items: ['b'] },
       ],
     ],
   ]
-  for (const [id, blocks, excess] of cases) {
-    assert.deepEqual(
-      findCompatibleLayouts({ title: 't'.repeat(80), blocks }, { id: 'html-basic', version: 2 }).candidates.map(
-        x => x.id,
-      ),
-      [id],
-    )
+  const ids = plan => findCompatibleLayouts(plan).candidates.map(x => x.id)
+  for (const [id, expected, blocks, excess] of cases) {
+    assert.deepEqual(ids({ title: 't'.repeat(80), blocks }), expected, id)
     for (const plan of [
       { title: 't'.repeat(81), blocks },
       { title: 't', blocks: excess },
       { title: 't', blocks: [...blocks, ...blocks] },
     ])
-      assert.equal(findCompatibleLayouts(plan, { id: 'html-basic', version: 2 }).fallbackAllowed, true, id)
+      assert.equal(ids(plan).includes(id), false, id)
   }
   assert.throws(() => findCompatibleLayouts({ title: 't', blocks: [{ kind: 'bullets', items: [] }] }), {
     code: 'DESIGN_CONTENT_INVALID',
@@ -100,7 +110,6 @@ test('offline catalog resolves accepted defaults and retains an immutable effect
   assert.ok(Object.isFrozen(snapshot.theme))
   assert.equal(listDesignSystems()[0].theme['color.accent'], '#2563EB')
   assert.equal(listTemplates('html')[0].layouts.length, 14)
-  assert.equal(listTemplates('html').find(t => t.version === 1).layouts.length, 6)
   assert.equal(snapshot.template.version, 4)
   assert.throws(() => resolveDesign({ format: 'pptx' }), { code: 'DESIGN_FORMAT_UNAVAILABLE' })
   assert.throws(() => resolveDesign({ format: 'html', template: { id: 'missing', version: 1 } }), {
@@ -108,7 +117,7 @@ test('offline catalog resolves accepted defaults and retains an immutable effect
   })
 })
 
-test('layout candidates count actual Unicode content and allow fallback only when no built-in fits', async () => {
+test('layout candidates count actual Unicode content and refuse a layout that does not fit', async () => {
   const design = await import('../lib/index.js')
   const plan = { title: 'Title', blocks: [{ kind: 'bullets', items: ['😀'.repeat(140)] }] }
   assert.deepEqual(
@@ -117,10 +126,7 @@ test('layout candidates count actual Unicode content and allow fallback only whe
   )
   assert.throws(() => design.resolveLayout(plan, 'custom'), { code: 'DESIGN_LAYOUT_INCOMPATIBLE' })
   const tooLong = { ...plan, blocks: [{ kind: 'bullets', items: ['😀'.repeat(141)] }] }
-  assert.equal(design.findCompatibleLayouts(tooLong).fallbackAllowed, false)
   assert.throws(() => design.resolveLayout(tooLong, 'custom'), { code: 'DESIGN_LAYOUT_INCOMPATIBLE' })
-  assert.equal(design.findCompatibleLayouts(tooLong, { id: 'html-basic', version: 2 }).fallbackAllowed, true)
-  assert.equal(design.resolveLayout(tooLong, 'custom', { id: 'html-basic', version: 2 }).kind, 'custom')
   assert.throws(() => design.resolveLayout(tooLong, 'title-body'), { code: 'DESIGN_LAYOUT_INCOMPATIBLE' })
   assert.throws(() => design.findCompatibleLayouts({ title: 'T', blocks: [{ kind: 'script', text: 'x' }] }), {
     code: 'DESIGN_CONTENT_INVALID',
@@ -183,13 +189,12 @@ test('A version that the catalog does not contain is not found', () => {
   })
 })
 
-test('The built-in catalog contains DeckAgent Neutral, then the design systems of the deck kinds', () => {
+test('The built-in catalog contains only DeckAgent Neutral', () => {
   assert.throws(() => resolveDesign({ designSystem: { id: acme.id, version: 2 } }), {
     code: 'DESIGN_SYSTEM_NOT_FOUND',
   })
   const ids = builtInDesignCatalog.designSystems.map(item => item.id)
-  assert.equal(ids[0], 'deckagent-neutral')
-  assert.equal(ids.length, 11)
+  assert.deepEqual(ids, ['deckagent-neutral'])
   assert.deepEqual(
     listDesignSystems().map(item => item.id),
     ids,

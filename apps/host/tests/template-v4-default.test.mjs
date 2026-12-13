@@ -14,10 +14,10 @@ import { buildDeckInstructions } from '../lib/types/modules/deck/brief/brief-pro
 const v4 = { id: 'html-basic', version: 4 }
 const added = ['agenda', 'cards', 'big-number', 'timeline', 'quote', 'table', 'closing']
 
-test('v4 is the first template of the catalog', () => {
+test('v4 is the only template of the catalog', () => {
   assert.deepEqual(
     listTemplates('html').map(t => t.version),
-    [4, 3, 2, 1],
+    [4],
   )
   assert.deepEqual(
     findCompatibleLayouts({ title: 'T', blocks: [{ kind: 'subtitle', text: 'S' }] }).candidates.map(l => l.id),

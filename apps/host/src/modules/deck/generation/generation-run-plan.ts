@@ -58,8 +58,6 @@ export interface GenerationPlanInput {
   readonly continuation?: boolean
 }
 
-const portableOnly = ['read_slide_draft', 'record_slide_content', 'validate_slide']
-
 function failure(result: RunResult, code: string): RunResult {
   return { status: 'failed', usage: result.usage, error: { category: 'runtime-failed', code } }
 }
@@ -145,23 +143,21 @@ export async function createGenerationRunPlan(
             presentation: cap,
             tools: sourceTools,
           }
-          const portable = confirmed.generation.design.template.version >= 2
           const context = buildGenerationContext(confirmed, files, attachments, research)
           const tools = createGenerationTools({
             run,
             capability: cap,
             context,
-            schemas: generationToolSchemas.filter(s => portable || !portableOnly.includes(s.name)),
+            schemas: generationToolSchemas,
             files,
             attachments,
             research,
             brief: frozen,
-            portable,
             selected,
           })
 
           return {
-            instructions: [buildGenerationInstructions(confirmed, context, portable)],
+            instructions: [buildGenerationInstructions(confirmed, context)],
             tools: {
               context: tools.context,
               manifest: tools.manifest,

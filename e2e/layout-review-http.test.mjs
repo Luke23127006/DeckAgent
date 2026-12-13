@@ -40,7 +40,7 @@ async function fixture(t) {
   const id = (await f.call('sessions', 'POST', { selection: { provider: 'test', model: 'model-a' } })).data.sessionId
   const draft = {
     ...brief(),
-    template: { id: 'html-basic', version: 3 },
+    template: { id: 'html-basic', version: 4 },
     purpose: 'Explain',
     proposedSlideCount: 1,
     sources: { material: false, modelKnowledge: true, publicResearch: false, refs: [] },

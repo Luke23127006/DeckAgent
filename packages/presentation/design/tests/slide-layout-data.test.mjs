@@ -31,7 +31,7 @@ const layout = {
 }
 
 const system = (id, extra) => ({ id, version: 1, name: id, theme: neutral.theme, rules: [], brandAssets: [], ...extra })
-const pick = id => ({ designSystem: { id, version: 1 }, template: { id: 'html-basic', version: 3 } })
+const pick = id => ({ designSystem: { id, version: 1 }, template: { id: 'html-basic', version: 4 } })
 const catalog = createDesignCatalog([system('ds-layout', { frame, slideLayout: layout }), system('ds-plain', {})])
 
 test('A design system keeps its slide layout, and the snapshot copies it', () => {

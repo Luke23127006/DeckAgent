@@ -45,7 +45,7 @@ async function setupPublishedDeck(t, options = {}) {
   })
 
   const draft = brief()
-  draft.template = { id: 'html-basic', version: 3 }
+  draft.template = { id: 'html-basic', version: 4 }
   draft.sources.modelKnowledge = true
   draft.proposedSlideCount = 2
   draft.purpose = 'Explain'

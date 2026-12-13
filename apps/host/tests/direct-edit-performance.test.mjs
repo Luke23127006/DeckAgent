@@ -37,7 +37,7 @@ test('meets metadata-only (<= 50 ms) and warm CDP visual commit (<= 600 ms) p95 
 
   try {
     const draft = brief()
-    draft.template = { id: 'html-basic', version: 3 }
+    draft.template = { id: 'html-basic', version: 4 }
     draft.sources.material = false
     draft.sources.modelKnowledge = true
     draft.proposedSlideCount = 1

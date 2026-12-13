@@ -21,7 +21,7 @@ test('Brief validation reports every independent field error without guessing om
   const input = {
     ...brief(),
     proposedSlideCount: 7,
-    template: { id: 'html-basic', version: 2 },
+    template: { id: 'html-basic', version: 4 },
     requestedFormat: 'HTML',
     durationMinutes: null,
     themeOverrides: null,
@@ -175,7 +175,7 @@ test('invalid Brief updates roll back, partial collecting state remains partial,
   assert.equal(next.draft.generationFormat, undefined)
 })
 
-test('v2 migration preserves published Deck and Outline without inventing a Brief or changing history', async t => {
+test('migrations keep the Outline of a chat without a Brief and remove a v1 deck', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'brief-v2-'))
   const path = join(dir, 'decks.sqlite')
   const db = new DatabaseSync(path)
@@ -199,11 +199,11 @@ test('v2 migration preserves published Deck and Outline without inventing a Brie
     deck.close()
     await rm(dir, { recursive: true, force: true })
   })
-  assert.equal(deck.content('legacy', 'intro', 1).html, '<h1>Legacy content</h1>')
+  const raw = new DatabaseSync(path)
+  assert.equal(raw.prepare("SELECT count(*) AS n FROM decks WHERE session_id='legacy'").get().n, 0)
+  raw.close()
   assert.equal(deck.outlineSnapshot('review').proposals[0].slides[0].content, 'Keep this text')
   assert.equal(deck.briefSnapshot('review').current, null)
-  assert.equal(deck.briefSnapshot('legacy').current, null)
-  assert.equal(deck.briefSnapshot('legacy').locked, true)
   deck.saveBrief('review', { expectedVersion: 0, draft: brief() })
   assert.equal(deck.outlineSnapshot('review').currentId, 'proposal')
 })

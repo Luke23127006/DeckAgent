@@ -43,8 +43,7 @@ test('layout review identifies the 111-character image-pair bullet and keeps leg
       ],
     },
   ]
-  assert.deepEqual(design.reviewLayouts(slides, { id: 'html-basic', version: 2 }), [])
-  const issues = design.reviewLayouts(slides, { id: 'html-basic', version: 3 })
+  const issues = design.reviewLayouts(slides, { id: 'html-basic', version: 4 })
   assert.equal(issues.length, 1)
   assert.equal(issues[0].path, 'slides[0].blocks[2].items[0]')
   assert.equal(issues[0].actual, 111)
@@ -52,11 +51,11 @@ test('layout review identifies the 111-character image-pair bullet and keeps leg
   assert.equal(issues[0].layoutId, 'image-pair')
   const revised = structuredClone(slides)
   revised[0].blocks[2].items[0] = 'Forests and oceans sustain life and help maintain environmental balance.'
-  assert.deepEqual(design.reviewLayouts(revised, { id: 'html-basic', version: 3 }), [])
+  assert.deepEqual(design.reviewLayouts(revised, { id: 'html-basic', version: 4 }), [])
 })
 
 test('layout review counts Unicode characters at the boundary and reports structural incompatibility without content leaks', () => {
-  const template = { id: 'html-basic', version: 3 }
+  const template = { id: 'html-basic', version: 4 }
   const pair = {
     title: 'Pair',
     blocks: [

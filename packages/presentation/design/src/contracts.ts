@@ -1,3 +1,5 @@
+import type { LayoutId } from './layouts.ts'
+
 export interface CatalogRef {
   readonly id: string
   readonly version: number
@@ -52,10 +54,6 @@ export interface BrandReading {
   readonly ruleSources: readonly (BrandSource | null)[]
   readonly logoPlacementFrom: 'kept' | 'words' | 'file' | null
   readonly logoPlacementFile: BrandSource | null
-  /** The layouts of template v4 that fit the content of the user (FR-096.j). */
-  readonly preferredLayouts: readonly Layout['id'][]
-  /** Each part of the content that no layout fits, in the words of the user. */
-  readonly uncoveredContent: readonly string[]
 }
 
 /** Where the logo goes on each slide: a corner and a size (BR-017.V8). */
@@ -198,13 +196,8 @@ export interface BrandAsset {
   readonly placement?: LogoPlacement
 }
 
-/** A kind of deck that the user selects (BR-017.V12). */
-export type DeckKind = 'pitch' | 'lecture' | 'student' | 'business'
-
 export interface DesignSystem extends CatalogRef {
   readonly name: string
-  readonly deckKind?: DeckKind
-  readonly preferredLayouts?: readonly Layout['id'][]
   readonly theme: ThemeValues
   readonly rules: readonly string[]
   readonly brandAssets: readonly BrandAsset[]
@@ -217,21 +210,7 @@ export interface DesignCatalog {
 }
 
 export interface Layout {
-  readonly id:
-    | 'cover'
-    | 'section'
-    | 'title-body'
-    | 'two-column'
-    | 'key-figures'
-    | 'image-text'
-    | 'image-pair'
-    | 'agenda'
-    | 'cards'
-    | 'big-number'
-    | 'timeline'
-    | 'quote'
-    | 'table'
-    | 'closing'
+  readonly id: LayoutId
   readonly contentKinds: readonly ContentBlock['kind'][]
   readonly capacity: Readonly<Record<string, number>>
 }

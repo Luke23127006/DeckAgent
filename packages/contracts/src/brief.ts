@@ -12,7 +12,6 @@ export type InterviewTopic =
   | 'language'
   | 'images'
   | 'format'
-  | 'deck-kind'
   | 'template'
   | 'design-system'
 
@@ -83,7 +82,6 @@ export interface BriefDraft {
   readonly generationFormat?: 'html'
   readonly template?: CatalogRef
   readonly designSystem?: CatalogRef
-  readonly deckKind?: 'pitch' | 'lecture' | 'student' | 'business'
   /** A catalog design system that the words of the user name, with those exact words. Not a choice of the user. */
   readonly designSystemMatch?: { readonly designSystem: CatalogRef; readonly quote: string }
   readonly themeOverrides?: Partial<ThemeValues>

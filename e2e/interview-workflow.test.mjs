@@ -134,7 +134,7 @@ test('image providers cannot be silently changed by a staged Brief or Outline', 
   const x = await fixture(t)
   const draft = {
     ...x.full,
-    template: { id: 'html-basic', version: 2 },
+    template: { id: 'html-basic', version: 4 },
     images: { mode: 'public-research', provider: 'commons', attachmentIds: [], unmetRequirements: [] },
   }
   const choice = {
@@ -197,7 +197,7 @@ test('a repaired Brief proceeds to a seven-slide Outline without changing user-s
   const draft = {
     ...x.full,
     proposedSlideCount: 7,
-    template: { id: 'html-basic', version: 2 },
+    template: { id: 'html-basic', version: 4 },
     requestedFormat: 'HTML',
     themeOverrides: { 'color.accent': '#123456' },
   }
@@ -212,7 +212,7 @@ test('a repaired Brief proceeds to a seven-slide Outline without changing user-s
   assert.equal(run.events.at(-1).status, 'completed', JSON.stringify(run.events))
   const outline = (await new OutlineClient(x.f.app.origin, x.f.app.token).snapshot(x.id)).proposals[0]
   assert.equal(outline.slides.length, 7)
-  assert.deepEqual(outline.brief.draft.template, { id: 'html-basic', version: 2 })
+  assert.deepEqual(outline.brief.draft.template, { id: 'html-basic', version: 4 })
   assert.equal(outline.brief.draft.durationMinutes, 10)
   assert.equal(outline.brief.design.theme['color.accent'], '#123456')
   assert.equal(outline.brief.draft.sources.publicResearch, false)

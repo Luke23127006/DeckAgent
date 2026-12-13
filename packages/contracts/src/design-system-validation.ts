@@ -147,7 +147,6 @@ const designSystemViewSchema = z
     rules: z.array(z.string()),
     brandAssets: brandAssetsSchema,
     frame: frameListSchema,
-    deckKind: z.enum(['pitch', 'lecture', 'student', 'business']).exactOptional(),
     savedAt: z.iso.datetime().nullable(),
   })
   .refine(view => (view.origin === 'built-in') === (view.savedAt === null))
@@ -190,8 +189,6 @@ const proposalStartSchema = z
     from: designSystemRefSchema,
     change: z.boolean(),
     deck: wordId.exactOptional(),
-    deckKind: z.enum(['pitch', 'lecture', 'student', 'business']).exactOptional(),
-    content: z.string().max(2000).exactOptional(),
   })
   .refine(start => start.deck === undefined || !start.change)
 
@@ -232,9 +229,6 @@ const proposalSchema = z
     slideLayout: slideLayoutSchema.nullable(),
     slideLayoutFrom: z.enum(['kept', 'file']).nullable(),
     slideLayoutFile: brandSourceSchema.nullable(),
-    deckKind: z.enum(['pitch', 'lecture', 'student', 'business']).nullable(),
-    preferredLayouts: z.array(z.string().min(1)),
-    uncoveredContent: z.array(z.string().min(1)),
   })
   .refine(
     proposal =>

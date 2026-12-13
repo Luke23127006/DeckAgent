@@ -17,7 +17,6 @@ export const briefTopics = [
   'language',
   'images',
   'format',
-  'deck-kind',
   'template',
   'design-system',
 ] as const
@@ -110,12 +109,6 @@ const shape = z
     generationFormat: z.literal('html').optional(),
     template: reference.optional(),
     designSystem: reference.optional(),
-    deckKind: z
-      .enum(['pitch', 'lecture', 'student', 'business'])
-      .optional()
-      .describe(
-        'The kind of the deck that the user selected: pitch, lecture, student or business. Omit it when the user did not select a kind.',
-      ),
     designSystemMatch: z
       .strictObject({ designSystem: reference, quote })
       .optional()
@@ -210,7 +203,6 @@ function normalizeBriefDraft(data: z.infer<typeof shape>): BriefDraft {
     ...(data.generationFormat !== undefined ? { generationFormat: data.generationFormat } : {}),
     ...(data.template !== undefined ? { template: data.template } : {}),
     ...(data.designSystem !== undefined ? { designSystem: data.designSystem } : {}),
-    ...(data.deckKind !== undefined ? { deckKind: data.deckKind } : {}),
     ...(data.designSystemMatch !== undefined ? { designSystemMatch: data.designSystemMatch } : {}),
     ...(data.themeOverrides !== undefined ? { themeOverrides: theme } : {}),
     ...(data.proposedSlideCount !== undefined ? { proposedSlideCount: data.proposedSlideCount } : {}),

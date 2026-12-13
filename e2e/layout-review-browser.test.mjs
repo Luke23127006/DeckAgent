@@ -68,7 +68,7 @@ test('a saved v3 Outline with all three images prepared blocks confirmation with
   }
   const draft = {
     ...brief(),
-    template: { id: 'html-basic', version: 3 },
+    template: { id: 'html-basic', version: 4 },
     purpose: 'Explain',
     proposedSlideCount: 6,
     sources: { material: false, modelKnowledge: true, publicResearch: false, refs: [] },

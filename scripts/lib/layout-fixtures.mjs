@@ -109,7 +109,7 @@ export async function layoutFixtures({ imagePaths = [] } = {}) {
   ]
   return cases.map(([layoutId, title, nodes]) => ({
     name: layoutId,
-    design: resolveDesign({ template: { id: 'html-basic', version: 3 } }),
+    design: resolveDesign({ template: { id: 'html-basic', version: 4 } }),
     layoutId,
     document: { schemaVersion: 1, slideId: layoutId, title, layoutIntent: layoutId, nodes, provenance: [] },
     assets: assets.filter(a => nodes.some(n => n.kind === 'image' && n.assetId === a.assetId)),

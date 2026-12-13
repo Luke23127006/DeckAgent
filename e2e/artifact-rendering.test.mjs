@@ -9,7 +9,7 @@ import { ConfirmationClient, DeckClient, ManagementClient } from './fixtures/bro
 import { brief } from '../packages/presentation/deck/tests/fixtures/brief.mjs'
 import { startApp, finished, waitFor, MemoryCredentials } from '../apps/host/tests/fixtures/b02-helpers.mjs'
 
-test('real local renderer blocks malicious, out-of-theme, missing and overflowing content without replacing the published revision', {
+test('real local renderer blocks malicious, out-of-theme, missing and moved content without replacing the published revision', {
   timeout: 60000,
 }, async t => {
   const dir = await mkdtemp(join(tmpdir(), 'artifact-render-'))
@@ -19,31 +19,37 @@ test('real local renderer blocks malicious, out-of-theme, missing and overflowin
       return {
         selection: { provider: 'fixture', model: 'model' },
         async start(run) {
-          const cap = run.presentation,
-            slideId = cap.plan().outline.slides[0].slideId
-          const good = '<h1>Purpose</h1><ul><li>Explain</li></ul>'
-          const stage = cap.begin(slideId, 'title-body')
-          cap.append(stage.stageId, { sequence: 0, text: good, final: true })
-          await cap.publish({ stageId: stage.stageId, slideId, publicationId: 'good', expectedRevision: 0 })
-          for (const [html, code] of [
-            ['<h1 onclick="alert(1)">Purpose</h1><p>Explain</p>', 'ARTIFACT_UNSAFE_HTML'],
-            ['<svg><script>alert(1)</script></svg>', 'ARTIFACT_UNSAFE_HTML'],
-            [
-              '<style>@import "https://example.test/x.css";</style><h1>Purpose</h1><p>Explain</p>',
-              'ARTIFACT_UNSAFE_CSS',
-            ],
-            ['<h1 style="color:red">Purpose</h1><p>Explain</p>', 'ARTIFACT_THEME_MISMATCH'],
-            ['<h1>Purpose</h1><img src="data:image/svg+xml,bad"><p>Explain</p>', 'ARTIFACT_ASSET_INVALID'],
-            ['<h1>Purpose</h1><p>Other content</p>', 'ARTIFACT_REQUIRED_CONTENT_MISSING'],
-            ['<div style="position:absolute;left:1600px"><h1>Purpose</h1><p>Explain</p></div>', 'ARTIFACT_OVERFLOW'],
-          ]) {
-            const next = cap.begin(slideId, 'title-body')
-            cap.append(next.stageId, { sequence: 0, text: html, final: true })
-            await assert.rejects(
-              cap.publish({ stageId: next.stageId, slideId, publicationId: `bad-${code}`, expectedRevision: 1 }),
-              { code },
-            )
-            cap.discard(next.stageId)
+          const cap = run.presentation
+          const ready = stage =>
+            cap.provenance(stage.stageId, [
+              { text: 'Purpose', kind: 'wording', origin: 'general-knowledge' },
+              { text: 'Explain', kind: 'wording', origin: 'general-knowledge' },
+            ])
+          const cases = [
+            [html => html.replace('<h1 ', '<h1 onclick="alert(1)" '), 'ARTIFACT_UNSAFE_HTML'],
+            [html => html.replace('</section>', '<svg><script></script></svg></section>'), 'ARTIFACT_UNSAFE_HTML'],
+            [html => `<style>@import "https://example.test/x.css";</style>${html}`, 'ARTIFACT_UNSAFE_CSS'],
+            [html => html.replace('<h1 ', '<h1 style="color:red" '), 'ARTIFACT_THEME_MISMATCH'],
+            [html => html.replace('</section>', '<img src="data:image/svg+xml,bad"></section>'), 'ARTIFACT_ASSET_INVALID'],
+            [html => html.replace('Explain', 'Other content'), 'ARTIFACT_REQUIRED_CONTENT_MISSING'],
+            [html => `<div style="position:absolute;left:1600px">${html}</div>`, 'ARTIFACT_LAYOUT_MISMATCH'],
+          ]
+          for (const [index, slide] of cap.plan().outline.slides.entries()) {
+            const slideId = slide.slideId
+            const stage = cap.begin(slideId, 'title-body')
+            ready(stage)
+            cap.append(stage.stageId, { sequence: 0, text: stage.starter, final: true })
+            await cap.publish({ stageId: stage.stageId, slideId, publicationId: `good-${index}`, expectedRevision: 0 })
+            for (const [change, code] of cases.slice(index * 3, index * 3 + 3)) {
+              const next = cap.begin(slideId, 'title-body')
+              ready(next)
+              cap.append(next.stageId, { sequence: 0, text: change(next.starter), final: true })
+              await assert.rejects(
+                cap.publish({ stageId: next.stageId, slideId, publicationId: `bad-${code}`, expectedRevision: 1 }),
+                { code },
+              )
+              cap.discard(next.stageId)
+            }
           }
           verified = true
           return { status: 'completed' }
@@ -61,7 +67,7 @@ test('real local renderer blocks malicious, out-of-theme, missing and overflowin
   const draft = brief()
   draft.sources.material = false
   draft.sources.modelKnowledge = true
-  draft.proposedSlideCount = 1
+  draft.proposedSlideCount = 3
   draft.purpose = 'Explain'
   draft.answers = [{ topic: 'images', value: 'None' }]
   const b = decks.saveBrief(id, { expectedVersion: 0, draft })
@@ -73,9 +79,12 @@ test('real local renderer blocks malicious, out-of-theme, missing and overflowin
     draft: {
       overview: 'Plan',
       revisionSuggestions: [],
-      slides: [
-        { title: 'Purpose', content: 'Explain', blocks: [{ kind: 'bullets', items: ['Explain'] }], sources: [] },
-      ],
+      slides: [1, 2, 3].map(() => ({
+        title: 'Purpose',
+        content: 'Explain',
+        blocks: [{ kind: 'bullets', items: ['Explain'] }],
+        sources: [],
+      })),
     },
   })
   const target = {
@@ -114,12 +123,12 @@ test('a prepared PNG and its result survive a Session terminal-write failure and
           const cap = run.presentation,
             slideId = cap.plan().outline.slides[0].slideId
           const stage = cap.begin(slideId, 'image-text')
-          const asset = await cap.image(stage.stageId, slideId, attachmentId)
-          cap.append(stage.stageId, {
-            sequence: 0,
-            text: `<h1>Purpose</h1><p>Explain</p><img src="asset:${asset.assetId}" alt="Prepared image" style="width:80px;height:80px">`,
-            final: true,
-          })
+          await cap.image(stage.stageId, slideId, attachmentId)
+          cap.provenance(stage.stageId, [
+            { text: 'Purpose', kind: 'wording', origin: 'general-knowledge' },
+            { text: 'Explain', kind: 'wording', origin: 'general-knowledge' },
+          ])
+          cap.append(stage.stageId, { sequence: 0, text: cap.draft(stage.stageId).starter, final: true })
           await cap.publish({ stageId: stage.stageId, slideId, publicationId: 'image', expectedRevision: 0 })
           return { status: 'completed' }
         },
@@ -232,11 +241,11 @@ test('managed local renderer reuses one profile directory across renders and rem
           const slideId = cap.plan().outline.slides[0].slideId
           for (let revision = 0; revision < 2; revision++) {
             const stage = cap.begin(slideId, 'title-body')
-            cap.append(stage.stageId, {
-              sequence: 0,
-              text: `<h1>Purpose</h1><ul><li>Explain ${revision}</li></ul>`,
-              final: true,
-            })
+            cap.provenance(stage.stageId, [
+              { text: 'Purpose', kind: 'wording', origin: 'general-knowledge' },
+              { text: 'Explain', kind: 'wording', origin: 'general-knowledge' },
+            ])
+            cap.append(stage.stageId, { sequence: 0, text: stage.starter, final: true })
             await cap.publish({
               stageId: stage.stageId,
               slideId,

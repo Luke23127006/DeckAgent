@@ -1,5 +1,5 @@
 /**
- * Tests: custom design systems in `web.sqlite` (schema version 4 of `SettingsDatabase`).
+ * Tests: custom design systems in `web.sqlite` (schema version 5 of `SettingsDatabase`).
  * Environment: real SQLite files in temporary directories. No fake. Each test closes its databases in `t.after`;
  * the module hook `after` deletes the root folder at the end, because Windows cannot delete an open file.
  * Run: corepack pnpm@11.28.5 build && node --test apps/host/tests/design-systems.test.mjs
@@ -56,7 +56,7 @@ test('An upgrade from schema version 3 keeps the saved rows', async t => {
   writeOldSettingsFile(path, 3)
   const settings = new SettingsDatabase(path)
   t.after(() => settings.close())
-  assert.equal(userVersion(settings), 4)
+  assert.equal(userVersion(settings), 5)
   assert.equal(settings.db.prepare("SELECT payload FROM providers WHERE id = 'openai'").get().payload, '{"kept":true}')
   assert.equal(settings.db.prepare("SELECT value FROM preferences WHERE key = 'theme'").get().value, 'dark')
   assert.equal(changeVersion(settings, 'providers'), 7)
@@ -65,25 +65,25 @@ test('An upgrade from schema version 3 keeps the saved rows', async t => {
   assert.equal(designSystemCount(settings), 0)
 })
 
-test('Upgrades from schema versions 1 and 2 and a new file reach schema version 4', async () => {
+test('Upgrades from schema versions 1 and 2 and a new file reach schema version 5', async () => {
   const dir = await tempDir()
   for (const start of [1, 2]) {
     const path = join(dir, `web-${start}.sqlite`)
     writeOldSettingsFile(path, start)
     const settings = new SettingsDatabase(path)
-    assert.equal(userVersion(settings), 4, `start ${start}`)
+    assert.equal(userVersion(settings), 5, `start ${start}`)
     assert.equal(changeVersion(settings, 'design-systems'), 0, `start ${start}`)
     assert.equal(designSystemCount(settings), 0, `start ${start}`)
     settings.close()
   }
   const fresh = new SettingsDatabase(join(dir, 'web-new.sqlite'))
-  assert.equal(userVersion(fresh), 4)
+  assert.equal(userVersion(fresh), 5)
   assert.equal(changeVersion(fresh, 'design-systems'), 0)
   assert.equal(designSystemCount(fresh), 0)
   fresh.close()
 })
 
-test('A schema version 4 file opens again with its rows', async t => {
+test('A schema version 5 file opens again with its rows', async t => {
   const path = join(await tempDir(), 'web.sqlite')
   new SettingsDatabase(path).close()
   const raw = new DatabaseSync(path)
@@ -93,8 +93,27 @@ test('A schema version 4 file opens again with its rows', async t => {
   raw.close()
   const settings = new SettingsDatabase(path)
   t.after(() => settings.close())
-  assert.equal(userVersion(settings), 4)
+  assert.equal(userVersion(settings), 5)
   assert.equal(designSystemCount(settings), 1)
+})
+
+test('An upgrade from schema version 4 removes the deck kind and the preferred layouts of saved design systems', async t => {
+  const path = join(await tempDir(), 'web.sqlite')
+  new SettingsDatabase(path).close()
+  const raw = new DatabaseSync(path)
+  const old = { ...JSON.parse(acmePayload), deckKind: 'pitch', preferredLayouts: ['cover', 'quote'] }
+  raw
+    .prepare('INSERT INTO design_systems (id, version, name, payload, saved_at) VALUES (?, ?, ?, ?, ?)')
+    .run('ds-1', 3, 'Acme', JSON.stringify(old), '2026-12-11T09:00:00.000Z')
+  raw.exec('PRAGMA user_version=4')
+  raw.close()
+  const settings = new SettingsDatabase(path)
+  t.after(() => settings.close())
+  assert.equal(userVersion(settings), 5)
+  const row = settings.db.prepare("SELECT version, payload, saved_at FROM design_systems WHERE id = 'ds-1'").get()
+  assert.deepEqual(JSON.parse(row.payload), JSON.parse(acmePayload))
+  assert.equal(row.version, 3)
+  assert.equal(row.saved_at, '2026-12-11T09:00:00.000Z')
 })
 
 async function seededStore(t, rows) {

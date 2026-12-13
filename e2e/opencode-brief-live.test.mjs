@@ -41,7 +41,7 @@ test('real CLI receives the canonical Brief schema and repairs field errors befo
     requestedFormat: 'HTML',
     durationMinutes: null,
     themeOverrides: null,
-    template: { id: 'html-basic', version: 2 },
+    template: { id: 'html-basic', version: 4 },
     sources: { material: false, modelKnowledge: true, publicResearch: false, refs: [] },
     answers: [{ topic: 'images', value: 'No images' }],
   }

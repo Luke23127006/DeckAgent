@@ -16,7 +16,7 @@ test('seven controlled layouts keep real text and images legible in their own re
     ],
   })
   const phrase = length => 'Protect the environment with practical actions every day. '.repeat(12).slice(0, length)
-  const capacities = listTemplates('html').find(t => t.version === 3).layouts
+  const capacities = listTemplates('html').find(t => t.version === 4).layouts
   const boundary = fixtures.map(f => {
     const capacity = capacities.find(c => c.id === f.layoutId).capacity
     const nodes = f.document.nodes.map(n => {

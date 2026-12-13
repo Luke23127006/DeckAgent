@@ -21,7 +21,6 @@ const briefTopics = [
   'language',
   'images',
   'format',
-  'deck-kind',
   'template',
   'design-system',
 ] as const
@@ -92,7 +91,6 @@ const shape = z.strictObject({
   generationFormat: z.literal('html').optional(),
   template: reference.optional(),
   designSystem: reference.optional(),
-  deckKind: z.enum(['pitch', 'lecture', 'student', 'business']).optional(),
   designSystemMatch: z
     .strictObject({
       designSystem: reference,

@@ -236,13 +236,13 @@ export class HtmlFormatAdapter implements FormatAdapter {
   }
 
   patch(previousSource: string, input: FormatContext): string {
-    const controlled = !this.template && input.design.template.id === 'html-basic' && input.design.template.version >= 3
+    const controlled = !this.template && input.design.template.id === 'html-basic'
     if (controlled) return controlledStarter(input)
     return patchHtmlSource(previousSource, input, ctx => starter(ctx, this.template?.style))
   }
 
   context(input: FormatContext) {
-    const controlled = !this.template && input.design.template.id === 'html-basic' && input.design.template.version >= 3
+    const controlled = !this.template && input.design.template.id === 'html-basic'
     return {
       starter: controlled ? controlledStarter(input) : starter(input, this.template?.style),
       rules: [
@@ -264,7 +264,7 @@ export class HtmlFormatAdapter implements FormatAdapter {
       if (
         this.template
           ? input.design.template.id !== this.template.id || input.design.template.version !== this.template.version
-          : input.design.template.id !== 'html-basic' || ![1, 2, 3, 4].includes(input.design.template.version)
+          : input.design.template.id !== 'html-basic' || input.design.template.version !== 4
       )
         throw new FormatError('FORMAT_TEMPLATE_UNAVAILABLE')
       verifyContent(source, input)
@@ -280,7 +280,7 @@ export class HtmlFormatAdapter implements FormatAdapter {
         this.logo(input.design),
         input.layoutId,
       )
-      if (!this.template && input.design.template.version >= 3) verifyControlledLayout(source, input)
+      if (!this.template) verifyControlledLayout(source, input)
       return {
         bytes: new TextEncoder().encode(html),
         preview: materializeArtifact(html, input.assets, this.fonts(input.design)),
@@ -288,12 +288,7 @@ export class HtmlFormatAdapter implements FormatAdapter {
           format: 'html',
           mediaType: 'text/html',
           extension: 'html',
-          policyVersion:
-            !this.template && input.design.template.version >= 3
-              ? 'html-layout-v3'
-              : input.document
-                ? 'html-document-v2'
-                : 'b04-artifact-v1',
+          policyVersion: !this.template ? 'html-layout-v3' : input.document ? 'html-document-v2' : 'b04-artifact-v1',
           template: input.design.template,
           ...(input.document ? { documentVersion: 1 as const } : {}),
         },

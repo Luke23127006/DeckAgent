@@ -66,7 +66,7 @@ test('A chat request changes the design system of the deck', { timeout: 60000 },
   let p
   try {
     const draft = brief()
-    draft.template = { id: 'html-basic', version: 3 }
+    draft.template = { id: 'html-basic', version: 4 }
     draft.sources.material = false
     draft.sources.modelKnowledge = true
     draft.proposedSlideCount = 2

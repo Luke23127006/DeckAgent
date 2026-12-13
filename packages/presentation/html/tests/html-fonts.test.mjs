@@ -36,7 +36,7 @@ const document = {
 
 const context = {
   design: resolveDesign(
-    { designSystem: { id: 'ds-1', version: 1 }, template: { id: 'html-basic', version: 2 } },
+    { designSystem: { id: 'ds-1', version: 1 }, template: { id: 'html-basic', version: 4 } },
     catalog,
   ),
   layoutId: 'title-body',

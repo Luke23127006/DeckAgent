@@ -1,7 +1,7 @@
 import { parseFragment } from 'parse5'
 import type { DefaultTreeAdapterMap } from 'parse5'
 import { parse as parseCss, generate } from 'css-tree'
-import { findCompatibleLayouts } from '@deckagent/design'
+import { findCompatibleLayouts, isLayoutId, layoutDefinitions } from '@deckagent/design'
 import { decodeSlideDocument, FormatError } from '@deckagent/presentation-document'
 import type { FormatContext, NodeBoxOverride, NodeStyleOverrides, SlideNode } from '@deckagent/presentation-document'
 import { renderBoxDeclarations } from './box-overrides.ts'
@@ -39,10 +39,7 @@ const style = `
 .da3-pair{min-height:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:minmax(0,1fr) auto;gap:12px 32px}
 .da3-pair>.da3-media{grid-row:1 / span 2;grid-template-rows:subgrid}
 .da3-image-pair .da3-words ul{gap:8px}
-`
 
-/** The CSS of the layouts of template v4 (BR-018.V3). A slide of v3 does not get it. */
-const styleV4 = `
 .da3-closing{display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;gap:32px}
 .da3-closing h1{max-width:1080px}
 .da3-agenda ul{padding-left:0;gap:20px}
@@ -105,7 +102,7 @@ export function controlledStarter(input: FormatContext, validate = false): strin
 
   const d = decodeSlideDocument(input.document)
   const imageCount = d.nodes.filter(n => n.kind === 'image').length
-  const expectedImages = input.layoutId === 'image-pair' ? 2 : input.layoutId === 'image-text' ? 1 : 0
+  const expectedImages = isLayoutId(input.layoutId) ? layoutDefinitions[input.layoutId].images : 0
   const plan = {
     title: d.title,
     blocks: d.nodes.map(n => {
@@ -124,27 +121,9 @@ export function controlledStarter(input: FormatContext, validate = false): strin
   for (let i = imageCount; i < expectedImages; i++)
     plan.blocks.push({ kind: 'image', attachmentId: 'att-00000000-0000-4000-8000-000000000000' })
 
-  const visualLayout =
-    expectedImages && imageCount < expectedImages ? (imageCount === 1 ? 'image-text' : 'title-body') : input.layoutId
-  const layouts = [
-    'cover',
-    'section',
-    'title-body',
-    'two-column',
-    'key-figures',
-    'image-text',
-    'image-pair',
-    'agenda',
-    'cards',
-    'big-number',
-    'timeline',
-    'quote',
-    'table',
-    'closing',
-  ]
   if (
     d.layoutIntent !== input.layoutId ||
-    !layouts.includes(input.layoutId) ||
+    !isLayoutId(input.layoutId) ||
     (validate && !findCompatibleLayouts(plan, input.design.template).candidates.some(c => c.id === input.layoutId))
   )
     throw new FormatError('ARTIFACT_LAYOUT_CAPACITY', [
@@ -157,6 +136,8 @@ export function controlledStarter(input: FormatContext, validate = false): strin
       },
     ])
 
+  const visualLayout =
+    expectedImages && imageCount < expectedImages ? (imageCount === 1 ? 'image-text' : 'title-body') : input.layoutId
   const allowBoxOverrides = input.allowUserBoxOverrides === true
   const words = d.nodes
     .filter(n => n.kind !== 'image')
@@ -168,35 +149,27 @@ export function controlledStarter(input: FormatContext, validate = false): strin
     .join('')
   let content: string
 
-  switch (visualLayout) {
-    case 'cover':
-    case 'section':
-    case 'closing':
-    case 'quote':
+  switch (layoutDefinitions[visualLayout].composition) {
+    case 'words':
       content = `<div class="da3-words">${words}</div>`
       break
-    case 'title-body':
-    case 'agenda':
+    case 'composition-words':
       content = `<div class="da3-composition"><div class="da3-words">${words}</div></div>`
       break
-    case 'two-column':
-    case 'cards':
-    case 'table':
+    case 'composition':
       content = `<div class="da3-composition">${words}</div>`
       break
-    case 'key-figures':
-    case 'big-number':
-    case 'timeline':
+    case 'metric-words':
       content = `<div class="da3-composition da3-words">${words}</div>`
       break
     case 'image-text':
       content = `<div class="da3-composition"><div class="da3-words">${words}</div>${images}</div>`
       break
-    default:
+    case 'image-pair':
       content = `<div class="da3-composition"><div class="da3-pair">${images}</div><div class="da3-words">${words}</div></div>`
   }
 
-  return `<style>${style}${input.design.template.version >= 4 ? styleV4 : ''}</style><section class="da3-slide da3-${visualLayout} da3-plan-${input.layoutId}"><h1 data-node-id="__title"${renderNodeStyleAttr(d.titleStyleOverrides, d.titleBoxOverride, allowBoxOverrides)}>${escapeHtml(d.title)}</h1>${content}</section>`
+  return `<style>${style}</style><section class="da3-slide da3-${visualLayout} da3-plan-${input.layoutId}"><h1 data-node-id="__title"${renderNodeStyleAttr(d.titleStyleOverrides, d.titleBoxOverride, allowBoxOverrides)}>${escapeHtml(d.title)}</h1>${content}</section>`
 }
 
 /** Ignore source formatting, but keep the exact template structure and geometry owned by this adapter. */

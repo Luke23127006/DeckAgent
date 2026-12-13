@@ -51,7 +51,7 @@ async function fixture(t, options = {}) {
     expectedOutline: null,
     draft: {
       ...brief(),
-      template: { id: 'html-basic', version: 2 },
+      template: { id: 'html-basic', version: 4 },
       purpose: 'Explain',
       proposedSlideCount: 1,
       answers: [{ topic: 'images', value: 'Public web images' }],

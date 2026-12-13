@@ -27,7 +27,7 @@ test('Brief Host persists explicit choices across restart without a model run or
   })
   const first = await f.call(path, 'PUT', { expectedVersion: 0, draft: brief() })
   assert.equal(first.status, 200)
-  assert.equal(first.data.current.design.template.version, 1)
+  assert.equal(first.data.current.design.template.version, 4)
   assert.equal((await f.call(path, 'PUT', { expectedVersion: 0, draft: brief() })).status, 409)
   const unsupported = brief()
   delete unsupported.generationFormat

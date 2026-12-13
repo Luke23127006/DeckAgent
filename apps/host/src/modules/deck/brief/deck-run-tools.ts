@@ -116,7 +116,6 @@ export async function createDeckImageReview(
     !restored &&
     command.action === 'revise' &&
     initial.images.mode === 'public-research' &&
-    initial.template?.version !== 1 &&
     (!command.imageChoice || command.imageChoice === 'public-research') &&
     previousOutline?.slides.some(s => s.blocks?.some(b => b.kind === 'web-image'))
   const staged: BriefDraft | undefined =
@@ -274,7 +273,7 @@ function executeStageBrief(
 }
 
 function withImageProvider(draft: BriefDraft, initial: BriefDraft): BriefDraft {
-  if (draft.images.mode !== 'public-research' || draft.template?.version === 1) return draft
+  if (draft.images.mode !== 'public-research') return draft
   return {
     ...draft,
     images: { ...draft.images, provider: draft.images.provider ?? initial.images.provider ?? 'tavily' },
@@ -308,9 +307,7 @@ async function executeStageOutline(
     })),
   }
   const imageNeeds =
-    imageReview && staged.template?.version !== 1 && staged.images.mode === 'public-research'
-      ? await imageReview.stage(outlineImageNeeds(bound))
-      : []
+    imageReview && staged.images.mode === 'public-research' ? await imageReview.stage(outlineImageNeeds(bound)) : []
   state.rejected = false
   state.outlineError = undefined
   state.proposalChanged = true

@@ -4,7 +4,6 @@ import type {
   BrandReading,
   BrandSource,
   DesignSystem,
-  Layout,
   LogoPlacement,
   NotUsedRule,
   PptxLogoPlacement,
@@ -19,33 +18,6 @@ import type {
 const FONT_ROLES = ['font.heading', 'font.body'] as const
 const READING_KEYS = ['theme', 'rules', 'notUsed', 'conflicts', 'fileSources', 'ruleSources']
 const SYSTEM_FONT = 'system-ui, sans-serif'
-const LAYOUT_KEYS = ['layouts', 'uncovered']
-
-/** The ids of the layouts of template v4 (BR-017.V12). */
-export const LAYOUT_IDS: readonly Layout['id'][] = [
-  'cover',
-  'section',
-  'title-body',
-  'two-column',
-  'key-figures',
-  'image-text',
-  'image-pair',
-  'agenda',
-  'cards',
-  'big-number',
-  'timeline',
-  'quote',
-  'table',
-  'closing',
-]
-
-/** 1 to 14 unique ids of the layouts of template v4, or `undefined`. */
-export function validLayoutIds(value: unknown): readonly Layout['id'][] | undefined {
-  if (!Array.isArray(value) || value.length < 1 || value.length > LAYOUT_IDS.length) return undefined
-  const ids = value.flatMap(item => LAYOUT_IDS.filter(id => id === item))
-  return ids.length === value.length && new Set(ids).size === ids.length ? ids : undefined
-}
-
 const NAME_LIMIT = 200
 const LOCATION_LIMIT = 100
 
@@ -133,11 +105,7 @@ function readValue(role: ThemeRole, value: unknown): string | number {
 
 /** Applies the reading of the brand rules of a user to the theme and the rules of the starting design system. */
 export function applyBrandReading(from: DesignSystem, reading: unknown, files: readonly string[]): BrandReading {
-  const keys = [
-    ...READING_KEYS,
-    ...(isRecord(reading) && Object.hasOwn(reading, 'logo') ? ['logo'] : []),
-    ...(isRecord(reading) && LAYOUT_KEYS.some(key => Object.hasOwn(reading, key)) ? LAYOUT_KEYS : []),
-  ]
+  const keys = [...READING_KEYS, ...(isRecord(reading) && Object.hasOwn(reading, 'logo') ? ['logo'] : [])]
   if (!isRecord(reading) || !exactly(reading, keys) || !isRecord(reading.theme) || !isRecord(reading.fileSources))
     return invalid()
 
@@ -181,9 +149,6 @@ export function applyBrandReading(from: DesignSystem, reading: unknown, files: r
     if (values.length < 2) return invalid()
     return { subject: trimmed(item.subject), values }
   })
-  const preferredLayouts = reading.layouts === undefined ? [] : (validLayoutIds(reading.layouts) ?? invalid())
-  const uncoveredContent = reading.uncovered === undefined ? [] : list(reading.uncovered, trimmed)
-  if (uncoveredContent.length > 20) return invalid()
   const unusedFonts = FONT_ROLES.flatMap((role): NotUsedRule[] => {
     const value = fonts.get(role)
     return value === undefined ? [] : [{ kind: 'font', role, value }]
@@ -201,8 +166,6 @@ export function applyBrandReading(from: DesignSystem, reading: unknown, files: r
     ruleSources,
     logoPlacementFrom: null,
     logoPlacementFile: null,
-    preferredLayouts,
-    uncoveredContent,
   }
 }
 

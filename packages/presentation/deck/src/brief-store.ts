@@ -66,19 +66,7 @@ export function validateBriefDraft(value: unknown, catalog: DesignCatalog = buil
       issues.slice(0, 65),
     )
 
-  return withDeckKind(draft, catalog)
-}
-
-/**
- * The Host gives the Brief the deck kind of its design system when the Brief has no deck kind and the user did not
- * answer the deck kind question (FR-021.m). A design system without a deck kind gives none.
- */
-function withDeckKind(draft: BriefDraft, catalog: DesignCatalog): BriefDraft {
-  if (draft.deckKind !== undefined || !draft.designSystem || draft.answers.some(a => a.topic === 'deck-kind'))
-    return draft
-  const ref = draft.designSystem
-  const deckKind = catalog.designSystems.find(item => item.id === ref.id && item.version === ref.version)?.deckKind
-  return deckKind === undefined ? draft : { ...draft, deckKind }
+  return draft
 }
 
 /** Internal implementation; DeckStore owns all transactions. */

@@ -9,17 +9,15 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { findCompatibleLayouts } from '@deckagent/design'
 
-const v3 = { id: 'html-basic', version: 3 }
 const v4 = { id: 'html-basic', version: 4 }
 const ids = (plan, ref = v4) => findCompatibleLayouts(plan, ref).candidates.map(layout => layout.id)
 const fits = (plan, id) => ids(plan).includes(id)
 const column = (...bullets) => ({ bullets })
 const metric = (value, label) => ({ value, label })
 
-test('v4 keeps the layouts of v3 first, and v4 is the default', () => {
+test('v4 is the default', () => {
   const plan = { title: 'Plan', blocks: [{ kind: 'bullets', items: ['Scope', 'Budget'] }] }
   assert.deepEqual(ids(plan), ['title-body', 'agenda'])
-  assert.deepEqual(ids(plan, v3), ['title-body'])
   assert.deepEqual(ids(plan, undefined), ['title-body', 'agenda'])
 })
 

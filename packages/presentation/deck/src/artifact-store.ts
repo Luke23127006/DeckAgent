@@ -139,7 +139,7 @@ export class ArtifactStorage {
     }
     this.files.write(`${asset.assetId}.png`, bytes)
     stage.assets.push(asset)
-    if (stage.generation.design.template.version >= 2) this.staging.documentFromPlan(stage)
+    this.staging.documentFromPlan(stage)
 
     return { ...asset }
   }
@@ -196,7 +196,7 @@ export class ArtifactStorage {
     }
     this.files.write(`${asset.assetId}.png`, bytes)
     stage.assets.push(asset)
-    if (stage.generation.design.template.version >= 2) this.staging.documentFromPlan(stage)
+    this.staging.documentFromPlan(stage)
 
     return { ...asset }
   }
@@ -270,14 +270,11 @@ export class ArtifactStorage {
     stage: Stage,
     input: ArtifactPublication,
     slide: OutlineProposal['slides'][number],
-    generation: GenerationSnapshot,
     validationOnly: boolean,
   ): void {
-    if (validationOnly && generation.design.template.version >= 2 && ++stage.validations > 3)
-      throw new DeckError('SLIDE_CORRECTION_LIMIT')
-    if (generation.design.template.version >= 2 && stage.validations > 3) throw new DeckError('SLIDE_CORRECTION_LIMIT')
-    if (generation.design.template.version >= 2 && ++stage.buildAttempts > 4)
-      throw new DeckError('SLIDE_CORRECTION_LIMIT')
+    if (validationOnly && ++stage.validations > 3) throw new DeckError('SLIDE_CORRECTION_LIMIT')
+    if (stage.validations > 3) throw new DeckError('SLIDE_CORRECTION_LIMIT')
+    if (++stage.buildAttempts > 4) throw new DeckError('SLIDE_CORRECTION_LIMIT')
     if (stage.published) throw new DeckError('STAGE_ALREADY_PUBLISHED')
     if (!stage.finalized || stage.slideId !== input.slideId) throw new DeckError('STAGE_INCOMPLETE')
     if (
@@ -315,7 +312,7 @@ export class ArtifactStorage {
     validationOnly = false,
   ): Promise<PreparedArtifact> {
     const stage = this.staging.stage(grant, input.stageId)
-    this.assertStageReadyForBuild(stage, input, slide, generation, validationOnly)
+    this.assertStageReadyForBuild(stage, input, slide, validationOnly)
     const source = this.staging.source(stage)
     if (sha256Hex(source) !== stage.digest) throw new DeckError('ARTIFACT_CORRUPT')
     const adapter = this.formats.get(generation.format)

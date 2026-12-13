@@ -1,6 +1,6 @@
 import { briefContractVersion, briefJsonSchema, interviewState } from '@deckagent/deck'
 import type { BriefDraft, BoundOutlineDraft, DeckStore, OutlineImageReview } from '@deckagent/deck'
-import { deckKinds, listDesignSystems, listTemplates, type DesignCatalog } from '@deckagent/design'
+import { listDesignSystems, listTemplates, type DesignCatalog } from '@deckagent/design'
 import type { ToolSchema } from '../../../runs/ports.ts'
 import type { AgentRequest } from '@deckagent/host-contracts'
 import type { ImageReviewRun } from '../images/index.ts'
@@ -34,20 +34,15 @@ export function buildDeckWorkflowContext(
     imageProviderChoice: initial.images.provider ?? 'tavily',
     selectedAnswers: command.answers ?? [],
     catalog: {
-      designSystems: listDesignSystems(catalog).map(
-        ({ id, version, name, deckKind, slideLayout, preferredLayouts }) => {
-          const slideKinds = (['cover', 'section'] as const).filter(kind => slideLayout?.[kind] !== undefined)
-          return {
-            id,
-            version,
-            name,
-            ...(deckKind !== undefined ? { deckKind } : {}),
-            ...(slideKinds.length > 0 ? { slideKinds } : {}),
-            ...(preferredLayouts !== undefined ? { preferredLayouts } : {}),
-          }
-        },
-      ),
-      deckKinds,
+      designSystems: listDesignSystems(catalog).map(({ id, version, name, slideLayout }) => {
+        const slideKinds = (['cover', 'section'] as const).filter(kind => slideLayout?.[kind] !== undefined)
+        return {
+          id,
+          version,
+          name,
+          ...(slideKinds.length > 0 ? { slideKinds } : {}),
+        }
+      }),
       templates: listTemplates('html'),
     },
     expectedBriefVersion: command.expectedBriefVersion,
@@ -119,10 +114,7 @@ export function buildDeckInstructions(context: unknown): string {
     'Host formatChoice/imageChoice/imageProviderChoice are admitted user selections. Apply those choices when proposing the next Brief; preserve unmet needs when no choice was supplied. Use only the supplied catalog references and supported HTML format.',
     'Host selectedAnswers are answers that the user selected in the interview card for the named BR-013 topics. Treat each one as the own answer of the user to that topic, the same as typed text, and do not ask that topic again.',
     'When the words of the user name or describe a design system of catalog.designSystems, set designSystemMatch to that design system and copy the exact words into quote; keep designSystem unset. When selectedAnswers has the topic design-system, set designSystem to the catalog entry whose name equals the answer, and omit designSystemMatch.',
-    'When selectedAnswers has the topic deck-kind, set deckKind to the id of the entry of catalog.deckKinds whose name equals the answer, and omit deckKind for the answer Other. Do not set deckKind in another case.',
-    'When deckKind is set, plan the main parts of the outline in the order of the outlineParts of that kind in catalog.deckKinds; leave out a part that the sources do not support, and keep each part that the user asks for.',
     'When the designSystem of the Brief has slideKinds in catalog.designSystems, plan the outline with them: with cover, slide 1 is a cover slide with one subtitle block; with section, a deck of 6 or more slides opens each main part with a section slide with one lead block.',
-    'When the designSystem of the Brief has preferredLayouts in catalog.designSystems, use a preferred layout for each slide whose content fits that layout.',
     'With template version 4: agenda lists 2 to 6 parts; in cards and table the first bullet of each column is the card title or the column heading, and in table all columns have the same count of bullets; big-number has one metric; timeline has 3 to 5 metrics with the date or step as value; quote has the quote as lead and the speaker as source-note; closing is the last slide with one subtitle block.',
     'For a new HTML Basic selection, use the first supplied template catalog entry, the current default version. Preserve an existing explicit template version during review unless the user asks to change it.',
     'Use the complete Brief JSON Schema in Host briefContract as the field contract. Optional unknown fields are omitted, never null. Use canonical format IDs. Never fabricate source IDs or versions. Set presenterNotes only when requested.',

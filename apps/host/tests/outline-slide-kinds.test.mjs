@@ -48,13 +48,7 @@ test('Each design system entry names the slide kinds that it styles', () => {
     builtInDesignCatalog.designSystems.map(item => item.id),
   )
   assert.deepEqual(context.catalog.designSystems.slice(builtIns.length - 1), [
-    {
-      id: 'business-green',
-      version: 1,
-      name: 'Business Green',
-      deckKind: 'business',
-      slideKinds: ['cover', 'section'],
-    },
+    { id: 'deckagent-neutral', version: 1, name: 'DeckAgent Neutral' },
     { id: 'ds-both', version: 1, name: 'ds-both', slideKinds: ['cover', 'section'] },
     { id: 'ds-section', version: 1, name: 'ds-section', slideKinds: ['section'] },
     { id: 'ds-margin', version: 1, name: 'ds-margin' },
