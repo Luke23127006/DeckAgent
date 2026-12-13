@@ -6,7 +6,7 @@ Read this file to learn the goal, the decisions, the global constraints and the 
 
 **Goal:** The user sets up custom design systems once and selects them for each deck (UC-010).
 
-**Approach:** Revisions 1 to 11 added the catalog, the library, the setup and brand files. They also added the logo, the style summary, the slide frame, the slide layout and template v4. Revision 12 removes the deck kinds, the content description and the preferred layouts. It also removes the 10 built-in design systems of the deck kinds and templates v1 to v3. Then it makes one layout definition for HTML and PPTX and divides the two largest files. Pass 1 (Tasks 104 to 106) records the decisions and finds the facts. The planner writes pass 2 from the reports of Tasks 105 and 106.
+**Approach:** Revisions 1 to 11 added the catalog, the library, the setup and brand files. They also added the logo, the style summary, the slide frame, the slide layout and template v4. Revision 12 removes the deck kinds, the content description and the preferred layouts. It also removes the 10 built-in design systems of the deck kinds and templates v1 to v3. Two migrations first remove the old data. Then the HTML renderer reads one layout definition. The last tasks divide the two largest files.
 
 **Tech stack:** Node.js 22.19.0, TypeScript 6.0.3, `node:sqlite`, Zod 4.6.7, Express 5.2.1, `node:test`, React 19.3.1, TanStack Query 5.108.4, Vitest 5.1.2.
 
@@ -19,15 +19,12 @@ Read this file to learn the goal, the decisions, the global constraints and the 
 | Topic | Decision |
 | --- | --- |
 | Revision 1 to 11 decisions | They stay, except where this table changes them. The plans of Revisions 10 and 11 are in the Git history of this file |
-| Direction | The user changed the direction of UC-010 on 2026-12-13. Before a new feature, Revision 12 removes the old parts and refactors the code |
-| Deck kinds | Revision 12 removes `DeckKind`, `deckKinds`, the outline parts of each kind and the interview topic `deck-kind`. It also removes `deckKind` of the Brief and of a design system, the kind choice of the setup and the kind groups of the library |
-| Content and preferred layouts | Revision 12 removes the content field of the setup and `preferredLayouts` of a design system. It also removes `layouts`, `uncovered` and `uncoveredContent` of a proposal, and the lines of the reading prompt for them |
-| Built-in design systems | Only DeckAgent Neutral (`deckagent-neutral`, version 1) stays. Revision 12 removes the 10 built-in design systems of the deck kinds. Revision 12 does not bundle the font files of Task 103 |
-| Templates | Only `html-basic` version 4 stays. Revision 12 removes versions 1 to 3 and each branch for them, for example `template?.version === 1` and the v3/v4 split of the CSS |
-| Old data | At the first start after the update, a migration removes each deck on template version 1, 2 or 3. It also removes the outline and the Brief of the chat of that deck. The chat and its messages stay. The migration also removes `deckKind` and `preferredLayouts` from each saved design system and the `deck-kind` questions and answers from the stored data. After the migration, no code reads the old forms. Pass 2 gives the exact steps from the report of Task 105 |
-| Format | One design system is for one format (HTML or PPTX). Revision 12 does not add a format field. A later revision adds it with the step where the user selects the format first |
-| Layout definition | Each layout of template v4 gets one data definition that the HTML renderer and the PPTX solver both read. Pass 2 gives its shape from the report of Task 106 |
-| File division | The last tasks of Revision 12 divide `packages/presentation/design/src/index.ts` and `apps/web/src/pages/design-systems/design-system-setup.tsx` without a change of behavior |
+| Order | Tasks 107 and 108 migrate the stored data before a task removes a decoder of the old data. Tasks 109 to 111 remove one feature each in all packages, so that `build` passes after each task |
+| Built-in design systems | Only DeckAgent Neutral (`deckagent-neutral`, version 1) stays (BR-017.V13). The removed ids are `pitch-minimal`, `pitch-bold`, `pitch-playful`, `lecture-calm`, `lecture-kids`, `student-report`, `student-creative`, `student-heritage`, `business-corporate`, `business-green` |
+| Templates | Only `html-basic` version 4 stays (BR-018.V4). `legacy-policy.ts` and `legacyDescriptor` of `artifact-readback.ts` stay in Revision 12 |
+| Layout definition | The user chose the HTML side only on 2026-12-13: no product path makes a PPTX deck (report of Task 106). The PPTX solver keeps its geometry and reads only the layout ids |
+| Format | Revision 12 does not add a format field to a design system |
+| Removed tests | A task can remove a test file or a test case only when its `Files` block names the file or its decision table gives the action `Remove the case`. This is an exception to the Task protocol |
 
 ## Global Constraints
 
@@ -42,7 +39,7 @@ Read this file to learn the goal, the decisions, the global constraints and the 
 - Do not use `any`, a type assertion or a non-null assertion to stop a type error.
 - Run `corepack pnpm@11.28.5 format` before `format:check`. Do not change the code itself.
 - Browser code obeys `docs/build/refactor/web-react/web-rules.md` and `apps/web/DESIGN.md`. Do not add CSS to `apps/web/src/styles/`. Each text that the user reads is in `apps/web/src/text.ts`.
-- Failures before Revision 12: the table `Baseline` of the report of Task 104. For these commands, Expected is the same fail count. Each other command gives `ℹ fail 0` or exit code 0.
+- Failures before Revision 12: none. The table `Baseline` of the report of Task 104 gives fail count 0 for each suite. So each command gives `ℹ fail 0`, `Tests  N passed (N)` or exit code 0.
 - Set `TEMP` and `TMP` to `C:\Users\THIEN DUC\AppData\Local\Temp` before each `node --test` command and each `test:` script: `export TEMP='C:\Users\THIEN DUC\AppData\Local\Temp' TMP='C:\Users\THIEN DUC\AppData\Local\Temp'`. When a test fails with `EPERM` on a folder in `Temp`, run only that test file again one time. Record each such retry in the report.
 - `test:web` runs with `--maxWorkers=2 --testTimeout=15000`. Without these flags it gives timeouts on this computer.
 - An e2e test with a model uses `startApp` of `apps/host/tests/fixtures/b02-helpers.mjs`, the fake OpenCode of `apps/host/tests/fixtures/fake-opencode.mjs` and the provider `test` with the model `model-a`.
@@ -82,7 +79,11 @@ Each task obeys this protocol. A task file adds only its special conditions and 
 
 ## Review Focus
 
-- No task of pass 1 changes code. Pass 2 adds the lines of Revision 12.
+- A chat with a v3 deck loses its deck, outline and Brief, and a chat with a v4 deck keeps them. Test in [Task 107](task-107-remove-the-old-decks-at-start.md).
+- A saved design system with `deckKind` and `preferredLayouts` opens in the library after the upgrade. Test in [Task 108](task-108-strip-the-old-keys-of-saved-design-systems.md).
+- A Brief that names a removed built-in design system loses that name and its deck kind answer. Test in [Task 107](task-107-remove-the-old-decks-at-start.md).
+- A slide with a v4 layout has the same HTML after the layout definition moves. Test in [Task 113](task-113-read-one-layout-definition-in-html.md).
+- The library and the setup behave the same after the division. Tests: `test:web` in [Task 115](task-115-divide-the-setup-component.md).
 
 ## Tasks
 
@@ -94,14 +95,19 @@ Each task obeys this protocol. A task file adds only its special conditions and 
 | 61 to 80 | Done | [61](task-61-delete-unused-brand-assets-at-start.md) [62](task-62-remove-assets-in-the-review.md) [63](task-63-record-revision-9-decisions.md) [64](task-64-add-the-frame-to-the-design-package.md) [65](task-65-find-the-slide-frame.md) [66](task-66-read-the-shapes-and-the-style-of-a-sample-pptx.md) [67](task-67-check-the-real-sample-files.md) [68](task-68-propose-and-save-the-frame.md) [69](task-69-draw-the-frame-on-html-slides.md) [70](task-70-draw-the-frame-on-pptx-slides.md) [71](task-71-show-and-remove-the-frame-in-the-review.md) [72](task-72-record-revision-10-decisions.md) [73](task-73-add-the-slide-layout-to-the-design-package.md) [74](task-74-find-the-slide-layout.md) [75](task-75-read-the-slides-of-a-sample-pptx.md) [76](task-76-propose-and-save-the-slide-layout.md) [77](task-77-draw-the-slide-layout-on-html-slides.md) [78](task-78-draw-the-slide-layout-on-pptx-slides.md) [79](task-79-ask-for-cover-and-section-slides.md) [80](task-80-give-the-layout-of-each-slide.md) |
 | 81 to 84 | Done | [81](task-81-show-the-chrome-on-slides.md) [82](task-82-show-and-remove-the-slide-layout-in-the-review.md) [83](task-83-show-the-frame-on-library-cards.md) [84](task-84-check-the-real-sample-files.md) |
 | 85 to 103 | Done | [85](task-85-record-revision-11-decisions.md) [86](task-86-add-the-accent-roles.md) [87](task-87-extend-the-frame-and-the-slide-kind-style.md) [88](task-88-draw-the-new-frame-on-html-slides.md) [89](task-89-draw-the-new-frame-on-pptx-slides.md) [90](task-90-add-template-v4-to-the-design-package.md) [91](task-91-draw-agenda-cards-big-number-and-closing-in-html.md) [92](task-92-draw-timeline-quote-and-table-in-html.md) [93](task-93-draw-the-v4-layouts-in-pptx.md) [94](task-94-use-the-new-layouts-in-generation-and-editing.md) [95](task-95-add-the-deck-kinds.md) [96](task-96-add-the-ten-built-in-design-systems.md) [97](task-97-ask-the-deck-kind-in-the-interview.md) [98](task-98-propose-the-deck-kind-and-the-preferred-layouts.md) [99](task-99-show-the-deck-kind-and-the-content-in-the-setup.md) [100](task-100-use-the-preferred-layouts-in-the-outline.md) [101](task-101-group-the-library-by-deck-kind.md) [102](task-102-show-the-part-number.md) [103](task-103-investigate-the-font-files.md) |
-| 104 | Done | [Task 104](task-104-record-revision-12-decisions.md), [report](../reports/task-104-record-revision-12-decisions.md) |
-| 105 | Done | [Task 105](task-105-diagnose-the-stored-old-data.md), [report](../reports/task-105-diagnose-the-stored-old-data.md) |
-| 106 | Done | [Task 106](task-106-investigate-the-layout-definitions.md), [report](../reports/task-106-investigate-the-layout-definitions.md) |
+| 104 to 106 | Done | [104](task-104-record-revision-12-decisions.md) [105](task-105-diagnose-the-stored-old-data.md) [106](task-106-investigate-the-layout-definitions.md) |
+| 107 | Done | [Task 107](task-107-remove-the-old-decks-at-start.md) [report](../reports/task-107-remove-the-old-decks-at-start.md) |
+| 108 | Done | [Task 108](task-108-strip-the-old-keys-of-saved-design-systems.md) [report](../reports/task-108-strip-the-old-keys-of-saved-design-systems.md) |
+| 109 | Done | [Task 109](task-109-remove-the-content-and-the-preferred-layouts.md) [report](../reports/task-109-remove-the-content-and-the-preferred-layouts.md) |
+| 110 | Done | [Task 110](task-110-remove-the-deck-kind-of-design-systems.md) [report](../reports/task-110-remove-the-deck-kind-of-design-systems.md) |
+| 111 | Done | [Task 111](task-111-remove-the-deck-kind-of-the-interview.md) [report](../reports/task-111-remove-the-deck-kind-of-the-interview.md) |
+| 112 | Done | [Task 112](task-112-remove-templates-v1-to-v3.md) [report](../reports/task-112-remove-templates-v1-to-v3.md) |
+| 113 | Done | [Task 113](task-113-read-one-layout-definition-in-html.md) [report](../reports/task-113-read-one-layout-definition-in-html.md) |
+| 114 | Done | [Task 114](task-114-divide-the-design-package-index.md) [report](../reports/task-114-divide-the-design-package-index.md) |
+| 115 | Done | [Task 115](task-115-divide-the-setup-component.md) [report](../reports/task-115-divide-the-setup-component.md) |
+| 116 | Done | [Task 116](task-116-check-revision-12.md) [report](../reports/task-116-check-revision-12.md) |
 
 ## Next revision
 
-Pass 2 of Revision 12 waits for the reports of Tasks 105 and 106:
-
-- The migration of the old data, then the removals in `packages/contracts`, `packages/presentation/design`, `packages/presentation/deck`, `apps/host` and `apps/web`, with the tests of the removed behavior.
-- One data definition for each layout of template v4, read by `packages/presentation/html/src/controlled-template.ts` and `packages/presentation/pptx/src/layout-solver.ts`.
-- The division of the two largest files.
+- The PPTX format of a design system, with the step where the user selects the format first. The PPTX solver then reads the layout definition of Task 113.
+- The layouts inside a design system, and the change of the layouts by a prompt after the brand review.

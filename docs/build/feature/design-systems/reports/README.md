@@ -110,3 +110,13 @@ Read this file to find the execution report of each task of the [Design Systems 
 | 104 | [Record the Revision 12 decisions](task-104-record-revision-12-decisions.md) |
 | 105 | [Diagnose the stored old data](task-105-diagnose-the-stored-old-data.md) |
 | 106 | [Investigate the layout definitions](task-106-investigate-the-layout-definitions.md) |
+| 107 | [Remove the old decks at start](task-107-remove-the-old-decks-at-start.md) |
+| 108 | [Strip the old keys of saved design systems](task-108-strip-the-old-keys-of-saved-design-systems.md) |
+| 109 | [Remove the content and the preferred layouts](task-109-remove-the-content-and-the-preferred-layouts.md) |
+| 110 | [Remove the deck kind of design systems](task-110-remove-the-deck-kind-of-design-systems.md) |
+| 111 | [Remove the deck kind of the interview](task-111-remove-the-deck-kind-of-the-interview.md) |
+| 112 | [Remove templates v1 to v3](task-112-remove-templates-v1-to-v3.md) |
+| 113 | [Read one layout definition in HTML](task-113-read-one-layout-definition-in-html.md) |
+| 114 | [Divide the design package index](task-114-divide-the-design-package-index.md) |
+| 115 | [Divide the setup component](task-115-divide-the-setup-component.md) |
+| 116 | [Check Revision 12](task-116-check-revision-12.md) |
