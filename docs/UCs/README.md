@@ -109,14 +109,14 @@ flowchart LR
 | Request tiếp theo | Một request trong chat đã có outline đã xác nhận hoặc có deck có slide |
 | Định dạng tạo deck | Loại mã nguồn mà deck được dựng bằng, ví dụ HTML hoặc Markdown. Một deck có một định dạng tạo deck |
 | Mã nguồn deck | Các file làm việc của deck theo định dạng tạo deck của deck. Hệ thống và người dùng thay đổi cùng các file đó |
-| Design system | Một bộ quy tắc thiết kế đã lưu cho diện mạo của slide: các giá trị theme, quy tắc bằng lời để dùng các giá trị đó, và file thương hiệu như logo. Là design system có sẵn hoặc design system tự tạo. Design system không chứa layout |
+| Design system | Bộ giá trị theme, quy tắc bằng lời, file thương hiệu và tham chiếu tới các phiên bản resource, gồm cả layout. Mỗi deck có một design system mặc định. Mỗi slide có thể có lựa chọn riêng |
 | Design system có sẵn | Design system đi kèm DeckAgent. Hệ thống không bao giờ thay đổi hoặc xoá design system này |
 | Design system tự tạo | Design system mà người dùng đã lưu. Người dùng được phép thay đổi và xoá design system này |
 | Giá trị theme | Một giá trị có tên của design system, ví dụ màu, font hoặc khoảng cách |
 | File thương hiệu | File cho biết diện mạo của một thương hiệu, ví dụ brand guide, bài thuyết trình, logo, file font hoặc gói design system của sản phẩm khác |
 | Slide mẫu | Slide được làm bằng một design system đề xuất để minh hoạ design system đó. Slide mẫu không thuộc deck nào |
 | Theme | Một design system viết theo thuật ngữ của một định dạng tạo deck: các giá trị theme của design system, cùng mỗi giá trị người dùng đặt thay cho một giá trị đó cho deck, ở dạng các giá trị có tên mà mã nguồn deck tham chiếu tới. Chỉ hệ thống viết theme |
-| Template | Một bộ layout dựng sẵn của một định dạng tạo deck mà hệ thống dựng slide từ đó. Mỗi định dạng tạo deck có một hoặc nhiều template có sẵn, một trong số đó là template mặc định của định dạng; người dùng chọn một template trong phỏng vấn. Mỗi layout nêu các loại nội dung mà layout phục vụ và lượng nội dung layout chứa được |
+| Template | Mẫu deck có sẵn hoặc mẫu riêng. Mỗi phiên bản mẫu chọn một phiên bản design system mặc định, các layout và thứ tự slide gợi ý. Người dùng có thể chọn design system tương thích khác |
 | Phần được đánh dấu | Một phần của slide mà người dùng chỉ ra làm mục tiêu của một request |
 | Thông báo kết thúc | Phản hồi kết thúc công việc trên slide của một request và cho biết những gì đã được làm hoặc thay đổi |
 | Placeholder | Văn bản đứng thay cho một fact mà không nguồn nào cung cấp |

@@ -120,3 +120,54 @@ Read this file to find the execution report of each task of the [Design Systems 
 | 114 | [Divide the design package index](task-114-divide-the-design-package-index.md) |
 | 115 | [Divide the setup component](task-115-divide-the-setup-component.md) |
 | 116 | [Check Revision 12](task-116-check-revision-12.md) |
+| 117 | [Record the product rules for reusable layouts](task-117-record-resource-rules.md) |
+| 118 | [Decode the resource index and output requirements](task-118-resource-index.md) |
+| 119 | [Select one compatible variant across outputs](task-119-resource-selection.md) |
+| 120 | [Search the active design before the shared catalog](task-120-resource-search.md) |
+| 121 | [Check pinned packages and their dependencies](task-121-resource-graph.md) |
+| 122 | [Keep immutable design memberships in SQLite](task-122-resource-members.md) |
+| 123 | [Apply a saved slide change exactly once](task-123-resource-apply.md) |
+| 124 | [Bind typed values without changing slide content](task-124-resource-binding.md) |
+| 125 | [Exercise the pricing workflow through the Host](task-125-resource-workflow.md) |
+| 126 | [Classify contributions before upload](task-126-resource-contribution.md) |
+| 127 | [Measure the migration and publication boundaries](task-127-measure-resource-storage.md) |
+| 128 | [Map delivery checks for the resource workflow](task-128-resource-delivery-checks.md) |
+| 129 | [Check Revision 13 and measure renderer compatibility](task-129-check-resource-foundation.md) |
+| 130 | [Check the brand reading](task-130-verify-brand-reading.md) |
+| 131 | [Read visual references](task-131-inspect-references.md) |
+| 132 | [Review the proposed design](task-132-review-design.md) |
+| 133 | [Record the generation decisions](task-133-record-the-generation-decisions.md) |
+| 134 | [Reproduce the review defects](task-134-reproduce-the-review-defects.md) |
+| 135 | [Reproduce the PPTX reading defects](task-135-reproduce-the-pptx-reading-defects.md) |
+| 136 | [Measure the PowerPoint oracle](task-136-measure-the-powerpoint-oracle.md) |
+| 137 | [Survey the brand corpus](task-137-survey-the-brand-corpus.md) |
+| 138 | [Add design characteristics](task-138-add-design-characteristics.md) |
+| 139 | [Read presentation order and size](task-139-read-presentation-order-and-size.md) |
+| 140 | [Send each slide diagram](task-140-send-each-slide-diagram.md) |
+| 141 | [Apply image limits by use](task-141-apply-image-limits-by-use.md) |
+| 142 | [Record who set each file use](task-142-record-who-set-each-file-use.md) |
+| 143 | [Show the current file uses](task-143-show-the-current-file-uses.md) |
+| 144 | [Allocate the prompt by evidence](task-144-allocate-the-prompt-by-evidence.md) |
+| 145 | [Combine layouts from all presentations](task-145-combine-layouts-from-all-presentations.md) |
+| 146 | [Read instructions by clause](task-146-read-instructions-by-clause.md) |
+| 147 | [Resolve instructions across turns](task-147-resolve-instructions-across-turns.md) |
+| 148 | [Attribute theme values in the Host](task-148-attribute-theme-values-in-the-host.md) |
+| 149 | [Check values and logo citations](task-149-check-values-and-logo-citations.md) |
+| 150 | [Exclude sample content](task-150-exclude-sample-content.md) |
+| 151 | [Retain sources across versions](task-151-retain-sources-across-versions.md) |
+| 152 | [Block save on open questions](task-152-block-save-on-open-questions.md) |
+| 153 | [Check the final draft](task-153-check-the-final-draft.md) |
+| 154 | [Check the reopened design](task-154-check-the-reopened-design.md) |
+| 155 | [Project the review from the snapshot](task-155-project-the-review-from-the-snapshot.md) |
+| 156 | [Resolve placeholder inheritance](task-156-resolve-placeholder-inheritance.md) |
+| 157 | [Read the declared theme](task-157-read-the-declared-theme.md) |
+| 158 | [Accept image-only presentations](task-158-accept-image-only-presentations.md) |
+| 159 | [Check the font file structure](task-159-check-font-file-structure.md) |
+| 160 | [Read DOCX styles](task-160-read-docx-styles.md) |
+| 161 | [Read PDF fonts, fills and pages](task-161-read-pdf-fonts-fills-and-pages.md) |
+| 162 | [Send slide images with real text](task-162-send-slide-images-with-real-text.md) |
+| 163 | [Weigh observed use by role](task-163-weigh-observed-use-by-role.md) |
+| 164 | [Report layout coverage](task-164-report-layout-coverage.md) |
+| 165 | [Measure the unverified capabilities](task-165-measure-the-unverified-capabilities.md) |
+| 169 | [Find declared conflicts](task-169-find-declared-conflicts.md) |
+| 170 | [Warn about missing Vietnamese letters](task-170-warn-about-missing-vietnamese-letters.md) |
