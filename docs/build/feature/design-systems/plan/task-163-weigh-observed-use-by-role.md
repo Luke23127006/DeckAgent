@@ -33,7 +33,8 @@ export function applyObserved(base: DesignSystem, reading: BrandReading, rows: R
 export function withoutObservedQuestions(questions: readonly string[], rows: Rows, parts: Parts, active: Active): string[]
 export function observedCharacteristics(rows: Rows, active: Active): Characteristic[]
 type Draft = Pick<DesignSystemProposal, 'theme' | 'sources' | 'fileSources'>
-export function observedMethods(rows: Rows, proposal: Draft): Partial<Record<'color.accent' | 'color.text', string>>
+export function observedMethods(rows: Rows, proposal: Draft): Partial<Record<'color.accent' | 'color.accent2' | 'color.accent3' | 'color.text', string>>
+export function separateAccents(prior: BrandReading, reading: BrandReading, rows: Rows, active: Active): BrandReading
 export function observedWarnings(rows: Rows, proposal: Draft, active: Active): string[]
 ```
 
@@ -110,7 +111,7 @@ Add these cases to the end of the same test. `S` is the citation of `style summa
 
 | Slides and model value | Expected |
 | --- | --- |
-| `first`, `second`. Accent `#0066CC` and accent2 `#CC3300`, both from `S` | Accent `#CC3300`, accent2 `#0066CC` from `S` |
+| `first`, `second`. Accent `#0066CC` and accent2 `#CC3300`, both from `S` | Accent `#CC3300`, accent2 `#0066CC` from `slide 2` |
 | `mark(0, 6096000, 'F2DC1E')`, `first`, `mark(0, 1828800, 'CC3300')` | Accent `#CC3300` |
 | `first`. Accent `#884422`. Words `Make the accent warmer.`, then `Use the colors of my deck.` | `#884422` with `inferred`, then `#CC3300` |
 | A full shape `101820` and a body text `FFFFFF` | Text `kept`, no blocker, observed body `#FFFFFF` |
@@ -146,11 +147,7 @@ Sum weights per role and upper-case hex value. Count distinct contributing clust
 
 - [x] **Step 4: Implement `applyObserved` and `observedWarnings`**
 
-Replace this substring of `designSystemReadingInstructions`.
-
-`Take theme values from it like from other text: the font of the largest size that is used often for font.heading, the font that is used most for font.body, the text colour that is used most for color.text, and a strong colour that is used often for color.accent.`
-
-Use `Counts describe usage. Do not infer color.accent, color.text, font.heading or font.body from frequency. Never report observed alternatives as conflicts or questions. When no shape has a strong colour, a strong text colour can be color.accent. Take the other theme values from it like from other text.` Keep the other rules.
+In `designSystemReadingInstructions`, replace the sentence that starts with `Take theme values from it like from other text:`. Use the text in `Later change` of the report. Keep the other rules.
 
 - Store `HeldProposal.observed` at first `start` and reuse it on revisions. On a first reading with samples call `applyObserved` between `attributeTheme` and `withBrandAssets`. Pass `evidence`, `active` and `userText`.
 - Map accent to `color.accent` and body to `color.text`. Keep the other roles in characteristics only.
@@ -158,7 +155,9 @@ Use `Counts describe usage. Do not infer color.accent, color.text, font.heading 
 - Protect a role with the source `words` or a global record that is not `forbid` or `limit`. Protect it also when a cited text or declared line has its value, or a guideline has a close colour. A guideline is a non-PPTX part, except a PDF `style summary`. In a PPTX it is only a `Theme colours, declared: ` line.
 - Remove a global conflict of an unprotected role when all its values are bare observed colours of the role. Do the same for a new question with two or more such colours, no scope and only the subjects of the role. Keep all others.
 - For an unprotected role without conflicts use the leader. Set `file` and `slide N`. Keep an `inferred` value when the words name the role (`namedRoles`). When a leader exists, a word for all colours (`color`, `palette`) names no role.
-- When `color.accent2` or `color.accent3` has the leader and not the source `words`, give it the displaced accent and its source. Else put a displaced file colour in `notUsed` with `Replaced by observed use.`
+- Give `color.accent2` and `color.accent3` the declared theme colour of their slot, else the next free accent of the slides by strength, with `file` and `slide N`. A role that the user or a guideline decides stays. A colour is free when no other accent and not the text has it, and the user does not forbid it. `Later change` of the report gives the other steps.
+- Put each displaced file colour in `notUsed` with `Replaced by observed use.` Remove used colours from its lists of colours.
+- On a later turn, `separateAccents` gives a free colour to an accent when the turn gives its colour to another accent or to the text.
 - Do not use a body colour that makes a contrast failure on `color.background` or `color.surface`. A dark sample must not block the save.
 - Without votes keep a checked citation. Restore the base with `kept` for an `inferred` value.
 - After the aspect ratio merge the characteristics, up to 500 items. Use kind `observed` and scope `all`. The method is `pptx.observed.slides` for the accent, `pptx.observed.characters` for text and `pptx.observed.area` for other fills.
