@@ -43,6 +43,19 @@ The Host keeps sample copy out of the theme, the rules and the profile, in the f
 - Motion goes when no static fallback stays in the guidance or in the starting profile.
 - The check uses the words of all turns and the values of `intent`.
 
+## Later change
+
+On 25 December 2026, a check showed that a guideline without a deck lost most of its values. `clauses` cut the text at the colon, so `Primary: #112233` gave a colour without a role. The owner approved a correction. These rules replace the rules for a colour and a number in a guideline:
+
+- A guideline is a text part that is not a slide. The text of a slide keeps the old rule, also in a ZIP file.
+- Each hex colour and each size with `px` or `pt` in a guideline is style evidence for any role. So a table, a list, a token file or a Vietnamese label can give a value.
+- A value is no evidence in a sentence that starts with `example`, `note`, `customer`, `ví dụ`, `ghi chú` or `khách hàng`. It is also no evidence after a ban, as in `Never use red #FF0000`. The name of a role in the clause still binds it.
+- A ban with an exception, as `Do not use a color other than #112233.`, is not a ban of the value.
+- A general word in a ban, as in `Avoid these colors: #FF0000`, is no role.
+- A colon before a colour ends no clause. A colon before a number that ends the clause ends no clause. So `Body: 22` binds the size, and `Revenue: 73` stays copy.
+
+A check used 28 forms of a guideline with 55 values, and 14 forms with 15 values that must stay out. Before the change, 9 of 55 values stayed in the draft, and now 54 stay. `Grid: 10 columns` is the value that the Host still removes. The Host kept out 14 of 15 before, and it keeps out 15 now. All files of this check are synthetic.
+
 ## Review
 
 Codex has no credits, so Gemini (agy, `gemini-4-hydrogen-xhigh`) reviews this task. The contract is fixed from round 1, and the rounds stop at three.
@@ -58,7 +71,9 @@ none
 ## Not proven
 
 - The vocabulary is English only. A Vietnamese style word that a file gives, as `màu`, is copy when the user did not write it.
-- A number or a color is bound only by its own clause. A table that gives a role in one clause and a value in the next makes the value copy.
+- A number without a unit is bound only by its own clause. A table that gives a role in one clause and such a number in the next makes the number copy.
+- The Host does not check that the role of a guideline value is right. The model decides that `Primary` is the accent.
+- The Host reads rules in words only from `.md` and `.txt` files as a guideline. In a check, a DOCX and a PDF each lost 4 of 5 English rules, and a DOCX lost 3 of 3 Vietnamese rules.
 - A common word of a file, as `is` or `one`, is copy. A model rule that uses such a word, and that the user did not write, is removed.
 - A model paraphrase of a file rule is removed, because a cited rule must be an exact clause.
 - The model can still give sample text in `notUsed` and `insights`. This task checks only the theme, the rules and the profile.

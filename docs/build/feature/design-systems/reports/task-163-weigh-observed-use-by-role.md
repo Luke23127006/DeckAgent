@@ -139,16 +139,48 @@ These are the accents for the other decks of the owner:
 | `Invigilation_Scheduling.pptx`, `Invigilation_Scheduling_M1-M4_original.pptx` | `#0E7C93` | `#0F6B57` | `#D9531E` |
 | `test.pptx` | `#C5EF72` | `#1F4661` | `#68DFCE` |
 
-### Defects that the change does not correct
+### Correction of older defects
 
-I found these defects in the checks of this change. They are older than the change, and the owner did not approve a correction.
+I found these defects in the checks of this change. They are older than the change. The owner approved the correction on the same day.
 
-| Input | Draft | Cause |
+| Input | Draft before | Draft now |
 | --- | --- | --- |
-| A guideline line as `Primary: #112233`, `Accent: #112233` or a table row, without a deck | The starting value | `clauses` in `sample-content.ts` (Task 150) cuts the text at the colon. Then the colour has no role, and `cleanSample` removes it |
-| A first reading with a deck and `Make the accent green.`, when the model cites the deck for the green | The strongest accent of the slides | `applyObserved` keeps a request without a code only when the model gives no citation |
-| A first reading with a deck and `Màu nhấn chính màu xanh lá.` | The strongest accent of the slides | The Host does not know the name `màu nhấn` of the main accent |
-| A deck that declares its theme, when the model omits the accent or the text | The starting value | `isDecided` protects the role, but no source gives the value |
+| A guideline line as `Primary: #112233`, `Accent: #112233` or a table row, without a deck | The starting value | The value of the guideline. [Task 150](task-150-exclude-sample-content.md) gives the rules |
+| A first reading with a deck and `Make the accent green.`, when the model cites the deck for the green | The strongest accent of the slides | The colour of the model |
+| A first reading with a deck and `Màu nhấn chính màu xanh lá.` | The strongest accent of the slides | The colour of the model |
+| A deck that declares its theme, when the model omits the accent or the text | The starting value | A colour of the deck, as the rules below tell |
+
+**A request for the main accent.** The Host knows no names of colours. So each sentence that names the main accent asks for a colour, and the colour of the model stays.
+
+- A sentence about the use or the source of the accent is no request. Examples are `Use the accent for titles.`, `Take the accent from my deck.` and `Lấy màu nhấn từ deck.` The strongest accent of the slides then replaces a guess of the model.
+- In such a sentence, one of these verbs can come before the name: `use`, `prefer`, `take`, `keep`, `get`, `extract`, `dùng`, `sử dụng`, `ưu tiên`, `lấy`, `giữ`, `giữ nguyên` and `trích`. The name can also start the clause.
+- After the name, the clause ends, or one of these words follows: `for`, `of`, `from`, `per`, `cho`, `của`, `từ`, `mỗi`, or a word of place as `on`, `in`, `trên` or `trong`.
+- `màu nhấn`, `màu nhấn chính`, `main color` and `main colour` are new names of the main accent. They also bind a colour code, as in `Màu nhấn là #0E7C93.`
+- `màu chính xác` (the exact colour) names no role. Before, it named the main accent.
+
+**A role that the model omits.**
+
+- The main accent takes the declared `accent1`, also when no slide uses it, because a declared value comes before the use on the slides (FR-163).
+- Without a declared `accent1`, the main accent takes a colour of the slides that a guideline gives to the main accent, as `Accent: #7AB800`. The text takes such a colour in the same way. The slides can use the colour less than another one.
+- The text then takes a close colour of the slides that a theme declares.
+- Then the role takes the strongest colour of the slides that no guideline bans or gives to another colour role. So `Secondary color: #0E7C93` and `Never use #0E7C93.` keep teal out of the main accent.
+- A guideline line without a known role name, as `Brand: #D9531E` or `Primary: #D9531E`, does not change this order when the model omits the role.
+- A colour that the user forbids, or gives to another accent, is not used. A declared `accent1` that is the colour of the text is not used (FR-166.b).
+- Two files with different values of `accent1` are a conflict for the user (FR-164).
+
+These are the results. No real model ran with the correction.
+
+| Check | Before | After |
+| --- | --- | --- |
+| Values of 28 forms of a guideline that stay in the draft | 9 of 55 | 54 of 55 |
+| Values in examples, bans and sample copy that stay out | 14 of 15 | 15 of 15 |
+| Requests for the accent that keep the colour, when the model cites the deck | 0 of 5 | 5 of 5 |
+| Saved replies that the Host accepts, with the same drafts | 47 of 58 | 47 of 58 |
+| Decks of the owner with the same three accents and text | | 9 of 9 |
+
+The nine decks declare no theme and have no colour codes in their text. So only synthetic files prove the guideline rules and the theme rules.
+
+The test files have five new tests: two in `design-system-creation.test.mjs` and three in `design-system-review-rules.test.mjs`. The complete list of `test:design-systems` gives 254 pass and 0 fail. I put 183 defects into the compiled files in memory, one at a time, and each one fails a test.
 
 ### Not proven by the change
 
@@ -157,6 +189,10 @@ I found these defects in the checks of this change. They are older than the chan
 - In one later turn the model changed the words of a rule that it replaced. The Host compares the exact text, so the old rule stayed next to the new one.
 - A direct edit in the review form does not give a free colour to another accent.
 - The measurement has one deck and one model.
+- The correction can make one result worse. Only the default themes of Office are not declared themes (FR-163). When a deck has the default theme of another program and the model omits the accent, the draft gets that `accent1`. Before the correction, it got the strongest colour of the slides. A synthetic deck with the theme name `Simple Light` of Google Slides shows this. I did not check a file from Google Slides.
+- When the model takes the main accent from the counts of a deck with a declared theme, the strongest colour of the slides stays before `accent1`.
+- A sentence as `The accent must have good contrast.` is a request for the Host, so a guess of the model stays. `Use the accent in green.` is a use, because `in` can start a place.
+- A colour that a guideline bans can still become accent 2 or accent 3. Without a declared theme, the main accent can be the colour of the text. Both defects are older than the correction.
 
 ## STOP and retries
 
