@@ -12,9 +12,9 @@ import type { DesignSystemProposal } from '@deckagent/host-contracts'
 import type { BrandTextFile, PptxSample } from './brand-files.store.ts'
 import { declaredColors, declaredConflicts } from './declared-conflicts.ts'
 import { containsLiteral, sameThemeValue } from './design-evidence.ts'
-import { namedRoles, questionTopics, type DesignInstruction } from './design-instructions.ts'
+import { asksForColor, beforeBan, namedRoles, questionTopics, type DesignInstruction } from './design-instructions.ts'
 import { DECLARED_THEME } from './ooxml-theme.ts'
-import { clauses } from './sample-content.ts'
+import { clauses, SENTENCE_END } from './sample-content.ts'
 
 const OBSERVED_ROLES = ['background', 'surface', 'accent', 'heading', 'body'] as const
 
@@ -208,7 +208,8 @@ const QUESTION_SUBJECTS: Readonly<Record<ObservedRole, readonly string[]>> = {
 }
 
 // Only the accents and the text of the draft take a color of the slides. The other roles stay characteristics.
-const MAPPED = ['accent', 'body'] as const
+// The text comes first, because a declared accent must not be the color of the text.
+const MAPPED = ['body', 'accent'] as const
 const OTHER_ACCENTS = ['color.accent2', 'color.accent3'] as const
 const ACCENTS = ['color.accent', ...OTHER_ACCENTS] as const
 const SLIDE_COLORS = [...ACCENTS, 'color.text'] as const
@@ -272,6 +273,43 @@ const guidelineHas = (parts: readonly BrandTextFile[], values: readonly string[]
     ),
   )
 
+type StatedUse = 'role' | 'theme' | 'avoid' | undefined
+
+/**
+ * What the sources before the slides tell about a color for a role: `role` for a guideline clause with the name of the
+ * role, `theme` for a declared theme color, and `avoid` for a ban or a clause that names only other color roles.
+ */
+function statedUse(parts: readonly BrandTextFile[], key: SlideColor, value: string): StatedUse {
+  let isRole = false
+  let isTheme = false
+  let isOther = false
+  for (const file of parts)
+    for (const part of file.parts) {
+      const text = declaredText(file.name, part)
+      if (!containsLiteral(text, value)) continue
+      if (part.label === 'style summary') {
+        isTheme = true
+        continue
+      }
+      if (file.name.toLowerCase().endsWith('.pptx') || part.label.startsWith('slide ')) continue
+
+      for (const sentence of text.split(SENTENCE_END).filter(item => containsLiteral(item, value))) {
+        const found = clauses(sentence).filter(clause => containsLiteral(clause, value))
+        const roles = found.flatMap(clause => [...namedRoles(clause, 'specific')])
+        const isBanned = !containsLiteral(beforeBan(sentence), value)
+        // In "Do not use the accent #112233 for text", the color is the accent, and the ban is about its use.
+        const [before = ''] = sentence.toUpperCase().split(value)
+        if (isBanned && !namedRoles(before, 'specific').has(key)) return 'avoid'
+        if (isBanned) continue
+        if (roles.includes(key)) isRole = true
+        else if (roles.some(role => role.startsWith('color.'))) isOther = true
+      }
+    }
+  if (isRole) return 'role'
+  if (isTheme) return 'theme'
+  return isOther ? 'avoid' : undefined
+}
+
 /** The texts of the cited part that declare values. */
 const citedTexts = (parts: readonly BrandTextFile[], cite: BrandSource | undefined) =>
   parts
@@ -282,8 +320,8 @@ const citedTexts = (parts: readonly BrandTextFile[], cite: BrandSource | undefin
 
 /**
  * True when the user or a guideline decides the role, so that the use on the slides changes nothing: a value from the
- * words, a record of the user for the role or the value, a value that a cited text declares, or a guideline with a
- * candidate.
+ * words, a record of the user for the role or the value, a value that a cited text declares, or a value of the model
+ * when a guideline has a candidate.
  */
 function isDecided(
   reading: BrandReading,
@@ -297,7 +335,7 @@ function isDecided(
     requests(active, key).length > 0 ||
     requests(active, 'color.any').some(item => sameThemeValue(String(item.value), reading.theme[key])) ||
     citedTexts(parts, reading.fileSources[key]).some(text => containsLiteral(text, reading.theme[key])) ||
-    guidelineHas(parts, values)
+    (reading.sources[key] !== 'kept' && guidelineHas(parts, values))
   )
 }
 
@@ -350,6 +388,22 @@ function openAccents(
 const settledColors = ({ theme }: BrandReading, open: readonly OtherAccent[]) =>
   new Set(SLIDE_COLORS.filter(key => !open.some(item => item === key)).map(key => theme[key].toUpperCase()))
 
+/** The declared theme color of an accent, as `accent1` for the main accent, that is not used and not forbidden. */
+function declaredAccent(
+  key: (typeof ACCENTS)[number],
+  used: ReadonlySet<string>,
+  parts: readonly BrandTextFile[],
+  active: readonly DesignInstruction[],
+): { value: string; from: BrandSource } | undefined {
+  const slot = key === 'color.accent' ? 'accent1' : key.slice('color.'.length)
+  for (const file of parts) {
+    const value = declaredColors(file).get(slot)
+    if (value && !used.has(value) && !isForbidden(active, value, ['color.accent', key]))
+      return { value, from: { file: file.name, location: 'style summary' } }
+  }
+  return undefined
+}
+
 /**
  * The draft with the declared theme color of each role of `open`, as `accent2` for `color.accent2`. A declared color
  * comes before the use on the slides (FR-163). A color that another role has, or that the user forbids, is no value.
@@ -366,15 +420,12 @@ function declareAccents(
   const cites: Partial<Record<OtherAccent, BrandSource>> = {}
   const used = settledColors(draft, open)
   for (const key of open) {
-    for (const file of parts) {
-      const value = declaredColors(file).get(key.slice('color.'.length))
-      if (!value || used.has(value) || isForbidden(active, value, ['color.accent', key])) continue
-      Object.assign(theme, { [key]: value })
-      sources[key] = 'file'
-      cites[key] = { file: file.name, location: 'style summary' }
-      used.add(value)
-      break
-    }
+    const declared = declaredAccent(key, used, parts, active)
+    if (!declared) continue
+    Object.assign(theme, { [key]: declared.value })
+    sources[key] = 'file'
+    cites[key] = declared.from
+    used.add(declared.value)
   }
   const conflicts = [...draft.conflicts, ...declaredConflicts({ theme, fileSources: cites }, parts, active)]
   return { ...draft, theme, sources, fileSources: { ...draft.fileSources, ...cites }, conflicts }
@@ -478,7 +529,9 @@ export function separateAccents(
  * The reading with the accents and the text color that the slides use (FR-165, FR-166). The words of the user, a
  * guideline and a declared theme come first. An image or a suggestion of the model comes after the slides. Two colors
  * of the slides are never a conflict. Without an observed color, a value of the model needs a file source or a
- * request of the user, and another value becomes the base value.
+ * request of the user, and another value becomes the base value. When the model leaves out a role, the main accent of a
+ * declared theme comes first. Then comes a color of the slides that a guideline gives to the role, a close color that a
+ * theme declares, and the strongest color that no guideline bans or gives to another role.
  */
 export function applyObserved(
   base: DesignSystem,
@@ -498,17 +551,30 @@ export function applyObserved(
   for (const role of MAPPED) {
     const key = COLOR_ROLES[role]
     const found = candidates(rows, role, active)
-    const leader = found.find(row => role !== 'accent' || !taken.includes(row.value))
+    const free = found.filter(row => role !== 'accent' || !taken.includes(row.value))
     const values = closeColors(found).map(row => row.value)
     if (isDecided(reading, key, values, parts, active)) continue
     const open = conflicts.filter(item => item.subject === key && (item.scope ?? 'all') === 'all')
     const observed = open.filter(item => areObserved(item.values, found) && !guidelineHas(parts, item.values))
     conflicts = conflicts.filter(item => !observed.includes(item))
-    // A color that the user asks for without a code, as in "Make the accent warmer", is in the value of the model. A
-    // word for all colors, as in "Use the colors of my deck", does not put a guess before a color of the slides.
-    const requested = sources[key] === 'inferred' && (leader ? named.specific : named.all).has(key)
+    // A color that the user asks for without a code, as in "Make the accent warmer", is in the value of the model. The
+    // model can cite the deck for it. A word for all colors, as in "Use the colors of my deck", does not put a guess
+    // before a color of the slides.
+    const requested =
+      role === 'accent' && free.length > 0
+        ? sources[key] !== 'kept' && asksForColor(words, key)
+        : sources[key] === 'inferred' && (free.length > 0 ? named.specific : named.all).has(key)
     if (observed.length < open.length || requested) continue
-    if (!leader) {
+
+    const isOmitted = role === 'accent' && sources[key] === 'kept'
+    const used = new Set([...taken, theme['color.text'].toUpperCase()])
+    const declared = isOmitted ? declaredAccent('color.accent', used, parts, active) : undefined
+    const leader =
+      free.find(row => statedUse(parts, key, row.value) === 'role') ??
+      closeColors(free).find(row => statedUse(parts, key, row.value) === 'theme') ??
+      free.find(row => statedUse(parts, key, row.value) !== 'avoid')
+    const chosen = declared ?? (leader && { value: leader.value, from: placeOf(leader) })
+    if (!chosen) {
       if (fileSources[key] || sources[key] !== 'inferred') continue
       Object.assign(theme, { [key]: base.theme[key] })
       sources[key] = 'kept'
@@ -517,13 +583,17 @@ export function applyObserved(
     // Text for a dark slide cannot go on the light background of the draft. It must not block the save.
     const unreadable = (['color.background', 'color.surface'] as const).some(
       background =>
-        contrast(leader.value, theme[background]) < MIN_CONTRAST &&
+        contrast(chosen.value, theme[background]) < MIN_CONTRAST &&
         contrast(theme['color.text'], theme[background]) >= MIN_CONTRAST,
     )
     if (role === 'body' && unreadable) continue
-    Object.assign(theme, { [key]: leader.value })
+    Object.assign(theme, { [key]: chosen.value })
     sources[key] = 'file'
-    fileSources[key] = placeOf(leader)
+    fileSources[key] = chosen.from
+    if (declared) {
+      const cites = { 'color.accent': declared.from }
+      conflicts = [...conflicts, ...declaredConflicts({ theme, fileSources: cites }, parts, active)]
+    }
   }
 
   const draft = { ...reading, theme, sources, fileSources, conflicts }

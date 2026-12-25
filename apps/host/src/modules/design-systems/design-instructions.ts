@@ -205,6 +205,8 @@ const LAYOUTS = LAYOUT_ALIASES.map(([words, id]) => ({ words: words.split(' '), 
 const TONED_ALIASES: readonly (readonly [string, ThemeRole])[] = [
   ['m\u00e0u ch\u1eef', 'color.text'],
   ['ch\u1eef', 'color.text'],
+  ['m\u00e0u nh\u1ea5n', 'color.accent'],
+  ['m\u00e0u nh\u1ea5n ch\u00ednh', 'color.accent'],
   ['m\u00e0u ph\u1ee5', 'color.accent2'],
   ['m\u00e0u nh\u1ea5n ph\u1ee5', 'color.accent2'],
   ['m\u00e0u nh\u1ea5n ph\u1ee5 1', 'color.accent2'],
@@ -228,6 +230,8 @@ const COLOR_ALIASES: readonly (readonly [string, ThemeRole])[] = [
   ['third accent', 'color.accent3'],
   ['primary color', 'color.accent'],
   ['primary colour', 'color.accent'],
+  ['main color', 'color.accent'],
+  ['main colour', 'color.accent'],
   ['text color', 'color.text'],
   ['text colour', 'color.text'],
   ['accent 2', 'color.accent2'],
@@ -244,8 +248,8 @@ const COLOR_ALIASES: readonly (readonly [string, ThemeRole])[] = [
 const OTHER_ACCENTS: readonly ThemeRole[] = ['color.accent2', 'color.accent3']
 const ALL_ACCENTS: readonly ThemeRole[] = ['color.accent', ...OTHER_ACCENTS]
 
-// The names of more than one accent. The color of a subtitle starts with the letters of a secondary color, and it names
-// no role.
+// The names of more than one accent. The color of a subtitle starts with the letters of a secondary color, and an exact
+// color with the letters of the main color. They name no role.
 const PLURAL_ALIASES: readonly (readonly [string, readonly ThemeRole[]])[] = [
   ['accents', ALL_ACCENTS],
   ['c\u00e1c m\u00e0u nh\u1ea5n', ALL_ACCENTS],
@@ -256,6 +260,8 @@ const PLURAL_ALIASES: readonly (readonly [string, readonly ThemeRole[]])[] = [
   ['c\u00e1c m\u00e0u nh\u1ea5n ph\u1ee5', OTHER_ACCENTS],
   ['m\u00e0u ph\u1ee5 \u0111\u1ec1', []],
   ['c\u00e1c m\u00e0u ph\u1ee5 \u0111\u1ec1', []],
+  ['m\u00e0u ch\u00ednh x\u00e1c', []],
+  ['mau chinh xac', []],
 ]
 
 const COLORS = [
@@ -270,6 +276,21 @@ function startsWith(tokens: readonly Token[], at: number, words: Phrase, key: 'l
 
 function phraseAt(tokens: readonly Token[], at: number, list: readonly Phrase[], key: 'low' | 'fold' | 'bare') {
   return list.find(words => startsWith(tokens, at, words, key))?.length ?? 0
+}
+
+/** The longest name of a color at `at`. */
+const colorAt = (tokens: readonly Token[], at: number) =>
+  COLORS.find(item => startsWith(tokens, at, item.words, item.key))
+
+/**
+ * The text before its ban, as `Do not` or `Avoid`, or the complete text without a ban. A ban with an exception, as in "Do
+ * not use a color other than #112233", can allow the values after it, so the text has no ban.
+ */
+export function beforeBan(text: string): string {
+  const tokens = tokenize(text)
+  const has = (list: readonly Phrase[]) => tokens.find((_, at) => phraseAt(tokens, at, list, 'low') > 0)
+  const ban = has(NEGATIVE)
+  return ban && !has(EXCEPTIONS) ? text.slice(0, ban.start) : text
 }
 
 /** The length of a limit phrase at `at` when an integer follows it, else 0. */
@@ -431,10 +452,16 @@ export function readInstructions(words: string, turn: number): DesignInstruction
       continue
     }
     // A name of two or three roles binds no value.
-    const color = COLORS.find(item => startsWith(tokens, at, item.words, item.key))
+    const color = colorAt(tokens, at)
     const [subject, another] = color?.roles ?? []
     if (color && subject && !another) {
       clause.targets.push({ at, kind: 'role', subject })
+      at += color.words.length
+      continue
+    }
+    // The Vietnamese name of all accents has the name of the main accent in it, and its first color can be another one.
+    if (color?.roles === ALL_ACCENTS) {
+      clause.extra += 1
       at += color.words.length
       continue
     }
@@ -798,7 +825,7 @@ export function namedRoles(words: string, extent: 'all' | 'specific' = 'all'): S
     const token = tokens[at]
     if (!token) break
     // A color alias names its own role, so `color` in `text color` does not name the other colors.
-    const color = COLORS.find(item => startsWith(tokens, at, item.words, item.key))
+    const color = colorAt(tokens, at)
     if (color?.roles.length) {
       for (const item of color.roles) found.add(item)
       previous = [...color.roles]
@@ -824,6 +851,63 @@ export function namedRoles(words: string, extent: 'all' | 'specific' = 'all'): S
     at += 1
   }
   return found
+}
+
+const SENTENCE_MARKS = new Set(['.', ',', ';', '!', '?', '\n'])
+const DETERMINERS = new Set([...ARTICLES, 'one', 'm\u1ed9t'])
+
+// The verbs before the name of a color that give its use or its source, as in "Take the accent from my deck".
+const USE_VERBS: readonly Phrase[] = [
+  ...VERBS,
+  ...phrases('take', 'keep', 'get', 'extract', 'l\u1ea5y', 'gi\u1eef', 'gi\u1eef nguy\u00ean', 'tr\u00edch'),
+  ...phrases('lay', 'giu', 'giu nguyen', 'trich'),
+]
+
+// The words after the name of a color that give its use or its source, as in "the accent for titles".
+const USE_LINKS = new Set(['for', 'of', 'from', 'per', 'cho', 'c\u1ee7a', 't\u1eeb', 'tu', 'm\u1ed7i', ...SCOPE_WORDS])
+
+/** The end of a list of color names, as in "the accent and the text color", that starts with the name before `end`. */
+function colorListEnd(tokens: readonly Token[], end: number): number {
+  let last = end
+  while (GENERIC_COLORS.has(tokens[last]?.fold ?? '')) last += 1
+  if (!CONJUNCTIONS.has(tokens[last]?.low ?? '')) return last
+
+  let next = last + 1
+  while (DETERMINERS.has(tokens[next]?.low ?? '')) next += 1
+  const color = colorAt(tokens, next)
+  return color ? colorListEnd(tokens, next + color.words.length) : last
+}
+
+/** True when the text around a color name only tells its use or its source, as in "Use the accent for titles". */
+function isUse(tokens: readonly Token[], start: number, end: number): boolean {
+  let first = start
+  while (DETERMINERS.has(tokens[first - 1]?.low ?? '')) first -= 1
+  const last = colorListEnd(tokens, end)
+
+  const before = tokens[first - 1]
+  const after = tokens[last]
+  const opens =
+    !before ||
+    before.kind === 'break' ||
+    CONJUNCTIONS.has(before.low) ||
+    USE_VERBS.some(verb => startsWith(tokens, first - verb.length, verb, 'low'))
+  return opens && (!after || SENTENCE_MARKS.has(after.raw) || USE_LINKS.has(after.low))
+}
+
+/**
+ * True when the words ask for a color of the role without its code, as in "Make the accent green". The Host knows no
+ * names of colors, so each sentence with the role asks for one, but not a sentence about its use or its source.
+ */
+export function asksForColor(words: string, role: ThemeRole): boolean {
+  const tokens = tokenize(words.normalize('NFC'))
+  for (let at = 0; at < tokens.length; ) {
+    const color = colorAt(tokens, at)
+    const end = at + (color?.words.length ?? 1)
+    const isNamed = color?.roles.includes(role) || ROLE_BY_LOWER.get(tokens[at]?.low ?? '') === role
+    if (isNamed && !isUse(tokens, at, end)) return true
+    at = end
+  }
+  return false
 }
 
 function isThemeRole(key: string): key is ThemeRole {

@@ -12,7 +12,9 @@
  * The colors on the slides give the accent and the text of the draft. Two close colors give a warning and no blocker
  * (FR-165, FR-166, Step 3 of Task 163). The three accents are different colors, and none is the color of the text
  * (FR-166.a, FR-166.b). The words of the user and the declared theme of a deck come before the slides, and a request
- * without a code takes the color of the model (FR-163). The starting accents are #2563EB, #0D9488 and #D97706 of
+ * without a code takes the color of the model (FR-163). For a role that the model leaves out, a declared theme and a
+ * guideline come before the strongest color of the slides, and two declared accents are a conflict (FR-163, FR-164,
+ * decision of the owner on 25/12/2026). The starting accents are #2563EB, #0D9488 and #D97706 of
  * theme.ts. The review names each layout, slide and page of the samples (FR-169). A row is mapped when each of its
  * slides has one layout of the draft and its gap, approximated when a gap or a slide differs, and unmapped in other
  * cases. A layout with different arrangements has one row for each one (Step 4 of Task 164). A kept font file without
@@ -51,6 +53,7 @@ import {
 import { encodePng } from '../../../scripts/lib/png.mjs'
 import { samplePptx } from './fixtures/sample-pptx.mjs'
 import { syntheticSfnt } from './fixtures/synthetic-font.mjs'
+import { attachmentZip } from './fixtures/attachment-fixtures.mjs'
 import { syntheticPptx, syntheticTheme } from './fixtures/synthetic-pptx.mjs'
 import { AttachmentParser } from '../lib/types/tools/index.js'
 import { extractAttachment } from '../lib/types/tools/sources/attachment-extraction.js'
@@ -1288,6 +1291,7 @@ test('a decision of the user or of a guideline keeps its accent role', async t =
       'The secondary color is #F2DC1E and #7AB800.',
       'M\u00e0u ph\u1ee5 l\u00e0 #F2DC1E v\u00e0 #7AB800.',
       'The accents are #F2DC1E and #7AB800.',
+      'C\u00e1c m\u00e0u nh\u1ea5n l\u00e0 #F2DC1E v\u00e0 #7AB800.',
     ].map(words => [
       words,
       { ...reading, theme: { 'color.accent2': '#F2DC1E', 'color.accent3': '#7AB800' } },
@@ -1326,12 +1330,16 @@ test('a decision of the user or of a guideline keeps its accent role', async t =
     ['Secondary accent #2A3339. Text #2A3339.', ['color.accent3', 'color.text'], ['#0E7C93', '#D9531E', '#7AB800']],
     ['Secondary accent #F2DC1E. Text #2A3339.', ['color.accent2', 'color.text'], ['#0E7C93', '#D9531E', '#7AB800']],
     ['Brand color #2A3339.', ['color.accent2', 'color.text'], ['#0E7C93', '#D9531E', '#7AB800']],
+    ['Secondary accent: #2A3339. Text: #2A3339.', ['color.accent2', 'color.text'], ['#0E7C93', '#2A3339', '#D9531E']],
+    ['Secondary accent: #F2DC1E. Text: #2A3339.', ['color.accent2', 'color.text'], ['#0E7C93', '#D9531E', '#7AB800']],
   ]) {
     const equal = from(Object.fromEntries(values.map(key => [key, '#2A3339'])))
     const draft = await read(brandSlides, equal, '', { guide: line })
     assert.deepEqual(accentsOf(draft), expected, line + values.join())
     assert.equal(draft.theme['color.text'], '#2A3339', line)
   }
+  const navy = await read(brandSlides, from({ 'color.accent': '#112233' }), '', { guide: 'Primary: #112233' })
+  assert.deepEqual(accentsOf(navy), ['#112233', '#0E7C93', '#D9531E'])
   // The model cites the counts of the deck. The same color in a guideline or on a slide text is no decision.
   const [front, ...others] = brandSlides
   const mention = [[...front, textBox(4572000, 'Yellow #F2DC1E', '2A3339')], ...others]
@@ -1419,6 +1427,72 @@ test('a request for another accent without a color code keeps the color of the m
   }
 })
 
+test('a request for the main accent without a color code keeps the color of the model', async t => {
+  const { read } = deckReader(t)
+  const green = '#7AB800'
+  const asked = [green, '#0E7C93', '#D9531E']
+  const observed = ['#0E7C93', '#D9531E', green]
+  // The model can cite the deck for a color that is also on the slides.
+  for (const [expected, ...sentences] of [
+    [
+      asked,
+      'Make the accent green.',
+      'Use green for the accent.',
+      'I want a green accent.',
+      'The accent color should be green.',
+      'Accent: green.',
+      'Make the main color green.',
+      'Make the main colour green.',
+      'Make the primary color green.',
+      'M\u00e0u nh\u1ea5n ch\u00ednh m\u00e0u xanh l\u00e1.',
+      'M\u00e0u nh\u1ea5n: xanh l\u00e1.',
+      'D\u00f9ng m\u00e0u nh\u1ea5n xanh l\u00e1.',
+      '\u0110\u1ed5i m\u00e0u nh\u1ea5n sang xanh l\u00e1.',
+      'M\u00e0u ch\u00ednh l\u00e0 xanh l\u00e1.',
+      'Use the accent for titles. Make the accent green.',
+      'Keep the accent green.',
+      'L\u1ea5y m\u00e0u nh\u1ea5n xanh l\u00e1.',
+      '\u0110\u1ed5i m\u00e0u nh\u1ea5n c\u1ee7a deck sang xanh l\u00e1.',
+      'The accent and the titles should be green.',
+      'Use the accent and the text color green.',
+    ],
+    // A sentence about the use of the accent asks for no color.
+    [
+      observed,
+      'Use the accent for titles.',
+      'Prefer the accent color for titles.',
+      'Titles use the accent.',
+      'Accent on charts, not on tables.',
+      'Keep it simple. Accent for titles.',
+      'Use the accent of my deck.',
+      'D\u00f9ng m\u00e0u nh\u1ea5n cho ti\u00eau \u0111\u1ec1.',
+      'D\u00f9ng m\u00e0u nh\u1ea5n ch\u00ednh cho ti\u00eau \u0111\u1ec1.',
+      'S\u1eed d\u1ee5ng m\u00e0u nh\u1ea5n tr\u00ean bi\u1ec3u \u0111\u1ed3.',
+      'M\u00e0u nh\u1ea5n c\u1ee7a deck m\u1eabu.',
+      'Take the accent from my deck.',
+      'Keep the accent color of my deck.',
+      'Use one accent per slide.',
+      'Take the accent and the text color from my deck.',
+      'L\u1ea5y m\u00e0u nh\u1ea5n t\u1eeb deck.',
+      'Gi\u1eef nguy\u00ean m\u00e0u nh\u1ea5n c\u1ee7a deck.',
+      'Lay mau chinh tu deck.',
+      'M\u1ed7i slide d\u00f9ng m\u1ed9t m\u00e0u nh\u1ea5n.',
+      'D\u00f9ng m\u1ed9t m\u00e0u nh\u1ea5n m\u1ed7i slide.',
+      'L\u1ea5y m\u00e0u ch\u00ednh v\u00e0 m\u00e0u ph\u1ee5 t\u1eeb deck.',
+    ],
+    // The words name no accent: the exact colors of the deck, and each color of the deck.
+    [
+      observed,
+      'L\u1ea5y m\u00e0u ch\u00ednh x\u00e1c t\u1eeb deck.',
+      'Lay mau chinh xac tu deck.',
+      'Use the colors of my deck.',
+    ],
+  ])
+    for (const words of sentences)
+      for (const reply of [accentReading(green), { ...reading, theme: { 'color.accent': green } }])
+        assert.deepEqual(accentsOf(await read(brandSlides, reply, words)), expected, words)
+})
+
 test('a declared theme gives its accents before the colors that the slides use', async t => {
   const { read } = deckReader(t)
   const at = { file: 'brand.pptx', location: 'style summary' }
@@ -1504,6 +1578,144 @@ test('a declared theme gives its accents before the colors that the slides use',
     { subject: 'color.accent', values: ['#0B6E4F (brand.pptx, accent1)', '#8A1C4A (third.pptx, accent1)'] },
     { subject: 'color.accent2', values: ['#C8553D (brand.pptx, accent2)', '#3D5A80 (third.pptx, accent2)'] },
   ])
+})
+
+test('a theme or a guideline gives the main accent and the text that the model leaves out', async t => {
+  const { read } = deckReader(t)
+  const place = (file, location) => ({ file, location })
+  const box = [1219200, 2743200, 9144000, 685800]
+  // The declared accents are green, red and yellow. Yellow is on three slides, green on two and blue on one.
+  const deck = (texts, colors = {}) =>
+    syntheticPptx({
+      theme: { ...syntheticTheme, colors: { ...syntheticTheme.colors, ...colors } },
+      slides: [['F2A541', '0B6E4F', '123456'], ['F2A541', '0B6E4F'], ['F2A541']].map((marks, slide) => ({
+        ...(texts[slide] ? { label: { box, ...texts[slide] } } : {}),
+        shapes: marks.map((srgb, x) => ({
+          prst: 'rect',
+          box: [x * 2438400, 5000000, 1828800, 685800],
+          fill: { srgb },
+        })),
+      })),
+    })
+  const brand = ['brand.pptx', await deck([])]
+  const declared = place('brand.pptx', 'style summary')
+  for (const [words, theme, expected, main] of [
+    ['', {}, ['#0B6E4F', '#C8553D', '#F2A541'], declared],
+    ['Use the accent for titles.', {}, ['#0B6E4F', '#C8553D', '#F2A541'], declared],
+    // The user forbids the declared color, or gives it to another accent, so the slides decide.
+    ['Do not use #0B6E4F.', {}, ['#F2A541', '#C8553D', '#123456'], place('brand.pptx', 'slide 1')],
+    [
+      'Accent 2 is #0B6E4F.',
+      { 'color.accent2': '#0B6E4F' },
+      ['#F2A541', '#0B6E4F', '#123456'],
+      place('brand.pptx', 'slide 1'),
+    ],
+  ]) {
+    const draft = await read(null, { ...reading, theme }, words, { decks: [brand] })
+    assert.deepEqual(accentsOf(draft), expected, words)
+    assert.deepEqual(draft.fileSources['color.accent'], main, words)
+    assert.deepEqual(draft.review.blocking, [], words)
+  }
+  // The accent that the user asks for waits for the user, and two declared accents are a conflict (FR-164).
+  const omitted = await read(null, reading, 'Accent is #123456.', { decks: [brand] })
+  assert.equal(omitted.sources['color.accent'], 'kept')
+  assert.deepEqual(omitted.review.blocking, ['Check the requested color #123456.'])
+  const other = ['other.pptx', await deck([], { accent1: '8A1C4A' })]
+  const both = await read(null, reading, '', { decks: [brand, other] })
+  assert.deepEqual(both.conflicts, [
+    { subject: 'color.accent', values: ['#0B6E4F (brand.pptx, accent1)', '#8A1C4A (other.pptx, accent1)'] },
+  ])
+  assert.equal(both.sources['color.accent'], 'kept')
+
+  // No slide uses the declared accents. A guess of the model gives way to the strongest color of the slides.
+  const unused = ['brand.pptx', await deck([], { accent1: '8A1C4A', accent3: '2E5E8A' })]
+  for (const [theme, expected, main] of [
+    [{}, ['#8A1C4A', '#C8553D', '#2E5E8A'], declared],
+    [{ 'color.accent': '#123456' }, ['#F2A541', '#C8553D', '#2E5E8A'], place('brand.pptx', 'slide 1')],
+  ]) {
+    const draft = await read(null, { ...reading, theme }, '', { decks: [unused] })
+    assert.deepEqual([accentsOf(draft), draft.fileSources['color.accent']], [expected, main])
+  }
+
+  // The text takes a declared color that the slides use almost as much as the first color.
+  const text = (value, srgb) => ({ text: value, run: { font: 'Verdana', size: 1800, srgb } })
+  const long = 'A long body text'
+  for (const [texts, expected] of [
+    [[text(long, '1F2A44')], ['#1F2A44', 'slide 1']],
+    [
+      [text(long, '445566'), text('A body text', '1F2A44')],
+      ['#1F2A44', 'slide 2'],
+    ],
+    [
+      [text(long, '445566'), text('A note', '1F2A44')],
+      ['#445566', 'slide 1'],
+    ],
+  ]) {
+    const draft = await read(null, reading, '', { decks: [['brand.pptx', await deck(texts)]] })
+    assert.deepEqual([draft.theme['color.text'], draft.fileSources['color.text']?.location], expected)
+  }
+
+  // The slides use two text colors almost equally. A caption color of the guideline is no text color.
+  const inks = [['brand.pptx', await deck([text(long, '445566'), text('A body text', '5A2A44')])]]
+  for (const [guide, expected] of [
+    ['Text: #5A2A44', '#5A2A44'],
+    ['Captions: #5A2A44', '#445566'],
+    ['Never use #445566.', '#5A2A44'],
+  ])
+    assert.equal((await read(null, reading, '', { decks: inks, guide })).theme['color.text'], expected, guide)
+
+  // The guideline names the text color that the theme also declares. The slides use it for one short note.
+  const note = [['brand.pptx', await deck([text(long, '445566'), text('A note', '1F2A44')])]]
+  const named = await read(null, reading, '', { decks: note, guide: 'Text: #1F2A44' })
+  assert.equal(named.theme['color.text'], '#1F2A44')
+
+  // The declared accent is the color of the text, so it is no accent (FR-166.b).
+  const dark = ['brand.pptx', await deck([text(long, '1F2A44')], { accent1: '1F2A44' })]
+  const ink = await read(null, reading, '', { decks: [dark] })
+  assert.deepEqual([ink.theme['color.accent'], ink.theme['color.text']], ['#F2A541', '#1F2A44'])
+
+  // Teal is on four slides, orange on three and green on two. A guideline comes before the use on the slides (FR-163).
+  for (const [guide, expected] of [
+    ['Accent: #0E7C93. Text: #2A3339.', '#0E7C93'],
+    ['Accent: #D9531E', '#D9531E'],
+    ['| Main color | #D9531E |', '#D9531E'],
+    ['Accent: #7AB800', '#7AB800'],
+    // The guideline names no role, so the strongest color of the slides decides.
+    ['Brand: #D9531E', '#0E7C93'],
+    ['Brand color: #D9531E', '#0E7C93'],
+    // The guideline gives the color to another role, or it bans the color.
+    ['Secondary color: #D9531E', '#0E7C93'],
+    ['Secondary color: #0E7C93', '#D9531E'],
+    ['Accent: #D9531E, secondary color: #0E7C93.', '#D9531E'],
+    ['Never use #0E7C93 for the accent.', '#D9531E'],
+    ['Never use teal #0E7C93.', '#D9531E'],
+    // The ban is about the use of the accent, and the color stays the accent.
+    ['Do not use the accent #0E7C93 for text.', '#0E7C93'],
+    ['Accent: #0E7C93. Secondary color on charts: #0E7C93.', '#0E7C93'],
+  ]) {
+    const draft = await read(brandSlides, reading, '', { guide })
+    assert.deepEqual([draft.theme['color.accent'], draft.theme['color.text']], [expected, '#2A3339'], guide)
+  }
+  // The words of a sample slide are no guideline, also in a ZIP file.
+  const copy = await samplePptx({
+    logo: Uint8Array.of(1),
+    other: Uint8Array.of(2),
+    slides: [[]],
+    slideShapes: [[textBox(4572000, 'Accent #D9531E', '2A3339')]],
+  })
+  const zip = await attachmentZip([{ name: 'copy.pptx', bytes: copy }])
+  for (const sample of [
+    ['copy.pptx', copy],
+    ['copy.zip', zip],
+  ]) {
+    const draft = await read(brandSlides, reading, '', { decks: [sample] })
+    assert.equal(draft.theme['color.accent'], '#0E7C93', sample[0])
+  }
+
+  // The model takes the weak color of the guideline and does not cite it.
+  const uncited = { ...reading, theme: { 'color.accent': '#7AB800' } }
+  const weak = await read(brandSlides, uncited, '', { guide: 'Brand: #0E7C93, #7AB800' })
+  assert.equal(weak.theme['color.accent'], '#7AB800')
 })
 
 test('a deck with one accent keeps the other colors of the model, and then the starting accents', async t => {

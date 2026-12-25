@@ -1,14 +1,15 @@
 import { DesignError, type BrandReading, type DesignSystem, type ThemeRole } from '@deckagent/design'
 import type { decodeDesignGuidance } from '@deckagent/host-contracts'
 import type { BrandTextFile } from './brand-files.store.ts'
-import { namedRoles, readInstructions, type DesignInstruction } from './design-instructions.ts'
+import { beforeBan, namedRoles, readInstructions, type DesignInstruction } from './design-instructions.ts'
 
 type Guidance = NonNullable<ReturnType<typeof decodeDesignGuidance>>
 type RuleKind = 'required' | 'preferred' | 'forbidden'
 
 /**
  * The words, numbers and colors of the brand files. `copy` has each token outside the style words, with each number
- * and color that no clause binds to a role. `styles` has each bound literal as `JSON.stringify([role, value])`.
+ * and color that no clause binds to a role. `styles` has each bound literal as `JSON.stringify([role, value])`. A color
+ * or a size of a guideline is a style without the name of its role.
  */
 export type SampleIndex = { copy: ReadonlySet<string>; styles: ReadonlySet<string> }
 
@@ -43,6 +44,13 @@ const VOCABULARY = new Set(
 const PROPERTIES = new Set(['radius', 'gap', 'border', 'margin', 'spacing', 'size', 'columns'])
 // The words that mark a clause as an example, a note or customer data, not a guideline.
 const EXAMPLE_WORDS = new Set(['example', 'examples', 'note', 'notes', 'customer', 'customers'])
+
+// The start of a guideline sentence with an example, a note or customer data. Its values are no style without a role.
+const EXAMPLE_START = new RegExp(
+  `^[^\\p{L}\\p{N}#]*(?:${[...EXAMPLE_WORDS, 'v\u00ed d\u1ee5', 'ghi ch\u00fa', 'kh\u00e1ch h\u00e0ng'].join('|')})(?![\\p{L}\\p{N}])`,
+  'iu',
+)
+
 // The style summary of a sample PPTX gives only observed styles, so its literals have no single role.
 const SUMMARY = 'style summary'
 const ANY_ROLE = 'style'
@@ -61,10 +69,23 @@ function tokens(text: string): Token[] {
   })
 }
 
+/** True when the token is a number with the unit `px` or `pt`. */
+const isSize = (items: readonly Token[], at: number) =>
+  items[at]?.kind === 'number' && (items[at].unit || ['px', 'pt'].includes(items[at + 1]?.value ?? ''))
+
+export const SENTENCE_END = /[!?;\n\r]+|\.(?!\d)|(?<!\d)\./u
+
+// A color, or a number that ends its clause, with the quotes or the marks of Markdown and tables around it.
+const STATED_VALUE =
+  '["\'`*|\\s]*(?:#[0-9a-f]{6}(?![\\p{L}\\p{N}])|\\d+(?:[.,]\\d+)?(?:\\s*(?:px|pt))?["\'`*|\\s]*(?:$|[!?;,.()}\\]\\n\\r]))'
+
+// The colon between a name and its value ends no clause, as in `Accent: #112233` or `"type.body": 22`.
+const CLAUSE_END = new RegExp(`[!?;\\n\\r()]+|:(?!${STATED_VALUE})|[.,](?!\\d)|(?<!\\d)[.,]`, 'iu')
+
 /** The clauses of a text. A mark ends a clause, but the point or the comma of a decimal number does not. */
 export function clauses(text: string): string[] {
   return text
-    .split(/[!?;:\n\r()]+|[.,](?!\d)|(?<!\d)[.,]/u)
+    .split(CLAUSE_END)
     .map(clause => clause.trim())
     .filter(Boolean)
 }
@@ -74,20 +95,32 @@ const key = (role: string, value: string) => JSON.stringify([role, value])
 /** The value of a theme value or a number as an index token. */
 const literal = (value: string | number) => (typeof value === 'number' ? String(value) : value.toLowerCase())
 
+/**
+ * Adds each color and each size of a guideline sentence as a style of any role, because a guideline can name a role in a
+ * table, in another language or with its own word. A value of an example or after a ban, as in "Never use red #FF0000",
+ * needs the name of its role in the clause.
+ */
+function indexGuideline(sentence: string, styles: Set<string>) {
+  if (!/[#\d]/u.test(sentence) || EXAMPLE_START.test(sentence)) return
+  const items = tokens(beforeBan(sentence))
+  for (const [at, item] of items.entries())
+    if (item.kind === 'color' || isSize(items, at)) styles.add(key(ANY_ROLE, item.value))
+}
+
 /** Adds the tokens of one clause of a file to the index. A number or a color without a role in its clause is copy. */
 function indexClause(clause: string, copy: Set<string>, styles: Set<string>) {
-  const roles = [...namedRoles(clause)]
   const items = tokens(clause)
+  for (const { kind, value } of items) if (kind === 'word' && !VOCABULARY.has(value)) copy.add(value)
+  if (items.every(item => item.kind === 'word')) return
+
+  // A general word in a ban, as in "Avoid these colors: #FF0000", is no role for the color.
+  const roles = [...namedRoles(clause, beforeBan(clause) === clause ? 'all' : 'specific')]
   const colors = roles.filter(role => role.startsWith('color.'))
   const sizes = roles.filter(role => role.startsWith('type.') || role.startsWith('space.'))
   const properties = items.filter(item => item.kind === 'word' && PROPERTIES.has(item.value)).map(item => item.value)
   for (const [at, item] of items.entries()) {
-    if (item.kind === 'word') {
-      if (!VOCABULARY.has(item.value)) copy.add(item.value)
-      continue
-    }
-    const unit = item.unit || ['px', 'pt'].includes(items[at + 1]?.value ?? '')
-    const bound = item.kind === 'color' ? colors : [...sizes, ...(unit ? properties : [])]
+    if (item.kind === 'word') continue
+    const bound = item.kind === 'color' ? colors : [...sizes, ...(isSize(items, at) ? properties : [])]
     if (bound.length === 0) copy.add(item.value)
     for (const role of bound) styles.add(key(role, item.value))
   }
@@ -107,7 +140,10 @@ export function indexSamples(files: readonly BrandTextFile[]): SampleIndex {
             styles.add(key(ANY_ROLE, item.value))
         continue
       }
-      for (const clause of clauses(part.text)) indexClause(clause, copy, styles)
+      const text = part.text.normalize('NFC')
+      // The label of a slide in a ZIP file has the name of its deck after the number.
+      if (!part.label.startsWith('slide ')) for (const item of text.split(SENTENCE_END)) indexGuideline(item, styles)
+      for (const clause of clauses(text)) indexClause(clause, copy, styles)
     }
   return { copy, styles }
 }
@@ -130,7 +166,7 @@ function citedClause(rule: string, from: BrandReading['ruleSources'][number], su
     for (const part of file.parts) {
       if (part.label !== from.location) continue
       const found = part.text
-        .split(/[!?;\n\r]+|\.(?!\d)|(?<!\d)\./u)
+        .split(SENTENCE_END)
         .map(exact)
         .find(clause => clause === wanted)
       if (found !== undefined) return { file: file.name, clause: found }

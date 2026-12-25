@@ -9,6 +9,8 @@
  * Two declared accents of two files with a CIEDE2000 difference above 2.0 are a conflict (plan decision `Conflicts`).
  * A reference image can use all 20 MiB. A logo cannot exceed 256 KiB.
  * The Host corrects a form error of a reading only when its content does not change (decision of the owner on 25/12/2026).
+ * A guideline gives each color and each size that it states, but not the values of an example or a ban (FR-163, FR-167,
+ * decision of the owner on 25/12/2026).
  * The prompt gives the 240000 file characters to declarations first, then the style summary, other text and sample copy.
  * The 720 by 540 pt PowerPoint example fits the 1280 by 720 px limit at 960 by 720 px.
  * A precondition throws a plain Error, not an AssertionError.
@@ -36,6 +38,7 @@ import {
 import { readPptxStyle } from '../lib/types/modules/design-systems/pptx-pictures.js'
 import { extractAttachment } from '../lib/types/tools/sources/attachment-extraction.js'
 import { encodePng } from '../../../scripts/lib/png.mjs'
+import { attachmentZip } from './fixtures/attachment-fixtures.mjs'
 import { syntheticPptx, syntheticTheme } from './fixtures/synthetic-pptx.mjs'
 
 const input = {
@@ -398,6 +401,90 @@ test('a revision cannot promote a sample name or a sample number to a style', as
   assert.deepEqual(p.profile.visual, { icon: 'Outline' })
   const { saved, list } = service.save(p, 'Clean', 0, null)
   assert.doesNotMatch(JSON.stringify([list, service.report(saved.id)]), /zephyr/i)
+})
+
+/** The values of a draft whose reading takes `values` from the only brand file and cites its first part. */
+async function readGuide(t, name, bytes, values) {
+  const responses = []
+  const { files, propose } = setup(t, responses)
+  const brand = await upload(files, name, bytes)
+  need(brand.state === 'ready', name + ' is ready')
+  const fileSources = Object.fromEntries(Object.keys(values).map(role => [role, at(files, 0)]))
+  responses.push({ ...empty, theme: values, fileSources })
+  const { proposal: p } = await propose('Use the brand file.')
+  return Object.fromEntries(Object.keys(values).map(role => [role, [p.theme[role], p.sources[role]]]))
+}
+
+const stated = values => Object.fromEntries(Object.entries(values).map(([role, value]) => [role, [value, 'file']]))
+
+const kept = values =>
+  Object.fromEntries(
+    Object.keys(values).map(role => [role, [builtInDesignCatalog.designSystems[0].theme[role], 'kept']]),
+  )
+
+test('a guideline gives each color and each size that it states', async t => {
+  for (const [text, values] of [
+    ['Primary: #112233\nSecondary: #F2541B', { 'color.accent': '#112233', 'color.accent2': '#F2541B' }],
+    ['- **Text:** `#1B2A33`\n- Canvas (slides): `#FAFAF7`', { 'color.text': '#1B2A33', 'color.background': '#FAFAF7' }],
+    [
+      '| Role | Hex |\n| --- | --- |\n| Border | #D5DADF |\n| Secondary | #F2541B |',
+      { 'color.border': '#D5DADF', 'color.accent2': '#F2541B' },
+    ],
+    ['--brand-primary: #112233;\n--ink: #1B2A33;', { 'color.accent': '#112233', 'color.text': '#1B2A33' }],
+    ['{ "primary": "#112233", "ink": "#1B2A33" }', { 'color.accent': '#112233', 'color.text': '#1B2A33' }],
+    ['#112233 - Deep navy, for large shapes', { 'color.accent': '#112233' }],
+    [
+      'M\u00e0u th\u01b0\u01a1ng hi\u1ec7u: #112233, #F2541B',
+      { 'color.accent': '#112233', 'color.accent2': '#F2541B' },
+    ],
+    // An example word or a ban after the value describes its use.
+    ['Navy #112233 (for customer slides, never for text)', { 'color.accent': '#112233' }],
+    ['Do not use the accent #112233 for text.', { 'color.accent': '#112233' }],
+    ['Do not use a color other than #112233.', { 'color.accent': '#112233' }],
+    ['H1: 60 px, H2: 44 px', { 'type.display': 60, 'type.heading': 44 }],
+    ['C\u1ee1 ch\u1eef ti\u00eau \u0111\u1ec1: 44px\nN\u1ed9i dung: 22 px', { 'type.heading': 44, 'type.body': 22 }],
+    ['Heading: 44\nBody: 22\nLine height: 1.4', { 'type.heading': 44, 'type.body': 22, 'type.lineHeight': 1.4 }],
+    ['{ "type.heading": 44, "type.body": 22 }', { 'type.heading': 44, 'type.body': 22 }],
+    ['- **Heading:** `44`\n- **Body:** `22`', { 'type.heading': 44, 'type.body': 22 }],
+    // The same number is also sample copy.
+    ['Revenue 22. Main copy: 22 px.', { 'type.body': 22 }],
+    ['Revenue 22. Body: 22.', { 'type.body': 22 }],
+  ])
+    assert.deepEqual(await readGuide(t, 'brand.md', Buffer.from(text), values), stated(values), text)
+})
+
+test('sample copy, an example and a ban of a guideline give no value', async t => {
+  const red = { 'color.accent': '#FF0000' }
+  for (const [text, values] of [
+    ['Revenue: 73', { 'type.body': 73 }],
+    ['Title: 73 projects', { 'type.heading': 73 }],
+    ['Body text: 73% growth', { 'type.body': 73 }],
+    ['Body text. 73.', { 'type.body': 73 }],
+    ['Customer: Acme #FF0000.', red],
+    ['Customer Acme uses #FF0000.', red],
+    ['- Example: #FF0000', red],
+    ['V\u00ed d\u1ee5: #FF0000', red],
+    ['Do not use #FF0000.', red],
+    ['Never use red #FF0000 on slides.', red],
+    ['Avoid these colours: #FF0000, #00FF00', { 'color.accent': '#FF0000', 'color.accent2': '#00FF00' }],
+    ['Kh\u00f4ng d\u00f9ng m\u00e0u \u0111\u1ecf #FF0000.', red],
+    ['No text below 18 px', { 'type.caption': 18 }],
+  ])
+    assert.deepEqual(await readGuide(t, 'brand.md', Buffer.from(text), values), kept(values), text)
+})
+
+test('the text of a sample slide gives a color only with the name of its role', async t => {
+  const navy = { 'color.accent': '#112233' }
+  const slide = text => syntheticPptx({ slides: [{ label: { text, box: [1219200, 2743200, 9144000, 685800] } }] })
+  for (const [text, expected] of [
+    ['Accent: #112233', stated(navy)],
+    ['Primary: #112233', kept(navy)],
+  ]) {
+    const deck = await slide(text)
+    assert.deepEqual(await readGuide(t, 'deck.pptx', deck, navy), expected, text)
+    const zip = await attachmentZip([{ name: 'deck.pptx', bytes: deck }])
+    assert.deepEqual(await readGuide(t, 'brand.zip', zip, navy), expected, 'ZIP ' + text)
+  }
 })
 
 test('open questions block the save', async t => {
