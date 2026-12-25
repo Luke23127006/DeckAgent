@@ -10,9 +10,11 @@ import {
 } from '@deckagent/design'
 import type { DesignSystemProposal } from '@deckagent/host-contracts'
 import type { BrandTextFile, PptxSample } from './brand-files.store.ts'
+import { declaredColors, declaredConflicts } from './declared-conflicts.ts'
 import { containsLiteral, sameThemeValue } from './design-evidence.ts'
 import { namedRoles, questionTopics, type DesignInstruction } from './design-instructions.ts'
 import { DECLARED_THEME } from './ooxml-theme.ts'
+import { clauses } from './sample-content.ts'
 
 const OBSERVED_ROLES = ['background', 'surface', 'accent', 'heading', 'body'] as const
 
@@ -205,30 +207,43 @@ const QUESTION_SUBJECTS: Readonly<Record<ObservedRole, readonly string[]>> = {
   body: ['font.body', 'type.body', 'color.text'],
 }
 
-// Only the accent and the text of the draft take a color of the slides. The other roles stay characteristics.
+// Only the accents and the text of the draft take a color of the slides. The other roles stay characteristics.
 const MAPPED = ['accent', 'body'] as const
+const OTHER_ACCENTS = ['color.accent2', 'color.accent3'] as const
+const ACCENTS = ['color.accent', ...OTHER_ACCENTS] as const
+const SLIDE_COLORS = [...ACCENTS, 'color.text'] as const
+
+type OtherAccent = (typeof OTHER_ACCENTS)[number]
+type SlideColor = (typeof SLIDE_COLORS)[number]
 
 const REPLACED_REASON = 'Replaced by observed use.'
 
 const HEX_TOKEN = /#[0-9a-f]{6}(?![\p{L}\p{N}])/giu
+/** The parts of a list of colors with their use, as `Shape fill colours #F2DC1E and #E6EFD6`. */
+const COLOR_LIST = /#[0-9a-f]{6}|\b(?:a|accents?\d?|and|as|colou?rs?|fills?|shapes?|text)\b|[\s,.]/giu
 
 /** The place of an observation, as the source of a theme value. */
 const placeOf = (row: Observation): BrandSource => ({ file: row.file, location: 'slide ' + row.slide })
 
-/** The colors of a role without the colors that the user forbids for the whole deck, the strongest first. */
-function candidates(rows: readonly Observation[], role: ObservedRole, active: readonly DesignInstruction[]) {
-  return rows.filter(
-    row =>
-      row.role === role &&
-      !active.some(
-        item =>
-          item.operator === 'forbid' &&
-          item.scope === 'all' &&
-          (item.subject === COLOR_ROLES[role] || item.subject === 'color.any') &&
-          String(item.value).toUpperCase() === row.value,
-      ),
+/** The records of the user that give a color for the role in the whole deck. A ban or a limit gives no color. */
+const requests = (active: readonly DesignInstruction[], key: string) =>
+  active.filter(
+    item => item.scope === 'all' && item.subject === key && item.operator !== 'forbid' && item.operator !== 'limit',
   )
-}
+
+/** True when the user forbids the color for the whole deck, in one of the roles or in any role. */
+const isForbidden = (active: readonly DesignInstruction[], value: string, keys: readonly (string | null)[]) =>
+  active.some(
+    item =>
+      item.operator === 'forbid' &&
+      item.scope === 'all' &&
+      (item.subject === 'color.any' || keys.includes(item.subject)) &&
+      String(item.value).toUpperCase() === value,
+  )
+
+/** The colors of a role without the colors that the user forbids for the whole deck, the strongest first. */
+const candidates = (rows: readonly Observation[], role: ObservedRole, active: readonly DesignInstruction[]) =>
+  rows.filter(row => row.role === role && !isForbidden(active, row.value, [COLOR_ROLES[role]]))
 
 /** The first color and each color with 2/3 of its strength or more (FR-165). */
 function closeColors(found: readonly Observation[]): Observation[] {
@@ -257,31 +272,31 @@ const guidelineHas = (parts: readonly BrandTextFile[], values: readonly string[]
     ),
   )
 
+/** The texts of the cited part that declare values. */
+const citedTexts = (parts: readonly BrandTextFile[], cite: BrandSource | undefined) =>
+  parts
+    .filter(file => file.name === cite?.file)
+    .flatMap(file =>
+      file.parts.filter(part => part.label === cite?.location).map(part => declaredText(file.name, part)),
+    )
+
 /**
  * True when the user or a guideline decides the role, so that the use on the slides changes nothing: a value from the
- * words, a record of the user for the role, a value that a cited text declares, or a guideline with a candidate.
+ * words, a record of the user for the role or the value, a value that a cited text declares, or a guideline with a
+ * candidate.
  */
 function isDecided(
   reading: BrandReading,
-  key: 'color.accent' | 'color.text',
+  key: SlideColor,
   values: readonly string[],
   parts: readonly BrandTextFile[],
   active: readonly DesignInstruction[],
 ): boolean {
-  const cite = reading.fileSources[key]
   return (
     reading.sources[key] === 'words' ||
-    active.some(
-      item => item.scope === 'all' && item.subject === key && item.operator !== 'forbid' && item.operator !== 'limit',
-    ) ||
-    (cite !== undefined &&
-      parts.some(
-        file =>
-          file.name === cite.file &&
-          file.parts.some(
-            part => part.label === cite.location && containsLiteral(declaredText(file.name, part), reading.theme[key]),
-          ),
-      )) ||
+    requests(active, key).length > 0 ||
+    requests(active, 'color.any').some(item => sameThemeValue(String(item.value), reading.theme[key])) ||
+    citedTexts(parts, reading.fileSources[key]).some(text => containsLiteral(text, reading.theme[key])) ||
     guidelineHas(parts, values)
   )
 }
@@ -293,7 +308,174 @@ function areObserved(values: readonly string[], found: readonly Observation[]): 
 }
 
 /**
- * The reading with the accent and the text color that the slides use (FR-165, FR-166). The words of the user, a
+ * The accent roles that neither the user, a guideline nor a declared theme decides. The color of another role is no
+ * decision, but a guideline can give one color to two roles by their names. A value of the model for a role that the
+ * words name is the request of the user, also with a file source.
+ */
+function openAccents(
+  draft: BrandReading,
+  model: BrandReading,
+  parts: readonly BrandTextFile[],
+  active: readonly DesignInstruction[],
+  named: ReadonlySet<string>,
+): OtherAccent[] {
+  const holders = new Map<string, SlideColor>([
+    [draft.theme['color.text'].toUpperCase(), 'color.text'],
+    [draft.theme['color.accent'].toUpperCase(), 'color.accent'],
+  ])
+  const open: OtherAccent[] = []
+  for (const key of OTHER_ACCENTS) {
+    const value = draft.theme[key].toUpperCase()
+    const holder = holders.get(value)
+    // The user asks for one color in two roles with its code, or with the names of both roles, as in "Make accent 2
+    // the same as the accent". The user does not ask for it when the Host changed the color of the holder.
+    const isRepeatAsked =
+      draft.sources[key] === 'words' ||
+      (holder !== undefined &&
+        named.has(holder) &&
+        (model.sources[holder] === 'kept' || sameThemeValue(model.theme[holder], value)))
+    const isAsked =
+      draft.conflicts.some(item => item.subject === key && (item.scope ?? 'all') === 'all') ||
+      citedTexts(parts, draft.fileSources[key])
+        .flatMap(clauses)
+        .some(clause => namedRoles(clause, 'specific').has(key) && containsLiteral(clause, value)) ||
+      (draft.sources[key] !== 'kept' && named.has(key) && (holder === undefined || isRepeatAsked))
+    if (isAsked || (holder === undefined && isDecided(draft, key, [], parts, active))) holders.set(value, key)
+    else open.push(key)
+  }
+  return open
+}
+
+/** The colors of the accents and of the text without the roles of `open`. */
+const settledColors = ({ theme }: BrandReading, open: readonly OtherAccent[]) =>
+  new Set(SLIDE_COLORS.filter(key => !open.some(item => item === key)).map(key => theme[key].toUpperCase()))
+
+/**
+ * The draft with the declared theme color of each role of `open`, as `accent2` for `color.accent2`. A declared color
+ * comes before the use on the slides (FR-163). A color that another role has, or that the user forbids, is no value.
+ * Files that declare different colors for the role are a conflict for the user (FR-164).
+ */
+function declareAccents(
+  draft: BrandReading,
+  open: readonly OtherAccent[],
+  parts: readonly BrandTextFile[],
+  active: readonly DesignInstruction[],
+): BrandReading {
+  const theme = { ...draft.theme },
+    sources = { ...draft.sources }
+  const cites: Partial<Record<OtherAccent, BrandSource>> = {}
+  const used = settledColors(draft, open)
+  for (const key of open) {
+    for (const file of parts) {
+      const value = declaredColors(file).get(key.slice('color.'.length))
+      if (!value || used.has(value) || isForbidden(active, value, ['color.accent', key])) continue
+      Object.assign(theme, { [key]: value })
+      sources[key] = 'file'
+      cites[key] = { file: file.name, location: 'style summary' }
+      used.add(value)
+      break
+    }
+  }
+  const conflicts = [...draft.conflicts, ...declaredConflicts({ theme, fileSources: cites }, parts, active)]
+  return { ...draft, theme, sources, fileSources: { ...draft.fileSources, ...cites }, conflicts }
+}
+
+/**
+ * The draft with a different color in each role of `open` (FR-166.a, FR-166.b). The strongest color of the slides that
+ * no other role uses comes first, and then a color of `model` for an accent. Without such a color, a role takes its
+ * value of `base`, or another accent of `base` when a role already has that value. Without `base` it keeps its value.
+ */
+function fillAccents(
+  draft: BrandReading,
+  open: readonly OtherAccent[],
+  model: BrandReading,
+  rows: readonly Observation[],
+  active: readonly DesignInstruction[],
+  base?: DesignSystem,
+): BrandReading {
+  const theme = { ...draft.theme },
+    sources = { ...draft.sources },
+    fileSources = { ...draft.fileSources }
+  const used = settledColors(draft, open)
+  for (const key of open) {
+    const set = (value: string, source: BrandReading['sources'][OtherAccent], from?: BrandSource) => {
+      Object.assign(theme, { [key]: value })
+      sources[key] = source
+      if (from) fileSources[key] = from
+      else delete fileSources[key]
+    }
+    const isFree = (value: string) =>
+      !used.has(value.toUpperCase()) && !isForbidden(active, value.toUpperCase(), ['color.accent', key])
+    const order = [key, ...ACCENTS]
+    const row = rows.find(item => item.role === 'accent' && isFree(item.value))
+    const given = order.find(other => model.sources[other] !== 'kept' && isFree(model.theme[other]))
+
+    if (row) set(row.value, 'file', placeOf(row))
+    else if (given) set(model.theme[given], model.sources[given], model.fileSources[given])
+    else if (base) {
+      const start = order.find(other => isFree(base.theme[other])) ?? key
+      set(base.theme[start], start === key ? 'kept' : 'inferred')
+    }
+    used.add(theme[key].toUpperCase())
+  }
+  return { ...draft, theme, sources, fileSources }
+}
+
+/**
+ * The unused items without the colors of the accents and the text. Only a list of colors changes. Another item, as a
+ * gradient between two colors, and a replaced color from the words of the user stay.
+ */
+function withoutUsed({ notUsed, theme }: BrandReading): BrandReading['notUsed'] {
+  const used = SLIDE_COLORS.map(key => theme[key].toUpperCase())
+  return notUsed.flatMap(item => {
+    if (item.kind !== 'other' || item.text.replace(COLOR_LIST, '') !== '') return [item]
+    if (item.reason === 'Changed during review.' && item.from === null) return [item]
+    const colors = [...item.text.matchAll(HEX_TOKEN)]
+    const left = colors.map(match => match[0]).filter(value => !used.includes(value.toUpperCase()))
+    const first = colors.at(0),
+      last = colors.at(-1)
+    if (left.length === colors.length || !first || !last) return [item]
+    const text = item.text.slice(0, first.index) + left.join(', ') + item.text.slice(last.index + last[0].length)
+    return left.length ? [{ ...item, text }] : []
+  })
+}
+
+/** An unused item for each file color of the model that the draft does not use. */
+function replacedColors(model: BrandReading, theme: DesignSystem['theme']): BrandReading['notUsed'] {
+  const used = new Set(SLIDE_COLORS.map(key => theme[key].toUpperCase()))
+  return SLIDE_COLORS.flatMap(key => {
+    const text = model.theme[key].toUpperCase()
+    const from = model.fileSources[key]
+    if (!from || used.has(text)) return []
+    used.add(text)
+    return [{ kind: 'other' as const, text, reason: REPLACED_REASON, from }]
+  })
+}
+
+/**
+ * The reading of a later turn with different accents. When the turn gives an accent or the text the color of another
+ * accent, that accent takes a free color, so that the draft keeps the colors of the slides. An accent from the words
+ * of the user stays.
+ */
+export function separateAccents(
+  prior: BrandReading,
+  reading: BrandReading,
+  rows: readonly Observation[],
+  active: readonly DesignInstruction[],
+): BrandReading {
+  const isChanged = (key: SlideColor) => !sameThemeValue(prior.theme[key], reading.theme[key])
+  const open = OTHER_ACCENTS.filter(
+    key =>
+      reading.sources[key] !== 'words' &&
+      !isChanged(key) &&
+      SLIDE_COLORS.some(other => isChanged(other) && sameThemeValue(reading.theme[other], reading.theme[key])),
+  )
+  const draft = fillAccents(reading, open, prior, rows, active)
+  return { ...draft, notUsed: withoutUsed(draft) }
+}
+
+/**
+ * The reading with the accents and the text color that the slides use (FR-165, FR-166). The words of the user, a
  * guideline and a declared theme come first. An image or a suggestion of the model comes after the slides. Two colors
  * of the slides are never a conflict. Without an observed color, a value of the model needs a file source or a
  * request of the user, and another value becomes the base value.
@@ -309,13 +491,14 @@ export function applyObserved(
   const theme = { ...reading.theme },
     sources = { ...reading.sources },
     fileSources = { ...reading.fileSources }
-  const notUsed = [...reading.notUsed]
   let conflicts = reading.conflicts
   const named = { all: namedRoles(words), specific: namedRoles(words, 'specific') }
+  // A color that the user asks for in another accent role is not the accent.
+  const taken = OTHER_ACCENTS.flatMap(key => requests(active, key)).map(item => String(item.value).toUpperCase())
   for (const role of MAPPED) {
     const key = COLOR_ROLES[role]
     const found = candidates(rows, role, active)
-    const [leader] = found
+    const leader = found.find(row => role !== 'accent' || !taken.includes(row.value))
     const values = closeColors(found).map(row => row.value)
     if (isDecided(reading, key, values, parts, active)) continue
     const open = conflicts.filter(item => item.subject === key && (item.scope ?? 'all') === 'all')
@@ -325,9 +508,8 @@ export function applyObserved(
     // word for all colors, as in "Use the colors of my deck", does not put a guess before a color of the slides.
     const requested = sources[key] === 'inferred' && (leader ? named.specific : named.all).has(key)
     if (observed.length < open.length || requested) continue
-    const cite = fileSources[key]
     if (!leader) {
-      if (cite || sources[key] !== 'inferred') continue
+      if (fileSources[key] || sources[key] !== 'inferred') continue
       Object.assign(theme, { [key]: base.theme[key] })
       sources[key] = 'kept'
       continue
@@ -339,26 +521,16 @@ export function applyObserved(
         contrast(theme['color.text'], theme[background]) >= MIN_CONTRAST,
     )
     if (role === 'body' && unreadable) continue
-    // Another accent that has the leader takes the color of the model, so that the draft keeps both colors.
-    const twin =
-      role === 'accent' && sources[key] !== 'kept'
-        ? (['color.accent2', 'color.accent3'] as const).find(
-            other => sources[other] !== 'words' && sameThemeValue(theme[other], leader.value),
-          )
-        : undefined
-    if (!sameThemeValue(theme[key], leader.value)) {
-      if (twin) {
-        Object.assign(theme, { [twin]: theme[key] })
-        sources[twin] = sources[key]
-        if (cite) fileSources[twin] = cite
-        else delete fileSources[twin]
-      } else if (cite) notUsed.push({ kind: 'other', text: theme[key], reason: REPLACED_REASON, from: cite })
-    }
     Object.assign(theme, { [key]: leader.value })
     sources[key] = 'file'
     fileSources[key] = placeOf(leader)
   }
-  return { ...reading, theme, sources, fileSources, notUsed, conflicts }
+
+  const draft = { ...reading, theme, sources, fileSources, conflicts }
+  const openIn = (item: BrandReading) => openAccents(item, reading, parts, active, named.specific)
+  const declared = declareAccents(draft, openIn(draft), parts, active)
+  const filled = fillAccents(declared, openIn(declared), reading, rows, active, base)
+  return { ...filled, notUsed: [...withoutUsed(filled), ...replacedColors(reading, filled.theme)] }
 }
 
 /**
@@ -422,10 +594,10 @@ export function observedCharacteristics(
 export function observedMethods(
   rows: readonly Observation[],
   proposal: Pick<DesignSystemProposal, 'theme' | 'sources' | 'fileSources'>,
-): Partial<Record<'color.accent' | 'color.text', string>> {
-  const methods: Partial<Record<'color.accent' | 'color.text', string>> = {}
-  for (const role of MAPPED) {
-    const key = COLOR_ROLES[role]
+): Partial<Record<SlideColor, string>> {
+  const methods: Partial<Record<SlideColor, string>> = {}
+  for (const key of SLIDE_COLORS) {
+    const role = key === 'color.text' ? 'body' : 'accent'
     const cite = proposal.fileSources[key]
     const known = rows.some(
       row =>

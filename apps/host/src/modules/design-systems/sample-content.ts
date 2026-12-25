@@ -62,7 +62,7 @@ function tokens(text: string): Token[] {
 }
 
 /** The clauses of a text. A mark ends a clause, but the point or the comma of a decimal number does not. */
-function clauses(text: string): string[] {
+export function clauses(text: string): string[] {
   return text
     .split(/[!?;:\n\r()]+|[.,](?!\d)|(?<!\d)[.,]/u)
     .map(clause => clause.trim())

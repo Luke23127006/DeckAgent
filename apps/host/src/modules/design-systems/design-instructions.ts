@@ -200,11 +200,21 @@ const LAYOUTS = LAYOUT_ALIASES.map(([words, id]) => ({ words: words.split(' '), 
   (a, b) => b.words.length - a.words.length,
 )
 
-// The longer primary-color alias comes first, so `mau chu dao` is the accent. The text aliases keep their tones,
-// because the word for text folds to the same letters as the word for main.
-const TEXT_ALIASES: readonly (readonly [string, ThemeRole])[] = [
+// The longer primary-color alias comes first, so `mau chu dao` is the accent. These aliases keep their tones. Without
+// tones, the word for text has the letters of the word for main, `accent` of `label`, and `secondary` of `overlay`.
+const TONED_ALIASES: readonly (readonly [string, ThemeRole])[] = [
   ['m\u00e0u ch\u1eef', 'color.text'],
   ['ch\u1eef', 'color.text'],
+  ['m\u00e0u ph\u1ee5', 'color.accent2'],
+  ['m\u00e0u nh\u1ea5n ph\u1ee5', 'color.accent2'],
+  ['m\u00e0u nh\u1ea5n ph\u1ee5 1', 'color.accent2'],
+  ['m\u00e0u nh\u1ea5n ph\u1ee5 2', 'color.accent3'],
+  ['m\u00e0u nh\u1ea5n 2', 'color.accent2'],
+  ['m\u00e0u nh\u1ea5n 3', 'color.accent3'],
+  ['m\u00e0u nh\u1ea5n th\u1ee9 2', 'color.accent2'],
+  ['m\u00e0u nh\u1ea5n th\u1ee9 3', 'color.accent3'],
+  ['m\u00e0u nh\u1ea5n th\u1ee9 hai', 'color.accent2'],
+  ['m\u00e0u nh\u1ea5n th\u1ee9 ba', 'color.accent3'],
 ]
 
 const COLOR_ALIASES: readonly (readonly [string, ThemeRole])[] = [
@@ -212,6 +222,9 @@ const COLOR_ALIASES: readonly (readonly [string, ThemeRole])[] = [
   ['mau phu 1', 'color.accent2'],
   ['mau phu 2', 'color.accent3'],
   ['secondary accent', 'color.accent2'],
+  ['secondary color', 'color.accent2'],
+  ['secondary colour', 'color.accent2'],
+  ['second accent', 'color.accent2'],
   ['third accent', 'color.accent3'],
   ['primary color', 'color.accent'],
   ['primary colour', 'color.accent'],
@@ -228,9 +241,27 @@ const COLOR_ALIASES: readonly (readonly [string, ThemeRole])[] = [
   ['text', 'color.text'],
 ]
 
+const OTHER_ACCENTS: readonly ThemeRole[] = ['color.accent2', 'color.accent3']
+const ALL_ACCENTS: readonly ThemeRole[] = ['color.accent', ...OTHER_ACCENTS]
+
+// The names of more than one accent. The color of a subtitle starts with the letters of a secondary color, and it names
+// no role.
+const PLURAL_ALIASES: readonly (readonly [string, readonly ThemeRole[]])[] = [
+  ['accents', ALL_ACCENTS],
+  ['c\u00e1c m\u00e0u nh\u1ea5n', ALL_ACCENTS],
+  ['secondary accents', OTHER_ACCENTS],
+  ['secondary colors', OTHER_ACCENTS],
+  ['secondary colours', OTHER_ACCENTS],
+  ['c\u00e1c m\u00e0u ph\u1ee5', OTHER_ACCENTS],
+  ['c\u00e1c m\u00e0u nh\u1ea5n ph\u1ee5', OTHER_ACCENTS],
+  ['m\u00e0u ph\u1ee5 \u0111\u1ec1', []],
+  ['c\u00e1c m\u00e0u ph\u1ee5 \u0111\u1ec1', []],
+]
+
 const COLORS = [
-  ...COLOR_ALIASES.map(([words, role]) => ({ words: words.split(' '), role, key: 'bare' as const })),
-  ...TEXT_ALIASES.map(([words, role]) => ({ words: words.split(' '), role, key: 'low' as const })),
+  ...COLOR_ALIASES.map(([words, role]) => ({ words: words.split(' '), roles: [role], key: 'bare' as const })),
+  ...TONED_ALIASES.map(([words, role]) => ({ words: words.split(' '), roles: [role], key: 'low' as const })),
+  ...PLURAL_ALIASES.map(([words, roles]) => ({ words: words.split(' '), roles, key: 'low' as const })),
 ].toSorted((a, b) => b.words.length - a.words.length)
 
 function startsWith(tokens: readonly Token[], at: number, words: Phrase, key: 'low' | 'fold' | 'bare' = 'fold') {
@@ -399,9 +430,11 @@ export function readInstructions(words: string, turn: number): DesignInstruction
       at += 1
       continue
     }
+    // A name of two or three roles binds no value.
     const color = COLORS.find(item => startsWith(tokens, at, item.words, item.key))
-    if (color) {
-      clause.targets.push({ at, kind: 'role', subject: color.role })
+    const [subject, another] = color?.roles ?? []
+    if (color && subject && !another) {
+      clause.targets.push({ at, kind: 'role', subject })
       at += color.words.length
       continue
     }
@@ -716,6 +749,10 @@ export function supersededRule(rule: string, history: readonly DesignInstruction
   })
 }
 
+const COLOR_KEYS = Object.keys(THEME_ROLES)
+  .filter(isThemeRole)
+  .filter(key => key.startsWith('color.'))
+
 // Words that name a theme role without a color alias. A word can name two roles, as `heading` names the font and
 // the size of headings.
 const ROLE_WORDS: readonly (readonly [string, readonly ThemeRole[]])[] = [
@@ -737,11 +774,11 @@ const ROLE_WORDS: readonly (readonly [string, readonly ThemeRole[]])[] = [
   ['borders', ['color.border']],
   ['surface', ['color.surface']],
   ['muted', ['color.muted']],
-  ['color', ['color.accent', 'color.background', 'color.text']],
-  ['colors', ['color.accent', 'color.background', 'color.text']],
-  ['colour', ['color.accent', 'color.background', 'color.text']],
-  ['colours', ['color.accent', 'color.background', 'color.text']],
-  ['palette', ['color.accent', 'color.background', 'color.text']],
+  ['color', COLOR_KEYS],
+  ['colors', COLOR_KEYS],
+  ['colour', COLOR_KEYS],
+  ['colours', COLOR_KEYS],
+  ['palette', COLOR_KEYS],
 ]
 
 const GENERIC_COLORS = new Set(['color', 'colors', 'colour', 'colours'])
@@ -762,9 +799,9 @@ export function namedRoles(words: string, extent: 'all' | 'specific' = 'all'): S
     if (!token) break
     // A color alias names its own role, so `color` in `text color` does not name the other colors.
     const color = COLORS.find(item => startsWith(tokens, at, item.words, item.key))
-    if (color) {
-      found.add(color.role)
-      previous = [color.role]
+    if (color?.roles.length) {
+      for (const item of color.roles) found.add(item)
+      previous = [...color.roles]
       at += color.words.length
       continue
     }

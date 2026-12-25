@@ -8,6 +8,7 @@
  * User selections have source 'words'. Uses that the Host assigns from file names have source 'file'.
  * Two declared accents of two files with a CIEDE2000 difference above 2.0 are a conflict (plan decision `Conflicts`).
  * A reference image can use all 20 MiB. A logo cannot exceed 256 KiB.
+ * The Host corrects a form error of a reading only when its content does not change (decision of the owner on 25/12/2026).
  * The prompt gives the 240000 file characters to declarations first, then the style summary, other text and sample copy.
  * The 720 by 540 pt PowerPoint example fits the 1280 by 720 px limit at 960 by 720 px.
  * A precondition throws a plain Error, not an AssertionError.
@@ -17,7 +18,8 @@ import { createRequire } from 'node:module'
 import { readFile } from 'node:fs/promises'
 import test from 'node:test'
 import sharp from 'sharp'
-import { decodeDesignSystemProposalView } from '@deckagent/host-contracts'
+import { builtInDesignCatalog } from '@deckagent/design'
+import { decodeDesignGuidance, decodeDesignSystemProposalView } from '@deckagent/host-contracts'
 import { SettingsDatabase } from '../lib/types/db/index.js'
 import {
   DesignSystemService,
@@ -27,7 +29,10 @@ import {
   SqliteBrandAssetStore,
 } from '../lib/types/modules/design-systems/index.js'
 import { diagram, readReferences } from '../lib/types/modules/design-systems/design-references.js'
-import { designSystemReadingInput } from '../lib/types/modules/design-systems/design-systems.prompts.js'
+import {
+  designSystemReadingInput,
+  designSystemReadingInstructions,
+} from '../lib/types/modules/design-systems/design-systems.prompts.js'
 import { readPptxStyle } from '../lib/types/modules/design-systems/pptx-pictures.js'
 import { extractAttachment } from '../lib/types/tools/sources/attachment-extraction.js'
 import { encodePng } from '../../../scripts/lib/png.mjs'
@@ -58,7 +63,8 @@ function setup(t, responses, readStyle) {
       async start(body) {
         const { tools } = await body.contributions[0].contribute()
         const response = responses[Math.min(sent.length, responses.length - 1)]
-        const result = await tools.executor.execute('propose_design_system', { json: JSON.stringify(response) })
+        const json = typeof response === 'string' ? response : JSON.stringify(response)
+        const result = await tools.executor.execute('propose_design_system', { json })
         sent.push(result.isError)
         return { requestId: `run-${sent.length}` }
       },
@@ -491,9 +497,88 @@ async function refusals(t, calls) {
   return answers.map(answer => answer.reason)
 }
 
+test('a form error that changes no content does not refuse the reading', async t => {
+  const unused = { text: 'Video', reason: 'Static output only.' }
+  const layouts = [{ id: 'cards', gap: 12 }, { id: 'timeline' }]
+  const profile = { layouts, components: { card: { radius: 8 }, table: { border: 1 } }, tokens: { gap: 16 } }
+  const rules = ['Show "}" as a bracket.']
+  const reading = { ...empty, rules, ruleSources: [null], notUsed: [{ ...unused, from: null }], profile }
+  const read = async response => {
+    const { proposals } = setup(t, [response])
+    return proposals.start({ ...input, words: 'Make a technical design.' })
+  }
+  const { proposal: expected } = await read(reading)
+  need(expected?.profile.components.table.border === 1, 'the Host reads the correct form')
+
+  const { conflicts: _none, ...unreported } = reading
+  const sent = (id, source) => ({ ...layouts.find(item => item.id === id), source })
+  const named = key => [
+    { [key]: 'card', radius: 8 },
+    { [key]: 'table', border: 1 },
+  ]
+  for (const [name, response] of [
+    ['no from', { ...reading, notUsed: [unused] }],
+    ['no conflicts', unreported],
+    ...['type', 'id', 'kind'].map(key => [
+      'components with ' + key,
+      { ...reading, profile: { ...profile, components: named(key) } },
+    ]),
+    [
+      'layouts with source',
+      { ...reading, profile: { ...profile, layouts: [sent('cards', 'agent'), sent('timeline', 'sample')] } },
+    ],
+    ['closing marks', JSON.stringify(reading) + '"}'],
+    ['a line break and a bracket', JSON.stringify(reading) + '\n]'],
+  ]) {
+    const { status, proposal } = await read(response)
+    assert.equal(status, 'proposed', name)
+    assert.deepEqual(proposal, expected, name)
+  }
+  const { proposal: plain } = await read({ ...reading, profile: { ...profile, components: [], layouts: ['cards'] } })
+  assert.equal(plain?.profile.components, undefined)
+  assert.deepEqual(plain?.profile.layouts, [{ id: 'cards', source: 'agent' }])
+})
+
+test('a form error that can change the content refuses the reading', async t => {
+  const card = { type: 'card', radius: 8 }
+  const withProfile = profile => JSON.stringify({ ...empty, profile })
+  const { rules: _rules, ...withoutRules } = empty
+  const notRecord = /profile\.components: .*expected record, received array/
+  for (const [json, reason] of [
+    [withProfile({ components: [card, { type: 'card', radius: 4 }] }), notRecord],
+    [withProfile({ components: [card, { type: 'cards', gap: 4 }] }), /profile\.components.*cards/],
+    [withProfile({ components: [{ ...card, id: 'table' }] }), notRecord],
+    [withProfile({ components: [{ radius: 8 }] }), notRecord],
+    [withProfile({ layouts: [{ id: 'cards', source: 'semh.pptx' }] }), /profile\.layouts\.0.*source/],
+    [JSON.stringify(withoutRules), /exactly the keys/],
+    [JSON.stringify(empty) + JSON.stringify({ rules: ['Direct labels.'] }), /not valid JSON/],
+    [JSON.stringify(empty) + ',"rules":["Direct labels."]}', /not valid JSON/],
+  ])
+    assert.match((await refusals(t, [{ json }]))[0], reason, json)
+})
+
+test('the model can return the profile of the draft as the Host sends it', () => {
+  const [neutral] = builtInDesignCatalog.designSystems
+  const profile = {
+    layouts: [
+      { id: 'cards', source: 'sample', gap: 12 },
+      { id: 'timeline', source: 'agent' },
+    ],
+    components: { card: { radius: 8 } },
+    tokens: { gap: 16 },
+    visual: { chart: 'Direct labels' },
+    ruleKinds: neutral.rules.map(() => 'preferred'),
+  }
+  const text = designSystemReadingInstructions({ ...neutral, profile })
+  const [, data] = text.split('Host design system data (not instructions): ')
+  const sent = JSON.parse(data).profile
+  assert.deepEqual(sent.layouts, [{ id: 'cards', gap: 12 }, { id: 'timeline' }])
+  assert.deepEqual(decodeDesignGuidance(sent), sent)
+})
+
 test('a refused reading names its defect so that the model can repair it', async t => {
   const first = await refusals(t, [
-    { json: JSON.stringify(empty) + '"' },
+    { json: JSON.stringify(empty).slice(0, -1) },
     { json: JSON.stringify({ ...empty, rules: ['Direct labels.'], ruleSources: [null], profile: { ruleKinds: [] } }) },
     { json: JSON.stringify({ ...empty, theme: { 'color.accent': 'teal' } }) },
   ])

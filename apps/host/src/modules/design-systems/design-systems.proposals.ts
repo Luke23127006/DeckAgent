@@ -73,9 +73,11 @@ import {
   observedColours,
   observedMethods,
   observedWarnings,
+  separateAccents,
   withoutObservedQuestions,
   type Observation,
 } from './observed-colours.ts'
+import { decodeToolReading } from './reading-forms.ts'
 import { cleanSample, indexSamples, type SampleIndex } from './sample-content.ts'
 import { proposalProfile, separateGuidance } from './design-profile.ts'
 import { layoutCoverage, layoutInputs, type LayoutInput } from './layout-coverage.ts'
@@ -90,7 +92,6 @@ import {
   proposeDesignSystemSchema,
 } from './design-systems.prompts.ts'
 
-const TOOL_ARGS_LIMIT = 128 * 1024
 /** The same repair limit as the tools of the Brief run (`brief-tool-protocol.ts`). */
 const REPAIR_LIMIT = 3
 const READING_STEP_LIMIT = 8
@@ -345,28 +346,6 @@ function toolResult(isError: boolean, value: unknown): ToolResult {
   return { isError, content: [{ type: 'text', text: JSON.stringify(value) }] }
 }
 
-function decodeToolJson(args: unknown): unknown {
-  if (
-    !args ||
-    typeof args !== 'object' ||
-    Array.isArray(args) ||
-    !('json' in args) ||
-    typeof args.json !== 'string' ||
-    Object.keys(args).length !== 1 ||
-    Buffer.byteLength(args.json) > TOOL_ARGS_LIMIT
-  )
-    throw new DesignError(
-      'DESIGN_READING_INVALID',
-      'Send one argument json: a JSON text of at most ' + TOOL_ARGS_LIMIT + ' bytes.',
-    )
-  try {
-    return JSON.parse(args.json)
-  } catch (error) {
-    const detail = error instanceof SyntaxError ? ' ' + error.message : ''
-    throw new DesignError('DESIGN_READING_INVALID', 'The argument json is not valid JSON.' + detail)
-  }
-}
-
 function isThemeRole(key: string, theme: DesignSystem['theme']): key is keyof DesignSystem['theme'] {
   return Object.hasOwn(theme, key)
 }
@@ -541,7 +520,7 @@ export class DesignSystemProposals {
         if (inspect && !entry.references) return toolResult(true, { code: 'READ_REFERENCES_FIRST' })
         if (failures >= REPAIR_LIMIT) return toolResult(true, { code: 'DESIGN_READING_REPAIR_LIMIT' })
         try {
-          const { reading: json, guidance, insights } = separateGuidance(decodeToolJson(args))
+          const { reading: json, guidance, insights } = separateGuidance(decodeToolReading(args))
           const names = [...files.map(file => file.name), ...visualSources.map(s => s.file)]
           const parsed = applyBrandReading(base, json, names)
           const citations = [
@@ -597,7 +576,12 @@ export class DesignSystemProposals {
           const decided = decidedInstructions(active, keptReading.conflicts)
           // The words of the user also win over a file value that the prior reading restores.
           const retained = prior
-            ? preferWords(retainEvidence(prior, keepFileEvidence(prior, keptReading, active, userText)), decided)
+            ? separateAccents(
+                prior,
+                preferWords(retainEvidence(prior, keepFileEvidence(prior, keptReading, active, userText)), decided),
+                entry.observed,
+                decided,
+              )
             : keptReading
           // A later change of a value ends the marker of an earlier direct edit of the role.
           if (prior && entry.edited)

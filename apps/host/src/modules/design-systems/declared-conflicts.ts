@@ -8,7 +8,7 @@ import { DECLARED_THEME } from './ooxml-theme.ts'
 export const COLOR_TOLERANCE = 2
 
 /** The declared colors of the theme of a file, by their slot, as `accent1`. */
-function declaredColors(file: BrandTextFile): Map<string, string> {
+export function declaredColors(file: BrandTextFile): Map<string, string> {
   const lines = file.parts
     .filter(part => part.label === 'style summary')
     .flatMap(part => part.text.split('\n'))
