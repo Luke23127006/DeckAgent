@@ -9,14 +9,20 @@ import { InfoTip } from './info-tip.tsx'
 import { PageBar, pageClass } from './page-bar.tsx'
 import {
   designSystemsError as errorCode,
+  useDesignReport,
   useDeleteDesignSystem,
   useDesignSystems,
 } from '../../hooks/use-design-systems.ts'
 import { useMenu } from '../../hooks/use-menu.ts'
 import { designSystemsText as text, errorText } from '../../text.ts'
+import { PreviewSession } from './components/design-workspace.tsx'
+import { ProposalBody } from './components/proposal-body.tsx'
+import { PricingStart } from './pricing-start.tsx'
+import { PricingPage } from './pricing-page.tsx'
+import { pricingText } from '../../text.ts'
 import { DesignSystemSetup, type SetupStart } from './design-system-setup.tsx'
 
-const grid = 'grid grid-cols-[repeat(auto-fill,minmax(280px,1fr))] gap-4'
+const grid = 'grid grid-cols-[repeat(auto-fill,minmax(min(100%,270px),1fr))] gap-6'
 
 /** The date of a save, as the list of chats shows a date. */
 function shortDate(iso: string): string {
@@ -37,7 +43,18 @@ export function DesignSystemsPage(props: { readonly background: string }) {
   const [target, setTarget] = useState<DesignSystemView | undefined>()
   const [setup, setSetup] = useState<SetupStart | undefined>()
 
+  const [detailsId, setDetailsId] = useState<string>()
+  const [pricingId, setPricingId] = useState<string>()
   const data = designSystems.data
+  const details = data?.designSystems.find(item => item.id === detailsId)
+  if (details)
+    return (
+      <PreviewSession>
+        <DesignDetails item={details} onBack={() => setDetailsId(undefined)} />
+      </PreviewSession>
+    )
+  const pricing = data?.designSystems.find(item => item.id === pricingId)
+  if (pricing) return <PricingPage key={pricing.id} item={pricing} onBack={() => setPricingId(undefined)} />
   const neutral = data?.designSystems.find(item => item.id === 'deckagent-neutral')
   let body
   if (designSystems.isPending)
@@ -59,7 +76,7 @@ export function DesignSystemsPage(props: { readonly background: string }) {
     )
   else if (setup)
     return (
-      <section className={pageClass}>
+      <section data-design-setup="" className="flex h-dvh min-w-0 flex-1 flex-col bg-(--content) text-foreground">
         <DesignSystemSetup
           start={setup}
           designSystems={data.designSystems}
@@ -75,6 +92,26 @@ export function DesignSystemsPage(props: { readonly background: string }) {
     body = (
       <>
         <section className="grid gap-3">
+          <h3 className="m-0 text-(length:--t-sm) font-semibold text-(--mut)">{text.yours}</h3>
+          {custom.length ? (
+            <div className={grid}>
+              {custom.map(item => (
+                <DesignSystemCard
+                  key={item.id}
+                  item={item}
+                  onEdit={() => setSetup({ from: item, change: true, chooseStart: false })}
+                  onNewFrom={() => setSetup({ from: item, change: false, chooseStart: false })}
+                  onDetails={() => setDetailsId(item.id)}
+                  onPricing={() => setPricingId(item.id)}
+                  onDelete={() => setTarget(item)}
+                />
+              ))}
+            </div>
+          ) : (
+            <p className="m-0 text-(length:--t-sm) text-(--mut)">{text.empty}</p>
+          )}
+        </section>
+        <section className="grid gap-3">
           <div className="flex items-center gap-1.5">
             <h3 className="m-0 text-(length:--t-sm) font-semibold text-(--mut)">{text.builtIn}</h3>
             <InfoTip text={text.builtInNote} />
@@ -89,45 +126,24 @@ export function DesignSystemsPage(props: { readonly background: string }) {
             ))}
           </div>
         </section>
-        <section className="grid gap-3">
-          <h3 className="m-0 text-(length:--t-sm) font-semibold text-(--mut)">{text.yours}</h3>
-          {custom.length ? (
-            <div className={grid}>
-              {custom.map(item => (
-                <DesignSystemCard
-                  key={item.id}
-                  item={item}
-                  onEdit={() => setSetup({ from: item, change: true, chooseStart: false })}
-                  onNewFrom={() => setSetup({ from: item, change: false, chooseStart: false })}
-                  onDelete={() => setTarget(item)}
-                />
-              ))}
-            </div>
-          ) : (
-            <p className="m-0 text-(length:--t-sm) text-(--mut)">{text.empty}</p>
-          )}
-        </section>
       </>
     )
   }
 
   return (
-    <section className={pageClass}>
-      <PageBar>
-        <span className="font-medium">{text.title}</span>
-      </PageBar>
+    <section className={`${pageClass} bg-(--content) text-foreground`}>
       <div className="min-h-0 flex-1 overflow-auto">
-        <div className="mx-auto grid w-full max-w-252 gap-8 px-6 py-8">
-          <header className="flex items-start gap-4">
-            <div className="flex flex-1 items-center gap-2">
-              <h2 className="m-0 text-2xl font-semibold">{text.title}</h2>
-              <InfoTip text={text.intro} />
+        <div className="mx-auto grid w-full max-w-292 gap-8 px-4 py-6 sm:px-7 sm:py-9">
+          <header className="flex flex-wrap items-center justify-between gap-4">
+            <div className="grid min-w-0 gap-1 sm:flex-1">
+              <h2 className="m-0 text-2xl font-semibold tracking-tight">{text.title}</h2>
+              <p className="m-0 max-w-prose text-base text-(--mut)">{text.intro}</p>
             </div>
             {neutral && (
               <Button
                 type="button"
                 variant="primary"
-                onClick={() => setSetup({ from: neutral, change: false, chooseStart: true })}
+                onClick={() => setSetup({ from: neutral, change: false, chooseStart: false })}
               >
                 <Plus size={16} strokeWidth={1.75} aria-hidden />
                 {text.newDesignSystem}
@@ -135,6 +151,11 @@ export function DesignSystemsPage(props: { readonly background: string }) {
             )}
           </header>
           {body}
+          {data && neutral && (
+            <div className="border-t border-(--line) pt-3">
+              <PricingStart version={data.version} onStart={setPricingId} />
+            </div>
+          )}
         </div>
       </div>
       {target && data && (
@@ -153,25 +174,24 @@ function DesignSystemCard(props: {
   readonly item: DesignSystemView
   readonly onEdit?: () => void
   readonly onNewFrom: () => void
+  readonly onDetails?: () => void
+  readonly onPricing?: () => void
   readonly onDelete?: () => void
 }) {
   const { item } = props
   return (
-    <article
-      aria-label={item.name}
-      className="relative grid gap-2.5 rounded-[20px] border border-(--line) bg-(--card) p-3.5"
-    >
+    <article aria-label={item.name} className="grid min-w-0 content-start gap-2.5">
       <Button
         type="button"
         variant="thumbnail"
-        aria-label={text.newFrom(item.name)}
-        title={text.newFrom(item.name)}
-        className="absolute inset-0 rounded-[20px] active:not-disabled:scale-100"
-        onClick={props.onNewFrom}
-      />
-      <DesignSample theme={item.theme} size="card" assets={item.brandAssets} frame={item.frame} />
+        aria-label={props.onDetails ? text.details : text.newFrom(item.name)}
+        title={props.onDetails ? text.details : text.newFrom(item.name)}
+        onClick={props.onDetails ?? props.onNewFrom}
+      >
+        <DesignSample theme={item.theme} size="cover" assets={item.brandAssets} frame={item.frame} />
+      </Button>
       <div className="flex items-center gap-2">
-        <h4 className="m-0 min-w-0 flex-1 truncate text-(length:--t-sm) font-semibold">{item.name}</h4>
+        <h4 className="m-0 min-w-0 flex-1 truncate text-base font-semibold">{item.name}</h4>
         {item.id === 'deckagent-neutral' && (
           <span className="flex items-center gap-1 rounded-full bg-(--accent-soft) px-2 text-xs/5 font-medium text-(--accent-text)">
             <Check size={12} strokeWidth={2} aria-hidden />
@@ -188,6 +208,18 @@ function DesignSystemCard(props: {
           {item.savedAt === null ? text.builtInMeta : text.saved(shortDate(item.savedAt))}
         </span>
       </div>
+      {props.onDetails && (
+        <div className="flex flex-wrap items-center gap-1">
+          <Button type="button" aria-label={text.newFrom(item.name)} onClick={props.onNewFrom}>
+            {text.startFromDesign}
+          </Button>
+          {props.onPricing && (
+            <Button type="button" variant="ghost" onClick={props.onPricing}>
+              {pricingText.open}
+            </Button>
+          )}
+        </div>
+      )}
     </article>
   )
 }
@@ -255,6 +287,7 @@ function DeleteConfirmation(props: {
       <div className="grid gap-4 p-5">
         <h2 className="m-0 text-base font-semibold">{text.deleteTitle(item.name)}</h2>
         <p className="m-0 text-(length:--t-sm) text-(--mut)">{text.deleteBody(item.name)}</p>
+        <p className="m-0 text-sm text-muted-foreground">{pricingText.deleteNote}</p>
         {code && (
           <p role="alert" className="m-0 text-(length:--t-sm)">
             {errorText[code]}
@@ -287,5 +320,54 @@ function DeleteConfirmation(props: {
         </div>
       </div>
     </Dialog>
+  )
+}
+
+function DesignDetails({ item, onBack }: { readonly item: DesignSystemView; readonly onBack: () => void }) {
+  const report = useDesignReport(item.id, item.version)
+  return (
+    <section className={`${pageClass} bg-(--content) text-foreground`}>
+      <PageBar>
+        <Button type="button" onClick={onBack}>
+          {text.backToLibrary}
+        </Button>
+        <h2 className="m-0 min-w-0 flex-1 truncate text-base font-semibold">{item.name}</h2>
+      </PageBar>
+      <div className="min-h-0 flex-1 overflow-auto">
+        <div className="@container/studio mx-auto grid w-full max-w-292 gap-5 px-4 pt-5 pb-12 sm:px-7 sm:pt-7">
+          {report.isPending && <p role="status">{text.loading}</p>}
+          {report.error && <p role="alert">{errorText[errorCode(report.error)]}</p>}
+          {report.data === null && (
+            <>
+              <DesignSample theme={item.theme} size="cover" assets={item.brandAssets} frame={item.frame} />
+              <ul>
+                {item.rules.map((rule, i) => (
+                  <li key={i}>{rule}</li>
+                ))}
+              </ul>
+              <p className="m-0 text-sm text-(--mut)">{text.noReport}</p>
+            </>
+          )}
+          {report.data && (
+            <>
+              <p className="m-0 text-sm text-(--mut)">
+                {text.original(report.data.from.name, report.data.from.version)}
+              </p>
+              <ProposalBody
+                proposal={{
+                  ...report.data,
+                  theme: item.theme,
+                  rules: item.rules,
+                  brandAssets: item.brandAssets,
+                  frame: item.frame,
+                  slideLayout: item.slideLayout ?? null,
+                  ...(item.profile ? { profile: item.profile } : {}),
+                }}
+              />
+            </>
+          )}
+        </div>
+      </div>
+    </section>
   )
 }

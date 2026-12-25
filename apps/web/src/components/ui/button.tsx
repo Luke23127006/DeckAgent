@@ -35,6 +35,7 @@ const buttonVariants = cva(
         link: 'border-transparent bg-transparent text-accent-foreground shadow-none',
         chip: 'border-border bg-card text-foreground font-normal shadow-none',
         chipActive: 'border-transparent bg-accent text-accent-foreground font-normal shadow-none',
+        upload: 'w-full whitespace-normal border-dashed border-(--line-strong) bg-muted text-foreground shadow-none',
         thumbnail: 'block min-h-0 rounded-md border-0 bg-transparent p-0 font-normal shadow-none narrow:min-h-0',
       },
       size: {

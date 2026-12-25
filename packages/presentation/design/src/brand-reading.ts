@@ -29,17 +29,17 @@ const exactly = (value: Record<string, unknown>, keys: readonly string[]) =>
 
 const isRole = (theme: ThemeValues, key: string): key is ThemeRole => Object.hasOwn(theme, key)
 
-function invalid(): never {
-  throw new DesignError('DESIGN_READING_INVALID')
+function invalid(reason: string): never {
+  throw new DesignError('DESIGN_READING_INVALID', reason)
 }
 
 function trimmed(value: unknown): string {
-  if (typeof value !== 'string' || !value.trim()) return invalid()
+  if (typeof value !== 'string' || !value.trim()) return invalid('A text value is missing or empty.')
   return value.trim()
 }
 
 function list<T>(value: unknown, item: (entry: unknown) => T): T[] {
-  if (!Array.isArray(value)) return invalid()
+  if (!Array.isArray(value)) return invalid('A list field is not an array.')
   return value.map(item)
 }
 
@@ -77,11 +77,14 @@ export function validPlacement(value: unknown): LogoPlacement | undefined {
 }
 
 function source(value: unknown, files: readonly string[]): BrandSource {
-  if (!isRecord(value) || !exactly(value, ['file', 'location'])) return invalid()
+  if (!isRecord(value) || !exactly(value, ['file', 'location']))
+    return invalid('A source needs exactly the keys file and location.')
   const file = value.file
-  if (typeof file !== 'string' || !files.includes(file)) return invalid()
+  if (typeof file !== 'string' || !files.includes(file))
+    return invalid('A source file is not the name of a supplied file: ' + String(file) + '.')
   const location = trimmed(value.location)
-  if ([...location].length > LOCATION_LIMIT) return invalid()
+  if ([...location].length > LOCATION_LIMIT)
+    return invalid('A source location is longer than ' + LOCATION_LIMIT + ' characters.')
   return { file, location }
 }
 
@@ -91,15 +94,17 @@ function optionalSource(value: unknown, files: readonly string[]): BrandSource |
 
 function readValue(role: ThemeRole, value: unknown): string | number {
   if (role.startsWith('color.')) {
-    if (typeof value !== 'string' || !/^#[0-9a-f]{6}$/i.test(value)) return invalid()
+    if (typeof value !== 'string' || !/^#[0-9a-f]{6}$/i.test(value))
+      return invalid(role + ' needs a colour in the form #RRGGBB.')
     return value.toUpperCase()
   }
   if (role.startsWith('font.')) {
     const font = trimmed(value)
-    if ([...font].length > NAME_LIMIT) return invalid()
+    if ([...font].length > NAME_LIMIT) return invalid(role + ' is longer than ' + NAME_LIMIT + ' characters.')
     return font
   }
-  if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) return invalid()
+  if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0)
+    return invalid(role + ' needs a number above 0.')
   return value
 }
 
@@ -107,14 +112,15 @@ function readValue(role: ThemeRole, value: unknown): string | number {
 export function applyBrandReading(from: DesignSystem, reading: unknown, files: readonly string[]): BrandReading {
   const keys = [...READING_KEYS, ...(isRecord(reading) && Object.hasOwn(reading, 'logo') ? ['logo'] : [])]
   if (!isRecord(reading) || !exactly(reading, keys) || !isRecord(reading.theme) || !isRecord(reading.fileSources))
-    return invalid()
+    return invalid(
+      'The reading needs exactly the keys ' + keys.join(', ') + ', with objects for theme and fileSources.',
+    )
 
   const theme: ThemeValues = { ...from.theme }
   const changed = new Set<ThemeRole>()
   const fonts = new Map<ThemeRole, string>()
   for (const [key, entry] of Object.entries(reading.theme)) {
-    if (!isRole(from.theme, key)) return invalid()
-    if (key === 'color.accent2' || key === 'color.accent3') continue
+    if (!isRole(from.theme, key)) return invalid(key + ' is not a theme role.')
     const value = readValue(key, entry)
     if (key.startsWith('font.') && value !== SYSTEM_FONT) {
       fonts.set(key, String(value))
@@ -126,16 +132,18 @@ export function applyBrandReading(from: DesignSystem, reading: unknown, files: r
 
   const fileSources: Partial<Record<ThemeRole, BrandSource>> = {}
   for (const [key, entry] of Object.entries(reading.fileSources)) {
-    if (!isRole(from.theme, key) || !Object.hasOwn(reading.theme, key)) return invalid()
+    if (!isRole(from.theme, key) || !Object.hasOwn(reading.theme, key))
+      return invalid('fileSources.' + key + ' needs a theme role that has a value in theme.')
     const found = source(entry, files)
     if (changed.has(key)) fileSources[key] = found
   }
 
   const rules = list(reading.rules, trimmed)
   const ruleSources = list(reading.ruleSources, item => optionalSource(item, files))
-  if (ruleSources.length !== rules.length) return invalid()
+  if (ruleSources.length !== rules.length) return invalid('ruleSources needs one item for each rule.')
   const other = list(reading.notUsed, (item): NotUsedRule => {
-    if (!isRecord(item) || !exactly(item, ['text', 'reason', 'from'])) return invalid()
+    if (!isRecord(item) || !exactly(item, ['text', 'reason', 'from']))
+      return invalid('Each notUsed item needs exactly the keys text, reason and from.')
     return {
       kind: 'other',
       text: trimmed(item.text),
@@ -144,10 +152,16 @@ export function applyBrandReading(from: DesignSystem, reading: unknown, files: r
     }
   })
   const conflicts = list(reading.conflicts, (item): RuleConflict => {
-    if (!isRecord(item) || !exactly(item, ['subject', 'values'])) return invalid()
+    const keysOf = 'Each conflict needs the keys subject and values, and it can have the key scope.'
+    if (!isRecord(item)) return invalid(keysOf)
+    const scoped = Object.hasOwn(item, 'scope')
+    if (!exactly(item, scoped ? ['subject', 'values', 'scope'] : ['subject', 'values'])) return invalid(keysOf)
     const values = list(item.values, trimmed)
-    if (values.length < 2) return invalid()
-    return { subject: trimmed(item.subject), values }
+    if (values.length < 2) return invalid('Each conflict needs two or more values.')
+    const scope = scoped ? trimmed(item.scope) : undefined
+    if (scope !== undefined && (scope.length > 100 || !scope.isWellFormed()))
+      return invalid('A conflict scope is longer than 100 characters.')
+    return { subject: trimmed(item.subject), values, ...(scope === undefined ? {} : { scope }) }
   })
   const unusedFonts = FONT_ROLES.flatMap((role): NotUsedRule[] => {
     const value = fonts.get(role)
@@ -176,9 +190,11 @@ export function readLogoPlacement(
 ): { readonly placement: LogoPlacement; readonly from: BrandSource | null } | null {
   if (!isRecord(reading) || reading.logo === undefined || reading.logo === null) return null
   const logo = reading.logo
-  if (!isRecord(logo) || !exactly(logo, ['corner', 'size', 'from'])) return invalid()
+  if (!isRecord(logo) || !exactly(logo, ['corner', 'size', 'from']))
+    return invalid('logo needs exactly the keys corner, size and from.')
   const placement = validPlacement({ corner: logo.corner, size: logo.size })
-  if (!placement) return invalid()
+  if (!placement)
+    return invalid('logo needs a corner of ' + CORNERS.join(', ') + ' and a size of ' + SIZES.join(', ') + '.')
   return { placement, from: optionalSource(logo.from, files) }
 }
 

@@ -13,8 +13,18 @@ export interface DesignSystemView {
   readonly brandAssets: readonly BrandAssetView[]
   /** The slide frame, drawn on the sample slide of the card (FR-144.d). Empty when there is no frame. */
   readonly frame: readonly DesignSystemFrameShape[]
+  readonly slideLayout?: DesignSystemSlideLayout
+  readonly profile?: DesignProfile
   readonly savedAt: string | null
+  /** The cover and the content slide of the resolved design. Only a custom design system has it. */
+  readonly preview?: DesignDraftPreview
 }
+
+/** The values that one slide kind of a resolved design shows. */
+export type DesignSlidePreview = Pick<DesignSystemProposal, 'theme' | 'brandAssets' | 'frame' | 'slideLayout'>
+
+/** The cover and the content slide of a resolved design, for the review and the saved detail (FR-096). */
+export type DesignDraftPreview = { readonly cover: DesignSlidePreview; readonly content: DesignSlidePreview }
 
 export interface DesignSystemList {
   readonly version: number
@@ -31,6 +41,9 @@ export interface DesignSystemRef {
 }
 
 export interface DesignSystemProposalStart {
+  readonly previousRequestId?: string
+  readonly inspectVisuals?: boolean
+  readonly intent?: { readonly purpose?: string; readonly audience?: string; readonly direction?: string }
   readonly setupId: string
   readonly selection: ModelSelection
   readonly words: string
@@ -45,7 +58,7 @@ export type DesignSystemThemeRole = keyof ThemeValues
 export type BrandFileState = 'ready' | 'rejected'
 
 /** The use that the user gives to a logo or font file. */
-export type BrandFileUse = 'logo' | 'font.heading' | 'font.body'
+export type BrandFileUse = 'reference' | 'logo' | 'font.heading' | 'font.body'
 
 /** The kind of a brand file: read for its text, or kept as an image or a font. */
 export type BrandFileKind = 'text' | 'image' | 'font'
@@ -123,6 +136,7 @@ export interface BrandFileView {
   readonly read: boolean
   readonly kind: BrandFileKind | null
   readonly use: BrandFileUse | null
+  readonly useSource?: 'words' | 'file' | null
 }
 
 export interface BrandFileList {
@@ -142,13 +156,16 @@ export type DesignSystemNotUsed =
 export interface DesignSystemConflict {
   readonly subject: string
   readonly values: readonly string[]
+  /** The layout ID or `all` for the whole design. An absent scope is the whole design. */
+  readonly scope?: string
 }
 
 export interface DesignSystemProposal {
+  readonly review?: import('./design-system-validation.ts').DesignReview
   readonly from: DesignSystemRef & { readonly name: string }
   readonly target: (DesignSystemRef & { readonly name: string }) | null
   readonly theme: ThemeValues
-  readonly sources: Readonly<Record<DesignSystemThemeRole, 'kept' | 'words' | 'file'>>
+  readonly sources: Readonly<Record<DesignSystemThemeRole, 'kept' | 'words' | 'file' | 'inferred'>>
   readonly fileSources: Readonly<Partial<Record<DesignSystemThemeRole, BrandSource>>>
   readonly ruleSources: readonly (BrandSource | null)[]
   readonly rules: readonly string[]
@@ -161,9 +178,12 @@ export interface DesignSystemProposal {
   readonly frame: readonly DesignSystemFrameShape[]
   readonly frameFrom: 'kept' | 'file' | null
   readonly frameFile: BrandSource | null
+  readonly profile?: DesignProfile
   readonly slideLayout: DesignSystemSlideLayout | null
   readonly slideLayoutFrom: 'kept' | 'file' | null
   readonly slideLayoutFile: BrandSource | null
+  /** The cover and the content slide of the current draft. The Host computes it for each response and never stores it. */
+  readonly preview?: DesignDraftPreview
 }
 
 export type DesignSystemProposalStatus = 'reading' | 'proposed' | 'failed' | 'stopped'
@@ -200,9 +220,70 @@ export interface DeckStartView {
   readonly rules: readonly string[]
   readonly brandAssets: readonly BrandAssetView[]
   readonly frame: readonly DesignSystemFrameShape[]
+  readonly profile?: DesignProfile
   readonly slideLayout: DesignSystemSlideLayout | null
 }
 
 export interface DeckStartList {
   readonly decks: readonly DeckStartView[]
 }
+
+export interface SurfaceStyle {
+  readonly radius?: number
+  readonly gap?: number
+  readonly border?: number
+}
+
+export type EvidenceKind = 'user' | 'guideline' | 'declared' | 'observed' | 'screenshot' | 'logo' | 'base'
+
+export interface Provenance {
+  readonly kind: EvidenceKind
+  readonly file: string | null
+  readonly locator: string | null
+  readonly method: string
+  readonly scope: string
+  readonly hash: string | null
+}
+
+export interface Characteristic {
+  readonly key: string
+  readonly status: 'known' | 'unknown' | 'unsupported' | 'unmapped'
+  readonly value: string | number | boolean | null
+  readonly provenance: Provenance | null
+}
+
+export interface DesignCharacteristics {
+  readonly version: 1
+  readonly items: readonly Characteristic[]
+}
+
+export interface EvidenceItem extends Provenance {
+  readonly id: string
+  readonly key: string
+  readonly value: string | number | boolean
+  readonly weight: number
+}
+
+export interface DesignProfile {
+  readonly characteristics?: DesignCharacteristics
+  readonly components?: Readonly<
+    Partial<Record<'card' | 'table' | 'chart' | 'badge' | 'callout' | 'quote', SurfaceStyle>>
+  >
+  readonly layouts: readonly (SurfaceStyle & {
+    readonly id: import('./design-system-validation.ts').DesignLayoutId
+    readonly source: 'agent' | 'sample' | 'deck' | 'user'
+  })[]
+  readonly tokens: SurfaceStyle & {
+    readonly gridColumns?: number
+    readonly shadow?: 'none' | 'soft' | 'strong'
+  }
+  readonly visual: Readonly<
+    Partial<Record<'image' | 'icon' | 'illustration' | 'chart' | 'table' | 'motion' | 'staticFallback', string>>
+  >
+  readonly ruleKinds: readonly ('required' | 'preferred' | 'forbidden')[]
+}
+
+export type DesignImportReport = Omit<
+  DesignSystemProposal,
+  'theme' | 'rules' | 'brandAssets' | 'frame' | 'slideLayout' | 'profile' | 'preview'
+>

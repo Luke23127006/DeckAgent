@@ -1,5 +1,6 @@
 import { fork } from 'node:child_process'
 import type { ChildProcess } from 'node:child_process'
+import { z } from 'zod'
 import { attachmentLimits } from './attachment.types.ts'
 import type { AttachmentParseInput, ParsedAttachment } from './attachment.types.ts'
 import { SourceError } from '../policy/policy.types.ts'
@@ -134,7 +135,7 @@ export class AttachmentParser {
 
         if (input.signal.aborted) abort()
         else
-          child.send({ name: input.name, bytes: input.bytes }, error => {
+          child.send({ name: input.name, bytes: input.bytes, ...(input.brandFile && { brandFile: true }) }, error => {
             if (error) {
               failure = new SourceError('ATTACHMENT_UNREADABLE')
               child.kill()
@@ -146,6 +147,22 @@ export class AttachmentParser {
     }
   }
 }
+
+const pdfFactsSchema = z
+  .strictObject({
+    pageCount: z.int().min(1).max(attachmentLimits.pages),
+    summary: z.string().nullable(),
+    pages: z.array(
+      z.strictObject({
+        page: z.int().min(1).max(attachmentLimits.pdfPages),
+        bytes: z.instanceof(Uint8Array).refine(bytes => bytes.length <= attachmentLimits.imageBytes),
+      }),
+    ),
+  })
+  .refine(
+    ({ pageCount, pages }) =>
+      new Set(pages.map(({ page }) => page)).size === pages.length && pages.every(({ page }) => page <= pageCount),
+  )
 
 export function isParsedAttachment(value: unknown): value is ParsedAttachment {
   if (!value || typeof value !== 'object') return false
@@ -170,6 +187,7 @@ export function isParsedAttachment(value: unknown): value is ParsedAttachment {
   )
     return false
   if (!('parts' in value) || !Array.isArray(value.parts)) return false
+  if ('pdf' in value && !pdfFactsSchema.safeParse(value.pdf).success) return false
 
   return value.parts.every((part: unknown) => {
     if (

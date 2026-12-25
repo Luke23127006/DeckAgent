@@ -2,13 +2,16 @@ import { extname, posix } from 'node:path'
 import { ZipReader, Uint8ArrayReader } from '@zip.js/zip.js'
 import { XMLParser, XMLValidator } from 'fast-xml-parser'
 import { attachmentLimits as limits, attachmentParserVersion } from './attachment.types.ts'
-import type { AttachmentLocation, AttachmentPart, ParsedAttachment } from './attachment.types.ts'
+import type { AttachmentLocation, AttachmentPart, ParsedAttachment, PdfFacts } from './attachment.types.ts'
 import { SourceError } from '../policy/policy.types.ts'
 
 interface Budget {
   entries: number
   expanded: number
   text: number
+  /** The slides or the pages of the file itself. A file in a ZIP file does not count. */
+  units: number
+  pdf?: PdfFacts
   readonly parts: AttachmentPart[]
   readonly omitted: { code: string; entry?: string }[]
   readonly capabilities: Set<string>
@@ -79,6 +82,8 @@ function xml(bytes: Uint8Array | undefined): unknown[] {
     preserveOrder: true,
     ignoreAttributes: false,
     parseTagValue: false,
+    // The space at the end of a run separates it from the next run.
+    trimValues: false,
     processEntities: true,
   }).parse(text)
   if (!Array.isArray(result)) fail()
@@ -165,7 +170,17 @@ async function container(bytes: Uint8Array, budget: Budget): Promise<Map<string,
   }
 }
 
-async function extract(name: string, bytes: Uint8Array, budget: Budget, entry?: string): Promise<void> {
+interface ExtractOptions {
+  readonly brandFile?: boolean
+}
+
+async function extract(
+  name: string,
+  bytes: Uint8Array,
+  budget: Budget,
+  entry?: string,
+  options: ExtractOptions = {},
+): Promise<void> {
   const extension = extname(name).toLowerCase()
   const location = entry === undefined ? {} : { entry }
 
@@ -235,11 +250,16 @@ async function extract(name: string, bytes: Uint8Array, budget: Budget, entry?: 
       }
       budget.capabilities.add('pdf-text-pages')
       omission(budget, 'VISUAL_CONTENT_NOT_EXTRACTED', entry)
+      if (entry === undefined) budget.units = pdf.numPages
     } catch (error) {
       if (error instanceof SourceError) throw error
       fail()
     } finally {
       await task.destroy()
+    }
+    if (options.brandFile && entry === undefined) {
+      const { readBrandPdf } = await import('./brand-pdf.ts')
+      budget.pdf = await readBrandPdf(bytes)
     }
     return
   }
@@ -267,6 +287,7 @@ async function extract(name: string, bytes: Uint8Array, budget: Budget, entry?: 
       const relations = nodes(xml(files.get('ppt/_rels/presentation.xml.rels')), 'Relationship')
       const slides = nodes(tree, 'p:sldId')
       if (slides.length > limits.pages) fail('PARSING_LIMIT_EXCEEDED')
+      if (entry === undefined) budget.units = slides.length
       for (const [index, slide] of slides.entries()) {
         const id = attributes(slide)['@_r:id']
         const relation = relations.find(node => attributes(node)['@_Id'] === id)
@@ -278,7 +299,8 @@ async function extract(name: string, bytes: Uint8Array, budget: Budget, entry?: 
           !String(attrs['@_Type']).endsWith('/slide')
         )
           fail()
-        const part = posix.normalize(posix.join('ppt', attrs['@_Target']))
+        const target = attrs['@_Target']
+        const part = target.startsWith('/') ? posix.normalize(target.slice(1)) : posix.join('ppt', target)
         if (!part.startsWith('ppt/slides/')) fail()
         const slideTree = xml(files.get(part))
         if (!nodes(slideTree, 'p:sld').length) fail()
@@ -338,20 +360,33 @@ async function extract(name: string, bytes: Uint8Array, budget: Budget, entry?: 
   fail('ATTACHMENT_TYPE_UNSUPPORTED')
 }
 
-export async function extractAttachment(name: string, bytes: Uint8Array): Promise<ParsedAttachment> {
+/** Extracts the text and the images of a file. Only a brand file with slides or pages can have no part. */
+export async function extractAttachment(
+  name: string,
+  bytes: Uint8Array,
+  options: ExtractOptions = {},
+): Promise<ParsedAttachment> {
   const mediaType = media[extname(name).toLowerCase()]
   if (!mediaType) fail('ATTACHMENT_TYPE_UNSUPPORTED')
   if (!bytes.length) fail()
-  const budget: Budget = { entries: 0, expanded: 0, text: 0, parts: [], omitted: [], capabilities: new Set() }
+  const budget: Budget = {
+    entries: 0,
+    expanded: 0,
+    text: 0,
+    units: 0,
+    parts: [],
+    omitted: [],
+    capabilities: new Set(),
+  }
 
   try {
-    await extract(name, bytes, budget)
+    await extract(name, bytes, budget, undefined, options)
   } catch (error) {
     if (error instanceof SourceError && error.code === 'ARCHIVE_UNREADABLE') fail()
     throw error
   }
 
-  if (!budget.parts.length) fail()
+  if (!budget.parts.length && !(options.brandFile && budget.units > 0)) fail()
   return {
     mediaType,
     parserVersion: attachmentParserVersion,
@@ -359,5 +394,6 @@ export async function extractAttachment(name: string, bytes: Uint8Array): Promis
     parts: budget.parts,
     omitted: budget.omitted,
     completeness: budget.omitted.length ? 'partial' : 'complete',
+    ...(budget.pdf && { pdf: budget.pdf }),
   }
 }

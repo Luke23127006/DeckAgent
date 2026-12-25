@@ -214,3 +214,37 @@ export {
   decodeDesignSystemSaveBody,
   decodeDesignSystemSaveResult,
 } from './design-system-validation.ts'
+
+export {
+  decodeQuickStart,
+  decodePricingDeck,
+  type PricingContent,
+  type PricingDeck,
+  type PricingLayout,
+  type PricingSlide,
+} from './pricing-validation.ts'
+
+export { decodePricingSave, type PricingSave } from './pricing-validation.ts'
+
+export { decodePricingContent, decodePricingDraftRequest, type PricingDraftRequest } from './pricing-validation.ts'
+
+export type {
+  DesignDraftPreview,
+  DesignImportReport,
+  DesignProfile,
+  DesignSlidePreview,
+} from './design-systems.ts'
+
+export { decodeDesignGuidance, decodeDesignReport, designGuidanceIssues } from './design-system-validation.ts'
+
+export {
+  decodeDesignInsights,
+  designInsightsIssues,
+  type DesignInsights,
+  type DesignReview,
+  type DesignLayoutId,
+  type LayoutCoverage,
+} from './design-system-validation.ts'
+
+export { decodeDesignReviewPatch, type DesignReviewPatch } from './design-system-validation.ts'
+export { designLayoutIds } from './design-system-validation.ts'

@@ -1,5 +1,5 @@
-import type { DeckStartView, DesignSystemView, ModelSelection } from '@deckagent/host-contracts'
-import { Check, ChevronLeft, ChevronRight } from 'lucide-react'
+import type { DeckStartView, DesignSystemProposal, DesignSystemView, ModelSelection } from '@deckagent/host-contracts'
+import { ArrowLeft, ArrowRight, LoaderCircle } from 'lucide-react'
 import { type ReactNode, useId, useState } from 'react'
 import { DesignSample, Swatches } from '../../components/design-sample.tsx'
 import { Button } from '../../components/ui/button.tsx'
@@ -22,9 +22,9 @@ import { type PlacementChoice, chosenPlacement, withPlacement } from './componen
 import { ReviewStep } from './components/review-step.tsx'
 import { SaveStep } from './components/save-step.tsx'
 import { field, panel } from './components/setup-classes.ts'
-import { FooterSlot, SetupFooter } from './components/setup-footer.tsx'
+import { ToolbarSlot, SetupToolbar } from './components/setup-toolbar.tsx'
+import { DesignWorkspace, PreviewSession } from './components/design-workspace.tsx'
 import { InfoTip } from './info-tip.tsx'
-import { PageBar } from './page-bar.tsx'
 
 export interface SetupStart {
   readonly from: DesignSystemView
@@ -53,13 +53,28 @@ export function DesignSystemSetup(props: {
   const [step, setStep] = useState<Step>(start.chooseStart ? 'start' : 'rules')
   const [from, setFrom] = useState(start.from)
   const [deck, setDeck] = useState<DeckStartView | undefined>()
+  const [previousStart, setPreviousStart] = useState<{ from: DesignSystemView; deck: DeckStartView | undefined }>()
   const [choice, setChoice] = useState<PlacementChoice>({})
+  const [purpose, setPurpose] = useState('')
+  const [audience, setAudience] = useState('')
+  const [direction, setDirection] = useState('')
+  const intent = {
+    ...(purpose.trim() ? { purpose: purpose.trim() } : {}),
+    ...(audience.trim() ? { audience: audience.trim() } : {}),
+    ...(direction.trim() ? { direction: direction.trim() } : {}),
+  }
+  const hasIntent = Object.keys(intent).length > 0
+  const [contextOpen, setContextOpen] = useState(false)
+  const [inspectVisuals, setInspectVisuals] = useState(false)
   const [words, setWords] = useState('')
   const [chosen, setChosen] = useState<ModelSelection | undefined>()
   const [requestId, setRequestId] = useState<string | undefined>()
+  const [previous, setPrevious] = useState<{ id: string; design: DesignSystemProposal; instructions: string }>()
+  const [draftName, setDraftName] = useState('')
+  const [lastRevision, setLastRevision] = useState('')
   const [ended, setEnded] = useState<Ended | undefined>()
   const [stage, setStage] = useState<Stage>('review')
-  const [footerSlot, setFooterSlot] = useState<HTMLElement | null>(null)
+  const [toolbarSlot, setToolbarSlot] = useState<HTMLElement | null>(null)
   const settings = useSettings()
   const chats = useChats()
   const reading = useStartDesignSystemProposal()
@@ -67,10 +82,19 @@ export function DesignSystemSetup(props: {
   const stop = useStopDesignSystemProposal()
   const files = useBrandFiles(setupId)
 
+  const visualInput = files.rows.some(
+    row => row.state === 'ready' && (row.use === 'reference' || /\.(pptx|pdf)$/i.test(row.name)),
+  )
   const status = requestId === undefined ? undefined : proposal.data?.status
   if (status === 'stopped' || status === 'failed') {
-    setRequestId(undefined)
+    setRequestId(previous?.id)
+    setPrevious(undefined)
     setEnded(status === 'stopped' ? { kind: 'stopped' } : { kind: 'failed', code: proposal.data?.errorCode ?? null })
+  }
+
+  if (status === 'proposed' && previous) {
+    setLastRevision(previous.instructions)
+    setPrevious(undefined)
   }
 
   const options = (settings.data?.providers ?? []).flatMap(provider =>
@@ -86,9 +110,23 @@ export function DesignSystemSetup(props: {
   const placement = proposed ? chosenPlacement(proposed, choice) : null
   const reviewed = proposed ? withPlacement(proposed, placement) : undefined
   const startName = deck ? (deck.title ?? text.untitledDeck) : from.name
-  const current = reviewed ? (stage === 'save' ? 3 : 2) : step === 'start' ? 0 : 1
+  const changeStart = () => {
+    setPreviousStart({ from, deck })
+    setStep('start')
+  }
+  const cancelStart = () => {
+    if (!previousStart) {
+      cancel()
+      return
+    }
+    setFrom(previousStart.from)
+    setDeck(previousStart.deck)
+    setPreviousStart(undefined)
+    setStep('rules')
+  }
   const backToRules = () => {
     setRequestId(undefined)
+    setEnded(undefined)
     setStage('review')
   }
   const done = () => {
@@ -100,7 +138,8 @@ export function DesignSystemSetup(props: {
     else done()
   }
   const cancelButton = (
-    <Button type="button" variant="ghost" onClick={cancel}>
+    <Button type="button" onClick={cancelStart}>
+      <ArrowLeft size={15} aria-hidden />
       {text.cancel}
     </Button>
   )
@@ -109,6 +148,8 @@ export function DesignSystemSetup(props: {
   if (requestId !== undefined && reviewed && stage === 'save')
     body = (
       <SaveStep
+        name={draftName}
+        onName={setDraftName}
         requestId={requestId}
         proposal={reviewed}
         logoPlacement={placement}
@@ -121,33 +162,81 @@ export function DesignSystemSetup(props: {
   else if (requestId !== undefined && reviewed)
     body = (
       <ReviewStep
+        request={words.trim()}
+        revision={lastRevision}
         requestId={requestId}
         proposal={reviewed}
         source={proposed ?? reviewed}
         choice={choice}
         onChoose={next => setChoice(current => ({ ...current, ...next }))}
         onAnswer={backToRules}
+        pending={reading.isPending}
+        refineError={reading.error}
+        revisionNotice={
+          ended?.kind === 'failed' ? text.revisionFailed : ended?.kind === 'stopped' ? text.stopped : undefined
+        }
+        onRefine={instructions => {
+          if (!selection) return
+          setEnded(undefined)
+          reading.mutate(
+            {
+              setupId,
+              selection,
+              words: instructions,
+              previousRequestId: requestId,
+              from: deck ? deck.designSystem : { id: from.id, version: from.version },
+              change: start.change,
+              ...(deck ? { deck: deck.sessionId } : {}),
+            },
+            {
+              onSuccess: view => {
+                setPrevious({ id: requestId, design: reviewed, instructions })
+                setRequestId(view.requestId)
+              },
+            },
+          )
+        }}
         onContinue={() => setStage('save')}
       />
     )
   else if (requestId !== undefined)
     body = (
       <>
-        <section className="grid gap-2">
-          <h2 className="m-0 text-xl font-semibold">{text.readingTitle}</h2>
-          <p role="status" className="m-0 flex items-center gap-2 text-(length:--t-sm) text-(--mut)">
-            <span aria-hidden className="size-2 rounded-full bg-(--accent-fill)" />
-            {text.running(proposal.data?.selection.model ?? selection?.model ?? '')}
-          </p>
-        </section>
-        <SetupFooter note={text.nothingSavedYet}>
+        <DesignWorkspace
+          design={previous?.design ?? deck ?? from}
+          label={previous ? text.draftPreview : text.basePreview}
+        >
+          <div className="grid gap-3">
+            <p role="status" className="m-0 flex items-center gap-2 text-sm font-medium">
+              <LoaderCircle size={17} aria-hidden className="text-primary motion-safe:animate-spin" />
+              {text.running(proposal.data?.selection.model ?? selection?.model ?? '')}
+            </p>
+            <p className="m-0 text-sm text-muted-foreground">{previous ? text.revisionPending : text.previewPending}</p>
+            {(previous?.instructions || words.trim()) && (
+              <p className="m-0 rounded-lg bg-muted p-3 text-sm wrap-anywhere whitespace-pre-wrap">
+                {previous?.instructions ?? words.trim()}
+              </p>
+            )}
+          </div>
+        </DesignWorkspace>
+        <SetupToolbar
+          title={text.readingTitle}
+          lead={
+            <Button type="button" onClick={cancel}>
+              <ArrowLeft size={15} aria-hidden />
+              {designSystemsText.title}
+            </Button>
+          }
+        >
           <Button
             type="button"
             disabled={stop.isPending}
             onClick={() =>
               stop.mutate(requestId, {
-                onSuccess: () => {
-                  setRequestId(undefined)
+                onSuccess: view => {
+                  if (view.status !== 'stopped') return
+                  setRequestId(previous?.id)
+                  setPrevious(undefined)
                   setEnded({ kind: 'stopped' })
                 },
               })
@@ -155,29 +244,17 @@ export function DesignSystemSetup(props: {
           >
             {text.stop}
           </Button>
-        </SetupFooter>
+        </SetupToolbar>
       </>
     )
   else if (step === 'start')
     body = (
       <>
-        <section className="grid gap-4">
-          <div className="flex items-center gap-2">
-            <h2 className="m-0 text-xl font-semibold">{text.startTitle}</h2>
-            <InfoTip text={text.startIntro} />
-          </div>
-          <div className={cn(panel, 'grid gap-3 p-4 ring-2 ring-(--ring)')}>
-            <div className="flex items-start gap-3 px-1">
-              <span
-                aria-hidden
-                className="mt-0.5 size-4.5 shrink-0 rounded-full border-[5px] border-(--accent-fill) bg-(--card)"
-              />
-              <div className="flex items-center gap-2">
-                <h3 className="m-0 text-base font-semibold">{text.startOptionTitle}</h3>
-                <InfoTip text={text.startOptionDescription} />
-              </div>
-            </div>
-            <div role="radiogroup" aria-label={text.steps[0]} className="grid gap-0.5 pl-7">
+        <DesignWorkspace design={deck ?? from} label={text.basePreview}>
+          <p className="m-0 text-(length:--t-sm) text-(--mut)">{text.startIntro}</p>
+          <div className={cn(panel, 'grid gap-3 p-4')}>
+            <h3 className="m-0 px-1 text-base font-semibold">{text.startOptionTitle}</h3>
+            <div role="radiogroup" aria-label={text.startOptionTitle} className="grid gap-0.5">
               {props.designSystems.map(item => (
                 <label
                   key={item.id}
@@ -204,24 +281,20 @@ export function DesignSystemSetup(props: {
                       {designSystemsText.defaultBadge}
                     </span>
                   )}
-                  <span className="text-xs text-(--mut)">
+                  <span className="ml-auto text-xs text-(--mut)">
                     {item.origin === 'built-in' ? designSystemsText.builtIn : designSystemsText.yours}
-                  </span>
-                  <span className="ml-auto">
-                    <Swatches theme={item.theme} />
                   </span>
                 </label>
               ))}
             </div>
           </div>
           <DeckChoices name={`start-${setupId}`} chosen={deck?.sessionId} onChoose={setDeck} />
-        </section>
-        <SetupFooter note={text.nothingSaved}>
-          {cancelButton}
+        </DesignWorkspace>
+        <SetupToolbar title={text.startTitle} lead={cancelButton}>
           <Button type="button" variant="primary" onClick={() => setStep('rules')}>
             {text.continue}
           </Button>
-        </SetupFooter>
+        </SetupToolbar>
       </>
     )
   else {
@@ -232,98 +305,130 @@ export function DesignSystemSetup(props: {
         : undefined
     body = (
       <>
-        <section className="grid gap-5">
-          <div className="flex flex-wrap items-end gap-3">
-            <div className="flex min-w-0 flex-1 items-center gap-2">
-              <h2 className="m-0 text-xl font-semibold">
-                {start.change ? text.editTitle(from.name) : text.rulesTitle}
-              </h2>
-              <InfoTip text={text.rulesIntro} />
-            </div>
-            <p className="m-0 flex items-center gap-1.5 rounded-full bg-(--fill) py-1 pr-2 pl-3 text-xs">
-              <span>{text.startsFrom(startName)}</span>
-              {!start.change && (
-                <Button type="button" variant="link" size="compact" onClick={() => setStep('start')}>
-                  {text.change}
-                </Button>
-              )}
+        <DesignWorkspace design={deck ?? from} label={text.basePreview}>
+          <div className="grid min-w-0 gap-2">
+            <label htmlFor={`${ids}-words`} className="text-base font-semibold">
+              {text.rulesLabel}
+            </label>
+            <p className="m-0 text-sm leading-relaxed text-muted-foreground">
+              {deck ? text.keepStyle : text.rulesIntro}
             </p>
+            <textarea
+              id={`${ids}-words`}
+              rows={3}
+              placeholder={text.rulesHint}
+              className={cn(
+                field,
+                'min-h-32 resize-y rounded-lg px-4 py-3 text-base leading-relaxed shadow-lift placeholder:text-muted-foreground',
+              )}
+              value={words}
+              onChange={event => setWords(event.target.value)}
+            />
           </div>
-          <div className="grid items-start gap-6 md:grid-cols-[minmax(0,1fr)_280px]">
-            <div className="grid gap-3">
-              <div className="grid gap-1.5">
-                <label htmlFor={`${ids}-words`} className="text-(length:--t-sm) font-semibold">
-                  {text.rulesLabel}
-                </label>
-                <textarea
-                  id={`${ids}-words`}
-                  rows={9}
-                  className={cn(field, 'resize-y leading-relaxed')}
-                  value={words}
-                  onChange={event => setWords(event.target.value)}
-                />
-              </div>
-              <BrandFilesArea files={files} />
-              {ended?.kind === 'stopped' && (
-                <p role="status" className="m-0 text-(length:--t-sm) text-(--mut)">
-                  {text.stopped}
-                </p>
-              )}
-              {code && (
-                <p role="alert" className="m-0 text-(length:--t-sm) text-(--err)">
-                  {errorText[code]}
-                </p>
-              )}
-            </div>
-            <aside className={cn(panel, 'grid gap-3 p-4')}>
-              {options.length > 0 ? (
-                <div className="grid gap-1.5">
-                  <div className="flex items-center gap-1.5">
-                    <label htmlFor={`${ids}-model`} className="text-(length:--t-sm) font-semibold">
-                      {text.readWith}
-                    </label>
-                    <InfoTip text={text.readWithNote} />
-                  </div>
-                  <select
-                    id={`${ids}-model`}
+          <div className="flex min-w-0 items-center gap-2.5">
+            <Swatches theme={(deck ?? from).theme} />
+            <span className="min-w-0 flex-1 truncate text-sm text-muted-foreground" title={startName}>
+              {text.startsFrom(startName)}
+            </span>
+            {!start.change && (
+              <Button type="button" variant="link" size="compact" onClick={changeStart}>
+                {text.change}
+              </Button>
+            )}
+          </div>
+          <BrandFilesArea files={files} />
+          {visualInput && (
+            <label className="flex items-start gap-2 text-sm">
+              <input
+                type="checkbox"
+                checked={inspectVisuals}
+                onChange={event => setInspectVisuals(event.target.checked)}
+              />
+              {text.visualConsent}
+            </label>
+          )}
+          <details open={contextOpen} onToggle={event => setContextOpen(event.currentTarget.open)} className="text-sm">
+            <summary className="cursor-pointer text-(length:--t-sm) font-medium">{text.contextLabel}</summary>
+            <div className="mt-3 grid gap-3">
+              <div className="grid gap-3">
+                <label className="grid gap-1.5 text-(length:--t-sm) font-semibold">
+                  {text.purpose}
+                  <input
                     className={field}
-                    value={selectedKey}
-                    onChange={event => setChosen(options.find(option => option.key === event.target.value)?.selection)}
-                  >
-                    {options.map(option => (
-                      <option key={option.key} value={option.key}>
-                        {option.label}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              ) : (
-                settings.data && <p className="m-0 text-(length:--t-sm) text-(--mut)">{text.noModel}</p>
-              )}
-              <hr className="m-0 border-0 border-t border-(--line)" />
-              <div className="grid gap-1.5">
-                <div className="flex items-center gap-1.5">
-                  <h3 className="m-0 text-(length:--t-sm) font-semibold">{text.readsTitle}</h3>
-                  <InfoTip text={text.readsNote} />
-                </div>
-                <ul className="m-0 grid list-none gap-1 p-0 text-xs">
-                  {text.readsItems.map(item => (
-                    <li key={item}>· {item}</li>
-                  ))}
-                </ul>
+                    maxLength={200}
+                    placeholder={text.purposeHint}
+                    value={purpose}
+                    onChange={e => setPurpose(e.target.value)}
+                  />
+                </label>
+                <label className="grid gap-1.5 text-(length:--t-sm) font-semibold">
+                  {text.audience}
+                  <input
+                    className={field}
+                    maxLength={200}
+                    placeholder={text.audienceHint}
+                    value={audience}
+                    onChange={e => setAudience(e.target.value)}
+                  />
+                </label>
               </div>
-            </aside>
+              <label className="grid gap-1.5 text-(length:--t-sm) font-semibold">
+                {text.direction}
+                <input
+                  className={field}
+                  maxLength={200}
+                  placeholder={text.directionHint}
+                  value={direction}
+                  onChange={e => setDirection(e.target.value)}
+                />
+              </label>
+            </div>
+          </details>
+          {ended?.kind === 'stopped' && (
+            <p role="status" className="m-0 text-(length:--t-sm) text-(--mut)">
+              {text.stopped}
+            </p>
+          )}
+          {code && (
+            <p role="alert" className="m-0 text-(length:--t-sm) text-(--err)">
+              {errorText[code]}
+            </p>
+          )}
+          <div className="border-t border-(--line) pt-4">
+            {options.length > 0 ? (
+              <div className="flex min-w-0 items-center justify-between gap-3">
+                <div className="flex items-center gap-1.5">
+                  <label htmlFor={`${ids}-model`} className="text-(length:--t-sm) font-semibold">
+                    {text.readWith}
+                  </label>
+                  <InfoTip text={text.readWithNote} />
+                </div>
+                <select
+                  id={`${ids}-model`}
+                  className={cn(field, 'min-w-0 w-auto max-w-full py-1.5')}
+                  value={selectedKey}
+                  onChange={event => setChosen(options.find(option => option.key === event.target.value)?.selection)}
+                >
+                  {options.map(option => (
+                    <option key={option.key} value={option.key}>
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            ) : (
+              settings.data && <p className="m-0 text-(length:--t-sm) text-(--mut)">{text.noModel}</p>
+            )}
           </div>
-        </section>
-        <SetupFooter
-          alignEnd
+        </DesignWorkspace>
+        <SetupToolbar
+          title={start.change ? text.editTitle(from.name) : text.rulesTitle}
           lead={
-            <Button type="button" variant="ghost" onClick={() => (start.chooseStart ? setStep('start') : cancel())}>
-              <ChevronLeft size={14} strokeWidth={1.75} aria-hidden />
+            <Button type="button" onClick={() => (start.chooseStart ? setStep('start') : cancel())}>
+              <ArrowLeft size={15} strokeWidth={1.75} aria-hidden />
               {text.back}
             </Button>
           }
-          note={text.decksUnchanged}
         >
           <Button
             type="button"
@@ -331,8 +436,14 @@ export function DesignSystemSetup(props: {
             disabled={
               (!deck &&
                 !words.trim() &&
+                !hasIntent &&
                 !files.readable &&
-                !files.rows.some(row => row.state === 'ready' && row.use !== null)) ||
+                !files.rows.some(
+                  row =>
+                    row.state === 'ready' &&
+                    ((row.use !== null && row.use !== 'reference') ||
+                      (inspectVisuals && (row.use === 'reference' || /\.pdf$/i.test(row.name)))),
+                )) ||
               files.uploading ||
               !selection ||
               options.length === 0 ||
@@ -341,12 +452,15 @@ export function DesignSystemSetup(props: {
             onClick={() => {
               if (!selection) return
               setEnded(undefined)
+              setLastRevision('')
               setChoice({})
               reading.mutate(
                 {
                   setupId,
                   selection,
                   words,
+                  ...(hasIntent ? { intent } : {}),
+                  ...(visualInput && inspectVisuals ? { inspectVisuals: true } : {}),
                   from: deck ? deck.designSystem : { id: from.id, version: from.version },
                   change: start.change,
                   ...(deck ? { deck: deck.sessionId } : {}),
@@ -356,57 +470,23 @@ export function DesignSystemSetup(props: {
             }}
           >
             {text.read}
+            <ArrowRight size={15} aria-hidden />
           </Button>
-        </SetupFooter>
+        </SetupToolbar>
       </>
     )
   }
 
-  const wide = !(step === 'start' && requestId === undefined)
   return (
-    <FooterSlot value={footerSlot}>
-      <PageBar>
-        <Button type="button" variant="link" size="compact" className="px-0 font-medium text-(--mut)" onClick={cancel}>
-          {designSystemsText.title}
-        </Button>
-        <ChevronRight size={13} strokeWidth={1.75} aria-hidden className="text-(--mut)" />
-        <span className="font-medium">{start.change ? text.editTitle(start.from.name) : text.breadcrumbNew}</span>
-      </PageBar>
-      <div className="min-h-0 flex-1 overflow-auto">
-        <div className={cn('mx-auto grid w-full gap-6 px-6 py-8', wide ? 'max-w-252' : 'max-w-203')}>
-          <ol aria-label={text.stepsLabel} className="m-0 flex list-none flex-wrap items-center gap-1.5 p-0">
-            {text.steps.map((name, index) => (
-              <li
-                key={name}
-                aria-current={index === current ? 'step' : undefined}
-                className="flex items-center gap-1.5"
-              >
-                {index > 0 && <span aria-hidden className="h-px w-4.5 bg-(--line-strong)" />}
-                <span
-                  className={cn(
-                    'flex h-6 items-center gap-1.5 rounded-full pr-2.5 pl-1 text-xs text-(--mut)',
-                    index === current && 'bg-(--accent-soft) font-medium text-(--accent-text)',
-                  )}
-                >
-                  <span
-                    aria-hidden
-                    className={cn(
-                      'grid size-4 place-items-center rounded-full border border-(--line-strong) text-[10px] font-semibold',
-                      index === current && 'border-transparent bg-(--accent-fill) text-(--on-accent)',
-                      index < current && 'border-transparent bg-(--ink) text-(--card)',
-                    )}
-                  >
-                    {index < current ? <Check size={10} strokeWidth={3} /> : index + 1}
-                  </span>
-                  {name}
-                </span>
-              </li>
-            ))}
-          </ol>
-          {body}
+    <PreviewSession>
+      <ToolbarSlot value={toolbarSlot}>
+        <div ref={setToolbarSlot} className="shrink-0" />
+        <div key={reviewed ? stage : requestId ? 'reading' : step} className="min-h-0 flex-1 overflow-auto">
+          <div className="@container/studio mx-auto grid w-full max-w-292 gap-6 px-4 pt-5 pb-12 sm:px-7 sm:pt-7">
+            {body}
+          </div>
         </div>
-      </div>
-      <div ref={setFooterSlot} className="shrink-0" />
-    </FooterSlot>
+      </ToolbarSlot>
+    </PreviewSession>
   )
 }

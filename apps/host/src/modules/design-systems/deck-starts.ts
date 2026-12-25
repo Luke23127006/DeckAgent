@@ -1,4 +1,4 @@
-import type { DesignSnapshot } from '@deckagent/design'
+import { isLayoutId, type DesignProfile, type DesignSnapshot } from '@deckagent/design'
 import type { DeckStartView } from '@deckagent/host-contracts'
 
 /** The chats of every workspace. `ChatService` implements it. */
@@ -16,7 +16,10 @@ interface ChatLister {
 
 /** The deck of a chat. `DeckService` implements it. */
 interface DeckReader {
-  snapshot(sessionId: string): { readonly design?: DesignSnapshot }
+  snapshot(sessionId: string): {
+    readonly design?: DesignSnapshot
+    readonly slides?: readonly { readonly layout?: string }[]
+  }
 }
 
 /**
@@ -27,8 +30,21 @@ export async function deckStarts(chats: ChatLister, decks: DeckReader): Promise<
   const items: DeckStartView[] = []
   for (const chat of await chats.list()) {
     if (chat.hasSlides !== true) continue
-    const design = decks.snapshot(chat.sessionId).design
+    const { design, slides } = decks.snapshot(chat.sessionId)
     if (!design) continue
+    const layouts: DesignProfile['layouts'][number][] = []
+    for (const { layout } of slides ?? []) {
+      if (layout && isLayoutId(layout) && !layouts.some(l => l.id === layout))
+        layouts.push({ id: layout, source: 'deck' })
+    }
+    const profile = layouts.length
+      ? {
+          tokens: {},
+          visual: {},
+          ruleKinds: design.rules.map(() => 'preferred' as const),
+          layouts,
+        }
+      : undefined
     items.push({
       sessionId: chat.sessionId,
       title: chat.title ? [...chat.title].slice(0, 300).join('') : null,
@@ -40,6 +56,7 @@ export async function deckStarts(chats: ChatLister, decks: DeckReader): Promise<
       brandAssets: design.brandAssets,
       frame: design.frame ?? [],
       slideLayout: design.slideLayout ?? null,
+      ...(profile ? { profile } : {}),
     })
   }
   return items.toSorted(

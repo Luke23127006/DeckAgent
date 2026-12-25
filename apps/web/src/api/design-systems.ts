@@ -1,8 +1,10 @@
 import {
+  type DesignReviewPatch,
   decodeDeckStartList,
   decodeBrandFileList,
   decodeBrandFileView,
   decodeDesignSystemList,
+  decodeDesignReport,
   decodeDesignSystemProposalView,
   decodeDesignSystemSaveResult,
   type BrandFileUse,
@@ -13,8 +15,9 @@ import { apiFetch, apiJson, readApiError } from './client.ts'
 
 export const designSystemKeys = {
   list: ['design-systems'] as const,
-  proposal: (requestId: string) => ['design-systems', 'proposal', requestId] as const,
+  proposal: (requestId: string) => ['design-system-proposals', requestId] as const,
   decks: ['design-systems', 'decks'] as const,
+  report: (id: string, version: number) => ['design-systems', 'report', id, version] as const,
 }
 
 /** Reads the decks that a setup can start from (FR-097.h). */
@@ -107,6 +110,11 @@ export function uploadBrandFile(setupId: string, file: File) {
   return apiJson(`${setupPath(setupId)}/files`, decodeBrandFileView, { method: 'POST', body })
 }
 
+/** Reads the brand files of a setup with their current uses. */
+export function readBrandFiles(setupId: string) {
+  return apiJson(`${setupPath(setupId)}/files`, decodeBrandFileList, { method: 'GET' })
+}
+
 /** Deletes one brand file of a setup and returns the files that stay. */
 export function removeBrandFile(setupId: string, fileId: string) {
   return apiJson(`${setupPath(setupId)}/files/${encodeURIComponent(fileId)}`, decodeBrandFileList, {
@@ -133,4 +141,28 @@ export async function readBrandAsset(assetId: string): Promise<ArrayBuffer> {
   const response = await apiFetch(`/api/design-systems/assets/${encodeURIComponent(assetId)}`)
   if (!response.ok) throw await readApiError(response)
   return response.arrayBuffer()
+}
+
+export function readDesignReport(id: string, signal: AbortSignal) {
+  return apiJson(`/api/design-systems/${encodeURIComponent(id)}/report`, decodeDesignReport, { signal })
+}
+
+export function removeProposalPreference(requestId: string, layout: string) {
+  return apiJson(
+    `/api/design-systems/proposals/${encodeURIComponent(requestId)}/layouts/${encodeURIComponent(layout)}`,
+    decodeDesignSystemProposalView,
+    { method: 'DELETE' },
+  )
+}
+
+export function editProposal(requestId: string, patch: DesignReviewPatch) {
+  return apiJson(
+    `/api/design-systems/proposals/${encodeURIComponent(requestId)}/review`,
+    decodeDesignSystemProposalView,
+    {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(patch),
+    },
+  )
 }

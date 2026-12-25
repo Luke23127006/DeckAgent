@@ -135,7 +135,7 @@ async function lastPrompt(f) {
 
 test('A reading quotes the text of a file as data and names the file of each value', async t => {
   const f = await setup(t)
-  await addFile(f, 'setup-1', 'brand.md', 'Accent is #F26B1D.')
+  await addFile(f, 'setup-1', 'brand.md', 'Accent is #F26B1D. One idea per slide.')
   await addUnusedLogo(f, 'setup-1')
   const source = { file: 'brand.md', location: 'lines 1-1' }
   const reading = {

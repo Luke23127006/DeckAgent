@@ -94,6 +94,7 @@ test('The shapes have their box as fractions, and the summary counts fonts, text
 test('A PPTX without styled runs and fills has no summary, and bytes that are not a PPTX give nothing', async () => {
   assert.deepEqual(await readPptxStyle(await samplePptx({ logo: bytes, other: bytes })), {
     slideCount: 1,
+    aspectRatio: 16 / 9,
     shapes: [],
     summary: null,
     slides: [{ background: null, picture: false, texts: [] }],

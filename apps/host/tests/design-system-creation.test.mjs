@@ -1,0 +1,1303 @@
+/**
+ * Checks the design proposal, user review and local save with a simulated Agent.
+ * Run after build with node --test apps/host/tests/design-system-creation.test.mjs.
+ * Two sample PPTX files give one vote each for each slide layout field, in the order of their names (FR-099.k,
+ * BR-017.V14, FR-166, FR-168). The tests keep brand files in the in-memory BrandFileStore and SQLite in memory.
+ * A value that does not change in a new version keeps its source and citation, also after a database reopen
+ * (FR-097.d). Each edit and the save check the entire draft: the frame contrast, the sources and the open questions
+ * (FR-099.j, FR-168, FR-170, FR-171). The review and the saved detail show the cover and the content of the resolved
+ * design (FR-096). The theme and the styles of a DOCX are declared values, and a citation of them gets the method
+ * `docx.declared` (FR-163, FR-168). The starting design system has the heading size 36 of theme.ts. A PDF gives its
+ * fonts and fills as observed values, and the images of its first four pages only with consent (FR-099.e, FR-162).
+ * The colors on the slides give the accent and the text of the draft. Two close colors give a warning and no blocker
+ * (FR-165, FR-166, Step 3 of Task 163). The starting accent is #2563EB of theme.ts. The review names each layout,
+ * slide and page of the samples (FR-169). A row is mapped when each of its slides has one layout of the draft and its
+ * gap, approximated when a gap or a slide differs, and unmapped in other cases. A layout with different arrangements
+ * has one row for each one (Step 4 of Task 164). A kept font file without some of the 134 Vietnamese letters gives a
+ * warning and no blocker (FR-099.f, decision of the owner in Task 170).
+ */
+import assert from 'node:assert/strict'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { createRequire } from 'node:module'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import test from 'node:test'
+import { once } from 'node:events'
+import { TextReader, Uint8ArrayWriter, ZipWriter } from '@zip.js/zip.js'
+import express from 'express'
+import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs'
+import sharp from 'sharp'
+import { createDesignCatalog, designForLayout, resolveDesign } from '@deckagent/design'
+import {
+  decodeDesignSystemProposalView,
+  decodeDesignSystemList,
+  decodeDesignReport,
+  decodeDesignSystemSaveResult,
+} from '@deckagent/host-contracts'
+import { SettingsDatabase } from '../lib/types/db/index.js'
+import {
+  DesignSystemService,
+  createDesignSystemRoutes,
+  SqliteDesignSystemStore,
+  DesignSystemProposals,
+  BrandFileStore,
+  SqliteBrandAssetStore,
+  deckStarts,
+  readPptxStyle,
+  readPptxPictures,
+} from '../lib/types/modules/design-systems/index.js'
+import { encodePng } from '../../../scripts/lib/png.mjs'
+import { samplePptx } from './fixtures/sample-pptx.mjs'
+import { syntheticSfnt } from './fixtures/synthetic-font.mjs'
+import { syntheticPptx } from './fixtures/synthetic-pptx.mjs'
+import { AttachmentParser } from '../lib/types/tools/index.js'
+import { extractAttachment } from '../lib/types/tools/sources/attachment-extraction.js'
+import { proposalProfile, separateGuidance } from '../lib/types/modules/design-systems/design-profile.js'
+import { layoutCoverage } from '../lib/types/modules/design-systems/layout-coverage.js'
+
+const system = db => new DesignSystemService(new SqliteDesignSystemStore(db))
+const base = { id: 'deckagent-neutral', version: 1 }
+
+const profile = {
+  layouts: [{ id: 'cards', radius: 12 }, { id: 'timeline' }],
+  tokens: { gap: 18, gridColumns: 12 },
+  visual: { chart: 'Direct labels' },
+  ruleKinds: ['forbidden'],
+}
+
+const reading = {
+  theme: {},
+  rules: ['Do not use gradients.'],
+  ruleSources: [null],
+  notUsed: [{ text: 'Video', reason: 'Static output only.', from: null }],
+  conflicts: [],
+  fileSources: {},
+  profile,
+}
+
+const input = {
+  setupId: 'import',
+  from: base,
+  words: 'Prefer cards and timelines. No gradients. Sample: private sample content.',
+  change: false,
+  selection: { provider: 'fixture', model: 'model' },
+}
+
+function createProposals(db, systems, files, response = reading, inspect) {
+  const runs = {
+    async start(body) {
+      const { tools, resources } = await body.contributions[0].contribute()
+      if (inspect) await inspect(tools)
+      assert.equal(resources[0].messages[0].content, body.input)
+      const send = value => tools.executor.execute('propose_design_system', { json: JSON.stringify(value) })
+      assert.equal(
+        (await send({ ...reading, profile: { ...profile, layouts: [{ id: 'unsupported' }] } })).isError,
+        true,
+      )
+      assert.equal((await send(response)).isError, false)
+      return { requestId: 'agent-example' }
+    },
+    get: () => ({ status: 'completed' }),
+  }
+  return new DesignSystemProposals({
+    runs,
+    selectable: () => true,
+    files,
+    assets: new SqliteBrandAssetStore(db),
+    decks: async () => [],
+    catalog: () => systems.catalog(),
+    report: id => systems.report(id),
+  })
+}
+
+async function propose(db, systems, files = new BrandFileStore({})) {
+  const proposals = createProposals(db, systems, files)
+  const result = decodeDesignSystemProposalView(await proposals.start(input))
+  assert.equal(result.status, 'proposed')
+  assert.equal(result.proposal.profile.layouts[0].id, 'cards')
+  const edited = proposals.removePreference(result.requestId, 'timeline')
+  assert.deepEqual(
+    edited.proposal.profile.layouts,
+    result.proposal.profile.layouts.filter(l => l.id !== 'timeline'),
+  )
+  assert.match(edited.proposal.notUsed.at(-1).reason, /removed/)
+  assert.deepEqual(proposals.proposed(result.requestId), edited.proposal)
+  return proposals.proposed(result.requestId)
+}
+
+test('a reviewed proposal saves only the selected style with a separate report in web.sqlite', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'agent-design-'))
+  const path = join(dir, 'web.sqlite')
+  let settings = new SettingsDatabase(path)
+  t.after(async () => {
+    settings.close()
+    await rm(dir, { recursive: true, force: true })
+  })
+  const ds = system(settings.db)
+  const files = new BrandFileStore({})
+  const font = await readFile(
+    createRequire(import.meta.url).resolve('pdfjs-dist/standard_fonts/LiberationSans-Regular.ttf'),
+  )
+  const face = await files.upload({
+    sessionId: 'import',
+    name: 'Face.ttf',
+    expectedRevision: 0,
+    bytes: (async function* () {
+      yield font
+    })(),
+    signal: new AbortController().signal,
+  })
+  if (face.state !== 'ready') throw new Error('Precondition failed: Face.ttf')
+  files.setUse('import', face.fileId, 'font.heading')
+  const proposal = await propose(settings.db, ds, files)
+  const wrong = { ...proposal, fileSources: { 'font.heading': { file: 'Other.ttf', location: 'font file' } } }
+  assert.throws(() => ds.save(wrong, 'Annual', 0, null), { code: 'DESIGN_PROPOSAL_CONFLICT' })
+  assert.equal(ds.list().version, 0)
+  assert.throws(
+    () =>
+      ds.save({ ...proposal, conflicts: [{ subject: 'color.accent', values: ['red', 'blue'] }] }, 'Annual', 0, null),
+    { code: 'DESIGN_PROPOSAL_CONFLICT' },
+  )
+  assert.equal(ds.list().version, 0)
+  const { saved } = ds.save(proposal, 'Annual', 0, null)
+  settings.close()
+  settings = new SettingsDatabase(path)
+  const reopened = system(settings.db)
+  const list = decodeDesignSystemList(reopened.list())
+  const item = list.designSystems.find(d => d.id === saved.id)
+  assert.deepEqual(item.profile, { ...profile, layouts: [{ id: 'cards', radius: 12, source: 'agent' }] })
+  assert.deepEqual(item.rules, reading.rules)
+  assert.equal('notUsed' in item, false)
+  const report = reopened.report(saved.id)
+  assert.equal(report.sources['font.heading'], 'words')
+  assert.deepEqual(report.fileSources['font.heading'], { file: 'Face.ttf', location: 'font file' })
+  assert.deepEqual(report.notUsed, proposal.notUsed)
+  assert.equal(report.from.id, base.id)
+  assert.equal('theme' in report, false)
+  assert.doesNotMatch(JSON.stringify([item, report]), /private sample content/)
+  reopened.deleteDesignSystem(saved.id, list.version)
+  assert.equal(settings.db.prepare('SELECT COUNT(*) AS count FROM design_system_imports').get().count, 0)
+})
+
+test('sample rows and published deck layouts transfer structure without slide text', async () => {
+  const input = [{ texts: [0.1, 0.5].map(x => ({ text: 'Private customer', x, y: 0.4, width: 0.375, height: 0.2 })) }]
+  const design = resolveDesign()
+  const result = proposalProfile(design, [], undefined, input)
+  assert.deepEqual(result.layouts, [{ id: 'two-column', gap: 32, source: 'sample' }])
+  assert.equal(JSON.stringify(result).includes('Private customer'), false)
+  const boxes = (labels, y) =>
+    labels.map((text, index) => ({ text, x: 0.05 + index * 0.3, y, width: 0.25, height: 0.07 }))
+  for (const [kind, texts] of [
+    ['cards', boxes(['Four', 'Five', 'Six'], 0.3)],
+    ['timeline', boxes(['Q1', 'Q2', 'Q3'], 0.4)],
+    ['key-figures', boxes(['20%', '5%', '7%'], 0.4)],
+    ['table', [...boxes(['Red', 'Blue'], 0.3), ...boxes(['A', 'B'], 0.5), ...boxes(['C', 'D'], 0.7)]],
+  ])
+    assert.equal(proposalProfile(design, [], undefined, [{ texts }]).layouts[0].id, kind)
+  const [deck] = await deckStarts(
+    { list: async () => [{ sessionId: 'one', hasSlides: true }] },
+    {
+      snapshot: () => ({
+        design,
+        slides: [{ layout: 'timeline', title: 'Private customer' }, { layout: 'timeline' }, { layout: 'unknown' }],
+      }),
+    },
+  )
+  assert.deepEqual(deck.profile.layouts, [{ id: 'timeline', source: 'deck' }])
+  assert.equal(JSON.stringify(deck).includes('Private customer'), false)
+  assert.throws(() => separateGuidance({ profile: { layouts: [{ id: 'cards', source: 'shared' }] } }))
+  assert.throws(() => separateGuidance({ profile: { layouts: [{ id: 'cards', gap: -1 }] } }))
+  assert.throws(() => proposalProfile(design, [], { visual: { motion: 'Fade' } }, []))
+  assert.throws(() =>
+    createDesignCatalog([
+      { ...design, id: 'copy', name: 'Copy', profile: { ...result, tokens: { gap: '1;display:none' } } },
+    ]),
+  )
+})
+
+test('a PPTX import keeps the column spacing and leaves the sample copy behind', async t => {
+  const settings = new SettingsDatabase(':memory:')
+  t.after(() => settings.close())
+  const ds = system(settings.db)
+  const files = new BrandFileStore(
+    { parse: ({ name, bytes }) => extractAttachment(name, bytes) },
+    readPptxPictures,
+    readPptxStyle,
+  )
+  const image = Uint8Array.from([137, 80, 78, 71])
+  const shape = (x, text) => [
+    'rect',
+    x,
+    2743200,
+    4572000,
+    685800,
+    null,
+    { text, font: 'Arial', size: 1800, color: '111111' },
+  ]
+  const bytes = await samplePptx({
+    logo: image,
+    other: image,
+    slides: [[], []],
+    slideShapes: [[], [shape(1219200, 'Confidential customer'), shape(6096000, 'Unreleased revenue')]],
+  })
+  const upload = await files.upload({
+    sessionId: 'import',
+    name: 'layout.pptx',
+    expectedRevision: 0,
+    bytes: (async function* () {
+      yield bytes
+    })(),
+    signal: new AbortController().signal,
+  })
+  assert.equal(upload.state, 'ready', upload.rejectionCode ?? '')
+  const visuals = createProposals(settings.db, ds, files, reading, async tools => {
+    const result = await tools.executor.execute('read_design_references', {})
+    assert.equal(result.content.filter(item => item.type === 'image').length, 2)
+    assert.doesNotMatch(JSON.stringify(result), /Confidential customer|Unreleased revenue/)
+  })
+  await visuals.start({ ...input, inspectVisuals: true })
+  const result = await propose(settings.db, ds, files)
+  const { saved } = ds.save(result, 'From PPTX', 0, null)
+  const design = ds.list().designSystems.find(item => item.id === saved.id)
+  assert.deepEqual(
+    design.profile.layouts.find(l => l.id === 'two-column'),
+    { id: 'two-column', source: 'sample', gap: 32 },
+  )
+  assert.doesNotMatch(JSON.stringify([design, ds.report(saved.id)]), /Confidential customer|Unreleased revenue/)
+})
+
+test('the HTTP setup saves only the layouts accepted during review and exposes exclusions separately', async t => {
+  const settings = new SettingsDatabase(':memory:')
+  t.after(() => settings.close())
+  const service = system(settings.db)
+  const files = new BrandFileStore({})
+  const proposals = createProposals(settings.db, service, files)
+  const app = express()
+  app.use(createDesignSystemRoutes(service, proposals, files, new SqliteBrandAssetStore(settings.db)))
+  const server = app.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  t.after(() => new Promise(resolve => server.close(resolve)))
+  const call = async (path, method, body, status = 200) => {
+    const response = await fetch(`http://127.0.0.1:${server.address().port}/api/design-systems${path}`, {
+      method,
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    })
+    assert.equal(response.status, status)
+    return response.json()
+  }
+  const { requestId } = decodeDesignSystemProposalView(await call('/proposals', 'POST', input, 202))
+  const patch = decodeDesignSystemProposalView(
+    await call(`/proposals/${requestId}/review`, 'PATCH', {
+      direction: 'Editorial',
+      components: { card: { border: 1 } },
+    }),
+  )
+  assert.equal(patch.proposal.profile.components.card.border, 1)
+  const reviewed = decodeDesignSystemProposalView(await call(`/proposals/${requestId}/layouts/cards`, 'DELETE'))
+  assert.deepEqual(reviewed.proposal.profile.layouts, [{ id: 'timeline', source: 'agent' }])
+  assert.equal(service.version(), 0)
+  const { saved, list } = decodeDesignSystemSaveResult(
+    await call('', 'POST', { requestId, name: 'Reviewed', expectedVersion: 0 }),
+  )
+  const item = list.designSystems.find(row => row.id === saved.id)
+  assert.deepEqual(item.profile, reviewed.proposal.profile)
+  const report = decodeDesignReport(await call(`/${saved.id}/report`, 'GET'))
+  assert.deepEqual(report.notUsed, reviewed.proposal.notUsed)
+  assert.equal(report.notUsed.at(-1).text, 'cards')
+  assert.throws(() => proposals.proposed(requestId), { code: 'DESIGN_PROPOSAL_NOT_FOUND' })
+})
+
+test('starting from a saved design keeps unspecified values and stores the user changes in a new design', async t => {
+  const settings = new SettingsDatabase(':memory:')
+  t.after(() => settings.close())
+  const service = system(settings.db)
+  const original = await propose(settings.db, service)
+  const { saved: from } = service.save(original, 'Brand', 0, null)
+  const proposals = createProposals(settings.db, service, new BrandFileStore({}), {
+    ...reading,
+    theme: { 'color.accent': '#F26B1D' },
+    notUsed: [],
+    profile: { tokens: { gap: 24 }, layouts: [{ id: 'cards', border: 2 }] },
+  })
+  const { proposal } = decodeDesignSystemProposalView(
+    await proposals.start({
+      ...input,
+      from,
+      words: 'Use #F26B1D, a 24 px gap and a 2 px border on cards.',
+    }),
+  )
+  assert.equal(proposal.sources['color.accent'], 'words')
+  assert.equal(proposal.sources['color.text'], 'kept')
+  assert.deepEqual(proposal.profile.tokens, { gap: 24, gridColumns: 12 })
+  assert.deepEqual(proposal.profile.layouts, [{ id: 'cards', border: 2, radius: 12, source: 'agent' }])
+  assert.deepEqual(proposal.profile.visual, original.profile.visual)
+  assert.deepEqual(proposal.profile.ruleKinds, ['forbidden'])
+  const { saved, list } = service.save(proposal, 'New brand', 1, null)
+  assert.notEqual(saved.id, from.id)
+  assert.deepEqual(list.designSystems.find(item => item.id === from.id).profile, original.profile)
+  assert.equal(list.designSystems.find(item => item.id === saved.id).theme['color.accent'], '#F26B1D')
+  assert.equal(service.report(saved.id).from.id, from.id)
+  assert.deepEqual(service.report(saved.id).notUsed, [])
+})
+
+test('Check the brand reading', async t => {
+  const db = new SettingsDatabase(':memory:')
+  t.after(() => db.close())
+  const ds = system(db.db)
+  const runs = createProposals(db.db, ds, new BrandFileStore({}), {
+    ...reading,
+    theme: { 'color.text': '#FFFFFF' },
+  })
+  const { proposal } = await runs.start(input)
+  assert.throws(() => ds.save(proposal, 'Unsafe', 0, null), { code: 'DESIGN_PROPOSAL_CONFLICT' })
+})
+
+test('the reviewed colors, rules and preferences reflect the words even when the model skips them', async t => {
+  const settings = new SettingsDatabase(':memory:')
+  t.after(() => settings.close())
+  const service = system(settings.db)
+  const parent = service.save(await propose(settings.db, service), 'Parent', 0, null).saved
+  const run = createProposals(settings.db, service, new BrandFileStore({}), {
+    ...reading,
+    theme: { 'color.accent2': '#fbccde', 'color.accent3': '#abcdef' },
+    rules: [],
+    ruleSources: [],
+    profile: { layouts: [], ruleKinds: [] },
+  })
+  const { proposal } = decodeDesignSystemProposalView(
+    await run.start({ ...input, from: parent, words: 'Accent #F26B1D. Do not use cards. Always use two columns.' }),
+  )
+  assert.equal(proposal.theme['color.accent2'], '#FBCCDE')
+  assert.equal(proposal.theme['color.accent3'], '#ABCDEF')
+  assert.deepEqual(proposal.rules, reading.rules)
+  assert.deepEqual(proposal.profile.ruleKinds, ['forbidden'])
+  assert.deepEqual(proposal.profile.layouts, [])
+  assert.ok(proposal.review.blocking.some(item => item.includes('#F26B1D')))
+  assert.ok(proposal.review.blocking.some(item => item.includes('two-column')))
+  assert.throws(() => service.save(proposal, 'Child', 1, null), { code: 'DESIGN_PROPOSAL_CONFLICT' })
+})
+
+test('Read visual references', async t => {
+  const db = new SettingsDatabase(':memory:')
+  t.after(() => db.close())
+  const files = new BrandFileStore({})
+  const ds = system(db.db)
+  const runs = createProposals(db.db, ds, files)
+  await assert.rejects(runs.start({ ...input, words: '' }), { code: 'DESIGN_RULES_EMPTY' })
+})
+
+test('only an explicit visual reference reaches the image tool and the source stays out of brand assets', async t => {
+  const db = new SettingsDatabase(':memory:')
+  t.after(() => db.close())
+  const service = system(db.db)
+  const files = new BrandFileStore({})
+  const data = encodePng({
+    width: 4,
+    height: 4,
+    data: Buffer.from(Array.from({ length: 16 }, () => [187, 204, 221, 255]).flat()),
+  })
+  const file = await files.upload({
+    sessionId: 'import',
+    name: 'style.png',
+    expectedRevision: 0,
+    bytes: (async function* () {
+      yield data
+    })(),
+    signal: new AbortController().signal,
+  })
+  files.setUse('import', file.fileId, 'reference')
+  assert.deepEqual(files.keptFiles('import'), [])
+  const textOnly = createProposals(db.db, service, files, reading, async tools => {
+    assert.equal(
+      tools.schemas.some(s => s.name === 'read_design_references'),
+      false,
+    )
+    assert.equal((await tools.executor.execute('read_design_references', {})).isError, true)
+  })
+  await assert.rejects(textOnly.start({ ...input, words: '' }), { code: 'DESIGN_RULES_EMPTY' })
+  await textOnly.start(input)
+  const source = { file: 'style.png', location: 'reference image' }
+  const empty = createProposals(
+    db.db,
+    service,
+    files,
+    {
+      theme: {},
+      rules: [],
+      ruleSources: [],
+      notUsed: [],
+      conflicts: [],
+      fileSources: {},
+    },
+    async tools => {
+      await tools.executor.execute('read_design_references', {})
+    },
+  )
+  const blank = await empty.start({ ...input, words: '', inspectVisuals: true })
+  assert.equal(blank.proposal.review.needsConfirmation, true)
+  const response = { ...reading, theme: { 'color.accent2': '#BBCCDD' }, fileSources: { 'color.accent2': source } }
+  const runs = createProposals(db.db, service, files, response, async tools => {
+    const images = await tools.executor.execute('read_design_references', {})
+    assert.equal(images.content.filter(i => i.type === 'image').length, 1)
+  })
+  const { proposal } = await runs.start({ ...input, words: '', inspectVisuals: true })
+  assert.deepEqual(proposal.brandAssets, [])
+  assert.deepEqual(proposal.review.references, ['style.png'])
+  assert.deepEqual(proposal.fileSources['color.accent2'], source)
+  const { saved } = service.save(proposal, 'Reference', 0, null)
+  assert.doesNotMatch(JSON.stringify(service.report(saved.id)), /iVBOR/)
+})
+
+test('a targeted change repairs contrast, keeps the other tokens and persists only after save', async t => {
+  const db = new SettingsDatabase(':memory:')
+  t.after(() => db.close())
+  const service = system(db.db)
+  const proposals = createProposals(db.db, service, new BrandFileStore({}), {
+    ...reading,
+    theme: { 'color.text': '#FFFFFF' },
+  })
+  const { requestId } = await proposals.start(input)
+  const view = proposals.review(requestId, {
+    theme: { 'color.text': '#141414' },
+    tokens: { gap: 23 },
+    direction: 'Editorial',
+  })
+  const proposal = decodeDesignSystemProposalView(view).proposal
+  assert.equal(service.version(), 0)
+  assert.deepEqual(proposal.profile.tokens, { gap: 23, gridColumns: 12 })
+  assert.equal(proposal.theme['color.text'], '#141414')
+  assert.equal(proposal.review.direction, 'Editorial')
+  assert.deepEqual(proposal.review.blocking, [])
+  assert.equal(proposal.profile.layouts[0].radius, 12)
+  const { saved } = service.save(proposals.proposed(requestId), 'Editorial', 0, null)
+  assert.equal(service.report(saved.id).review.direction, 'Editorial')
+})
+
+test('file color loses to explicit words and the review preserves the discarded file location', async t => {
+  const db = new SettingsDatabase(':memory:')
+  t.after(() => db.close())
+  const files = new BrandFileStore({ parse: ({ name, bytes }) => extractAttachment(name, bytes) })
+  const upload = await files.upload({
+    sessionId: 'import',
+    name: 'brand.md',
+    expectedRevision: 0,
+    bytes: (async function* () {
+      yield Buffer.from('Accent #332211')
+    })(),
+    signal: new AbortController().signal,
+  })
+  assert.equal(upload.state, 'ready')
+  const service = system(db.db)
+  const source = { file: 'brand.md', location: files.readFiles('import')[0].parts[0].label }
+  const runs = createProposals(db.db, service, files, {
+    ...reading,
+    theme: { 'color.accent': '#332211' },
+    fileSources: { 'color.accent': source },
+  })
+  const { proposal } = await runs.start({ ...input, words: 'Accent #F26B1D.' })
+  assert.equal(proposal.theme['color.accent'], '#F26B1D')
+  assert.equal(proposal.sources['color.accent'], 'words')
+  assert.deepEqual(proposal.notUsed.at(-1).from, source)
+})
+
+test('a follow-up instruction uses the edited draft and cannot read a different setup', async t => {
+  const db = new SettingsDatabase(':memory:')
+  t.after(() => db.close())
+  const service = system(db.db)
+  const response = structuredClone(reading)
+  const runs = createProposals(db.db, service, new BrandFileStore({}), response)
+  const { requestId } = await runs.start(input)
+  runs.review(requestId, {
+    theme: { 'color.accent2': '#FECA04' },
+    components: { card: { gap: 8, radius: 4 } },
+    direction: 'Editorial',
+  })
+  runs.removePreference(requestId, 'timeline')
+  const change = { ...input, previousRequestId: requestId, words: 'Change the gap on cards only.' }
+  await assert.rejects(runs.start({ ...change, setupId: 'different' }), { code: 'DESIGN_PROPOSAL_NOT_FOUND' })
+  response.profile = { components: { card: { gap: 14 } } }
+  const revised = decodeDesignSystemProposalView(await runs.start(change)).proposal
+  assert.deepEqual(revised.profile.components.card, { gap: 14, radius: 4 })
+  assert.equal(revised.theme['color.accent2'], '#FECA04')
+  assert.equal(revised.review.direction, 'Editorial')
+  assert.deepEqual(
+    revised.profile.layouts.map(item => item.id),
+    ['cards'],
+  )
+  assert.equal(service.version(), 0)
+})
+
+test('an incomplete reading cannot silently save the default design', async t => {
+  const db = new SettingsDatabase(':memory:')
+  t.after(() => db.close())
+  const service = system(db.db)
+  const proposals = createProposals(db.db, service, new BrandFileStore({}), {
+    theme: {},
+    rules: [],
+    notUsed: [],
+    conflicts: [],
+    fileSources: {},
+    ruleSources: [],
+  })
+  const { proposal, requestId } = await proposals.start({ ...input, words: 'I need a distinctive look for my team.' })
+  assert.ok(proposal.review.questions.length)
+  assert.ok(proposal.review.blocking.length)
+  assert.throws(() => service.save(proposal, 'New design', 0, null), { code: 'DESIGN_PROPOSAL_CONFLICT' })
+  const confirmed = proposals.review(requestId, { keepBase: true })
+  assert.deepEqual(confirmed.proposal.review.blocking, [])
+  assert.equal(confirmed.proposal.review.needsConfirmation, false)
+})
+
+test('a failed revision restores the last reviewed draft with its edits', async t => {
+  const db = new SettingsDatabase(':memory:')
+  t.after(() => db.close())
+  const service = system(db.db)
+  let revision = false
+  const proposals = new DesignSystemProposals({
+    runs: {
+      async start(body) {
+        if (revision) return { requestId: 'failed' }
+        const { tools } = await body.contributions[0].contribute()
+        await tools.executor.execute('propose_design_system', { json: JSON.stringify(reading) })
+        return { requestId: 'first' }
+      },
+      get: id => ({ status: id === 'first' ? 'completed' : 'failed' }),
+    },
+    selectable: () => true,
+    files: new BrandFileStore({}),
+    assets: new SqliteBrandAssetStore(db.db),
+    decks: async () => [],
+    catalog: () => service.catalog(),
+    report: id => service.report(id),
+  })
+  const first = await proposals.start(input)
+  const reviewed = proposals.review(first.requestId, { tokens: { gap: 32 } })
+  revision = true
+  const result = await proposals.start({ ...input, words: 'Reduce the gap.', previousRequestId: first.requestId })
+  assert.equal(result.status, 'failed')
+  assert.deepEqual(proposals.proposed(first.requestId), reviewed.proposal)
+  assert.equal(service.version(), 0)
+})
+
+test('two decks supply separate cover and section styles in either order', async t => {
+  const title = color => [
+    'rect',
+    609600,
+    457200,
+    10972800,
+    914400,
+    null,
+    { text: 'Title', font: 'Arial', size: 3600, color },
+  ]
+  const deck = backgrounds =>
+    samplePptx({
+      logo: Uint8Array.of(1),
+      other: Uint8Array.of(2),
+      backgrounds,
+      slides: backgrounds.map(() => []),
+      slideShapes: backgrounds.map(bg => [title(bg === 'FFFFFF' ? '111111' : 'FFFFFF')]),
+    })
+  const a = await deck(['111111', 'FFFFFF', 'FFFFFF'])
+  const b = await deck(['FFFFFF', 'FFFFFF', 'FFFFFF', '222222'])
+  const pairs = [
+    ['a.pptx', a],
+    ['b.pptx', b],
+  ]
+  for (const order of [pairs, pairs.toReversed()]) {
+    const db = new SettingsDatabase(':memory:')
+    t.after(() => db.close())
+    const files = new BrandFileStore(
+      { parse: ({ name, bytes }) => extractAttachment(name, bytes) },
+      readPptxPictures,
+      readPptxStyle,
+    )
+    for (const [name, data] of order) {
+      const file = await files.upload({
+        sessionId: 'import',
+        name,
+        expectedRevision: 0,
+        signal: new AbortController().signal,
+        bytes: (async function* () {
+          yield data
+        })(),
+      })
+      if (file.state !== 'ready') throw new Error('Precondition failed: ' + name)
+    }
+    const runs = createProposals(db.db, system(db.db), files)
+    const { proposal: p } = decodeDesignSystemProposalView(await runs.start(input))
+    assert.equal(p.slideLayout.cover?.background, '#111111')
+    assert.equal(p.slideLayout.section?.background, '#222222')
+    assert.equal(p.slideLayout.margin, 64)
+    assert.equal(p.review.layoutSources.find(x => x.field === 'section').from.file, 'b.pptx')
+    const ratio = p.profile.characteristics.items.find(x => x.key === 'geometry.aspect-ratio')
+    assert.equal(ratio.value, 16 / 9)
+    assert.equal(ratio.provenance.file, 'a.pptx')
+  }
+})
+
+test('unchanged citations survive another save and a database reopen', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'brand-sources-'))
+  const path = join(dir, 'web.sqlite')
+  let db = new SettingsDatabase(path)
+  t.after(async () => {
+    db.close()
+    await rm(dir, { recursive: true, force: true })
+  })
+  const files = new BrandFileStore({ parse: ({ name, bytes }) => extractAttachment(name, bytes) })
+  const file = await files.upload({
+    sessionId: 'import',
+    name: 'brand.md',
+    expectedRevision: 0,
+    signal: new AbortController().signal,
+    bytes: (async function* () {
+      yield Buffer.from('Accent #E4572E. Text #222222.')
+    })(),
+  })
+  if (file.state !== 'ready') throw new Error('Precondition failed: brand.md')
+  const source = { file: 'brand.md', location: 'lines 1-1' }
+  const ds = system(db.db)
+  const first = createProposals(db.db, ds, files, {
+    ...reading,
+    theme: { 'color.accent': '#E4572E', 'color.text': '#222222' },
+    fileSources: { 'color.accent': source, 'color.text': source },
+  })
+  const view = await first.start(input)
+  const from = ds.save(view.proposal, 'Annual', 0, null).saved
+  db.close()
+  db = new SettingsDatabase(path)
+  const reopened = system(db.db)
+  const second = createProposals(db.db, reopened, new BrandFileStore({}), {
+    ...reading,
+    theme: { 'color.accent': '#e4572e', 'color.text': '#141414' },
+  })
+  const value = await second.start({ ...input, from, change: true, words: 'Text color #141414.' })
+  const p = decodeDesignSystemProposalView(value).proposal
+  assert.deepEqual(p.fileSources, { 'color.accent': source })
+  assert.equal(p.sources['color.accent'], 'file')
+  assert.equal(p.sources['color.text'], 'words')
+  const next = reopened.save(p, null, 1, null)
+  assert.deepEqual(next.saved, { id: from.id, version: 2 })
+  db.close()
+  db = new SettingsDatabase(path)
+  const report = decodeDesignReport(system(db.db).report(from.id))
+  assert.deepEqual(report.fileSources, { 'color.accent': source })
+  assert.equal(report.review.methods['color.accent'], 'file.text')
+  assert.deepEqual(report.review.inferred, [])
+})
+
+test('review checks frame contrast again after a text edit and after frame removal', async t => {
+  const db = new SettingsDatabase(':memory:')
+  t.after(() => db.close())
+  const ds = system(db.db)
+  const files = new BrandFileStore(
+    { parse: ({ name, bytes }) => extractAttachment(name, bytes) },
+    readPptxPictures,
+    readPptxStyle,
+  )
+  const bytes = await samplePptx({
+    logo: Uint8Array.of(1),
+    other: Uint8Array.of(2),
+    masterShapes: [['rect', 0, 0, 1219200, 685800, 'F26B1D']],
+  })
+  const file = await files.upload({
+    sessionId: 'import',
+    name: 'frame.pptx',
+    expectedRevision: 0,
+    bytes: (async function* () {
+      yield bytes
+    })(),
+    signal: new AbortController().signal,
+  })
+  if (file.state !== 'ready') throw new Error('Precondition failed: frame upload')
+  const runs = createProposals(db.db, ds, files)
+  const first = await runs.start(input)
+  if (first.proposal?.frame[0]?.fill !== '#F26B1D' || first.proposal.review.blocking.length)
+    throw new Error('Precondition failed: readable frame')
+  const changed = runs.review(first.requestId, { theme: { 'color.text': '#555555' } }).proposal
+  assert.deepEqual(changed.review.blocking, ['Increase contrast between color.text and the frame.'])
+  const stale = { ...changed, review: first.proposal.review }
+  assert.throws(() => ds.save(stale, 'Annual', 0, null), { code: 'DESIGN_PROPOSAL_CONFLICT' })
+  assert.equal(ds.version(), 0)
+  const clean = runs.removeFrame(first.requestId).proposal
+  assert.deepEqual(clean.review.blocking, [])
+  assert.equal(clean.frameFile, null)
+  assert.equal(ds.save(clean, 'Annual', 0, null).saved.version, 1)
+})
+
+test('reopen checks a saved definition and report together without rewriting either', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'design-recheck-'))
+  const path = join(dir, 'web.sqlite')
+  let db = new SettingsDatabase(path)
+  t.after(async () => {
+    db.close()
+    await rm(dir, { recursive: true, force: true })
+  })
+  const ds = system(db.db)
+  const p = await propose(db.db, ds)
+  const { saved } = ds.save(p, 'Annual', 0, null)
+  const store = new SqliteDesignSystemStore(db.db)
+  const original = JSON.parse(store.rows()[0].payload)
+  const report = JSON.parse(store.report(saved.id))
+  const cases = [
+    [{ ...original, theme: { ...original.theme, 'color.text': original.theme['color.background'] } }, report],
+    [original, { ...report, review: { ...report.review, questions: ['Which accent?'] } }],
+    [original, { ...report, ruleSources: [] }],
+  ]
+  for (const [definition, metadata] of cases) {
+    const payload = JSON.stringify(definition)
+    const raw = JSON.stringify(metadata)
+    db.db.prepare('UPDATE design_systems SET payload=? WHERE id=?').run(payload, saved.id)
+    db.db.prepare('UPDATE design_system_imports SET report=? WHERE design_id=?').run(raw, saved.id)
+    db.close()
+    db = new SettingsDatabase(path)
+    const reopened = system(db.db)
+    for (const read of [() => reopened.catalog(), () => reopened.list(), () => reopened.report(saved.id)])
+      assert.throws(read, { code: 'DESIGN_SYSTEMS_UNREADABLE' })
+    const after = new SqliteDesignSystemStore(db.db)
+    assert.equal(after.rows()[0].payload, payload)
+    assert.equal(after.report(saved.id), raw)
+    assert.equal(after.version(), 1)
+  }
+})
+
+test('review and saved detail use the same cover and content as the resolved design', async t => {
+  const db = new SettingsDatabase(':memory:')
+  t.after(() => db.close())
+  const ds = system(db.db)
+  const initial = await propose(db.db, ds)
+  const frame = [{ kind: 'rect', x: 0, y: 0, width: 0.2, height: 0.1, fill: '#EEEEEE' }]
+  const cover = { background: '#112233', text: '#FFFFFF', align: 'center', frame: false, gradient: '#223344' }
+  const { saved: from } = ds.save(
+    {
+      ...initial,
+      frame,
+      frameFrom: 'kept',
+      slideLayoutFrom: 'kept',
+      slideLayout: { margin: 48, titleAlign: 'left', cover },
+    },
+    'Source',
+    0,
+    null,
+  )
+  const runs = createProposals(db.db, ds, new BrandFileStore({}))
+  const { requestId } = await runs.start({ ...input, from })
+  const next = runs.review(requestId, { theme: { 'color.accent': '#123456' } })
+  const p = decodeDesignSystemProposalView(next).proposal
+  assert.ok(p.preview)
+  assert.equal(p.preview.cover.theme['color.background'], '#112233')
+  assert.equal(p.preview.cover.slideLayout.titleAlign, 'center')
+  assert.deepEqual(p.preview.cover.frame, [])
+  assert.deepEqual(p.preview.content.frame, frame)
+  assert.equal(p.preview.content.theme['color.accent'], '#123456')
+  const { saved } = ds.save(p, 'Copy', 1, null)
+  const snap = resolveDesign({ designSystem: saved }, ds.catalog())
+  const wire = s => ({
+    theme: s.theme,
+    brandAssets: s.brandAssets,
+    frame: s.frame ?? [],
+    slideLayout: s.slideLayout ?? null,
+  })
+  assert.deepEqual(p.preview, {
+    cover: wire(designForLayout(snap, 'cover')),
+    content: wire(designForLayout(snap, 'title-body')),
+  })
+  const item = decodeDesignSystemList(ds.list()).designSystems.find(row => row.id === saved.id)
+  assert.deepEqual(item.preview, p.preview)
+  assert.equal('preview' in ds.report(saved.id), false)
+  const row = new SqliteDesignSystemStore(db.db).rows().find(entry => entry.id === saved.id)
+  assert.equal('preview' in JSON.parse(row.payload), false)
+  assert.throws(() =>
+    decodeDesignSystemProposalView({
+      ...next,
+      proposal: { ...p, preview: { ...p.preview, cover: { ...p.preview.cover, raw: true } } },
+    }),
+  )
+})
+
+test('DOCX declarations precede the text and keep their source', async t => {
+  const db = new SettingsDatabase(':memory:')
+  t.after(() => db.close())
+  const files = new BrandFileStore({
+    parse: ({ name, bytes, brandFile }) => extractAttachment(name, bytes, { brandFile }),
+  })
+  const ns = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'
+  const theme = `<a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:themeElements>
+    <a:clrScheme name="Brand"><a:dk2><a:srgbClr val="1F2A44"/></a:dk2><a:accent1><a:srgbClr val="0b6e4f"/></a:accent1></a:clrScheme>
+    <a:fontScheme name="Brand"><a:majorFont><a:latin typeface="Georgia"/></a:majorFont>
+    <a:minorFont><a:latin typeface="Verdana"/></a:minorFont></a:fontScheme></a:themeElements></a:theme>`
+  const style = (id, name, fields) =>
+    `<w:style w:type="paragraph" w:styleId="${id}">${name && `<w:name w:val="${name}"/>`}<w:rPr>${fields}</w:rPr></w:style>`
+  const styles =
+    `<w:styles ${ns}>` +
+    style('Binhthng', 'Normal', '<w:rFonts w:asciiTheme="minorHAnsi"/><w:sz w:val="21"/><w:color w:val="112233"/>') +
+    style('Tiu', 'Title', '<w:rFonts w:ascii="Alegreya"/><w:sz w:val="60"/><w:color w:val="ab12cd"/>') +
+    style(
+      'u1',
+      'heading 1',
+      '<w:rFonts w:asciiTheme="majorHAnsi"/><w:sz w:val="48"/><w:color w:themeColor="accent1" w:val="BBBBBB"/>',
+    ) +
+    style('Heading2', '', '<w:rFonts w:hAnsi="Arial"/><w:sz w:val="36"/><w:color w:val="auto"/>') +
+    style('Heading3', 'My Style', '<w:color w:val="DEADBE"/>') +
+    style('u3', 'heading 3', '<w:sz w:val="0"/><w:color w:themeColor="text2" w:val="BBBBBB"/>') +
+    style('u4', 'heading 4', '<w:color w:val="CCCCCC"/>') +
+    '</w:styles>'
+  // Word 2016 writes these values in a document without a design.
+  const defaults =
+    `<w:styles ${ns}>` +
+    style(
+      'u1',
+      'heading 1',
+      '<w:rFonts w:asciiTheme="majorHAnsi"/>' +
+        '<w:color w:val="2F5496" w:themeColor="accent1" w:themeShade="BF"/><w:sz w:val="32"/>',
+    ) +
+    '</w:styles>'
+  const office = theme
+    .replaceAll('name="Brand"', 'name="Office"')
+    .replace('1F2A44', '44546A')
+    .replace('0b6e4f', '4472C4')
+    .replace('Georgia', 'Calibri Light')
+    .replace('Verdana', 'Calibri')
+  async function upload(name, extra) {
+    const writer = new ZipWriter(new Uint8ArrayWriter())
+    const type = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml'
+    await writer.add(
+      '[Content_Types].xml',
+      new TextReader(`<Types><Override PartName="/word/document.xml" ContentType="${type}"/></Types>`),
+    )
+    await writer.add(
+      'word/document.xml',
+      new TextReader(`<w:document ${ns}><w:body><w:p><w:r><w:t>Guide</w:t></w:r></w:p></w:body></w:document>`),
+    )
+    for (const [part, xml] of extra) await writer.add(part, new TextReader(xml))
+    const bytes = await writer.close()
+    return files.upload({
+      sessionId: 'import',
+      name,
+      expectedRevision: 0,
+      bytes: (async function* () {
+        yield bytes
+      })(),
+      signal: new AbortController().signal,
+    })
+  }
+  const view = await upload('Guide.DOCX', [
+    ['word/styles.xml', styles],
+    ['word/theme/theme1.xml', theme],
+  ])
+  assert.equal(view.state, 'ready')
+  await upload('plain.docx', [
+    ['word/styles.xml', defaults],
+    ['word/theme/theme1.xml', office],
+  ])
+  await upload('damaged.docx', [
+    ['word/styles.xml', '<broken>'],
+    ['word/theme/theme1.xml', theme],
+  ])
+  const [guide, plain, damaged] = files.readFiles('import')
+  assert.equal(guide.parts[0].label, 'style summary', 'DOCX_DECLARATIONS_MISSING')
+  assert.deepEqual(guide.parts[0].text.split('\n'), [
+    'Theme colours, declared: dk2 #1F2A44; accent1 #0B6E4F',
+    'Theme fonts, declared: heading Georgia; body Verdana',
+    'Title, declared: Alegreya, 30 pt, #AB12CD',
+    'Heading 1, declared: Georgia, 24 pt, #0B6E4F',
+    'Heading 2, declared: Arial, 18 pt',
+    'Heading 3, declared: #1F2A44',
+    'Normal, declared: Verdana, 10.5 pt, #112233',
+  ])
+  assert.deepEqual(guide.parts.slice(1), [{ label: 'lines 1-1', text: 'Guide' }])
+  assert.deepEqual(plain.parts, [{ label: 'lines 1-1', text: 'Guide' }])
+  assert.equal(
+    damaged.parts[0].text,
+    'Theme colours, declared: dk2 #1F2A44; accent1 #0B6E4F\nTheme fonts, declared: heading Georgia; body Verdana',
+  )
+  const at = { file: 'Guide.DOCX', location: 'style summary' }
+  const runs = createProposals(db.db, system(db.db), files, {
+    ...reading,
+    theme: { 'color.accent': '#0B6E4F', 'type.heading': 24 },
+    fileSources: { 'color.accent': at, 'type.heading': at },
+  })
+  const { proposal: p } = decodeDesignSystemProposalView(await runs.start(input))
+  assert.equal(p.review.methods['color.accent'], 'docx.declared')
+  // A size of a printed page is not a slide size, so the size of the starting design system stays.
+  assert.equal(p.sources['type.heading'], 'kept')
+  assert.equal(p.theme['type.heading'], 36)
+})
+
+/** A PDF with `count` pages of the same content stream. */
+function brandPdfBytes(stream, count = 1) {
+  const kids = Array.from({ length: count }, (_, i) => i + 5 + ' 0 R')
+  const objects = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    `<< /Type /Pages /Kids [${kids.join(' ')}] /Count ${count} >>`,
+    '<< /Type /Font /Subtype /Type1 /BaseFont /ABCDEF+Helvetica /Encoding /WinAnsiEncoding >>',
+    `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`,
+    ...kids.map(
+      () =>
+        '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 100] /Resources << /Font << /F1 3 0 R >> >> /Contents 4 0 R >>',
+    ),
+  ]
+  let data = '%PDF-1.4\n',
+    xref = '0000000000 65535 f \n'
+  for (const [i, obj] of objects.entries()) {
+    xref += String(data.length).padStart(10, '0') + ' 00000 n \n'
+    data += `${i + 1} 0 obj\n${obj}\nendobj\n`
+  }
+  return Buffer.from(
+    data +
+      `xref\n0 ${objects.length + 1}\n${xref}trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${data.length}\n%%EOF\n`,
+    'ascii',
+  )
+}
+
+test('PDF pages need consent and text uses operator evidence', async t => {
+  const db = new SettingsDatabase(':memory:'),
+    parser = new AttachmentParser(),
+    files = new BrandFileStore(parser)
+  t.after(async () => {
+    db.close()
+    await parser.close()
+  })
+  const upload = (name, bytes) =>
+    files.upload({
+      sessionId: 'import',
+      name,
+      expectedRevision: 0,
+      bytes: (async function* () {
+        yield bytes
+      })(),
+      signal: new AbortController().signal,
+    })
+  const scan = brandPdfBytes('q 200 0 0 100 0 0 cm BI /W 1 /H 1 /CS /RGB /BPC 8 /F /AHx ID FF0000> EI Q', 5)
+  const task = getDocument({ data: new Uint8Array(scan), verbosity: 0 }),
+    f = (await task.promise).canvasFactory
+  await task.destroy()
+  assert.ok(f?.create && f.destroy, 'PDF_CANVAS_FACTORY_MISSING')
+  await parser.parse({
+    name: 'ok.pdf',
+    bytes: brandPdfBytes('BT /F1 12 Tf 10 40 Td (OK) Tj ET'),
+    signal: new AbortController().signal,
+  })
+  const file = await upload('scan.pdf', scan)
+  assert.deepEqual([file.state, file.read, file.rejectionCode], ['ready', false, null], 'PDF_PAGES_REJECTED')
+  const tool = 'read_design_references',
+    run = inspect => createProposals(db.db, system(db.db), files, reading, inspect)
+  const yes = run(async tools => {
+    const { content } = await tools.executor.execute(tool, {})
+    assert.equal(content.length, 8)
+    assert.deepEqual(
+      content.filter(c => c.type === 'text').map(c => JSON.parse(c.text).location),
+      ['page 1', 'page 2', 'page 3', 'page 4'],
+    )
+    const png = sharp(Buffer.from(content[1].data, 'base64')),
+      m = await png.metadata()
+    assert.deepEqual([m.format, m.width, m.height], ['png', 1280, 640])
+    assert.deepEqual(
+      [...(await png.extract({ left: 640, top: 320, width: 1, height: 1 }).removeAlpha().raw().toBuffer())],
+      [255, 0, 0],
+    )
+  })
+  const { proposal } = await yes.start({ ...input, words: '', inspectVisuals: true })
+  assert.deepEqual(
+    proposal.review.references,
+    ['page 1', 'page 2', 'page 3', 'page 4'].map(page => 'scan.pdf · ' + page),
+  )
+  assert.deepEqual(
+    proposal.notUsed.filter(item => item.text === 'scan.pdf').map(item => item.reason),
+    ['DeckAgent read only a part of this file.'],
+  )
+  await upload(
+    'type.PDF',
+    brandPdfBytes(
+      '0 1 0 RG 0 0 1 rg 0 0 5 5 re f 1 0 0 rg 0 0 10 10 re f 1 0 0 rg BT /F1 12 Tf 10 40 Td (Guide) Tj ET',
+    ),
+  )
+  const [doc] = files.readFiles('import')
+  assert.deepEqual(doc.parts[0], {
+    label: 'style summary',
+    text: 'PDF fonts: Helvetica: 1\nPDF fills: #FF0000: 2; #0000FF: 1',
+  })
+  assert.deepEqual([doc.parts[1].label, doc.parts[1].text.trim()], ['p. 1', 'Guide'])
+  // An image of 20 million pixels is over the limit. The text and the fills of its page stay.
+  const large = 'BT /F1 12 Tf (Large) Tj ET 0 0 1 rg BI /W 5000 /H 4000 /CS /RGB /BPC 8 /F /AHx ID FF0000> EI'
+  assert.equal((await upload('large.pdf', brandPdfBytes(large))).read, true)
+  assert.match(files.readFiles('import')[1].parts[0].text, /^PDF fills: #0000FF: 1$/m)
+  assert.deepEqual(
+    files.pdfSamples('import').map(sample => sample.pages.length),
+    [4, 1, 0],
+  )
+  const no = run(async tools => {
+    assert.equal(
+      tools.schemas.some(s => s.name === tool),
+      false,
+    )
+    assert.equal((await tools.executor.execute(tool, {})).isError, true)
+  })
+  assert.equal((await no.start({ ...input, inspectVisuals: false })).proposal.review.references, undefined)
+})
+
+test('a near tie of observed accents does not block the save', async t => {
+  const db = new SettingsDatabase(':memory:')
+  t.after(() => db.close())
+  const ds = system(db.db)
+  const box = (y, text, color) => [
+    'rect',
+    1219200,
+    y,
+    9144000,
+    685800,
+    null,
+    { text, color, font: 'Arial', size: 1800 },
+  ]
+  const mark = (x, width, color) => ['rect', x, 5000000, width, 685800, color]
+  const row = (accent, body, color) => [
+    ['rect', 0, 0, 12192000, 6858000, 'FAFAFA'],
+    ['roundRect', 1219200, 2057400, 6096000, 2057400, 'EAF0F5'],
+    box(342900, 'Title', '123456'),
+    box(2743200, body, color),
+    accent,
+  ]
+  const first = row(mark(0, 1828800, 'CC3300'), 'An extended paragraph', '222222')
+  const second = row(mark(0, 1219200, '0066CC'), 'Word', '333333')
+  const copy = row(mark(60960, 1219200, '0066CC'), 'Different and much longer copy on the same layout', '333333')
+  async function read(slideShapes, response = reading, words = '', photo = false) {
+    const files = new BrandFileStore(
+      { parse: ({ name, bytes, brandFile }) => extractAttachment(name, bytes, { brandFile }) },
+      readPptxPictures,
+      readPptxStyle,
+    )
+    const data = await samplePptx({
+      logo: Uint8Array.of(1),
+      other: Uint8Array.of(2),
+      slides: slideShapes.map(() => (photo ? [['logo', 0, 0, 12192000, 6858000]] : [])),
+      slideShapes,
+    })
+    await files.upload({
+      sessionId: 'import',
+      name: 'roles.pptx',
+      expectedRevision: 0,
+      bytes: (async function* () {
+        yield data
+      })(),
+      signal: new AbortController().signal,
+    })
+    const runs = createProposals(db.db, ds, files, response)
+    return decodeDesignSystemProposalView(await runs.start({ ...input, words })).proposal
+  }
+  const clash = { subject: 'color.accent', values: ['#CC3300', '#0066CC'] }
+  const insights = { questions: ['Accent #cc3300 or #0066CC?'] }
+  const p = await read([first, second, copy], { ...reading, conflicts: [clash], insights })
+  assert.equal(p.theme['color.accent'], '#CC3300', 'OBSERVED_ACCENT_MISSING')
+  assert.equal(p.theme['color.text'], '#222222')
+  assert.deepEqual(p.fileSources['color.accent'], { file: 'roles.pptx', location: 'slide 1' })
+  assert.equal(p.review.methods['color.accent'], 'pptx.observed.slides')
+  const items = p.profile.characteristics.items.filter(i => i.key.startsWith('color.observed-'))
+  assert.deepEqual(
+    items.map(i => [i.key, i.value]),
+    [
+      ['color.observed-background', '#FAFAFA'],
+      ['color.observed-surface', '#EAF0F5'],
+      ['color.observed-accent', '#CC3300'],
+      ['color.observed-heading', '#123456'],
+      ['color.observed-body', '#222222'],
+    ],
+  )
+  assert.deepEqual(
+    items.slice(1, 4).map(i => i.provenance.method),
+    ['pptx.observed.area', 'pptx.observed.slides', 'pptx.observed.characters'],
+  )
+  assert.ok(p.review.warnings.includes('Observed accent colors are close. Review #CC3300 and #0066CC.'))
+  assert.deepEqual([p.conflicts, p.review.questions, p.review.blocking], [[], [], []])
+  assert.equal(ds.save(p, 'Observed', 0, null).saved.version, 1)
+  const keep = [
+    'Surface #CC3300 or #0066CC?',
+    'Accent #CC3300?',
+    'Accent 2 #CC3300 or #0066CC?',
+    'Accent on cover #CC3300 or #0066CC?',
+  ]
+  const mixed = await read([first, second], { ...reading, insights: { questions: [...keep, ...insights.questions] } })
+  assert.deepEqual(mixed.review.questions, keep)
+  const ban = hex => read([first, second], reading, 'Accent is not ' + hex + '.')
+  const blue = await ban('#CC3300')
+  assert.equal(blue.theme['color.accent'], '#0066CC')
+  for (const draft of [blue, await ban('#0066CC')])
+    assert.ok(!draft.review.warnings.some(w => w.startsWith('Observed accent')))
+  // Two designs of three have the first color, and one design has the second color. This is less than 2/3.
+  const below = await read([first, [mark(0, 1828800, 'CC3300')], second])
+  assert.deepEqual(
+    below.review.warnings.filter(w => w.startsWith('Observed accent')),
+    [],
+  )
+  const weak = await read([[mark(0, 1219200, 'EEEEEE')]], { ...reading, theme: { 'color.accent': '#123456' } })
+  assert.equal(weak.theme['color.accent'], '#2563EB')
+  assert.equal(weak.sources['color.accent'], 'kept')
+  const photo = await read([first], reading, '', true)
+  assert.equal(photo.sources['color.text'], 'kept')
+  assert.equal(photo.theme['color.accent'], '#CC3300')
+  assert.equal((await read([second])).theme['color.accent'], '#0066CC')
+  const user = await read([first, second], { ...reading, theme: { 'color.accent': '#884422' } }, 'Use accent #884422.')
+  assert.equal(user.theme['color.accent'], '#884422')
+  assert.equal(user.sources['color.accent'], 'words')
+  // The leader and the second accent change places, so that the draft keeps both colors.
+  const summary = { file: 'roles.pptx', location: 'style summary' }
+  const pair = await read([first, second], {
+    ...reading,
+    theme: { 'color.accent': '#0066CC', 'color.accent2': '#CC3300' },
+    fileSources: { 'color.accent': summary, 'color.accent2': summary },
+  })
+  assert.deepEqual([pair.theme['color.accent'], pair.theme['color.accent2']], ['#CC3300', '#0066CC'])
+  assert.deepEqual(pair.fileSources['color.accent2'], summary)
+  // One large highlight on one slide is not the accent of a deck.
+  const highlight = [mark(0, 6096000, 'F2DC1E')]
+  const often = await read([highlight, first, [mark(0, 1828800, 'CC3300')]])
+  assert.equal(often.theme['color.accent'], '#CC3300')
+  // A request without a color code is in the value of the model.
+  const warm = { ...reading, theme: { 'color.accent': '#884422' } }
+  const request = await read([first], warm, 'Make the accent warmer.')
+  assert.deepEqual([request.theme['color.accent'], request.sources['color.accent']], ['#884422', 'inferred'])
+  // A word for all colors names no role, so a guess of the model does not replace a color of the slides.
+  for (const words of ['', 'Use the colors of my deck.', 'Keep this palette.', 'D\u00f9ng m\u00e0u c\u1ee7a deck.'])
+    assert.equal((await read([first], warm, words)).theme['color.accent'], '#CC3300', words)
+  // The warning names each color with 2/3 of the strength of the first color.
+  const third = row(mark(0, 914400, '118833'), 'Text', '444444')
+  const three = await read([first, second, third])
+  assert.ok(
+    three.review.warnings.includes('Observed accent colors are close. Review #CC3300, #0066CC and #118833.'),
+    three.review.warnings.join(' '),
+  )
+  // The white text of a dark slide stays a characteristic, because the draft has a light background.
+  const night = [['rect', 0, 0, 12192000, 6858000, '101820'], box(2743200, 'A long white paragraph', 'FFFFFF')]
+  const dark = await read([night])
+  assert.equal(dark.sources['color.text'], 'kept')
+  assert.deepEqual(dark.review.blocking, [])
+  assert.equal(dark.profile.characteristics.items.find(i => i.key === 'color.observed-body').value, '#FFFFFF')
+  // Without a mark on the slides, a checked color of the summary stays.
+  const titled = await read([[box(342900, 'Title', '0B6E4F'), box(2743200, 'A body text', '222222')]], {
+    ...reading,
+    theme: { 'color.accent': '#0B6E4F' },
+    fileSources: { 'color.accent': summary },
+  })
+  assert.equal(titled.theme['color.accent'], '#0B6E4F')
+  assert.deepEqual(titled.fileSources['color.accent'], summary)
+})
+
+test('layout coverage follows the draft and keeps all sample locations', async t => {
+  const db = new SettingsDatabase(':memory:'),
+    ds = system(db.db)
+  t.after(() => db.close())
+  const parser = { parse: ({ name, bytes, brandFile }) => extractAttachment(name, bytes, { brandFile }) }
+  const files = new BrandFileStore(parser, readPptxPictures, readPptxStyle)
+  const box = x => [
+    'rect',
+    x,
+    2743200,
+    4572000,
+    685800,
+    null,
+    { text: 'Private', color: '111111', font: 'Arial', size: 1800 },
+  ]
+  const deck = await samplePptx({
+    logo: Uint8Array.of(1),
+    other: Uint8Array.of(2),
+    slides: [[], [], []],
+    slideShapes: [[box(1219200), box(6096000)], [box(1219200), box(7315200)], []],
+  })
+  const shared = await syntheticPptx({ slides: [{ title: { text: 'Private' } }, { title: { text: 'Secret' } }] })
+  for (const [name, data] of [
+    ['b.pptx', shared],
+    ['a.pptx', deck],
+    ['a.pdf', brandPdfBytes('0 1 0 rg 0 0 10 10 re f BT /F1 12 Tf 10 40 Td (Guide) Tj ET', 2)],
+  ]) {
+    const file = await files.upload({
+      sessionId: 'import',
+      name,
+      expectedRevision: 0,
+      bytes: (async function* () {
+        yield data
+      })(),
+      signal: new AbortController().signal,
+    })
+    assert.equal(file.state, 'ready')
+  }
+  const runs = createProposals(db.db, ds, files)
+  const view = decodeDesignSystemProposalView(await runs.start({ ...input, inspectVisuals: false })),
+    rows = view.proposal.review.layoutCoverage
+  assert.ok(rows, 'LAYOUT_COVERAGE_MISSING')
+  assert.deepEqual(rows, [
+    { sample: 1, file: 'a.pptx', unit: 'slide', index: 1, read: [1], status: 'mapped', target: 'two-column' },
+    { sample: 1, file: 'a.pptx', unit: 'slide', index: 2, read: [2], status: 'approximated', target: 'two-column' },
+    { sample: 1, file: 'a.pptx', unit: 'slide', index: 3, read: [3], status: 'unmapped', target: null },
+    { sample: 2, file: 'b.pptx', unit: 'layout', index: 1, read: [1, 2], status: 'unmapped', target: null },
+    { sample: 3, file: 'a.pdf', unit: 'page', index: 1, read: [1], status: 'unmapped', target: null },
+    { sample: 3, file: 'a.pdf', unit: 'page', index: 2, read: [2], status: 'unmapped', target: null },
+  ])
+  for (const patch of [{ status: 'known' }, { target: null }, { read: [0] }, { read: [1, 1] }, { text: 'Secret' }]) {
+    const review = { ...view.proposal.review, layoutCoverage: [{ ...rows[0], ...patch }] }
+    assert.throws(
+      () => decodeDesignSystemProposalView({ ...view, proposal: { ...view.proposal, review } }),
+      /INVALID_RESPONSE/,
+    )
+  }
+  // The slides of one layout can have different arrangements. Each arrangement gives one row.
+  const mixed = { sample: 1, file: 'c.pptx', unit: 'layout', index: 9 }
+  const cards = { id: 'cards', gap: 24 }
+  const patterns = [cards, { id: 'two-column', gap: 32 }, null, cards]
+  const split = layoutCoverage([{ ...mixed, read: [1, 2, 3, 4], patterns }], {
+    ...profile,
+    layouts: [cards, { id: 'two-column', gap: 16 }],
+  })
+  assert.deepEqual(split, [
+    { ...mixed, read: [1, 4], status: 'mapped', target: 'cards' },
+    { ...mixed, read: [2], status: 'approximated', target: 'two-column' },
+    { ...mixed, read: [3], status: 'unmapped', target: null },
+  ])
+  const decode = layoutCoverage => {
+    const review = { ...view.proposal.review, layoutCoverage }
+    return decodeDesignSystemProposalView({ ...view, proposal: { ...view.proposal, review } })
+  }
+  assert.deepEqual(decode(split).proposal.review.layoutCoverage, split)
+  assert.throws(() => decode([split[0], { ...split[1], read: [4] }]), /INVALID_RESPONSE/)
+  assert.throws(() => decode([split[0], { ...split[0], read: [2] }]), /INVALID_RESPONSE/)
+  const changed = runs.removePreference(view.requestId, 'two-column').proposal
+  assert.deepEqual(
+    changed.review.layoutCoverage.slice(0, 2).map(r => r.status),
+    ['unmapped', 'unmapped'],
+  )
+  const report = ds.report(ds.save(changed, 'Inventory', 0, null).saved.id)
+  assert.deepEqual(report.review.layoutCoverage[3], {
+    sample: 2,
+    file: 'b.pptx',
+    unit: 'layout',
+    index: 1,
+    read: [1, 2],
+    status: 'unmapped',
+    target: null,
+  })
+  assert.doesNotMatch(JSON.stringify(report.review.layoutCoverage), /Private|Secret/)
+})
+
+test('a font without Vietnamese letters gives a review warning', async t => {
+  const settings = new SettingsDatabase(':memory:')
+  t.after(() => settings.close())
+  const files = new BrandFileStore({})
+  const plain = await files.upload({
+    sessionId: 'import',
+    name: 'Plain.ttf',
+    expectedRevision: 0,
+    bytes: (async function* () {
+      yield syntheticSfnt()
+    })(),
+    signal: new AbortController().signal,
+  })
+  if (plain.state !== 'ready') throw new Error('Precondition failed: Plain.ttf')
+  files.setUse('import', plain.fileId, 'font.body')
+  const result = decodeDesignSystemProposalView(
+    await createProposals(settings.db, system(settings.db), files).start(input),
+  )
+  assert.ok(
+    result.proposal.review.warnings.includes(
+      'The font file Plain.ttf for font.body has no glyph for 134 Vietnamese letters.',
+    ),
+  )
+  assert.deepEqual(result.proposal.review.blocking, [])
+})

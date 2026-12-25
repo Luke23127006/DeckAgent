@@ -232,6 +232,14 @@ The window carries a large soft shadow and an inner top highlight. Popover, menu
 - Don't fake window chrome such as traffic-light buttons.
 - Don't request a web font, image or other outside asset.
 
+### Design system review
+
+The library and setup use the same system font, window surface, blue actions and light or dark theme as the chat workspace. Keep the desktop navigation in place. On narrow screens, give setup the full height and provide a way back in the toolbar.
+
+Keep the request, uploads, model and optional context in a single column. Show the starting design or deck next to it. The user can switch between a cover and a content sample. Label the sample as the starting style until a draft exists. Ask before sending reference images or slide diagrams to the model.
+
+Use the same preview area for the draft, edits and save. Keep the current draft visible while a revision runs. Keep issues and logo placement visible. Put detailed values and sources in a disclosure. Preserve the draft name when returning to review. Saved designs use the same preview without editing controls. Label automatic file uses and keep the role selector available for each ready image or font.
+
 ## Notes
 
 - Literal colors outside the tokens, on purpose: `#fff` slide paper, `#d8d8dc` thumbnail bars, the blue gradient on the wordmark icon.

@@ -35,6 +35,6 @@ test('A slide with an embedded font measures with that font', { timeout: 60000 }
     assert.notEqual(Math.round(width(embedded)), Math.round(width(fallback)))
   } finally {
     await renderer.close()
-    rmSync(dir, { recursive: true, force: true })
+    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
   }
 })

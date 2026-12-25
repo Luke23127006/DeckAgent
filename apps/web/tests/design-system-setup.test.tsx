@@ -2,7 +2,7 @@
 // the reading, the stop, the cancel and a failed reading.
 // Runs in Vitest and jsdom. MSW replaces only the Host HTTP boundary.
 // Run: corepack pnpm@11.28.5 test:web
-// Expected values source: docs/UCs/design-systems.md (UC-010 steps 1 to 3, UC-010.A2, UC-010.A5, UC-010.A9, FR-097, FR-135.b, FR-135.c) and
+// Expected values source: docs/UCs/design-systems.md (UC-010 steps 1 to 3, UC-010.A2, UC-010.A5, UC-010.A9, FR-097, FR-135.b, FR-135.c, BR-017.V15, FR-170) and
 // the Decisions of docs/build/feature/design-systems/plan/README.md.
 import '@testing-library/jest-dom/vitest'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -168,22 +168,29 @@ it('starts from the chosen design system and reads the words with the model of t
     }),
   )
   mount({ from: neutral, change: false, chooseStart: true }, '/chats/chat-1')
-  expect(screen.getByRole('heading', { name: 'Where should the new design system start?' })).toBeVisible()
+  expect(screen.getByRole('heading', { name: 'Choose a starting point' })).toBeVisible()
   expect(screen.getByRole('radio', { name: /DeckAgent Neutral/ })).toBeChecked()
   await user.click(screen.getByRole('radio', { name: /Garden Editorial/ }))
   await user.click(screen.getByRole('button', { name: 'Continue' }))
-  expect(screen.getByRole('heading', { name: 'Tell DeckAgent about the brand' })).toBeVisible()
+  expect(screen.getByRole('heading', { name: 'New design system' })).toBeVisible()
   expect(screen.getByText('Starts from Garden Editorial')).toBeVisible()
-  await waitFor(() =>
-    expect(screen.getByRole('combobox', { name: 'Read with' })).toHaveDisplayValue('River · river-large'),
-  )
-  await user.type(screen.getByRole('textbox', { name: 'Brand rules' }), 'Accent is #F26B1D.')
-  await user.click(screen.getByRole('button', { name: 'Read brand rules' }))
-  expect(await screen.findByRole('heading', { name: 'Reading your brand rules' })).toBeVisible()
+  expect(screen.getByRole('region', { name: 'Starting style' })).toBeVisible()
+  await user.click(screen.getByRole('button', { name: 'Content' }))
+  expect(screen.getByRole('button', { name: 'Content' })).toHaveAttribute('aria-pressed', 'true')
+  expect(screen.getByText('Audience overview')).toBeVisible()
+  await user.click(screen.getByRole('button', { name: 'Cover' }))
+  expect(screen.getByRole('button', { name: 'Cover' })).toHaveAttribute('aria-pressed', 'true')
+  expect(screen.getByRole('textbox', { name: 'Brand and style' })).toBeVisible()
+  expect(screen.getByLabelText('Who will see it?')).not.toBeVisible()
+  await user.click(screen.getByText('Add purpose, audience or style'))
+  expect(screen.getByRole('textbox', { name: 'Who will see it?' })).toBeVisible()
+  await user.click(screen.getByText('Add purpose, audience or style'))
+  await waitFor(() => expect(screen.getByRole('combobox', { name: 'Model' })).toHaveDisplayValue('River · river-large'))
+  await user.type(screen.getByRole('textbox', { name: 'Brand and style' }), 'Accent is #F26B1D.')
+  await user.click(screen.getByRole('button', { name: 'Create preview' }))
+  expect(await screen.findByRole('heading', { name: 'Creating your preview' })).toBeVisible()
   expect(screen.getByText('Running · river-large')).toBeVisible()
-  expect(
-    await screen.findByRole('heading', { name: 'Review the proposed design system' }, { timeout: 3000 }),
-  ).toBeVisible()
+  expect(await screen.findByRole('heading', { name: 'Preview your design' }, { timeout: 3000 })).toBeVisible()
   expect(bodies).toEqual([
     {
       setupId: expect.any(String),
@@ -199,9 +206,9 @@ it('cannot read the brand rules without a selectable model', async () => {
   server.use(http.get(`${origin}/api/settings`, () => HttpResponse.json(settings([]))))
   const user = userEvent.setup()
   mount({ from: neutral, change: false, chooseStart: false })
-  expect(await screen.findByText('Add a model in Settings to read brand rules.')).toBeVisible()
-  await user.type(screen.getByRole('textbox', { name: 'Brand rules' }), 'Accent is #F26B1D.')
-  expect(screen.getByRole('button', { name: 'Read brand rules' })).toBeDisabled()
+  expect(await screen.findByText('Add a model in Settings to create a preview.')).toBeVisible()
+  await user.type(screen.getByRole('textbox', { name: 'Brand and style' }), 'Accent is #F26B1D.')
+  expect(screen.getByRole('button', { name: 'Create preview' })).toBeDisabled()
 })
 
 it('keeps the words and names the reason when the reading fails', async () => {
@@ -219,11 +226,9 @@ it('keeps the words and names the reason when the reading fails', async () => {
   mount({ from: garden, change: true, chooseStart: false })
   expect(screen.getByRole('heading', { name: 'Change Garden Editorial' })).toBeVisible()
   expect(screen.queryByRole('button', { name: 'Change' })).toBeNull()
-  await waitFor(() =>
-    expect(screen.getByRole('combobox', { name: 'Read with' })).toHaveDisplayValue('River · river-small'),
-  )
-  await user.type(screen.getByRole('textbox', { name: 'Brand rules' }), 'Use more white space.')
-  await user.click(screen.getByRole('button', { name: 'Read brand rules' }))
+  await waitFor(() => expect(screen.getByRole('combobox', { name: 'Model' })).toHaveDisplayValue('River · river-small'))
+  await user.type(screen.getByRole('textbox', { name: 'Brand and style' }), 'Use more white space.')
+  await user.click(screen.getByRole('button', { name: 'Create preview' }))
   expect(
     await screen.findByText(
       'The model gave no design system. Nothing is saved. Try again or choose another model.',
@@ -231,7 +236,7 @@ it('keeps the words and names the reason when the reading fails', async () => {
       { timeout: 3000 },
     ),
   ).toBeVisible()
-  expect(screen.getByRole('textbox', { name: 'Brand rules' })).toHaveValue('Use more white space.')
+  expect(screen.getByRole('textbox', { name: 'Brand and style' })).toHaveValue('Use more white space.')
   expect(bodies).toEqual([
     expect.objectContaining({
       selection: { provider: 'river', model: 'river-small' },
@@ -253,12 +258,12 @@ it('stops the reading and keeps the words', async () => {
     }),
   )
   mount({ from: neutral, change: false, chooseStart: false })
-  await user.type(screen.getByRole('textbox', { name: 'Brand rules' }), 'Accent is #F26B1D.')
-  await waitFor(() => expect(screen.getByRole('button', { name: 'Read brand rules' })).toBeEnabled())
-  await user.click(screen.getByRole('button', { name: 'Read brand rules' }))
+  await user.type(screen.getByRole('textbox', { name: 'Brand and style' }), 'Accent is #F26B1D.')
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Create preview' })).toBeEnabled())
+  await user.click(screen.getByRole('button', { name: 'Create preview' }))
   await user.click(await screen.findByRole('button', { name: 'Stop' }))
   expect(await screen.findByText('The reading stopped. Nothing is saved.')).toBeVisible()
-  expect(screen.getByRole('textbox', { name: 'Brand rules' })).toHaveValue('Accent is #F26B1D.')
+  expect(screen.getByRole('textbox', { name: 'Brand and style' })).toHaveValue('Accent is #F26B1D.')
   expect(stops).toBe(1)
 })
 
@@ -275,10 +280,10 @@ it('stops a reading that runs when the user leaves the setup', async () => {
     }),
   )
   mount({ from: neutral, change: false, chooseStart: false }, '/', onDone)
-  await user.type(screen.getByRole('textbox', { name: 'Brand rules' }), 'Accent is #F26B1D.')
-  await waitFor(() => expect(screen.getByRole('button', { name: 'Read brand rules' })).toBeEnabled())
-  await user.click(screen.getByRole('button', { name: 'Read brand rules' }))
-  await screen.findByRole('heading', { name: 'Reading your brand rules' })
+  await user.type(screen.getByRole('textbox', { name: 'Brand and style' }), 'Accent is #F26B1D.')
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Create preview' })).toBeEnabled())
+  await user.click(screen.getByRole('button', { name: 'Create preview' }))
+  await screen.findByRole('heading', { name: 'Creating your preview' })
   await user.click(screen.getByRole('button', { name: 'Design systems' }))
   await waitFor(() => expect(onDone).toHaveBeenCalledTimes(1))
   expect(stops).toBe(1)
@@ -298,6 +303,7 @@ const fileView = (name: string, fileId: string, extra: Record<string, unknown> =
 
 const uploadAnswers = {
   'brand.md': fileView('brand.md', 'bf-brand'),
+  'scan.pdf': fileView('scan.pdf', 'bf-scan', { read: false }),
   'logo.svg': fileView('logo.svg', 'bf-logo', { read: false, kind: 'image', use: 'logo' }),
   'Head.ttf': fileView('Head.ttf', 'bf-head', { read: false, kind: 'font', use: 'font.heading' }),
   'run.exe': fileView('run.exe', 'bf-run', {
@@ -332,14 +338,14 @@ it('adds a brand file and reads with the file and no words', async () => {
     http.get(`${origin}/api/design-systems/proposals/req-1`, () => HttpResponse.json(view('reading'))),
   )
   mount({ from: neutral, change: false, chooseStart: false })
-  await waitFor(() => expect(screen.getByRole('button', { name: 'Read brand rules' })).toBeDisabled())
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Create preview' })).toBeDisabled())
   await user.upload(screen.getByLabelText('Choose brand files'), new File(['abc'], 'brand.md'))
   const row = await screen.findByText('brand.md')
   expect(row).toBeVisible()
   expect(await screen.findByText('Ready')).toBeVisible()
-  await waitFor(() => expect(screen.getByRole('button', { name: 'Read brand rules' })).toBeEnabled())
-  await user.click(screen.getByRole('button', { name: 'Read brand rules' }))
-  await screen.findByRole('heading', { name: 'Reading your brand rules' })
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Create preview' })).toBeEnabled())
+  await user.click(screen.getByRole('button', { name: 'Create preview' }))
+  await screen.findByRole('heading', { name: 'Creating your preview' })
   expect(bodies).toEqual([expect.objectContaining({ words: '', setupId: setups[0] })])
 })
 
@@ -354,14 +360,14 @@ it('shows a logo file with its use and a rejected file, and removes a file', asy
     }),
   )
   mount({ from: neutral, change: false, chooseStart: false })
-  await user.upload(screen.getByLabelText('Choose brand files'), [
+  await user.upload(screen.getByLabelText('Choose logos, images or fonts'), [
     new File(['<svg/>'], 'logo.svg'),
     new File(['x'], 'run.exe'),
   ])
   expect(await screen.findByRole('combobox', { name: 'Use of logo.svg' })).toHaveDisplayValue('Logo')
   expect(await screen.findByText('This file format is not supported')).toBeVisible()
   // A logo with a use is enough to start a reading (FR-099.d).
-  expect(screen.getByRole('button', { name: 'Read brand rules' })).toBeEnabled()
+  expect(screen.getByRole('button', { name: 'Create preview' })).toBeEnabled()
   await user.click(screen.getByRole('button', { name: 'Remove run.exe' }))
   await waitFor(() => expect(screen.queryByText('run.exe')).toBeNull())
   expect(removed).toBe('bf-run')
@@ -386,11 +392,12 @@ it('sends the delete of the setup when the user leaves after an upload', async (
   await waitFor(() => expect(cleared).toEqual([setups[0]]))
 })
 
-it('shows the title Brand files with a tooltip and no helper paragraph', () => {
+it('explains optional reference files in a tooltip', () => {
   mount({ from: neutral, change: false, chooseStart: false })
   const note =
-    'Optional. DeckAgent reads the text of TXT, MD, PDF, DOCX, PPTX and ZIP files. Choose a use for each PNG, JPG, SVG, TTF, OTF or WOFF2 file: the logo, the heading font or the body font. A setup takes up to 10 files of up to 20 MiB each. A logo or font file can be up to 2 MiB.'
-  expect(screen.getByRole('heading', { name: 'Brand files' })).toBeVisible()
+    'Add up to 10 files. Each file can be up to 20 MiB, including reference images. Logos can be up to 256 KiB. Fonts can be up to 2 MiB.'
+  expect(screen.getByRole('heading', { name: 'Design references' })).toBeVisible()
+  expect(screen.getByText('(optional)')).toBeVisible()
   expect(screen.getByRole('img', { name: note })).toBeVisible()
   expect(screen.queryByText(note)).toBeNull()
 })
@@ -409,11 +416,53 @@ it('sets the use of a font file from its row', async () => {
     }),
   )
   mount({ from: neutral, change: false, chooseStart: false })
-  await user.upload(screen.getByLabelText('Choose brand files'), new File(['abc'], 'Head.ttf'))
+  await user.upload(screen.getByLabelText('Choose logos, images or fonts'), new File(['abc'], 'Head.ttf'))
   const use = await screen.findByRole('combobox', { name: 'Use of Head.ttf' })
   expect(use).toHaveDisplayValue('Heading font')
-  await waitFor(() => expect(screen.getByRole('button', { name: 'Read brand rules' })).toBeEnabled())
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Create preview' })).toBeEnabled())
   await user.selectOptions(use, 'Body font')
   await waitFor(() => expect(use).toHaveDisplayValue('Body font'))
   expect(bodies).toEqual([{ use: 'font.body' }])
+})
+
+it('updates automatic roles and offers a large image as a reference only', async () => {
+  const user = userEvent.setup()
+  const a = fileView('logo.svg', 'bf-one', { read: false, kind: 'image', use: 'logo', useSource: 'file' })
+  const b = fileView('other-logo.svg', 'bf-two', { read: false, kind: 'image', useSource: null })
+  const c = fileView('screen.png', 'bf-three', { read: false, kind: 'image', byteSize: 262145 })
+  const replies = [a, b, c]
+  server.use(
+    http.post(origin + '/api/design-systems/setups/:setupId/files', () =>
+      HttpResponse.json(replies.shift(), { status: 201 }),
+    ),
+    http.get(origin + '/api/design-systems/setups/:setupId/files', ({ params }) =>
+      HttpResponse.json({ setupId: params.setupId, files: [{ ...a, use: null, useSource: null }, b, c] }),
+    ),
+  )
+  mount({ from: neutral, change: false, chooseStart: false })
+  const input = screen.getByLabelText('Choose logos, images or fonts')
+  await user.upload(input, new File(['<svg/>'], 'logo.svg'))
+  const logo = await screen.findByRole('combobox', { name: 'Use of logo.svg' })
+  expect(logo).toHaveDisplayValue('Logo')
+  expect(screen.getByText('Automatic')).toBeVisible()
+  await user.upload(input, new File(['<svg/>'], 'other-logo.svg'))
+  await waitFor(() => expect(logo).toHaveDisplayValue('Not used'))
+  await user.upload(input, new File([new Uint8Array(262145)], 'screen.png'))
+  const image = await screen.findByRole('combobox', { name: 'Use of screen.png' })
+  expect(Array.from(image.querySelectorAll('option'), o => o.textContent)).toEqual(['Style reference', 'Not used'])
+  expect(Array.from(logo.querySelectorAll('option'), o => o.textContent)).toContain('Style reference')
+})
+
+it('requires consent for a PDF with images alone', async () => {
+  answerUploads(['scan.pdf'])
+  mount({ from: neutral, change: false, chooseStart: false })
+  await userEvent.upload(screen.getByLabelText('Choose brand files'), new File(['abc'], 'scan.pdf'))
+  await screen.findByText('Ready')
+  const box = screen.queryByRole('checkbox', { name: /PDF pages/ }),
+    button = screen.getByRole('button', { name: 'Create preview' })
+  if (!box) throw new Error('PDF_CONSENT_MISSING')
+  expect(box).not.toBeChecked()
+  expect(button).toBeDisabled()
+  await userEvent.click(box)
+  await waitFor(() => expect(button).toBeEnabled())
 })

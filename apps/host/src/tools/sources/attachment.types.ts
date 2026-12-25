@@ -6,6 +6,8 @@ export const attachmentLimits = Object.freeze({
   // A PPTX of 35 slides with pictures has more than 200 entries. The byte budgets above bound the work.
   entries: 1000,
   pages: 200,
+  // The pages of a brand PDF that give an image.
+  pdfPages: 4,
   pixels: 16_000_000,
   imageSide: 1600,
   // Base64 tool output must fit the pinned CLI's bounded JSON event stream.
@@ -38,6 +40,12 @@ export type AttachmentPart =
       readonly height: number
     }
 
+/** The PNG of one page of a brand PDF. The first page has the number 1. */
+export type PdfPage = { page: number; bytes: Uint8Array }
+
+/** The observed style and the first page images of a brand PDF (FR-099.e). */
+export type PdfFacts = { pageCount: number; summary: string | null; pages: PdfPage[] }
+
 export interface ParsedAttachment {
   readonly mediaType: string
   readonly parserVersion: string
@@ -45,10 +53,14 @@ export interface ParsedAttachment {
   readonly completeness: 'complete' | 'partial'
   readonly parts: readonly AttachmentPart[]
   readonly omitted: readonly { readonly code: string; readonly entry?: string }[]
+  /** Only a brand file of the type PDF has these facts. */
+  readonly pdf?: PdfFacts
 }
 
 export interface AttachmentParseInput {
   readonly name: string
   readonly bytes: Uint8Array
   readonly signal: AbortSignal
+  /** A brand file can be a presentation without text (FR-099.e). A chat attachment always needs content. */
+  readonly brandFile?: true
 }

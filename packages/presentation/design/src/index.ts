@@ -10,6 +10,16 @@ export {
   withBrandAssets,
 } from './brand-reading.ts'
 
+export { characteristicGroups, readCharacteristics } from './characteristics.ts'
+
+export type {
+  Characteristic,
+  DesignCharacteristics,
+  EvidenceItem,
+  EvidenceKind,
+  Provenance,
+} from './characteristics.ts'
+
 export { isLayoutId, layoutDefinitions, layoutIds } from './layouts.ts'
 export type { LayoutComposition, LayoutDefinition, LayoutId } from './layouts.ts'
 export { frameSvg, slideFrameFromShapes } from './slide-frame.ts'
@@ -24,6 +34,8 @@ export type {
   ContentBlock,
   DeckFormat,
   DesignCatalog,
+  DesignProfile,
+  SurfaceStyle,
   DesignSnapshot,
   DesignSystem,
   FrameShape,
@@ -58,3 +70,8 @@ export { listTemplates } from './templates.ts'
 export { validateTheme } from './theme.ts'
 export { decodeDesignSnapshot, designForLayout, resolveDesign, slideKindStyle } from './snapshot.ts'
 export { findCompatibleLayouts, resolveLayout, reviewLayouts, validateContentPlan } from './content-plan.ts'
+
+export { selectVariants } from './resource-selection.ts'
+export type { LayoutMatch, LayoutNeed, LayoutRow } from './resource-selection.ts'
+
+export { contrast, MIN_CONTRAST } from './slide-frame.ts'

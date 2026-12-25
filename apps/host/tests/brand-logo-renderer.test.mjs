@@ -61,6 +61,6 @@ test('A slide with a logo reads back and renders in a real browser', { timeout: 
     assert.deepEqual(title(withLogo), title(without))
   } finally {
     await renderer.close()
-    rmSync(dir, { recursive: true, force: true })
+    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
   }
 })

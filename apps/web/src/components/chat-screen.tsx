@@ -555,7 +555,7 @@ export function ChatScreen(props: { readonly initialSessionId?: string; readonly
   return (
     <DesignSystemsContext value={designSystems.data?.designSystems}>
       <main id="app" ref={root} data-nav={collapsed ? 'collapsed' : undefined}>
-        <aside ref={navigation} className="chat-navigation">
+        <aside ref={navigation} className="chat-navigation narrow:has-[~_[data-design-setup]]:hidden">
           <div className="nav-top">
             <div className="wordmark">
               <span

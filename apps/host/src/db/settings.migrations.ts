@@ -62,6 +62,10 @@ export function migrateSettingsDatabase(db: DatabaseSync): void {
     db.exec(
       'CREATE TABLE IF NOT EXISTS design_systems (id TEXT PRIMARY KEY, version INTEGER NOT NULL CHECK (version >= 1), name TEXT NOT NULL, payload TEXT NOT NULL, saved_at TEXT NOT NULL) STRICT',
     )
+    db.exec(`CREATE TABLE IF NOT EXISTS design_system_imports (
+      design_id TEXT PRIMARY KEY REFERENCES design_systems(id) ON DELETE CASCADE,
+      report TEXT NOT NULL
+    ) STRICT`)
     if (!fresh && version < schemaVersion)
       db.exec(`UPDATE design_systems SET payload = json_remove(payload, '$.deckKind', '$.preferredLayouts')
         WHERE json_type(payload, '$.deckKind') IS NOT NULL OR json_type(payload, '$.preferredLayouts') IS NOT NULL`)
@@ -71,6 +75,7 @@ export function migrateSettingsDatabase(db: DatabaseSync): void {
     db.prepare('SELECT id, payload FROM providers LIMIT 0').all()
     db.prepare('SELECT topic, key, version FROM change_versions LIMIT 0').all()
     db.prepare('SELECT id, version, name, payload, saved_at FROM design_systems LIMIT 0').all()
+    db.prepare('SELECT design_id, report FROM design_system_imports LIMIT 0').all()
     db.prepare('SELECT id, media_type, bytes FROM brand_assets LIMIT 0').all()
     if (db.prepare('PRAGMA quick_check').get()?.quick_check !== 'ok')
       throw new DatabaseError('SETTINGS_STORAGE', 'Settings database failed its integrity check')

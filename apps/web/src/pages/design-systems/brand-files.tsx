@@ -7,13 +7,15 @@ import { type BrandFileRow, type BrandFiles, proposalError } from '../../hooks/u
 import { attachmentText, designSystemSetupText as text, errorText } from '../../text.ts'
 import { InfoTip } from './info-tip.tsx'
 
-const ACCEPT = '.txt,.md,.pdf,.docx,.pptx,.zip,.png,.jpg,.jpeg,.svg,.ttf,.otf,.woff2'
+const documents = '.txt,.md,.pdf,.docx,.pptx,.zip'
+const assets = '.png,.jpg,.jpeg,.svg,.ttf,.otf,.woff2'
 
 /** The same field look as the select of `Read with` in the setup. */
 const field =
   'rounded-md border border-(--line) bg-(--card) px-2 py-1 text-(length:--t-sm) text-(--ink) focus-visible:outline-2 focus-visible:outline-(--ring)'
 
-const imageUses = [{ value: 'logo', label: text.logoRole }] as const
+/** A logo file can be up to 256 KiB (BR-017.V15). */
+const LOGO_MAX_BYTES = 262144
 
 const fontUses = [
   { value: 'font.heading', label: text.headingFontRole },
@@ -26,10 +28,16 @@ function stateText(row: BrandFileRow): string {
   return errorText[proposalError(row.code)]
 }
 
-/** The use of a ready logo or font file: the logo, a font role or no use (FR-099.e). */
+/** The use of a ready image or font file: the logo, a style reference, a font role or no use (FR-099.e, FR-170). */
 function UseSelect(props: { readonly row: BrandFileRow; readonly files: BrandFiles }) {
   const { row } = props
-  const uses = row.kind === 'image' ? imageUses : fontUses
+  const uses =
+    row.kind === 'image'
+      ? [
+          ...(row.byteSize <= LOGO_MAX_BYTES ? [{ value: 'logo', label: text.logoRole }] : []),
+          { value: 'reference', label: text.reference },
+        ]
+      : fontUses
   return (
     <select
       aria-label={text.fileUseLabel(row.name)}
@@ -60,42 +68,58 @@ function RowIcon(props: { readonly row: BrandFileRow }) {
   return row.kind === 'image' ? <Image {...shared} /> : <FileText {...shared} />
 }
 
-/** The files that a setup reads: a drop zone and the list of the files with their state. */
-export function BrandFilesArea(props: { readonly files: BrandFiles }) {
-  const { files } = props
+function FileSource(props: {
+  readonly files: BrandFiles
+  readonly label: string
+  readonly choose: string
+  readonly accept: string
+}) {
   const input = useRef<HTMLInputElement>(null)
   return (
-    <section className="grid gap-2">
-      <div className="flex items-center gap-1.5">
-        <h3 className="m-0 text-(length:--t-sm) font-semibold">{text.brandFiles}</h3>
-        <InfoTip text={text.brandFilesNote} />
-      </div>
-      <div
-        className="flex flex-wrap items-center gap-3 rounded-2xl border border-dashed border-(--line-strong) bg-(--card) px-4 py-4"
-        onDragOver={event => event.preventDefault()}
-        onDrop={event => {
-          event.preventDefault()
-          files.add(Array.from(event.dataTransfer.files))
+    <div className="min-w-0">
+      <Button type="button" variant="upload" aria-label={props.label} onClick={() => input.current?.click()}>
+        <Upload size={15} strokeWidth={1.75} aria-hidden className="shrink-0 text-(--mut)" />
+        <span>{props.label}</span>
+      </Button>
+      <input
+        ref={input}
+        type="file"
+        multiple
+        accept={props.accept}
+        tabIndex={-1}
+        aria-label={props.choose}
+        hidden
+        onChange={event => {
+          props.files.add(Array.from(event.target.files ?? []))
+          event.target.value = ''
         }}
-      >
-        <Upload size={18} strokeWidth={1.75} aria-hidden className="shrink-0 text-(--mut)" />
-        <span className="text-(length:--t-sm) font-medium">{text.dropFiles}</span>
-        <Button type="button" variant="link" size="compact" onClick={() => input.current?.click()}>
-          {text.browse}
-        </Button>
-        <input
-          ref={input}
-          type="file"
-          multiple
-          accept={ACCEPT}
-          tabIndex={-1}
-          aria-label={text.chooseFiles}
-          className="sr-only"
-          onChange={event => {
-            files.add(Array.from(event.target.files ?? []))
-            event.target.value = ''
-          }}
-        />
+      />
+    </div>
+  )
+}
+
+export function BrandFilesArea(props: { readonly files: BrandFiles }) {
+  const { files } = props
+  return (
+    <section
+      className="grid min-w-0 gap-2.5 border-t border-border pt-4"
+      onDragOver={event => event.preventDefault()}
+      onDrop={event => {
+        event.preventDefault()
+        files.add(Array.from(event.dataTransfer.files))
+      }}
+    >
+      <div>
+        <div className="flex items-center gap-1.5">
+          <h3 className="m-0 text-base font-semibold">{text.brandFiles}</h3>
+          <span className="text-sm text-(--mut)">{text.optional}</span>
+          <InfoTip text={text.brandFilesNote} />
+        </div>
+        <p className="m-0 mt-1 text-sm text-(--mut)">{text.filesIntro}</p>
+      </div>
+      <div className="grid min-w-0 gap-2">
+        <FileSource files={files} label={text.references} choose={text.chooseFiles} accept={documents} />
+        <FileSource files={files} label={text.assets} choose={text.chooseAssets} accept={assets} />
       </div>
       {files.rows.length > 0 && (
         <ul aria-label={text.filesLabel} aria-live="polite" className="m-0 grid list-none gap-1.5 p-0">
@@ -106,7 +130,7 @@ export function BrandFilesArea(props: { readonly files: BrandFiles }) {
               className="flex flex-wrap items-center gap-2.5 rounded-xl bg-(--fill) px-3 py-2 text-(length:--t-sm)"
             >
               <RowIcon row={row} />
-              <span className="min-w-0 flex-1 wrap-anywhere">{row.name}</span>
+              <span className="min-w-24 flex-1 wrap-anywhere">{row.name}</span>
               <small className="w-16 text-right text-xs text-(--mut) tabular-nums">
                 {attachmentText.size(row.byteSize)}
               </small>
@@ -114,11 +138,11 @@ export function BrandFilesArea(props: { readonly files: BrandFiles }) {
                 {stateText(row)}
               </small>
               {row.state === 'ready' &&
-                (row.kind === 'image' || row.kind === 'font' ? (
-                  <UseSelect row={row} files={files} />
-                ) : (
-                  <span aria-hidden className="w-36" />
-                ))}
+                (row.kind === 'image' || row.kind === 'font' ? <UseSelect row={row} files={files} /> : null)}
+              {row.state === 'ready' && row.use !== null && row.useSource === 'file' && (
+                <small className="text-xs text-muted-foreground">{text.automaticUse}</small>
+              )}
+              {row.actionError && <small className="text-xs text-(--err)">{errorText[row.actionError]}</small>}
               <Button
                 type="button"
                 variant="ghost"

@@ -3,7 +3,7 @@
 // Runs in Vitest and jsdom. MSW replaces only the Host HTTP boundary.
 // Run: corepack pnpm@11.28.5 test:web
 // Expected values source: docs/UCs/design-systems.md (UC-010 steps 3 and 4, UC-010.A2, UC-010.A7, UC-010.A10,
-// FR-096 to FR-096.c, FR-097.b, FR-097.d, FR-096.g, FR-096.h, FR-099.j) and the Decisions of docs/build/feature/design-systems/plan/README.md.
+// FR-096 to FR-096.c, FR-097.b, FR-097.d, FR-096.g, FR-096.h, FR-099.j, FR-169) and the Decisions of docs/build/feature/design-systems/plan/README.md.
 import '@testing-library/jest-dom/vitest'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
@@ -11,6 +11,7 @@ import userEvent from '@testing-library/user-event'
 import { HttpResponse, http } from 'msw'
 import { setupServer } from 'msw/node'
 import { afterAll, afterEach, beforeAll, expect, it, vi } from 'vitest'
+import { queryKeyPrefixesForNotice } from '../src/api/changes.ts'
 import { configureApiClient } from '../src/api/client.ts'
 import { DesignSystemSetup } from '../src/pages/design-systems/design-system-setup.tsx'
 import type { SetupStart } from '../src/pages/design-systems/design-system-setup.tsx'
@@ -118,7 +119,7 @@ afterAll(() => server.close())
 function mount(start: SetupStart, background = '/', onDone = () => {}) {
   configureApiClient({ origin, token: 'test-token' })
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  return render(
+  const { container } = render(
     <QueryClientProvider client={client}>
       <DesignSystemSetup
         start={start}
@@ -129,6 +130,7 @@ function mount(start: SetupStart, background = '/', onDone = () => {}) {
       />
     </QueryClientProvider>,
   )
+  return { client, container }
 }
 
 const proposal = (extra: Record<string, unknown> = {}) => ({
@@ -166,12 +168,28 @@ async function review(value: unknown, start: SetupStart, onDone = () => {}) {
   )
   const user = userEvent.setup()
   const rendered = mount(start, '/', onDone)
-  await user.type(screen.getByRole('textbox', { name: 'Brand rules' }), 'Accent is #F26B1D.')
-  await waitFor(() => expect(screen.getByRole('button', { name: 'Read brand rules' })).toBeEnabled())
-  await user.click(screen.getByRole('button', { name: 'Read brand rules' }))
-  await screen.findByRole('heading', { name: 'Review the proposed design system' }, { timeout: 3000 })
-  return { user, container: rendered.container }
+  await user.type(screen.getByRole('textbox', { name: 'Brand and style' }), 'Accent is #F26B1D.')
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Create preview' })).toBeEnabled())
+  await user.click(screen.getByRole('button', { name: 'Create preview' }))
+  await screen.findByRole('heading', { name: 'Preview your design' }, { timeout: 3000 })
+  return { user, ...rendered }
 }
+
+it('keeps the draft separate from library refreshes while saving', async () => {
+  const { user, client } = await review(proposal(), { from: neutral, change: false, chooseStart: false })
+  await user.click(screen.getByRole('button', { name: 'Continue to save' }))
+  const readDraft = vi.fn()
+  server.use(
+    http.get(`${origin}/api/design-systems/proposals/req-1`, () => {
+      readDraft()
+      return new HttpResponse(null, { status: 404 })
+    }),
+  )
+  const prefixes = queryKeyPrefixesForNotice({ topic: 'design-systems', key: 'host', version: 4 })
+  for (const queryKey of prefixes) await client.invalidateQueries({ queryKey })
+  expect(readDraft).not.toHaveBeenCalled()
+  expect(screen.getByRole('heading', { name: 'Name and save' })).toBeVisible()
+})
 
 it('shows the source of each value and the rules that are not used, and saves with a free name', async () => {
   const bodies: unknown[] = []
@@ -194,11 +212,16 @@ it('shows the source of each value and the rules that are not used, and saves wi
     }),
   )
   const { user, container } = await review(proposal(), { from: neutral, change: false, chooseStart: false }, onDone)
-  const accent = within(screen.getByRole('row', { name: /^color\.accent / }))
+  expect(screen.getByText('Accent is #F26B1D.')).toBeVisible()
+  expect(screen.getByRole('heading', { name: 'Colors' })).toBeVisible()
+  expect(screen.getByRole('heading', { name: 'Typography' })).toBeVisible()
+  expect(screen.getByText('Design details and sources').closest('details')).not.toHaveAttribute('open')
+  await user.click(screen.getByText('Design details and sources'))
+  const accent = within(screen.getByRole('row', { name: /^Accent color / }))
   expect(accent.getByText('#F26B1D')).toBeVisible()
   expect(accent.getByText('Your rules')).toBeVisible()
   expect(
-    within(screen.getByRole('row', { name: /color\.background/ })).getByText('Kept from DeckAgent Neutral'),
+    within(screen.getByRole('row', { name: /^Background / })).getByText('Kept from DeckAgent Neutral'),
   ).toBeVisible()
   expect(screen.getByText('One idea per slide.')).toBeVisible()
   expect(screen.getByText('Animate each chart. · Slides have no motion.')).toBeVisible()
@@ -209,6 +232,10 @@ it('shows the source of each value and the rules that are not used, and saves wi
   await user.click(screen.getByRole('button', { name: 'Continue to save' }))
   expect(screen.getByRole('heading', { name: 'Name and save' })).toBeVisible()
   await user.type(screen.getByRole('textbox', { name: 'Name' }), 'Garden Editorial')
+  await user.click(screen.getByRole('button', { name: 'Review' }))
+  expect(screen.getByRole('region', { name: 'Draft preview' })).toBeVisible()
+  await user.click(screen.getByRole('button', { name: 'Continue to save' }))
+  expect(screen.getByRole('textbox', { name: 'Name' })).toHaveValue('Garden Editorial')
   await user.click(screen.getByRole('button', { name: 'Save design system' }))
   expect(
     await screen.findByText('The design system Garden Editorial has this name. Choose another name.'),
@@ -227,12 +254,52 @@ it('does not save a proposal with a conflict and goes back to the brand rules wi
   const conflicts = [{ subject: 'color.accent', values: ['#F26B1D', '#E4572E'] }]
   const { user } = await review(proposal({ conflicts }), { from: neutral, change: false, chooseStart: false })
   expect(
-    screen.getByText('color.accent has two or more values: #F26B1D, #E4572E. DeckAgent does not choose.'),
+    screen.getByText('Choose one accent color in your request. The options are #F26B1D and #E4572E.'),
   ).toBeVisible()
   expect(screen.getByText('You can save when no rules disagree.')).toBeVisible()
   expect(screen.getByRole('button', { name: 'Continue to save' })).toBeDisabled()
-  await user.click(screen.getByRole('button', { name: 'Answer in brand rules' }))
-  expect(screen.getByRole('textbox', { name: 'Brand rules' })).toHaveValue('Accent is #F26B1D.')
+  await user.click(screen.getByRole('button', { name: 'Edit request' }))
+  expect(screen.getByRole('textbox', { name: 'Brand and style' })).toHaveValue('Accent is #F26B1D.')
+})
+
+it('does not save a proposal with an open question', async () => {
+  const open = { blocking: [], warnings: [], inheritedRules: [], questions: ['Should the diagrams be redrawn?'] }
+  await review(proposal({ review: open }), { from: neutral, change: false, chooseStart: false })
+  expect(screen.getByText('You can save when each question has an answer.')).toBeVisible()
+  expect(screen.getByRole('button', { name: 'Continue to save' })).toBeDisabled()
+})
+
+it('names the open items when the Host refuses the save', async () => {
+  server.use(
+    http.post(`${origin}/api/design-systems`, () =>
+      HttpResponse.json({ error: { code: 'DESIGN_PROPOSAL_CONFLICT', message: 'x' } }, { status: 409 }),
+    ),
+  )
+  const { user } = await review(proposal(), { from: neutral, change: false, chooseStart: false })
+  await user.click(screen.getByRole('button', { name: 'Continue to save' }))
+  await user.type(screen.getByRole('textbox', { name: 'Name' }), 'Garden Editorial')
+  await user.click(screen.getByRole('button', { name: 'Save design system' }))
+  expect(
+    await screen.findByText(
+      'The draft still has a conflict, an open question or a failed check. Check the review, then try again.',
+    ),
+  ).toBeVisible()
+})
+
+it('shows the file name of a brand font, not its internal family', async () => {
+  const brandAssets = [
+    {
+      id: 'ba-' + 'a'.repeat(64),
+      kind: 'font',
+      name: 'Metropolis-Bold.otf',
+      mediaType: 'font/otf',
+      role: 'font.heading',
+    },
+  ]
+  const value = proposal({ brandAssets, theme: { ...theme, 'font.heading': 'da-aaaaaaaaaaaaaaaa, sans-serif' } })
+  await review(value, { from: neutral, change: false, chooseStart: false })
+  expect(screen.getAllByText('Metropolis-Bold').length).toBeGreaterThan(0)
+  expect(screen.queryByText('da-aaaaaaaaaaaaaaaa')).toBeNull()
 })
 
 it('saves a change with the old name and the next version', async () => {
@@ -277,11 +344,13 @@ const fileProposal = () =>
   })
 
 it('shows the file of each value and the note that rules can be missed', async () => {
-  await review(fileProposal(), { from: neutral, change: false, chooseStart: false }, vi.fn())
-  const accent = within(screen.getByRole('row', { name: /^color\.accent / }))
+  const { user } = await review(fileProposal(), { from: neutral, change: false, chooseStart: false }, vi.fn())
+  expect(screen.getByText('Design details and sources').closest('details')).not.toHaveAttribute('open')
+  await user.click(screen.getByText('Design details and sources'))
+  const accent = within(screen.getByRole('row', { name: /^Accent color / }))
   expect(accent.getByText('brand.pdf, p. 3')).toBeVisible()
   expect(
-    within(screen.getByRole('row', { name: /color\.background/ })).getByText('Kept from DeckAgent Neutral'),
+    within(screen.getByRole('row', { name: /^Background / })).getByText('Kept from DeckAgent Neutral'),
   ).toBeVisible()
   expect(screen.getByText('One idea per slide.')).toBeVisible()
   expect(screen.getByText('brand.pdf, p. 4')).toBeVisible()
@@ -410,4 +479,130 @@ it('shows the slide layout and removes it', async () => {
   await user.click(screen.getByRole('button', { name: 'Remove the slide layout' }))
   await waitFor(() => expect(screen.queryByRole('heading', { name: 'Slide layout' })).toBeNull())
   expect(removed).toBe(1)
+})
+
+it('keeps the reviewed style and excludes a detected layout before naming the design system', async () => {
+  const profile = {
+    layouts: [
+      { id: 'cards', source: 'sample', gap: 32 },
+      { id: 'two-column', source: 'agent' },
+    ],
+    tokens: { gridColumns: 12 },
+    visual: { chart: 'Use direct labels.' },
+    ruleKinds: ['required'],
+  }
+  const reviewed = proposal({
+    profile: { ...profile, layouts: profile.layouts.slice(1) },
+    notUsed: [{ kind: 'other', text: 'cards', reason: 'You removed this layout during review.', from: null }],
+  })
+  server.use(
+    http.delete(`${origin}/api/design-systems/proposals/req-1/layouts/cards`, () =>
+      HttpResponse.json(view('proposed', { proposal: reviewed })),
+    ),
+  )
+  const { user } = await review(proposal({ profile }), { from: neutral, change: false, chooseStart: false })
+  await user.click(screen.getByText('Design details and sources'))
+  expect(screen.getByText('32 px')).toBeVisible()
+  expect(screen.getByText('Required')).toBeVisible()
+  await user.click(screen.getByRole('button', { name: 'Remove cards' }))
+  expect(await screen.findByText(/You removed this layout during review/)).toBeVisible()
+  expect(screen.queryByRole('button', { name: 'Remove cards' })).toBeNull()
+  expect(screen.getByText('Use direct labels.')).toBeVisible()
+  await user.click(screen.getByRole('button', { name: 'Continue to save' }))
+  expect(screen.getByText('Two columns')).toBeVisible()
+  expect(screen.getByText('Design details and sources').closest('details')).not.toHaveAttribute('open')
+  expect(screen.queryByRole('button', { name: 'Remove two-column' })).toBeNull()
+})
+
+it('Review the proposed design', async () => {
+  const { user } = await review(proposal(), { from: neutral, change: false, chooseStart: false })
+  await user.click(screen.getByRole('button', { name: 'Edit design' }))
+  expect(screen.getByLabelText('Accent color')).toBeVisible()
+  expect(screen.getByRole('region', { name: 'Live preview' })).toBeVisible()
+})
+
+it('previews a direction, applies it to the draft and keeps the review open', async () => {
+  const updates: unknown[] = []
+  server.use(
+    http.patch(`${origin}/api/design-systems/proposals/req-1/review`, async ({ request }) => {
+      updates.push(await request.json())
+      return HttpResponse.json(
+        view('proposed', {
+          proposal: proposal({ review: { direction: 'Modular', blocking: [], warnings: [], inheritedRules: [] } }),
+        }),
+      )
+    }),
+  )
+  const { user } = await review(proposal(), { from: neutral, change: false, chooseStart: false })
+  await user.click(screen.getByRole('button', { name: 'Content' }))
+  await user.click(screen.getByRole('button', { name: 'Edit design' }))
+  expect(screen.getByRole('button', { name: 'Content' })).toHaveAttribute('aria-pressed', 'true')
+  await user.click(screen.getByRole('button', { name: 'Modular' }))
+  expect(screen.getByLabelText('Design direction')).toHaveValue('Modular')
+  expect(updates).toHaveLength(0)
+  await user.click(screen.getByRole('button', { name: 'Apply to draft' }))
+  await screen.findByRole('button', { name: 'Edit design' })
+  expect(screen.getByRole('button', { name: 'Content' })).toHaveAttribute('aria-pressed', 'true')
+  expect(updates).toEqual([
+    expect.objectContaining({ direction: 'Modular', tokens: expect.objectContaining({ border: 1 }) }),
+  ])
+  expect(screen.getByRole('button', { name: 'Continue to save' })).toBeEnabled()
+})
+
+it('restores the previous draft if the model fails to revise it', async () => {
+  const { user } = await review(proposal(), { from: neutral, change: false, chooseStart: false })
+  server.use(
+    http.post(`${origin}/api/design-systems/proposals`, () =>
+      HttpResponse.json(view('failed', { requestId: 'req-2', errorCode: 'HOST_ERROR' }), { status: 202 }),
+    ),
+  )
+  await user.type(screen.getByLabelText('What would you like to change?'), 'Change the gap')
+  await user.click(screen.getByRole('button', { name: 'Update preview' }))
+  expect(await screen.findByText('The revision failed. Your last draft is still available.')).toBeVisible()
+  expect(screen.getByRole('button', { name: 'Continue to save' })).toBeEnabled()
+})
+
+it('explains a failed contrast check once and shows the edit action without the settings table', async () => {
+  const { user } = await review(
+    proposal({
+      review: {
+        blocking: [
+          'Increase contrast between color.text and color.background.',
+          'Increase contrast between color.text and color.surface.',
+        ],
+        warnings: [],
+        inheritedRules: [],
+      },
+    }),
+    { from: neutral, change: false, chooseStart: false },
+  )
+  expect(screen.getByRole('alert')).toHaveTextContent('The text is hard to read.')
+  expect(screen.getByRole('button', { name: 'Continue to save' })).toBeDisabled()
+  expect(screen.getByText('Design details and sources').closest('details')).not.toHaveAttribute('open')
+  await user.click(screen.getByRole('button', { name: 'Edit design' }))
+  expect(screen.getByLabelText('Text color')).toBeVisible()
+  expect(screen.getByLabelText('Grid columns')).not.toBeVisible()
+  expect(screen.queryByRole('button', { name: 'Continue to save' })).toBeNull()
+  await user.click(screen.getByRole('button', { name: 'Discard edits' }))
+  expect(screen.getByRole('button', { name: 'Continue to save' })).toBeDisabled()
+})
+
+it('shows sample layouts and read locations in design details', async () => {
+  const layoutCoverage = [
+    { sample: 1, file: 'a.pptx', unit: 'layout', index: 1, read: [1, 3], status: 'mapped', target: 'cards' },
+    { sample: 1, file: 'a.pptx', unit: 'slide', index: 2, read: [2], status: 'approximated', target: 'two-column' },
+    { sample: 2, file: 'a.pptx', unit: 'layout', index: 1, read: [], status: 'unmapped', target: null },
+    { sample: 3, file: 'b.pdf', unit: 'page', index: 1, read: [1], status: 'unmapped', target: null },
+  ]
+  const details = { layoutCoverage, blocking: [], warnings: [], inheritedRules: [] }
+  const { user } = await review(proposal({ review: details }), { from: neutral, change: false, chooseStart: false })
+  await user.click(screen.getByText('Design details and sources'))
+  const list = screen.queryByRole('list', { name: 'Sample layouts' })
+  if (!list) throw new Error('SAMPLE_LAYOUTS_MISSING')
+  expect(Array.from(list.children, li => li.textContent)).toEqual([
+    '1. a.pptx / Layout 1 / Slides 1, 3 / Mapped to Cards',
+    '1. a.pptx / Slide 2 / Approximated by Two columns',
+    '2. a.pptx / Layout 1 / No slides / Unmapped',
+    '3. b.pdf / Page 1 / Unmapped',
+  ])
 })

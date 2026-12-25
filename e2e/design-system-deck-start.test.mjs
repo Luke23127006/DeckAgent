@@ -1,11 +1,11 @@
 /**
- * Tests: the deck list, the start of a setup from the theme of a deck, the placement of the logo of a save and the
- * limit of a logo file.
+ * Tests: the deck list, the start of a setup from the theme of a deck, logo placement and image limits by use.
+ * A reference image can exceed the 256 KiB logo limit up to the 20 MiB upload limit.
  * Environment: the Host of startApp with the fake OpenCode, a fake generation runtime, the real CDP renderer and a
  * temporary data folder. The fake calls the tool propose_design_system with the reading of `<log>.workflow.json`.
  * Run: corepack pnpm@11.28.5 build && node --test e2e/design-system-deck-start.test.mjs
- * Expected values source: docs/UCs/design-systems.md (UC-010.A11, BR-017.V6, BR-017.V8, FR-097.h, FR-099.h) and the
- * Decisions of docs/build/feature/design-systems/plan/README.md.
+ * Expected values source: docs/UCs/design-systems.md (UC-010.A11, BR-017.V6, BR-017.V8, BR-017.V15, FR-097.h,
+ * FR-099.h) and the Decisions of docs/build/feature/design-systems/plan/README.md.
  */
 import assert from 'node:assert/strict'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
@@ -14,6 +14,7 @@ import { join } from 'node:path'
 import test from 'node:test'
 import { DeckStore } from '@deckagent/deck'
 import { MemoryCredentials, startApp, waitFor } from '../apps/host/tests/fixtures/b02-helpers.mjs'
+import { syntheticSfnt } from '../apps/host/tests/fixtures/synthetic-font.mjs'
 import { brief } from '../packages/presentation/deck/tests/fixtures/brief.mjs'
 import { encodePng } from '../scripts/lib/png.mjs'
 
@@ -189,19 +190,26 @@ test('A save needs a placement for the logo', { timeout: 60000 }, async t => {
   assert.deepEqual(system.brandAssets[0].placement, placement)
   assert.equal((await upload('setup-words', 'logo.png', png)).status, 201)
   const words = await start(
-    { setupId: 'setup-words' },
+    { setupId: 'setup-words', words: 'Use a small bottom-left logo. [workflow]' },
     { ...empty, logo: { corner: 'bottom-left', size: 'small', from: null } },
   )
   assert.equal(words.proposal.logoPlacementFrom, 'words')
   assert.deepEqual(words.proposal.brandAssets[0].placement, { corner: 'bottom-left', size: 'small' })
 })
 
-test('A logo file over 256 KiB is refused, and a font file up to 2 MiB is kept', async t => {
-  const { upload } = await setup(t)
+test('a logo assignment enforces 256 KiB and the setup keeps the font', async t => {
+  const { upload, f } = await setup(t)
   const sized = size => Buffer.concat([png.subarray(0, 8), Buffer.alloc(size - 8)])
-  const big = await upload('setup-size', 'big.png', sized(262145))
-  assert.deepEqual([big.data.state, big.data.rejectionCode], ['rejected', 'BRAND_ASSET_TOO_LARGE'])
-  assert.equal((await upload('setup-size', 'edge.png', sized(262144))).data.state, 'ready')
-  const font = Buffer.concat([Buffer.from('OTTO'), Buffer.alloc(300000)])
+  const assign = (file, use) => f.call('design-systems/setups/setup-size/files/' + file.fileId + '/use', 'PUT', { use })
+  const big = (await upload('setup-size', 'big.png', sized(262145))).data
+  assert.deepEqual([big.state, big.rejectionCode, big.use], ['ready', null, null])
+  assert.equal((await assign(big, 'reference')).status, 200)
+  const refused = await assign(big, 'logo')
+  assert.deepEqual([refused.status, refused.data.error.code], [400, 'BRAND_ASSET_TOO_LARGE'])
+  const edge = (await upload('setup-size', 'edge.png', sized(262144))).data
+  assert.equal(edge.state, 'ready')
+  const accepted = await assign(edge, 'logo')
+  assert.deepEqual(accepted.data.files.map(row => row.use), ['reference', 'logo'])
+  const font = Buffer.concat([syntheticSfnt({ flavor: 'otf' }), Buffer.alloc(300000)])
   assert.equal((await upload('setup-size', 'Brand.otf', font)).data.state, 'ready')
 })

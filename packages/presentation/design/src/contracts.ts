@@ -1,3 +1,4 @@
+import type { DesignCharacteristics } from './characteristics.ts'
 import type { LayoutId } from './layouts.ts'
 
 export interface CatalogRef {
@@ -28,7 +29,8 @@ export interface ThemeValues {
 export type ThemeRole = keyof ThemeValues
 
 /** `kept`: the value of the starting design system. `words`: a value that the brand rules of the user set. `file`: a value that a brand file sets. */
-export type ThemeValueSource = 'kept' | 'words' | 'file'
+/** Where a theme value comes from. The Host gives `inferred` to a changed value without evidence (FR-170). */
+export type ThemeValueSource = 'kept' | 'words' | 'file' | 'inferred'
 
 export interface BrandSource {
   readonly file: string
@@ -42,6 +44,8 @@ export type NotUsedRule =
 export interface RuleConflict {
   readonly subject: string
   readonly values: readonly string[]
+  /** The layout ID or `all` for the whole design. An absent scope is the whole design. */
+  readonly scope?: string
 }
 
 export interface BrandReading {
@@ -203,6 +207,7 @@ export interface DesignSystem extends CatalogRef {
   readonly brandAssets: readonly BrandAsset[]
   readonly frame?: readonly FrameShape[]
   readonly slideLayout?: SlideLayout
+  readonly profile?: DesignProfile
 }
 
 export interface DesignCatalog {
@@ -277,8 +282,37 @@ export interface LayoutIssue {
 }
 
 export class DesignError extends Error {
-  constructor(readonly code: string) {
+  /** `reason` tells a model what to repair in a refused reading. The Host does not send it over HTTP. */
+  constructor(
+    readonly code: string,
+    readonly reason?: string,
+  ) {
     super(code)
     this.name = 'DesignError'
   }
+}
+
+export interface SurfaceStyle {
+  readonly radius?: number
+  readonly gap?: number
+  readonly border?: number
+}
+
+export interface DesignProfile {
+  readonly characteristics?: DesignCharacteristics
+  readonly components?: Readonly<
+    Partial<Record<'card' | 'table' | 'chart' | 'badge' | 'callout' | 'quote', SurfaceStyle>>
+  >
+  readonly layouts: readonly (SurfaceStyle & {
+    readonly id: LayoutId
+    readonly source: 'agent' | 'sample' | 'deck' | 'user'
+  })[]
+  readonly tokens: SurfaceStyle & {
+    readonly gridColumns?: number
+    readonly shadow?: 'none' | 'soft' | 'strong'
+  }
+  readonly visual: Readonly<
+    Partial<Record<'image' | 'icon' | 'illustration' | 'chart' | 'table' | 'motion' | 'staticFallback', string>>
+  >
+  readonly ruleKinds: readonly ('required' | 'preferred' | 'forbidden')[]
 }

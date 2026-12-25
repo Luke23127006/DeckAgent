@@ -72,9 +72,13 @@ import {
   SqliteDesignSystemStore,
   createDesignSystemRoutes,
   DesignSystemProposals,
+  PricingService,
+  SqlitePricingStore,
+  PricingDrafts,
   deckStarts,
   mapDesignSystemError,
   readPptxPictures,
+  readPptxSlideImages,
   readPptxStyle,
 } from './modules/design-systems/index.ts'
 import {
@@ -400,7 +404,7 @@ async function createRuntimeLayer(
     settings,
     designSystems,
     brandParser,
-    brandFiles: new BrandFileStore(brandParser, readPptxPictures, readPptxStyle),
+    brandFiles: new BrandFileStore(brandParser, readPptxPictures, readPptxStyle, readPptxSlideImages),
     ...(options.generationRuntime ? { generationRuntime: options.generationRuntime } : {}),
   }
 }
@@ -467,6 +471,7 @@ function createHostOptions(
     runs,
     selectable: selection => runtime.providers.selectable(selection),
     catalog: () => runtime.designSystems.catalog(),
+    report: id => runtime.designSystems.report(id),
     files: runtime.brandFiles,
     assets: storage.brandAssets,
     decks: () => deckStarts(chats, deck),
@@ -536,7 +541,14 @@ function createHostOptions(
       createAttachmentRoutes(runtime.inputs),
       createResearchRoutes(runtime.research),
       createSettingsRoutes(runtime.settings),
-      createDesignSystemRoutes(runtime.designSystems, proposals, runtime.brandFiles, storage.brandAssets),
+      createDesignSystemRoutes(
+        runtime.designSystems,
+        proposals,
+        runtime.brandFiles,
+        storage.brandAssets,
+        new PricingService(runtime.designSystems, () => new SqlitePricingStore(storage.settingsDb.db)),
+        new PricingDrafts(runs, selection => runtime.providers.selectable(selection)),
+      ),
       (context: HostRouteContext) => createDeckRoutes(deck, context),
       (context: HostRouteContext) => createChatRequestRoutes(requests, runtime.inputs.maxFiles, context.streams),
     ],

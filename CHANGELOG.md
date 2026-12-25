@@ -6,7 +6,8 @@ Notable changes to this repository. The newest changes are at the top.
 
 ### Added
 
-- **Design systems:** `@deckagent/design` resolves a deck theme from a catalog of built-in and custom design systems, `web.sqlite` schema 4 adds the `design_systems` table with the saved time, and the Host serves `GET` and `DELETE /api/design-systems` with the `design-systems` change notice. The deck interview lists every design system, recommends and preselects the one that the words of the user name, and asks again when a Brief uses a deleted one, with a sample slide on each choice. `PUT /api/sessions/:sessionId/deck/design-system` gives a generated deck another design system (`decks.sqlite` schema 11, table `deck_designs`), checks each slide again and names the replaced theme values; the deck panel has the menu, and the `/design-systems` dialog lists and deletes custom design systems (UC-010, R1 to R3 of `docs/build/feature/design-systems/`). No route creates a custom design system yet.
+- **Design systems:** create, review, edit, and delete custom design systems from words, a saved deck, PPTX, DOCX, PDF, reference images, logos, and fonts in the `/design-systems` library (UC-010). Each value shows its source. A draft with an open question, an open conflict, or a blocker cannot be saved. The deck interview and the deck panel offer every saved design system.
+- **Pricing slides demo:** edit pricing slides and their layouts inside a custom design system.
 - **Host PPTX registration and Phase 2B exit gate:** register `PptxFormatAdapter` in Host `createDeckStore`, wire PPTX tests into `test:direct-edit`, and verify Host HTTP direct editing without CDP.
 - **Browser non-HTML preview:** render `SlidePreviewPayload` image previews in `SlideFrame`, `DeckModel`, `useSlidePreviews`, and `PublishedDeck` with capability gating for non-HTML slides.
 - **DeckStore non-HTML preview and regions:** read `SlidePreviewPayload` via `format.readPreview` without invoking CDP, persist adapter-emitted `regions`/`layoutWarnings`, and rebuild non-HTML artifacts on `update-notes`.
@@ -28,6 +29,7 @@ Notable changes to this repository. The newest changes are at the top.
 
 ### Fixed
 
+- **Design system review:** keep an answered question closed when the model repeats it, so that the draft can be saved.
 - **Direct edit overlay & View mode reset:** mask original saved bounds while dragging or moving boxes, keep moved box backgrounds transparent so empty hitbox areas do not cover other text, and reset `PublishedDeck` to View mode when reopening or switching chats.
 - **Non-HTML preview & long titles:** override Tailwind Preflight `max-width: 100%` on `.deck-stage img` and `.thumbnail img` so 1280x720 SVG previews align with overlay hitboxes, and align `decodeDeckSnapshot` slide title limit to 1000 chars.
 - **Freeform overlay editing:** prevent spurious `update-node-box` on fractional-bound clicks, round box sizes up to avoid text wrapping, align inline textarea with moved boxes, and remove textarea scrollbar padding.

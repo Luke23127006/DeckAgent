@@ -1,6 +1,8 @@
 import type {
   BrandFileKind,
+  BrandFileList,
   BrandFileUse,
+  DesignReviewPatch,
   DesignChangeRequest,
   DesignSystemProposalStart,
   DesignSystemSaveBody,
@@ -15,15 +17,19 @@ import { ApiClientError, CLIENT_ERROR_CODES, type ClientErrorCode } from '../api
 import { changeDeckDesignSystem } from '../api/deck.ts'
 import {
   clearBrandFiles,
+  editProposal,
   deleteDesignSystem,
   designSystemKeys,
+  readBrandFiles,
   readDeckStarts,
   readDesignSystemProposal,
   readDesignSystems,
+  readDesignReport,
   removeBrandFile,
   removeProposalAsset,
   removeProposalFrame,
   removeProposalSlideLayout,
+  removeProposalPreference,
   saveDesignSystem,
   setBrandFileUse,
   startDesignSystemProposal,
@@ -201,6 +207,8 @@ export interface BrandFileRow {
   readonly read: boolean
   readonly kind: BrandFileKind | null
   readonly use: BrandFileUse | null
+  readonly useSource: 'words' | 'file' | null
+  readonly actionError?: ClientErrorCode | null
 }
 
 export interface BrandFiles {
@@ -223,6 +231,8 @@ export function useBrandFiles(setupId: string): BrandFiles {
   const queue = useRef<Promise<void>>(Promise.resolve())
   const counter = useRef(0)
   const uploaded = useRef(false)
+  const generation = useRef(0)
+  const [pending, setPending] = useState(0)
 
   const commit = useCallback((next: readonly BrandFileRow[]) => {
     current.current = next
@@ -231,6 +241,40 @@ export function useBrandFiles(setupId: string): BrandFiles {
   const patch = useCallback(
     (key: string, change: Partial<BrandFileRow>) =>
       commit(current.current.map(row => (row.key === key ? { ...row, ...change } : row))),
+    [commit],
+  )
+
+  /**
+   * Runs one change of the files after the changes before it. `uploading` stays true until the change takes effect.
+   * A `discard` after the change stops it before it starts, so it cannot add a file to a cleared setup.
+   */
+  const enqueue = useCallback((job: () => Promise<void>) => {
+    const from = generation.current
+    setPending(count => count + 1)
+    queue.current = queue.current
+      .then(() => (generation.current === from ? job() : undefined))
+      .finally(() => setPending(count => count - 1))
+  }, [])
+
+  /** The file ID of a row when a queued change starts. An earlier change can remove the row. */
+  const fileOf = useCallback(
+    (key: string, ready: boolean) =>
+      current.current.find(item => item.key === key && (ready ? item.state === 'ready' : item.state !== 'uploading'))
+        ?.fileId ?? null,
+    [],
+  )
+
+  /** Copies the uses of a Host list to the ready rows with the same file ID. It never adds a row. */
+  const apply = useCallback(
+    (list: BrandFileList) => {
+      const views = new Map(list.files.map(file => [file.fileId, file]))
+      commit(
+        current.current.map(item => {
+          const view = item.state === 'ready' && item.fileId !== null ? views.get(item.fileId) : undefined
+          return view ? { ...item, use: view.use, useSource: view.useSource ?? null, actionError: null } : item
+        }),
+      )
+    },
     [commit],
   )
 
@@ -251,6 +295,7 @@ export function useBrandFiles(setupId: string): BrandFiles {
           read: false,
           kind: null,
           use: null,
+          useSource: null,
         }
         if (used >= BRAND_FILE_LIMIT) fresh.push({ ...row, state: 'failed', code: 'BRAND_FILE_COUNT_EXCEEDED' })
         else if (file.size > BRAND_FILE_MAX_BYTES) fresh.push({ ...row, state: 'failed', code: 'ATTACHMENT_TOO_LARGE' })
@@ -262,24 +307,39 @@ export function useBrandFiles(setupId: string): BrandFiles {
       }
       commit([...current.current, ...fresh])
       for (const job of jobs)
-        queue.current = queue.current.then(async () => {
+        enqueue(async () => {
+          let view: Awaited<ReturnType<typeof uploadBrandFile>>
           try {
-            const view = await uploadBrandFile(setupId, job.file)
-            uploaded.current = true
-            patch(job.key, {
-              state: view.state,
-              code: view.rejectionCode,
-              fileId: view.fileId,
-              read: view.read,
-              kind: view.kind,
-              use: view.use,
-            })
+            view = await uploadBrandFile(setupId, job.file)
           } catch (error) {
             patch(job.key, { state: 'failed', code: designSystemsError(error) })
+            return
+          }
+          uploaded.current = true
+          patch(job.key, {
+            state: view.state,
+            code: view.rejectionCode,
+            fileId: view.fileId,
+            read: view.read,
+            kind: view.kind,
+            use: view.use,
+            useSource: view.useSource ?? null,
+          })
+          // A second ready file of the same kind can change the automatic use of the files before it.
+          const kind = view.kind
+          const shared =
+            view.state === 'ready' &&
+            (kind === 'image' || kind === 'font') &&
+            current.current.some(row => row.key !== job.key && row.state === 'ready' && row.kind === kind)
+          if (!shared) return
+          try {
+            apply(await readBrandFiles(setupId))
+          } catch (error) {
+            patch(job.key, { actionError: designSystemsError(error) })
           }
         })
     },
-    [commit, patch, setupId],
+    [apply, commit, enqueue, patch, setupId],
   )
 
   const remove = useCallback(
@@ -287,42 +347,84 @@ export function useBrandFiles(setupId: string): BrandFiles {
       const row = current.current.find(item => item.key === key)
       if (!row || row.state === 'uploading') return
       const drop = () => commit(current.current.filter(item => item.key !== key))
-      if (row.fileId === null) drop()
-      else removeBrandFile(setupId, row.fileId).then(drop, () => {})
+      if (row.fileId === null) {
+        drop()
+        return
+      }
+      enqueue(async () => {
+        const fileId = fileOf(key, false)
+        if (fileId === null) return
+        try {
+          const list = await removeBrandFile(setupId, fileId)
+          drop()
+          apply(list)
+        } catch (error) {
+          patch(key, { actionError: designSystemsError(error) })
+        }
+      })
     },
-    [commit, setupId],
+    [apply, commit, enqueue, fileOf, patch, setupId],
   )
 
   const setUse = useCallback(
     (key: string, use: BrandFileUse | null) => {
-      const row = current.current.find(item => item.key === key)
-      if (!row?.fileId) return
-      setBrandFileUse(setupId, row.fileId, use).then(
-        list => {
-          const uses = new Map(list.files.map(file => [file.fileId, file.use]))
-          commit(
-            current.current.map(item =>
-              item.fileId !== null && uses.has(item.fileId) ? { ...item, use: uses.get(item.fileId) ?? null } : item,
-            ),
-          )
-        },
-        () => {},
-      )
+      if (fileOf(key, true) === null) return
+      enqueue(async () => {
+        const fileId = fileOf(key, true)
+        if (fileId === null) return
+        try {
+          apply(await setBrandFileUse(setupId, fileId, use))
+        } catch (error) {
+          patch(key, { actionError: designSystemsError(error) })
+        }
+      })
     },
-    [commit, setupId],
+    [apply, enqueue, fileOf, patch, setupId],
   )
 
+  /** Clears the setup after the change that runs now. The changes that wait do not run. */
   const discard = useCallback(() => {
-    if (uploaded.current) clearBrandFiles(setupId).catch(() => {})
+    generation.current += 1
+    queue.current = queue.current.then(() =>
+      uploaded.current
+        ? clearBrandFiles(setupId).then(
+            () => {},
+            () => {},
+          )
+        : undefined,
+    )
   }, [setupId])
 
   return {
     rows,
-    uploading: rows.some(row => row.state === 'uploading'),
+    uploading: pending > 0 || rows.some(row => row.state === 'uploading'),
     readable: rows.some(row => row.state === 'ready' && row.read),
     add,
     remove,
     setUse,
     discard,
   }
+}
+
+export function useDesignReport(id: string, version: number) {
+  return useQuery({
+    queryKey: designSystemKeys.report(id, version),
+    queryFn: ({ signal }) => readDesignReport(id, signal),
+  })
+}
+
+export function useRemovePreference(requestId: string) {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (layout: string) => removeProposalPreference(requestId, layout),
+    onSuccess: view => client.setQueryData(designSystemKeys.proposal(requestId), view),
+  })
+}
+
+export function useEditProposal(requestId: string) {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (patch: DesignReviewPatch) => editProposal(requestId, patch),
+    onSuccess: view => client.setQueryData(designSystemKeys.proposal(requestId), view),
+  })
 }

@@ -41,15 +41,16 @@ async function setup(t, row) {
     new: true,
     expectedVersion: (await f.call('settings')).data.providersVersion,
   })
-  const read = async (setupId, reading, from = neutral, change = false) => {
+  const read = async (setupId, reading, from = neutral, change = false, words = 'Brand rules. [workflow]') => {
     await writeFile(`${f.log}.workflow.json`, JSON.stringify({ designSystemReadings: [reading] }))
     const started = await f.call('design-systems/proposals', 'POST', {
       setupId,
       selection: { provider: 'test', model: 'model-a' },
-      words: 'Brand rules. [workflow]',
+      words,
       from,
       change,
     })
+    assert.equal(started.status, 202, JSON.stringify(started.data.error))
     const view = await waitFor(async () => {
       const value = (await f.call(`design-systems/proposals/${started.data.requestId}`)).data
       return value.status !== 'reading' && value
@@ -125,7 +126,7 @@ test('A change of a custom design system keeps its ID and name and adds 1 to the
   assert.equal(custom[0].name, 'Acme')
   assert.equal(custom[0].version, 3)
   assert.equal(custom[0].theme['color.accent'], '#E4572E')
-  assert.deepEqual(custom[0].rules, ['One idea per slide.'])
+  assert.deepEqual(custom[0].rules, ['One idea per slide.', 'Put the logo in the bottom-right corner.'])
   assert.notEqual(custom[0].savedAt, '2026-11-28T09:00:00.000Z')
 })
 
@@ -217,7 +218,8 @@ test('A sample PPTX gives the logo placement, and the words come first', async t
   assert.deepEqual(placed.brandAssets.find(item => item.kind === 'logo').placement, { corner: 'top-right', size: 'large' })
   assert.equal(placed.logoPlacementFrom, 'file')
   assert.deepEqual(placed.logoPlacementFile, { file: 'brand.pptx', location: 'slide master 1' })
-  const words = (await read('setup-p', { ...empty, logo: { corner: 'bottom-right', size: 'small', from: null } })).proposal
+  const words = (await read('setup-p', { ...empty, logo: { corner: 'bottom-right', size: 'small', from: null } },
+    neutral, false, 'Use a small bottom-right logo. [workflow]')).proposal
   assert.deepEqual(words.brandAssets.find(item => item.kind === 'logo').placement, { corner: 'bottom-right', size: 'small' })
   assert.equal(words.logoPlacementFrom, 'words')
 })
@@ -269,4 +271,32 @@ test('The review takes away a font, and the save keeps the other assets', async 
   const listed = saved.data.list.designSystems.find(item => item.id === saved.data.saved.id)
   assert.deepEqual(listed.brandAssets.map(item => item.id), [logoAsset.id])
   assert.equal(listed.theme['font.heading'], 'system-ui, sans-serif')
+})
+
+test('Agent styles survive save while exclusions stay in the report', async t => {
+  const { read, save, version, f } = await setup(t)
+  const input = {
+    ...empty,
+    rules: ['Never use gradients.'],
+    ruleSources: [null],
+    notUsed: [{ text: 'Video', reason: 'Static output only.', from: null }],
+    profile: {
+      layouts: [{ id: 'cards', radius: 12 }, { id: 'timeline' }],
+      tokens: { gap: 18, gridColumns: 12 },
+      visual: { chart: 'Direct labels' },
+      ruleKinds: ['forbidden'],
+    },
+  }
+  const first = await read('profile-first', input, neutral, false, 'Never use gradients. [workflow]')
+  assert.equal(first.proposal.profile.layouts[0].id, 'cards')
+  const created = await save({ requestId: first.requestId, name: 'Campaign', expectedVersion: await version() })
+  assert.equal(created.status, 200)
+  const { saved, list } = created.data
+  const item = list.designSystems.find(d => d.id === saved.id)
+  assert.equal(item.profile.ruleKinds[0], 'forbidden')
+  assert.equal(item.profile.layouts[0].radius, 12)
+  assert.equal('notUsed' in item, false)
+  const report = await f.call(`design-systems/${saved.id}/report`)
+  assert.equal(report.status, 200)
+  assert.equal(report.data.notUsed[0].reason, 'Static output only.')
 })

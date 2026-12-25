@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import type { BrandAssetView, DesignSystemFrameShape, DesignSystemView, LogoPlacement } from '@deckagent/host-contracts'
 import { useBrandAssets } from '../hooks/use-brand-assets.ts'
 import { designSystemsText } from '../text.ts'
@@ -115,7 +116,8 @@ function LogoSlots(props: { readonly placement: LogoPlacement | null; readonly s
 /** A small slide drawn from the theme values of a design system, with its logo and fonts (FR-099.f). */
 export function DesignSample(props: {
   readonly theme: ThemeValues
-  readonly size: 'card' | 'row'
+  readonly size: 'card' | 'row' | 'cover'
+  readonly children?: ReactNode
   readonly assets?: readonly BrandAssetView[]
   /** Shows the places of the logo in the margins. Only the setup review uses it. */
   readonly logoSlots?: boolean
@@ -134,24 +136,53 @@ export function DesignSample(props: {
       style={{ backgroundColor: theme['color.background'] }}
     >
       {props.frame && props.frame.length > 0 && <SampleFrame frame={props.frame} />}
-      <span
-        data-part="sample-accent"
-        className="absolute top-0 left-[7.5%] h-[42%] w-[1%]"
-        style={{ backgroundColor: theme['color.accent'] }}
-      />
-      <p
-        data-part="sample-title"
-        className="absolute top-[46%] right-[9%] left-[7.5%] m-0 truncate text-[9cqw]/[1.1] font-semibold"
-        style={{ color: theme['color.text'], fontFamily: theme['font.heading'] }}
-      >
-        {designSystemsText.sampleTitle}
-      </p>
-      <p
-        className="absolute top-[64%] right-[9%] left-[7.5%] m-0 truncate text-[4.5cqw]"
-        style={{ color: theme['color.muted'], fontFamily: theme['font.body'] }}
-      >
-        {designSystemsText.sampleBody}
-      </p>
+      {props.children ?? (
+        <>
+          {props.size === 'cover' && !props.frame?.length ? (
+            <svg aria-hidden className="absolute inset-0 size-full" viewBox="0 0 1280 720">
+              <path fill={theme['color.accent']} d="M776 630V342a203 203 0 0 1 406 0v288Z" />
+              <path fill={theme['color.accent2']} d="M776 630V405a225 225 0 0 1 225 225Z" />
+              <circle fill={theme['color.accent3']} cx="1080" cy="248" r="68" />
+              <path
+                fill="none"
+                stroke={theme['color.onAccent']}
+                strokeWidth="4"
+                d="M855 630a327 327 0 0 1 327-327M920 630a262 262 0 0 1 262-262M985 630a197 197 0 0 1 197-197M1050 630a132 132 0 0 1 132-132"
+              />
+              <path fill={theme['color.accent']} d="M96 112h74v14H96z" />
+            </svg>
+          ) : (
+            <span
+              data-part="sample-accent"
+              className="absolute top-0 left-[7.5%] h-[42%] w-[1%]"
+              style={{ backgroundColor: theme['color.accent'] }}
+            />
+          )}
+          <p
+            data-part="sample-title"
+            className={cn(
+              'absolute left-[7.5%] m-0 font-semibold',
+              props.size === 'cover' && !props.frame?.length
+                ? 'top-[33%] right-[42%] text-[7.4cqw]/[1.02] tracking-tight'
+                : 'top-[46%] right-[9%] truncate text-[9cqw]/[1.1]',
+            )}
+            style={{ color: theme['color.text'], fontFamily: theme['font.heading'] }}
+          >
+            {designSystemsText.sampleTitle}
+          </p>
+          <p
+            className={cn(
+              'absolute left-[7.5%] m-0 truncate',
+              props.size === 'cover' && !props.frame?.length
+                ? 'top-[69%] right-[42%] text-[3.3cqw]'
+                : 'top-[64%] right-[9%] text-[4.5cqw]',
+            )}
+            style={{ color: theme['color.muted'], fontFamily: theme['font.body'] }}
+          >
+            {designSystemsText.sampleBody}
+          </p>
+        </>
+      )}
       {props.logoSlots && (
         <LogoSlots
           placement={props.assets?.find(asset => asset.kind === 'logo')?.placement ?? null}

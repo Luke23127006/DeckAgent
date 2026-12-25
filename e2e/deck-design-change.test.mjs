@@ -58,7 +58,7 @@ test('A generated deck changes to a custom design system over HTTP', { timeout: 
   const f = await startApp(dir, { options: { generationRuntime } })
   t.after(async () => {
     await f.app.close()
-    rmSync(dir, { recursive: true, force: true })
+    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
   })
   const sessionId = (await f.call('sessions', 'POST', {})).data.sessionId
 

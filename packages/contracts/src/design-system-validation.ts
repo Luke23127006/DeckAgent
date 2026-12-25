@@ -6,13 +6,14 @@ import type {
   BrandFileView,
   DesignSystemDeleteBody,
   DesignSystemList,
+  DesignImportReport,
   DesignSystemProposalStart,
   DesignSystemProposalView,
   DesignSystemSaveBody,
   DesignSystemSaveResult,
 } from './design-systems.ts'
 import { RequestValidationError } from './request-validation.ts'
-import { invalidResponse, nonNegativeInt } from './validation-primitives.ts'
+import { invalidResponse, nonEmptyText, nonNegativeInt, positiveInt, sha256Hex } from './validation-primitives.ts'
 
 const color = z.string().regex(/^#[0-9a-f]{6}$/i)
 const font = z.string().min(1).max(200)
@@ -38,7 +39,7 @@ const themeFields = z.strictObject({
   'type.lineHeight': size,
 })
 
-const themeSchema = themeFields.transform(withAccentRoles)
+export const themeSchema = themeFields.transform(withAccentRoles)
 
 /** A theme of Revision 10 has no `color.accent2` and `color.accent3`. Each takes the value of `color.accent` (BR-017.V1). */
 function withAccentRoles<
@@ -137,6 +138,229 @@ export const slideLayoutSchema = z
 /** The frame of a proposal or a deck start: empty when there is no frame. */
 const frameListSchema = z.array(frameShapeSchema).max(12)
 
+// Reuse the supported canvas size and spacing range for surface overrides.
+const surfaceSchema = z.strictObject({
+  radius: z.int().min(0).max(96).exactOptional(),
+  gap: z.int().min(0).max(96).exactOptional(),
+  border: z.int().min(0).max(8).exactOptional(),
+})
+
+const layoutId = z.enum([
+  'cover',
+  'section',
+  'title-body',
+  'two-column',
+  'key-figures',
+  'image-text',
+  'image-pair',
+  'agenda',
+  'cards',
+  'big-number',
+  'timeline',
+  'quote',
+  'table',
+  'closing',
+])
+
+export const designLayoutIds = layoutId.options
+export type DesignLayoutId = z.infer<typeof layoutId>
+
+const shortText = z.string().trim().min(1).max(200)
+
+const designIntent = z.strictObject({
+  purpose: shortText.exactOptional(),
+  audience: shortText.exactOptional(),
+  direction: shortText.exactOptional(),
+})
+
+const insightsSchema = designIntent.extend({
+  questions: z.array(shortText).exactOptional(),
+  inferred: z.array(themeFields.keyof()).exactOptional(),
+  excludedLayouts: z.array(layoutId).exactOptional(),
+  requiredLayouts: z.array(layoutId).exactOptional(),
+})
+
+export type DesignInsights = z.infer<typeof insightsSchema>
+
+export function decodeDesignInsights(value: unknown): DesignInsights | null {
+  const parsed = insightsSchema.safeParse(value)
+  return parsed.success ? parsed.data : null
+}
+
+/** The first three issues of a failed parse, each as `<field path>: <message>`, so that a model can repair its call. */
+function issueText(field: string, issues: readonly z.core.$ZodIssue[]): string {
+  return issues
+    .slice(0, 3)
+    .map(issue => [field, ...issue.path.map(String)].join('.') + ': ' + issue.message)
+    .join('; ')
+}
+
+/** The issues of the field `insights` of a reading, or an empty text when the value is valid. */
+export function designInsightsIssues(value: unknown): string {
+  const parsed = insightsSchema.safeParse(value)
+  return parsed.success ? '' : issueText('insights', parsed.error.issues)
+}
+
+const brandFileName = z.string().min(1).max(255)
+const brandFileUse = z.enum(['reference', 'logo', 'font.heading', 'font.body'])
+const useSource = z.enum(['words', 'file'])
+
+const brandSourceSchema = z.strictObject({ file: z.string().min(1).max(255), location: z.string().min(1).max(100) })
+
+const coverageFields = {
+  sample: positiveInt,
+  file: brandFileName,
+  unit: z.enum(['layout', 'slide', 'page']),
+  index: positiveInt,
+  read: z.array(positiveInt),
+}
+
+/**
+ * The layouts, slides and pages of the sample files, and the layout of the draft for each one (FR-169). Only a layout
+ * can have more than one slide or none, and more than one row with different targets. One slide or page is in one row of
+ * its sample.
+ */
+const layoutCoverageSchema = z
+  .array(
+    z.discriminatedUnion('status', [
+      z.strictObject({ ...coverageFields, status: z.enum(['mapped', 'approximated']), target: layoutId }),
+      z.strictObject({ ...coverageFields, status: z.literal('unmapped'), target: z.null() }),
+    ]),
+  )
+  .refine(rows =>
+    rows.every(
+      ({ unit, index, read, status }) =>
+        read.every((value, at) => at === 0 || value > (read[at - 1] ?? 0)) &&
+        (unit === 'layout' ? read.length > 0 || status === 'unmapped' : read.length === 1 && read[0] === index),
+    ),
+  )
+  .refine(rows => {
+    const units = rows.map(row => [row.sample, row.unit, row.index, row.target].join())
+    const reads = rows.flatMap(row => row.read.map(value => [row.sample, value].join()))
+    return new Set(units).size === units.length && new Set(reads).size === reads.length
+  })
+
+export type LayoutCoverage = z.infer<typeof layoutCoverageSchema>
+
+const reviewSchema = insightsSchema.extend({
+  layoutCoverage: layoutCoverageSchema.exactOptional(),
+  layoutSources: z.array(z.strictObject({ field: nonEmptyText, from: brandSourceSchema })).exactOptional(),
+  fileUses: z.array(z.strictObject({ file: brandFileName, use: brandFileUse, source: useSource })).exactOptional(),
+  needsConfirmation: z.boolean().exactOptional(),
+  blocking: z.array(z.string()),
+  warnings: z.array(z.string()),
+  inheritedRules: z.array(nonNegativeInt),
+  references: z.array(z.string()).exactOptional(),
+  edited: z.array(z.string()).exactOptional(),
+  methods: z.partialRecord(themeFields.keyof(), nonEmptyText.max(100)).exactOptional(),
+})
+
+export type DesignReview = z.infer<typeof reviewSchema>
+
+const provenanceSchema = z.strictObject({
+  kind: z.enum(['user', 'guideline', 'declared', 'observed', 'screenshot', 'logo', 'base']),
+  file: nonEmptyText.max(255).nullable(),
+  locator: nonEmptyText.max(100).nullable(),
+  method: nonEmptyText.max(100),
+  scope: nonEmptyText.max(100),
+  hash: sha256Hex.nullable(),
+})
+
+const characteristicSchema = z
+  .strictObject({
+    key: z
+      .string()
+      .regex(
+        /^(type|color|geometry|layout|table|chart|card|callout|image|icon|logo|chrome|voice)(\.[a-z0-9-]{1,40}){1,4}$/,
+      ),
+    status: z.enum(['known', 'unknown', 'unsupported', 'unmapped']),
+    value: z.union([nonEmptyText.max(200), z.number().finite(), z.boolean()]).nullable(),
+    provenance: provenanceSchema.nullable(),
+  })
+  .refine(item => (item.status === 'known' ? item.value !== null && item.provenance !== null : item.value === null))
+
+const designCharacteristicsSchema = z.strictObject({
+  version: z.literal(1),
+  items: z
+    .array(characteristicSchema)
+    .max(500)
+    .refine(items => new Set(items.map(item => item.key)).size === items.length),
+})
+
+export const designProfileSchema = z.strictObject({
+  characteristics: designCharacteristicsSchema.exactOptional(),
+  components: z
+    .partialRecord(z.enum(['card', 'table', 'chart', 'badge', 'callout', 'quote']), surfaceSchema)
+    .exactOptional(),
+  layouts: z
+    .array(
+      surfaceSchema.extend({
+        id: layoutId,
+        source: z.enum(['agent', 'sample', 'deck', 'user']),
+      }),
+    )
+    .refine(items => new Set(items.map(item => item.id)).size === items.length),
+  tokens: surfaceSchema.extend({
+    gridColumns: z.int().positive().max(24).exactOptional(),
+    shadow: z.enum(['none', 'soft', 'strong']).exactOptional(),
+  }),
+  visual: z.partialRecord(
+    z.enum(['image', 'icon', 'illustration', 'chart', 'table', 'motion', 'staticFallback']),
+    z.string().trim().min(1),
+  ),
+  ruleKinds: z.array(z.enum(['required', 'preferred', 'forbidden'])),
+})
+
+const patchSchema = z.strictObject({
+  keepBase: z.literal(true).exactOptional(),
+  direction: shortText.exactOptional(),
+  theme: themeFields.omit({ 'font.body': true, 'font.heading': true }).partial().exactOptional(),
+  tokens: designProfileSchema.shape.tokens.exactOptional(),
+  visual: designProfileSchema.shape.visual.exactOptional(),
+  components: designProfileSchema.shape.components,
+  layout: layoutId.exactOptional(),
+  rule: z.strictObject({ text: shortText, kind: z.enum(['forbidden', 'preferred', 'required']) }).exactOptional(),
+})
+
+export type DesignReviewPatch = z.infer<typeof patchSchema>
+
+export function decodeDesignReviewPatch(value: unknown): DesignReviewPatch {
+  const result = patchSchema.safeParse(value)
+  if (!result.success) throw new RequestValidationError('INVALID_REQUEST', 'Request payload is invalid')
+  return result.data
+}
+
+const designGuidanceSchema = designProfileSchema
+  .omit({ characteristics: true })
+  .partial()
+  .extend({
+    layouts: z
+      .array(surfaceSchema.extend({ id: layoutId }))
+      .refine(rows => new Set(rows.map(r => r.id)).size === rows.length)
+      .exactOptional(),
+  })
+
+export function decodeDesignGuidance(value: unknown) {
+  const data = designGuidanceSchema.safeParse(value)
+  return data.success ? data.data : null
+}
+
+/** The issues of the field `profile` of a reading, or an empty text when the value is valid. */
+export function designGuidanceIssues(value: unknown): string {
+  const data = designGuidanceSchema.safeParse(value)
+  return data.success ? '' : issueText('profile', data.error.issues)
+}
+
+// The values that one slide kind of a resolved design shows. A response gives it, and no write request takes it.
+const slidePreviewSchema = z.strictObject({
+  theme: themeSchema,
+  brandAssets: brandAssetsSchema,
+  frame: frameListSchema,
+  slideLayout: slideLayoutSchema.nullable(),
+})
+
+const draftPreviewSchema = z.strictObject({ cover: slidePreviewSchema, content: slidePreviewSchema })
+
 const designSystemViewSchema = z
   .strictObject({
     id: z.string().regex(/^[a-z0-9-]{1,100}$/),
@@ -147,7 +371,10 @@ const designSystemViewSchema = z
     rules: z.array(z.string()),
     brandAssets: brandAssetsSchema,
     frame: frameListSchema,
+    slideLayout: slideLayoutSchema.exactOptional(),
+    profile: designProfileSchema.exactOptional(),
     savedAt: z.iso.datetime().nullable(),
+    preview: draftPreviewSchema.exactOptional(),
   })
   .refine(view => (view.origin === 'built-in') === (view.savedAt === null))
 
@@ -189,53 +416,63 @@ const proposalStartSchema = z
     from: designSystemRefSchema,
     change: z.boolean(),
     deck: wordId.exactOptional(),
+    intent: designIntent.exactOptional(),
+    inspectVisuals: z.boolean().exactOptional(),
+    previousRequestId: wordId.exactOptional(),
   })
   .refine(start => start.deck === undefined || !start.change)
 
-const brandSourceSchema = z.strictObject({ file: z.string().min(1).max(255), location: z.string().min(1).max(100) })
+const proposalFields = z.strictObject({
+  review: reviewSchema.exactOptional(),
+  from: namedRefSchema,
+  target: namedRefSchema.nullable(),
+  theme: themeSchema,
+  sources: z.record(themeFields.keyof(), z.enum(['kept', 'words', 'file', 'inferred'])),
+  fileSources: z.partialRecord(themeFields.keyof(), brandSourceSchema),
+  ruleSources: z.array(brandSourceSchema.nullable()),
+  rules: z.array(z.string().min(1)),
+  notUsed: z.array(
+    z.discriminatedUnion('kind', [
+      z.strictObject({
+        kind: z.literal('font'),
+        role: z.enum(['font.heading', 'font.body']),
+        value: z.string().min(1),
+      }),
+      z.strictObject({
+        kind: z.literal('other'),
+        text: z.string().min(1),
+        reason: z.string().min(1),
+        from: brandSourceSchema.nullable(),
+      }),
+    ]),
+  ),
+  conflicts: z.array(
+    z.strictObject({
+      subject: z.string().min(1),
+      values: z.array(z.string().min(1)).min(2),
+      scope: nonEmptyText.max(100).exactOptional(),
+    }),
+  ),
+  brandAssets: brandAssetsSchema,
+  deck: wordId.nullable(),
+  logoPlacementFrom: z.enum(['kept', 'words', 'file']).nullable(),
+  logoPlacementFile: brandSourceSchema.nullable(),
+  frame: frameListSchema,
+  frameFrom: z.enum(['kept', 'file']).nullable(),
+  frameFile: brandSourceSchema.nullable(),
+  profile: designProfileSchema.exactOptional(),
+  slideLayout: slideLayoutSchema.nullable(),
+  slideLayoutFrom: z.enum(['kept', 'file']).nullable(),
+  slideLayoutFile: brandSourceSchema.nullable(),
+  preview: draftPreviewSchema.exactOptional(),
+})
 
-const proposalSchema = z
-  .strictObject({
-    from: namedRefSchema,
-    target: namedRefSchema.nullable(),
-    theme: themeSchema,
-    sources: z.record(themeFields.keyof(), z.enum(['kept', 'words', 'file'])),
-    fileSources: z.partialRecord(themeFields.keyof(), brandSourceSchema),
-    ruleSources: z.array(brandSourceSchema.nullable()),
-    rules: z.array(z.string().min(1)),
-    notUsed: z.array(
-      z.discriminatedUnion('kind', [
-        z.strictObject({
-          kind: z.literal('font'),
-          role: z.enum(['font.heading', 'font.body']),
-          value: z.string().min(1),
-        }),
-        z.strictObject({
-          kind: z.literal('other'),
-          text: z.string().min(1),
-          reason: z.string().min(1),
-          from: brandSourceSchema.nullable(),
-        }),
-      ]),
-    ),
-    conflicts: z.array(z.strictObject({ subject: z.string().min(1), values: z.array(z.string().min(1)).min(2) })),
-    brandAssets: brandAssetsSchema,
-    deck: wordId.nullable(),
-    logoPlacementFrom: z.enum(['kept', 'words', 'file']).nullable(),
-    logoPlacementFile: brandSourceSchema.nullable(),
-    frame: frameListSchema,
-    frameFrom: z.enum(['kept', 'file']).nullable(),
-    frameFile: brandSourceSchema.nullable(),
-    slideLayout: slideLayoutSchema.nullable(),
-    slideLayoutFrom: z.enum(['kept', 'file']).nullable(),
-    slideLayoutFile: brandSourceSchema.nullable(),
-  })
-  .refine(
-    proposal =>
-      (proposal.logoPlacementFile !== null) === (proposal.logoPlacementFrom === 'file') &&
-      (proposal.logoPlacementFrom !== null) ===
-        proposal.brandAssets.some(asset => asset.kind === 'logo' && asset.placement !== undefined),
-  )
+const proposalSchema = proposalFields.refine(
+  proposal =>
+    (proposal.logoPlacementFile !== null) === (proposal.logoPlacementFrom === 'file') &&
+    (proposal.logoPlacementFrom !== null) ===
+      proposal.brandAssets.some(asset => asset.kind === 'logo' && asset.placement !== undefined),
+)
 
 const proposalViewSchema = z
   .strictObject({
@@ -255,13 +492,14 @@ const proposalViewSchema = z
 const brandFileSchema = z
   .strictObject({
     fileId: z.string().regex(/^bf-[\w-]{1,100}$/),
-    name: z.string().min(1).max(255),
+    name: brandFileName,
     byteSize: nonNegativeInt,
     state: z.enum(['ready', 'rejected']),
     rejectionCode: z.string().min(1).nullable(),
     read: z.boolean(),
     kind: z.enum(['text', 'image', 'font']).nullable(),
-    use: z.enum(['logo', 'font.heading', 'font.body']).nullable(),
+    use: brandFileUse.nullable(),
+    useSource: useSource.nullable().exactOptional(),
   })
   .refine(
     file =>
@@ -269,10 +507,11 @@ const brandFileSchema = z
       !(file.state === 'rejected' && file.read) &&
       (file.kind === null) === (file.rejectionCode === 'ATTACHMENT_TYPE_UNSUPPORTED') &&
       (file.use === null ||
-        (file.state === 'ready' && (file.use === 'logo' ? file.kind === 'image' : file.kind === 'font'))),
+        (file.state === 'ready' &&
+          (file.use === 'logo' || file.use === 'reference' ? file.kind === 'image' : file.kind === 'font'))),
   )
 
-const useBodySchema = z.strictObject({ use: z.enum(['logo', 'font.heading', 'font.body']).nullable() })
+const useBodySchema = z.strictObject({ use: brandFileUse.nullable() })
 
 /** Decodes the use of a brand file. */
 export function decodeBrandFileUseBody(value: unknown): BrandFileUseBody {
@@ -342,6 +581,7 @@ const deckStartListSchema = z.strictObject({
       rules: z.array(z.string()),
       brandAssets: brandAssetsSchema,
       frame: frameListSchema,
+      profile: designProfileSchema.exactOptional(),
       slideLayout: slideLayoutSchema.nullable(),
     }),
   ),
@@ -352,4 +592,20 @@ export function decodeDeckStartList(value: unknown): DeckStartList {
   const parsed = deckStartListSchema.safeParse(value)
   if (!parsed.success) return invalidResponse()
   return parsed.data
+}
+
+const reportSchema = proposalFields.omit({
+  theme: true,
+  rules: true,
+  brandAssets: true,
+  frame: true,
+  slideLayout: true,
+  profile: true,
+  preview: true,
+})
+
+export function decodeDesignReport(value: unknown): DesignImportReport | null {
+  const result = reportSchema.nullable().safeParse(value)
+  if (!result.success) return invalidResponse()
+  return result.data
 }

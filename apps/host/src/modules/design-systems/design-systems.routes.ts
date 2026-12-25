@@ -1,4 +1,8 @@
 import {
+  decodeDesignReviewPatch,
+  decodePricingDraftRequest,
+  decodePricingSave,
+  decodeQuickStart,
   decodeBrandFileUseBody,
   decodeDesignSystemDeleteBody,
   decodeDesignSystemProposalStart,
@@ -22,6 +26,8 @@ import {
 import type { AttachmentUploadTarget } from '../../http/route-helpers.ts'
 import { DesignSystemError } from './design-systems.errors.ts'
 import type { DesignSystemProposals } from './design-systems.proposals.ts'
+import type { PricingDrafts } from './pricing-drafts.ts'
+import type { PricingService } from './pricing.service.ts'
 import type { DesignSystemService } from './design-systems.service.ts'
 
 /** Reads a JSON body with a contract decoder. A refused body gives 400 with the code of the decoder. */
@@ -53,6 +59,8 @@ export function createDesignSystemRoutes(
   proposals: DesignSystemProposals,
   files: BrandFileOperations,
   assets: BrandAssetReader,
+  pricing: PricingService,
+  drafts: PricingDrafts,
 ): Router {
   const router = Router({ caseSensitive: true, strict: true })
   router.get(
@@ -102,6 +110,13 @@ export function createDesignSystemRoutes(
       json(res, 200, proposals.view(param(req, 'requestId')))
     }),
   )
+  router.patch(
+    '/api/design-systems/proposals/:requestId/review',
+    params({ requestId: WORD_ID }),
+    route(async (req, res) =>
+      json(res, 200, proposals.review(param(req, 'requestId'), await readBody(req, decodeDesignReviewPatch))),
+    ),
+  )
   router.delete(
     '/api/design-systems/proposals/:requestId/assets/:assetId',
     params({ requestId: WORD_ID }),
@@ -115,6 +130,13 @@ export function createDesignSystemRoutes(
     route(async (req, res) => {
       json(res, 200, proposals.removeFrame(param(req, 'requestId')))
     }),
+  )
+  router.delete(
+    '/api/design-systems/proposals/:requestId/layouts/:layoutId',
+    params({ requestId: WORD_ID, layoutId: WORD_ID }),
+    route(async (req, res) =>
+      json(res, 200, proposals.removePreference(param(req, 'requestId'), param(req, 'layoutId'))),
+    ),
   )
   router.delete(
     '/api/design-systems/proposals/:requestId/slide-layout',
@@ -178,6 +200,49 @@ export function createDesignSystemRoutes(
     params({ setupId: WORD_ID }),
     route(async (req, res) => {
       json(res, 200, files.clear(param(req, 'setupId')))
+    }),
+  )
+  router.post(
+    '/api/design-systems/quick-start',
+    route(async (req, res) => {
+      const body = await readBody(req, decodeQuickStart)
+      json(res, 200, designSystems.quickStart(body.name, body.expectedVersion))
+    }),
+  )
+  router.get(
+    '/api/design-systems/:designSystemId/report',
+    params({ designSystemId: WORD_ID }),
+    route(async (req, res) => json(res, 200, designSystems.report(param(req, 'designSystemId')))),
+  )
+  router.get(
+    '/api/design-systems/:designSystemId/pricing',
+    params({ designSystemId: WORD_ID }),
+    route(async (req, res) => {
+      json(res, 200, pricing.list(param(req, 'designSystemId')))
+    }),
+  )
+  router.post(
+    '/api/design-systems/:designSystemId/pricing',
+    params({ designSystemId: WORD_ID }),
+    route(async (req, res) => {
+      json(res, 200, await pricing.save(param(req, 'designSystemId'), await readBody(req, decodePricingSave)))
+    }),
+  )
+  router.post(
+    '/api/design-systems/:designSystemId/pricing/draft',
+    params({ designSystemId: WORD_ID }),
+    route(async (req, res) => {
+      const body = await readBody(req, decodePricingDraftRequest)
+      const deck = pricing.list(param(req, 'designSystemId'))
+      const controller = new AbortController()
+      const stop = () => controller.abort()
+      res.once('close', stop)
+      try {
+        const content = await drafts.create(body, deck.layout, controller.signal)
+        json(res, 200, content)
+      } finally {
+        res.off('close', stop)
+      }
     }),
   )
   return router

@@ -1,5 +1,6 @@
 // Checks the design systems library: the groups of the list, the sample slide of each card and the delete of a custom
-// design system only after the confirmation.
+// design system only after the confirmation. Also checks the pricing workflow of FR-148 and FR-149.
+// Fault check: without the pricing entry the saved layout test failed at the card action.
 // Runs in Vitest and jsdom. MSW replaces only the Host HTTP boundary. jsdom has no modal dialog, so the showModal and
 // close fakes only set the open attribute.
 // Run: corepack pnpm@11.28.5 test:web
@@ -139,7 +140,7 @@ it('deletes a custom design system only after the confirmation', async () => {
   await user.click(screen.getByRole('button', { name: 'Delete Garden Editorial' }))
   await waitFor(() => expect(screen.queryByRole('article', { name: 'Garden Editorial' })).toBeNull())
   expect(bodies).toEqual([{ expectedVersion: 3 }])
-  expect(screen.getByText('Design systems that you save show here.')).toBeVisible()
+  expect(screen.getByText('Your saved designs will appear here.')).toBeVisible()
 })
 
 it('opens the setup from the button New design system, from a click on a card and from the menu Edit', async () => {
@@ -159,10 +160,17 @@ it('opens the setup from the button New design system, from a click on a card an
   )
   mount()
   await user.click(await screen.findByRole('button', { name: 'New design system' }))
-  expect(screen.getByRole('heading', { name: 'Where should the new design system start?' })).toBeVisible()
+  expect(screen.getByRole('textbox', { name: 'Brand and style' })).toBeVisible()
+  expect(screen.getByRole('button', { name: 'Create preview' }).closest('header')).not.toBeNull()
+  expect(screen.getByRole('button', { name: 'Guidelines or slides' })).toBeVisible()
+  expect(screen.getByRole('button', { name: 'Logos, images or fonts' })).toBeVisible()
+  await user.type(screen.getByRole('textbox', { name: 'Brand and style' }), 'Use a warm palette.')
+  await user.click(screen.getByRole('button', { name: 'Change' }))
+  expect(screen.getByRole('heading', { name: 'Choose a starting point' })).toBeVisible()
   expect(screen.getByRole('radio', { name: /DeckAgent Neutral/ })).toBeChecked()
   await user.click(screen.getByRole('button', { name: 'Cancel' }))
-
+  expect(screen.getByRole('textbox', { name: 'Brand and style' })).toHaveValue('Use a warm palette.')
+  await user.click(screen.getByRole('button', { name: 'Back' }))
   await user.click(await screen.findByRole('button', { name: 'Actions: Garden Editorial' }))
   expect(screen.getAllByRole('menuitem').map(item => item.textContent)).toEqual(['Edit', 'Delete'])
   await user.click(screen.getByRole('menuitem', { name: 'Edit' }))
@@ -170,12 +178,12 @@ it('opens the setup from the button New design system, from a click on a card an
   await user.click(screen.getByRole('button', { name: 'Back' }))
 
   await user.click(await screen.findByRole('button', { name: 'New design system from DeckAgent Neutral' }))
-  expect(screen.getByRole('heading', { name: 'Tell DeckAgent about the brand' })).toBeVisible()
+  expect(screen.getByRole('heading', { name: 'New design system' })).toBeVisible()
   expect(screen.getByText('Starts from DeckAgent Neutral')).toBeVisible()
   await user.click(screen.getByRole('button', { name: 'Back' }))
 
   await user.click(await screen.findByRole('button', { name: 'New design system from Garden Editorial' }))
-  expect(screen.getByRole('heading', { name: 'Tell DeckAgent about the brand' })).toBeVisible()
+  expect(screen.getByRole('heading', { name: 'New design system' })).toBeVisible()
   expect(screen.getByText('Starts from Garden Editorial')).toBeVisible()
 })
 
@@ -198,4 +206,166 @@ it('draws the frame of a design system on its card', async () => {
   expect(ellipse).toHaveAttribute('fill', '#E8F6F8')
   const plain = screen.getByRole('article', { name: 'DeckAgent Neutral' })
   expect(plain.querySelector('svg[data-part="slide-frame"]')).toBeNull()
+})
+
+it('saves a pricing table and previews it again on a second slide', async () => {
+  const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+  const endpoint = origin + '/api/design-systems/custom-garden/pricing'
+  const bodies: unknown[] = []
+  const content = {
+    title: 'Plans',
+    featured: 1,
+    plans: [
+      { label: 'Trial', value: 0, unit: 'USD' },
+      { label: 'Pro', value: 79, unit: 'USD' },
+      { label: 'Team', value: 199, unit: 'USD' },
+    ],
+  }
+  server.use(
+    http.get(endpoint, () => HttpResponse.json({ designVersion: 2, version: 0, layout: 'cards', slides: [] })),
+    http.post(endpoint, async ({ request }) => {
+      const body = await request.json()
+      if (!body || typeof body !== 'object' || !('id' in body)) return HttpResponse.json({}, { status: 400 })
+      bodies.push(body)
+      return HttpResponse.json({
+        designVersion: 2,
+        version: 1,
+        layout: 'table',
+        slides: [{ id: body.id, revision: 1, layout: 'table', content, theme }],
+      })
+    }),
+  )
+  mount()
+  const card = await screen.findByRole('article', { name: 'Garden Editorial' })
+  await user.click(within(card).getByRole('button', { name: 'Pricing slides' }))
+  const table = await screen.findByRole('button', { name: 'Table' })
+  await user.click(table)
+  const price = screen.getByRole('spinbutton', { name: 'Price 2' })
+  await user.clear(price)
+  await user.type(price, '79')
+  expect(screen.getByTitle('Slide preview').getAttribute('srcdoc')).toContain('79')
+  expect(bodies).toEqual([])
+  await user.click(screen.getByRole('button', { name: 'Save slide' }))
+  await screen.findByText('Saved to Garden Editorial')
+  expect(bodies).toEqual([
+    { designVersion: 2, version: 0, revision: 0, id: expect.any(String), content, layout: 'table' },
+  ])
+  await user.click(screen.getByRole('button', { name: 'New slide' }))
+  expect(screen.getByRole('button', { name: 'Table' })).toHaveAttribute('aria-pressed', 'true')
+  expect(screen.getByTitle('Slide preview').getAttribute('srcdoc')).toContain('<table')
+})
+
+it('opens a neutral copy, drafts with the selected model and keeps the result private until save', async () => {
+  const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+  const calls: unknown[] = []
+  const base = origin + '/api/design-systems'
+  const a = { ...garden, id: 'studio-a', version: 1, name: 'Studio A' }
+  const endpoint = base + '/studio-a/pricing'
+  server.use(
+    http.post(base + '/quick-start', async ({ request }) => {
+      calls.push(await request.json())
+      return HttpResponse.json({
+        saved: { id: 'studio-a', version: 1 },
+        list: { version: 4, designSystems: [neutral, garden, a] },
+      })
+    }),
+    http.get(endpoint, () => HttpResponse.json({ designVersion: 1, version: 0, layout: 'cards', slides: [] })),
+    http.get(origin + '/api/settings', () =>
+      HttpResponse.json({
+        providers: [
+          {
+            id: 'river',
+            displayName: 'River',
+            protocol: 'chat-completions',
+            baseUrl: 'https://example.com/v1',
+            models: ['small', 'large'],
+            hasKey: true,
+            keyAvailable: true,
+            builtIn: false,
+          },
+        ],
+        builtIns: [],
+        providersVersion: 1,
+        preferencesVersion: 2,
+        persistentKeys: true,
+        runtime: { available: true },
+      }),
+    ),
+    http.post(endpoint + '/draft', async ({ request }) => {
+      calls.push(await request.json())
+      return HttpResponse.json({
+        title: 'Launch <script>',
+        featured: 0,
+        plans: [
+          { label: 'Trial', value: 0, unit: 'USD' },
+          { label: 'Pro', value: 29, unit: 'USD' },
+          { label: 'Team', value: 89, unit: 'USD' },
+        ],
+      })
+    }),
+    http.post(endpoint, async ({ request }) => {
+      calls.push(await request.json())
+      return new HttpResponse(null, { status: 500 })
+    }),
+  )
+  mount()
+  await user.click(await screen.findByRole('button', { name: 'Pricing slides demo' }))
+  await user.type(screen.getByLabelText('Design system name'), 'Studio A')
+  await user.click(screen.getByRole('button', { name: 'Create & open pricing' }))
+  await user.click(await screen.findByRole('button', { name: 'Ask agent' }))
+  await user.selectOptions(await screen.findByRole('combobox', { name: 'Model' }), 'River · large')
+  await user.type(screen.getByLabelText('Describe three plans'), 'Draft prices')
+  await user.click(screen.getByRole('button', { name: 'Draft slide' }))
+  await screen.findByDisplayValue('Launch <script>')
+  expect(screen.getByTitle('Slide preview')).toHaveAttribute('sandbox', '')
+  expect(screen.getByTitle('Slide preview').getAttribute('srcdoc')).toContain('Launch &lt;script&gt;')
+  expect(screen.getByRole('spinbutton', { name: 'Price 2' })).toHaveValue(29)
+  expect(screen.getByRole('button', { name: 'Save slide' })).toBeEnabled()
+  expect(calls).toEqual([
+    { name: 'Studio A', expectedVersion: 3 },
+    { selection: { provider: 'river', model: 'large' }, prompt: 'Draft prices' },
+  ])
+})
+
+it('shows the saved design with the detected layouts and separate exclusions', async () => {
+  const user = userEvent.setup()
+  const design = {
+    ...garden,
+    profile: {
+      layouts: [{ id: 'timeline', source: 'agent' }],
+      tokens: { gap: 18 },
+      visual: {},
+      ruleKinds: ['required'],
+    },
+  }
+  server.use(
+    http.get(origin + '/api/design-systems', () => HttpResponse.json({ version: 3, designSystems: [neutral, design] })),
+    http.get(origin + '/api/design-systems/' + garden.id + '/report', () =>
+      HttpResponse.json({
+        from: { id: neutral.id, name: neutral.name, version: 1 },
+        target: null,
+        deck: null,
+        sources: Object.fromEntries(Object.keys(theme).map(key => [key, 'kept'])),
+        fileSources: {},
+        ruleSources: [null],
+        notUsed: [{ kind: 'other', text: 'Video', reason: 'Static output only.', from: null }],
+        conflicts: [],
+        frameFrom: null,
+        frameFile: null,
+        slideLayoutFrom: null,
+        slideLayoutFile: null,
+        logoPlacementFrom: null,
+        logoPlacementFile: null,
+      }),
+    ),
+  )
+  mount()
+  await user.click(await screen.findByRole('button', { name: 'View design' }))
+  await user.click(await screen.findByText('Design details and sources'))
+  expect(await screen.findByText(/Static output only/)).toBeVisible()
+  expect(screen.getByText('timeline')).toBeVisible()
+  expect(screen.getByText('Required')).toBeVisible()
+  expect(screen.queryByRole('button', { name: 'Remove timeline' })).toBeNull()
+  await user.click(screen.getByRole('button', { name: 'Back to library' }))
+  expect(await screen.findByRole('button', { name: 'View design' })).toBeVisible()
 })

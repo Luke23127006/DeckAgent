@@ -1,13 +1,18 @@
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
+import { win32 } from 'node:path'
 import type { PptxPicture, PptxPictureFile, PptxShape, PptxShapeFile, PptxSlideFacts } from '@deckagent/design'
 import type { BrandFileKind, BrandFileList, BrandFileUse, BrandFileView } from '@deckagent/host-contracts'
 import { DesignSystemError } from './design-systems.errors.ts'
-import type { PptxStyle } from './pptx-pictures.ts'
+import { readDocxStyle } from './docx-styles.ts'
+import { readFontFile } from './font-files.ts'
+import type { PptxLayout, PptxSlideImage, PptxStyle } from './pptx-pictures.ts'
 
 const MAX_FILES = 10
 const MAX_SETUPS = 8
 const MAX_BYTES = 20 * 1024 * 1024
 const NAME_LIMIT = 255
+/** The first pages of a brand PDF that give an image. `attachmentLimits.pdfPages` has the same value. */
+export const PDF_PAGES = 4
 const READ_TYPES = new Set(['txt', 'md', 'pdf', 'docx', 'pptx', 'zip'])
 const KEPT_MAX_BYTES = 2 * 1024 * 1024
 const LOGO_MAX_BYTES = 256 * 1024
@@ -30,9 +35,12 @@ const KEPT_TYPES: ReadonlyMap<string, { readonly kind: 'image' | 'font'; readonl
 /** A logo or font file of a setup with a use. A save keeps its bytes. */
 export interface BrandKeptFile {
   readonly name: string
-  readonly use: BrandFileUse
+  readonly use: Exclude<BrandFileUse, 'reference'>
+  readonly useSource: 'words' | 'file'
   readonly mediaType: 'image/png' | 'image/jpeg' | 'image/svg+xml' | 'font/ttf' | 'font/otf' | 'font/woff2'
   readonly bytes: Uint8Array
+  /** Only a font file has the count of the Vietnamese letters without a glyph. */
+  readonly vietnameseMissing?: number
 }
 
 const startsWith = (bytes: Uint8Array, head: readonly number[]) => head.every((byte, index) => bytes[index] === byte)
@@ -77,10 +85,23 @@ interface PartLocation {
   readonly entry?: string
 }
 
+/** The PNG of one page of a brand PDF. The first page has the number 1. */
+export type PdfPage = { page: number; bytes: Uint8Array }
+
+/** The observed style and the first page images of a brand PDF (FR-099.e). */
+export type PdfFacts = { pageCount: number; summary: string | null; pages: PdfPage[] }
+
 /** The parser of the files. `AttachmentParser` implements it. */
 export interface BrandFileParser {
-  parse(input: { readonly name: string; readonly bytes: Uint8Array; readonly signal: AbortSignal }): Promise<{
+  parse(input: {
+    readonly name: string
+    readonly bytes: Uint8Array
+    readonly signal: AbortSignal
+    /** Accepts a presentation or a PDF without text, and reads the pages of a PDF (FR-099.e). */
+    readonly brandFile?: true
+  }): Promise<{
     readonly parts: readonly { readonly type: string; readonly text?: string; readonly location: PartLocation }[]
+    readonly pdf?: PdfFacts
   }>
 }
 
@@ -89,15 +110,30 @@ export interface BrandTextFile {
   readonly parts: readonly { readonly label: string; readonly text: string }[]
 }
 
+export interface PptxSample {
+  readonly name: string
+  readonly slides: readonly PptxSlideFacts[]
+  readonly shapes: readonly PptxShape[]
+  readonly layouts?: readonly PptxLayout[]
+  readonly hash: string
+  readonly aspectRatio?: number
+  /** The pictures of the slides, for the slide images (FR-162). */
+  readonly images?: readonly PptxSlideImage[]
+}
+
+export type PdfSample = { name: string; pageCount: number; pages: readonly PdfPage[] }
+
 interface StoredFile {
   view: BrandFileView
+  readonly selected?: BrandFileUse | null
   readonly parts: BrandTextFile['parts']
-  readonly kept?: { readonly mediaType: KeptMediaType; readonly bytes: Uint8Array }
+  readonly kept?: Pick<BrandKeptFile, 'mediaType' | 'bytes' | 'vietnameseMissing'>
+  readonly pdf?: Pick<PdfSample, 'pageCount' | 'pages'>
   readonly pictures?: readonly PptxPicture[]
   readonly style?: {
     readonly slideCount: number
     readonly shapes: readonly PptxShape[]
-    readonly slides: readonly PptxSlideFacts[]
+    readonly sample: PptxSample
   }
 }
 
@@ -157,6 +193,7 @@ export class BrandFileStore {
       summary: null,
       slides: [],
     }),
+    private readonly readImages: (bytes: Uint8Array) => Promise<readonly PptxSlideImage[]> = async () => [],
   ) {}
 
   async upload(input: {
@@ -172,7 +209,7 @@ export class BrandFileStore {
     const name = cleanName(input.name)
     const type = extensionOf(name)
     const keptType = KEPT_TYPES.get(type)
-    const keptLimit = keptType?.kind === 'image' ? LOGO_MAX_BYTES : KEPT_MAX_BYTES
+    const keptLimit = keptType?.kind === 'font' ? KEPT_MAX_BYTES : MAX_BYTES
     const chunks: Uint8Array[] = []
     let byteSize = 0
     for await (const chunk of input.bytes) {
@@ -184,27 +221,64 @@ export class BrandFileStore {
     let rejectionCode: string | null = null
     let parts: BrandTextFile['parts'] = []
     let kept: StoredFile['kept']
+    let pdf: StoredFile['pdf']
     let pictures: readonly PptxPicture[] = []
     let style: StoredFile['style']
-    if (keptType) {
-      const bytes = new Uint8Array(Buffer.concat(chunks))
-      if (byteSize > keptLimit) rejectionCode = 'BRAND_ASSET_TOO_LARGE'
-      else if (!firstBytesMatch(keptType.mediaType, bytes)) rejectionCode = 'ATTACHMENT_UNREADABLE'
-      else kept = { mediaType: keptType.mediaType, bytes }
+    if (keptType && byteSize > keptLimit) {
+      rejectionCode = keptType.kind === 'image' ? 'ATTACHMENT_TOO_LARGE' : 'BRAND_ASSET_TOO_LARGE'
+    } else if (keptType) {
+      const { mediaType } = keptType
+      const bytes = Buffer.concat(chunks)
+      const font =
+        mediaType === 'font/ttf' || mediaType === 'font/otf' || mediaType === 'font/woff2'
+          ? readFontFile(mediaType, bytes)
+          : undefined
+      if (!firstBytesMatch(mediaType, bytes) || font === null) rejectionCode = 'ATTACHMENT_UNREADABLE'
+      else kept = { mediaType, bytes, ...font }
     } else if (READ_TYPES.has(type)) {
       try {
-        const parsed = await this.parser.parse({ name, bytes: Buffer.concat(chunks), signal: input.signal })
+        const parsed = await this.parser.parse({
+          name,
+          bytes: Buffer.concat(chunks),
+          signal: input.signal,
+          brandFile: true,
+        })
         parts = parsed.parts.flatMap(part =>
           part.type === 'text' && part.text !== undefined ? [{ label: labelOf(part.location), text: part.text }] : [],
         )
-        if (parts.length === 0) rejectionCode = 'ATTACHMENT_UNREADABLE'
-        else if (type === 'pptx') {
+        if (type === 'pptx') {
           const bytes = new Uint8Array(Buffer.concat(chunks))
+          const hash = createHash('sha256').update(bytes).digest('hex')
           pictures = await this.readPictures(bytes)
-          const read = await this.readStyle(bytes)
-          style = { slideCount: read.slideCount, shapes: read.shapes, slides: read.slides }
-          if (read.summary !== null) parts = [{ label: 'style summary', text: read.summary }, ...parts]
+          const { slideCount, shapes, slides, layouts, aspectRatio, summary } = await this.readStyle(bytes)
+          const images = await this.readImages(bytes)
+          style = {
+            slideCount,
+            shapes,
+            sample: {
+              name,
+              slides,
+              shapes,
+              hash,
+              images,
+              ...(layouts === undefined ? {} : { layouts }),
+              ...(aspectRatio === undefined ? {} : { aspectRatio }),
+            },
+          }
+          if (summary !== null) parts = [{ label: 'style summary', text: summary }, ...parts]
         }
+        if (type === 'docx' && parts.length > 0) {
+          const summary = await readDocxStyle(new Uint8Array(Buffer.concat(chunks)))
+          if (summary !== null) parts = [{ label: 'style summary', text: summary }, ...parts]
+        }
+        if (parsed.pdf) {
+          const { pageCount, pages, summary } = parsed.pdf
+          pdf = { pageCount, pages }
+          // A PDF with outlined text has no text part, and its summary still gives exact colours without an image.
+          if (summary !== null) parts = [{ label: 'style summary', text: summary }, ...parts]
+        }
+        // The slides of a presentation without text still give its slide layout and its slide images (FR-099.k).
+        if (parts.length === 0 && !style?.slideCount && !pdf?.pages.length) rejectionCode = 'ATTACHMENT_UNREADABLE'
       } catch (error) {
         if (input.signal.aborted) throw error
         rejectionCode = failureCode(error)
@@ -214,6 +288,7 @@ export class BrandFileStore {
       state = 'rejected'
       parts = []
       kept = undefined
+      pdf = undefined
       pictures = []
       style = undefined
     }
@@ -226,24 +301,24 @@ export class BrandFileStore {
       byteSize,
       state,
       rejectionCode,
-      read: state === 'ready' && parts.length > 0,
+      read: state === 'ready' && READ_TYPES.has(type) && (type !== 'pdf' || parts.length > 0),
       kind: kindOf(type),
       use: null,
     }
     const setup = this.open(input.sessionId)
     if (setup.files.length >= MAX_FILES) throw new DesignSystemError('BRAND_FILE_COUNT_EXCEEDED')
-    const use = kept
-      ? this.firstFreeUse(setup, keptType?.kind === 'image' ? ['logo'] : ['font.heading', 'font.body'])
-      : null
-    setup.files.push({
-      view: { ...view, use },
+    const file: StoredFile = {
+      view,
       parts,
       ...(kept ? { kept } : {}),
+      ...(pdf ? { pdf } : {}),
       ...(pictures.length > 0 ? { pictures } : {}),
       ...(style ? { style } : {}),
-    })
+    }
+    setup.files.push(file)
+    this.refreshUses(setup)
     setup.changed = ++this.clock
-    return { ...view, use }
+    return file.view
   }
 
   list(setupId: string): BrandFileList {
@@ -255,31 +330,47 @@ export class BrandFileStore {
     const index = setup?.files.findIndex(file => file.view.fileId === fileId) ?? -1
     if (!setup || index < 0) throw new DesignSystemError('BRAND_FILE_NOT_FOUND')
     setup.files.splice(index, 1)
+    this.refreshUses(setup)
     setup.changed = ++this.clock
     return this.list(setupId)
   }
 
-  /** Sets the use of a logo or font file. Another file with the same use gets `null`. */
+  /** Only reference images can share a use. */
   setUse(setupId: string, fileId: string, use: BrandFileUse | null): BrandFileList {
     const setup = this.setups.get(setupId)
     const file = setup?.files.find(item => item.view.fileId === fileId)
     if (!setup || !file) throw new DesignSystemError('BRAND_FILE_NOT_FOUND')
     if (use !== null) {
       const allowed =
-        file.view.state === 'ready' && (use === 'logo' ? file.view.kind === 'image' : file.view.kind === 'font')
+        file.view.state === 'ready' &&
+        (use === 'logo' || use === 'reference' ? file.view.kind === 'image' : file.view.kind === 'font')
       if (!allowed) throw new DesignSystemError('BRAND_FILE_USE_INVALID')
-      for (const other of setup.files) if (other.view.use === use) other.view = { ...other.view, use: null }
+      if (use === 'logo' && file.view.byteSize > LOGO_MAX_BYTES) throw new DesignSystemError('BRAND_ASSET_TOO_LARGE')
     }
-    file.view = { ...file.view, use }
+
+    for (const [index, other] of setup.files.entries()) {
+      if (other === file) setup.files[index] = { ...file, selected: use }
+      else if (use !== null && use !== 'reference' && other.selected === use)
+        setup.files[index] = { ...other, selected: null }
+    }
+    this.refreshUses(setup)
     setup.changed = ++this.clock
     return this.list(setupId)
   }
 
+  references(setupId: string) {
+    return (this.setups.get(setupId)?.files ?? []).flatMap(file =>
+      file.kept && file.view.state === 'ready' && file.view.use === 'reference'
+        ? [{ name: file.view.name, bytes: file.kept.bytes }]
+        : [],
+    )
+  }
+
   /** The logo and font files with a use, in the upload order. */
   keptFiles(setupId: string): readonly BrandKeptFile[] {
-    return (this.setups.get(setupId)?.files ?? []).flatMap(file =>
-      file.kept && file.view.state === 'ready' && file.view.use !== null
-        ? [{ name: file.view.name, use: file.view.use, mediaType: file.kept.mediaType, bytes: file.kept.bytes }]
+    return (this.setups.get(setupId)?.files ?? []).flatMap(({ view, kept }) =>
+      kept && view.state === 'ready' && view.use !== null && view.use !== 'reference' && view.useSource
+        ? [{ name: view.name, use: view.use, useSource: view.useSource, ...kept }]
         : [],
     )
   }
@@ -306,9 +397,16 @@ export class BrandFileStore {
   }
 
   /** The slides of each ready sample PPTX, in the upload order (FR-099.k). */
-  pptxSlides(setupId: string): readonly { readonly name: string; readonly slides: readonly PptxSlideFacts[] }[] {
+  pptxSlides(setupId: string): readonly PptxSample[] {
     return (this.setups.get(setupId)?.files ?? []).flatMap(file =>
-      file.style && file.view.state === 'ready' ? [{ name: file.view.name, slides: file.style.slides }] : [],
+      file.style && file.view.state === 'ready' ? [file.style.sample] : [],
+    )
+  }
+
+  /** The page images of each ready PDF, in the upload order (FR-099.e, FR-162). */
+  pdfSamples(setupId: string): readonly PdfSample[] {
+    return (this.setups.get(setupId)?.files ?? []).flatMap(file =>
+      file.pdf && file.view.state === 'ready' ? [{ name: file.view.name, ...file.pdf }] : [],
     )
   }
 
@@ -319,8 +417,41 @@ export class BrandFileStore {
       .map(file => ({ name: file.view.name, parts: file.parts }))
   }
 
-  private firstFreeUse(setup: Setup, uses: readonly BrandFileUse[]): BrandFileUse | null {
-    return uses.find(use => !setup.files.some(file => file.view.use === use)) ?? null
+  private suggestedUse(file: StoredFile): BrandFileUse | null {
+    const { name, kind, byteSize } = file.view
+    const tokens = win32
+      .parse(name)
+      .name.toLowerCase()
+      .split(/[^\p{L}\p{N}]+/u)
+    if (kind === 'image') return byteSize <= LOGO_MAX_BYTES && tokens.includes('logo') ? 'logo' : null
+    if (kind !== 'font') return null
+
+    const heading = tokens.includes('head') || tokens.includes('heading')
+    const body = tokens.includes('body')
+    if (heading === body) return null
+    return heading ? 'font.heading' : 'font.body'
+  }
+
+  private refreshUses(setup: Setup): void {
+    // A user claim or a second candidate blocks the role for all suggestions.
+    const candidates = new Map<BrandFileUse, StoredFile | null>()
+    for (const file of setup.files) {
+      const { view, selected } = file
+      file.view = { ...view, use: null, useSource: null }
+      if (view.state !== 'ready' || !file.kept) continue
+      if (selected !== undefined) {
+        file.view = { ...view, use: selected, useSource: 'words' }
+        if (selected !== null) candidates.set(selected, null)
+        continue
+      }
+
+      const use = this.suggestedUse(file)
+      if (use !== null) candidates.set(use, candidates.has(use) ? null : file)
+    }
+
+    for (const [use, file] of candidates) {
+      if (file) file.view = { ...file.view, use, useSource: 'file' }
+    }
   }
 
   private open(setupId: string): Setup {

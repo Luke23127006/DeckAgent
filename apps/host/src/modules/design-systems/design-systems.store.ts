@@ -16,6 +16,15 @@ export class SqliteDesignSystemStore {
     private readonly onChanged?: (version: number) => void,
   ) {}
 
+  report(id: string) {
+    const row = this.db
+      .prepare(`SELECT i.report FROM design_systems d
+      LEFT JOIN design_system_imports i ON i.design_id=d.id WHERE d.id=?`)
+      .get(id)
+    if (!row) throw new DesignSystemError('DESIGN_SYSTEM_NOT_FOUND')
+    return row.report === null ? null : String(row.report)
+  }
+
   version(): number {
     const row = this.db
       .prepare("SELECT version FROM change_versions WHERE topic = 'design-systems' AND key = 'host'")
@@ -46,6 +55,7 @@ export class SqliteDesignSystemStore {
     readonly payload: string
     readonly expectedVersion: number
     readonly previousVersion: number | null
+    readonly report?: string | null
   }): number {
     this.db.exec('BEGIN IMMEDIATE')
     let version: number
@@ -64,6 +74,12 @@ export class SqliteDesignSystemStore {
           .prepare('UPDATE design_systems SET version = ?, payload = ?, saved_at = ? WHERE id = ? AND version = ?')
           .run(input.previousVersion + 1, input.payload, savedAt, input.id, input.previousVersion)
       }
+      if (input.report) {
+        this.db
+          .prepare(`INSERT INTO design_system_imports(design_id,report) VALUES(?,?)
+          ON CONFLICT(design_id) DO UPDATE SET report=excluded.report`)
+          .run(input.id, input.report)
+      } else this.db.prepare('DELETE FROM design_system_imports WHERE design_id=?').run(input.id)
       this.db
         .prepare("UPDATE change_versions SET version = version + 1 WHERE topic = 'design-systems' AND key = 'host'")
         .run()
@@ -84,6 +100,7 @@ export class SqliteDesignSystemStore {
       if (this.version() !== expectedVersion) throw new DesignSystemError('DESIGN_SYSTEMS_STALE')
       if (!this.db.prepare('SELECT 1 FROM design_systems WHERE id = ?').get(id))
         throw new DesignSystemError('DESIGN_SYSTEM_NOT_FOUND')
+      this.db.prepare('DELETE FROM design_system_imports WHERE design_id=?').run(id)
       this.db.prepare('DELETE FROM design_systems WHERE id = ?').run(id)
       this.db
         .prepare("UPDATE change_versions SET version = version + 1 WHERE topic = 'design-systems' AND key = 'host'")
