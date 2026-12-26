@@ -164,7 +164,7 @@ I found these defects in the checks of this change. They are older than the chan
 - Without a declared `accent1`, the main accent takes a colour of the slides that a guideline gives to the main accent, as `Accent: #7AB800`. The text takes such a colour in the same way. The slides can use the colour less than another one.
 - The text then takes a close colour of the slides that a theme declares.
 - Then the role takes the strongest colour of the slides that no guideline bans or gives to another colour role. So `Secondary color: #0E7C93` and `Never use #0E7C93.` keep teal out of the main accent.
-- A guideline line without a known role name, as `Brand: #D9531E` or `Primary: #D9531E`, does not change this order when the model omits the role.
+- A guideline line without a known role name, as `Brand: #D9531E`, does not change this order when the model omits the role.
 - A colour that the user forbids, or gives to another accent, is not used. A declared `accent1` that is the colour of the text is not used (FR-166.b).
 - Two files with different values of `accent1` are a conflict for the user (FR-164).
 
@@ -182,17 +182,57 @@ The nine decks declare no theme and have no colour codes in their text. So only 
 
 The test files have five new tests: two in `design-system-creation.test.mjs` and three in `design-system-review-rules.test.mjs`. The complete list of `test:design-systems` gives 254 pass and 0 fail. I put 183 defects into the compiled files in memory, one at a time, and each one fails a test.
 
+### Correction of five more defects
+
+On 26 December 2026, the owner approved the correction of five defects that `Not proven` of this report and of Task 150 named. The new file `guideline-colours.ts` checks the colours of the guidelines, and `observed-colours.ts` uses it. The first version found the roles and the bans with lists of words. The owner refused such lists, so the model now gives them. [Task 150](task-150-exclude-sample-content.md#later-change) gives the general rules.
+
+| Input, with a deck | Draft before | Draft now |
+| --- | --- | --- |
+| `Never use #D9531E.` in a guideline | `#D9531E` was accent 2, or the main accent when the model gave it | No accent has the colour |
+| `Secondary color: #7AB800` in a guideline, when the model omits accent 2 | A colour of the slides | `#7AB800` |
+| `Primary: #D9531E` and `Secondary: #7AB800` in a guideline | Colours of the slides | The main accent and accent 2 |
+| The strongest accent of the slides is also the colour of the text | The main accent was the colour of the text | The next colour of the slides, or the starting accent |
+| A deck with the default theme of Google Slides | The blue of Google was the main accent | The strongest colour of the slides |
+
+**A colour that a guideline bans.**
+
+- The model gives each colour of a guideline with its use, `allowed` or `banned`, its role, a quote and a place. The Host keeps the colour only when the quote has its code and is at that place.
+- The ban of a colour is for each role, also when another sentence permits the colour. The sentence of the ban becomes a rule of the kind `forbidden`.
+- The ban stays in the later turns. Only the exact code in the words of the user, or the removal of the rule, ends it.
+
+**A colour that a guideline gives to a role.**
+
+- The colour goes into the draft when the model omits the role. It also replaces a colour of the model that neither a guideline nor the cited theme supports. The slides do not need to use the colour.
+- A colour that a guideline gives to another role does not fill an accent from the slides.
+- A guideline and a declared theme with different colours for one role are a conflict, so the user decides (FR-164).
+- The rules apply to all colour roles, also without a sample deck.
+
+**The default theme of Google Slides.** Its colour scheme has the name `Simple Light`, its font scheme has the name `Office`, and its two fonts are Arial. The values come from public PPTX exports in 24 GitHub repositories, read on 26 December 2026. In 16 of them `accent1` is #4285F4, in 3 it is #FFAB40, and 5 have colours of the user below the same name. A slot with another value than the default counts as declared, as for Office.
+
+**Changed expected values.** Three rows of the test `a decision of the user or of a guideline keeps its accent role` have a new expected value. The guideline has `Secondary accent #F2DC1E`, and accent 2 is now `#F2DC1E`. Before, the colour was in no accent.
+
+**A value that the Host no longer keeps.** Before, a colour of the model stayed when a guideline had one of the close colours of the slides. The guideline did not need to have the colour of the model. Now a guideline or the cited theme must have it.
+
+| Check | Before | After |
+| --- | --- | --- |
+| Test files of `test:design-systems` | 254 pass | 288 pass, 0 fail |
+| Saved replies that the Host accepts | 47 of 58 | 56 of 58 |
+| Decks of the owner with the same three accents and text | | 9 of 9 |
+
+The saved replies have the old form, so a script changed them to the new form. Nine more replies pass. For four of them, the script added the missing sources, so they show nothing about the Host. For the other five, the Host now accepts a profile with an unknown key. The replies and the decks have no guideline, so they show only that the correction changes nothing there. I put 67 defects of the new code into the compiled files in memory, one at a time, and each one fails a test.
+
 ### Not proven by the change
 
 - The highlighter `#F2DC1E` becomes an accent in four decks. The Host measures use, and it cannot know that the style guide permits this colour only as a highlighter.
-- One later turn ended without text and without a call of the tool. The Host gave `DESIGN_PROPOSAL_MISSING`, and the user must send the answer again.
+- One later turn ended without text and without a call of the tool. The Host now starts one more turn. When that turn also gives no reading, the user must send the answer again.
 - In one later turn the model changed the words of a rule that it replaced. The Host compares the exact text, so the old rule stayed next to the new one.
 - A direct edit in the review form does not give a free colour to another accent.
 - The measurement has one deck and one model.
-- The correction can make one result worse. Only the default themes of Office are not declared themes (FR-163). When a deck has the default theme of another program and the model omits the accent, the draft gets that `accent1`. Before the correction, it got the strongest colour of the slides. A synthetic deck with the theme name `Simple Light` of Google Slides shows this. I did not check a file from Google Slides.
+- A default theme of another program than Office and Google Slides counts as declared. The name `Simple Dark` of Google Slides also counts as declared.
 - When the model takes the main accent from the counts of a deck with a declared theme, the strongest colour of the slides stays before `accent1`.
 - A sentence as `The accent must have good contrast.` is a request for the Host, so a guess of the model stays. `Use the accent in green.` is a use, because `in` can start a place.
-- A colour that a guideline bans can still become accent 2 or accent 3. Without a declared theme, the main accent can be the colour of the text. Both defects are older than the correction.
+- The Host reads no colour without `#`, and no CMYK, Pantone or RGB value.
+- No real model read a deck together with a guideline, and no file of the owner has a default theme of Google Slides.
 
 ## STOP and retries
 

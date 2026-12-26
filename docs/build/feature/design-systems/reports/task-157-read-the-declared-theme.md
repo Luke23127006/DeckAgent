@@ -57,4 +57,4 @@ The first run of Step 4 gave one failure. The test for the font reference read t
 ## Not proven
 
 - No command measures whether a model obeys the new instruction. The generation runner of Task 168 can measure it.
-- Other programs have default themes too, for example Google Slides. FR-163 names only Office, so those values count as declared.
+- Other programs than Office and Google Slides have default themes too. FR-163 does not name them, so their values count as declared. [Task 163](task-163-weigh-observed-use-by-role.md#correction-of-five-more-defects) gives the values of Google Slides.

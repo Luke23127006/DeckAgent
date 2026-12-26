@@ -54,7 +54,27 @@ On 25 December 2026, a check showed that a guideline without a deck lost most of
 - A general word in a ban, as in `Avoid these colors: #FF0000`, is no role.
 - A colon before a colour ends no clause. A colon before a number that ends the clause ends no clause. So `Body: 22` binds the size, and `Revenue: 73` stays copy.
 
-A check used 28 forms of a guideline with 55 values, and 14 forms with 15 values that must stay out. Before the change, 9 of 55 values stayed in the draft, and now 54 stay. `Grid: 10 columns` is the value that the Host still removes. The Host kept out 14 of 15 before, and it keeps out 15 now. All files of this check are synthetic.
+On 26 December 2026, the owner refused fixed lists of words that decide what a guideline means. The model now reads the meaning, the Host checks the evidence, and the user reviews the result. So the rules above for `example`, for a ban and for a general word no longer apply to a guideline. The text of a slide keeps the old rules.
+
+- The model gives a kind to each text file: `guideline` or `document`. The user does not choose this kind, and the review shows it. A file in a ZIP file has its own kind.
+- The model gives each rule as one object with its text, its kind and its place. The kinds are `required`, `preferred`, `forbidden` and `none`.
+- The Host keeps a rule of a guideline only when its text is one or more complete lines or sentences at the cited place. The comparison ignores marks and upper case, and it knows no word of a language. In a PDF, a line that starts in lower case goes on from the line before it.
+- The unused list gets each rule of a document, each sentence without an instruction, and each text that is not at its place. Each item has a reason. A starting rule can stay a plain text.
+- A sample slide gives only the kind `preferred`. A ban of a sample slide goes to the unused list.
+- When the first reading gives no kind for a file or no answer for a colour, the Host asks the model one time. A colour that stays without an answer goes to the unused list.
+- The review shows the line above each rule, for example `Don't`. The user can change the kind of a rule or remove the rule. A text that bans something stays a ban when its kind changes. A removed rule does not come back in a later turn, and its colour ban ends.
+- The prompt for slides gives the kind of each rule together with its text.
+
+A measurement used DeepSeek-V4.1-Flash and six invented files in English, Vietnamese and French. I wrote the code with four of them. The two others stayed closed until the last check, and each had three readings. A point is a rule with the correct kind, or a colour with the correct role.
+
+| File | Word lists, same replies | Model and Host checks |
+| --- | --- | --- |
+| Guideline, DOCX, not opened before | 11.0 of 24 | 23.0 of 24 |
+| Report, PDF, not opened before | 0 rules of the report | 0 rules of the report |
+
+One pass rule of the last check failed. It said that no colour of the report is in a role. In two of three readings, the text colour `#000000` came from the style summary of the report.
+
+In the six readings, no rule had the opposite meaning, and no banned colour had a role. The three type sizes of the guideline were in the theme in each of its three readings, but in two of them the source was `inferred`. One reading had one false ban, which is the first limit in [Not proven](#not-proven).
 
 ## Review
 
@@ -72,8 +92,12 @@ none
 
 - The vocabulary is English only. A Vietnamese style word that a file gives, as `màu`, is copy when the user did not write it.
 - A number without a unit is bound only by its own clause. A table that gives a role in one clause and such a number in the next makes the number copy.
-- The Host does not check that the role of a guideline value is right. The model decides that `Primary` is the accent.
-- The Host reads rules in words only from `.md` and `.txt` files as a guideline. In a check, a DOCX and a PDF each lost 4 of 5 English rules, and a DOCX lost 3 of 3 Vietnamese rules.
-- A common word of a file, as `is` or `one`, is copy. A model rule that uses such a word, and that the user did not write, is removed.
-- A model paraphrase of a file rule is removed, because a cited rule must be an exact clause.
+- The model can record a dropped design proposal as a ban. The owner accepted this limit, because the user sees the rule in the review and can remove it.
+- The Host does not check that the kind of a rule, the kind of a file or the role of a colour is right. The model decides them.
+- The style summary of a PDF counts the look of its pages, also when the PDF is a document. In two of three readings, the black text colour of the report became the text colour of the design.
+- A DOCX table gives each cell as a line. So a cell as `32 pt` or `Bold` can become a rule without its context.
+- The line above a rule can be another item of the list when the model did not give that item.
+- The measurement has one model and invented files. A result with another model can be different.
+- In the text of a slide, a common word as `is` or `one` is copy. The Host removes a rule with such a word when the user did not write it.
+- The Host does not use a paraphrase of a file rule. It goes to the unused list, because a rule must be a complete sentence of the file.
 - The model can still give sample text in `notUsed` and `insights`. This task checks only the theme, the rules and the profile.
