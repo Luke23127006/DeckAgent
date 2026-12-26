@@ -1056,6 +1056,11 @@ test('PDF pages need consent and text uses operator evidence', async t => {
     files.pdfSamples('import').map(sample => sample.pages.length),
     [4, 1, 0],
   )
+  // Each page is 200 by 100 pt, also a page with an image over the limit.
+  assert.deepEqual(
+    files.pdfSamples('import').map(sample => sample.isLandscape),
+    [true, true, true],
+  )
   const no = run(async tools => {
     assert.equal(
       tools.schemas.some(s => s.name === tool),

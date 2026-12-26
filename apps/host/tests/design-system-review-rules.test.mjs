@@ -14,6 +14,8 @@
  * The model gives the kind of each file, rule and color with a quote, and the Host checks that the file has the quote.
  * No list of words decides what a file means. The user sees the line above a rule, and can change its kind or remove it
  * (FR-096, FR-167, FR-168, decision of the owner on 26/12/2026).
+ * A PDF that is a document gives no color from the counts of its pages, but the words of the user come first. A PDF with
+ * only landscape pages is a sample deck, so it keeps its colors (FR-099.o).
  * The prompt gives the 240000 file characters to declarations first, then the style summary, other text and sample copy.
  * The 720 by 540 pt PowerPoint example fits the 1280 by 720 px limit at 960 by 720 px.
  * A precondition throws a plain Error, not an AssertionError.
@@ -65,7 +67,11 @@ function setup(t, responses, readStyle, answers = []) {
   const db = new SettingsDatabase(':memory:')
   t.after(() => db.close())
   const service = new DesignSystemService(new SqliteDesignSystemStore(db.db))
-  const files = new BrandFileStore({ parse: ({ name, bytes }) => extractAttachment(name, bytes) }, undefined, readStyle)
+  const files = new BrandFileStore(
+    { parse: ({ name, bytes, brandFile }) => extractAttachment(name, bytes, { brandFile }) },
+    undefined,
+    readStyle,
+  )
   const sent = []
   const proposals = new DesignSystemProposals({
     runs: {
@@ -915,6 +921,230 @@ test('a document gives no value and no rule to the design', async t => {
   for (const text of ['type.body 73', 'color.accent #1D3557']) assert.equal(unusedReason(p, text), reason, text)
 })
 
+const DOCUMENT_REASON = 'DeckAgent reads this file as a document, not as a brand guideline.'
+const reportPdf = guidelinePdf(['Revenue grew in May. The chart is #1D3557.'], '0 0 0 rg')
+const pdfSummary = { file: 'report.pdf', location: 'style summary' }
+const blackText = { theme: { 'color.text': '#000000' }, fileSources: { 'color.text': pdfSummary } }
+
+test('a PDF gives the color of its pages only when it is no document', async t => {
+  for (const value of ['document', 'guideline', null]) {
+    const { p } = await readBrand(t, [['report.pdf', reportPdf]], () => ({
+      ...empty,
+      ...blackText,
+      files: value === null ? [] : [{ file: 'report.pdf', kind: value }],
+      notUsed: [
+        { text: 'PDF fills: #000000: 1', reason: 'This color is used as color.text.', from: pdfSummary },
+        { text: 'PDF fonts: Helvetica: 1', reason: 'The setup has no font file.', from: pdfSummary },
+        {
+          text: 'The old logo is #000000.',
+          reason: 'This is history.',
+          from: { file: 'report.pdf', location: 'p. 1' },
+        },
+      ],
+    }))
+    const isDocument = value === 'document'
+    assert.equal(p.theme['color.text'], isDocument ? '#0F172A' : '#000000', value)
+    assert.equal(p.sources['color.text'], isDocument ? 'kept' : 'file', value)
+    assert.deepEqual(p.fileSources['color.text'], isDocument ? undefined : pdfSummary, value)
+    assert.deepEqual(
+      p.notUsed.find(item => item.text === 'color.text #000000'),
+      isDocument ? { kind: 'other', text: 'color.text #000000', reason: DOCUMENT_REASON, from: pdfSummary } : undefined,
+      value,
+    )
+    // The model wrote its line before the Host refused the color, so the line is not true any more.
+    assert.equal(unusedReason(p, 'PDF fills: #000000: 1') === undefined, isDocument, value)
+    assert.equal(unusedReason(p, 'PDF fonts: Helvetica: 1'), 'The setup has no font file.', value)
+    assert.equal(unusedReason(p, 'The old logo is #000000.'), 'This is history.', value)
+  }
+})
+
+test('a PDF with slide pages gives its colors also as a document', async t => {
+  const rows = [
+    [
+      'slides',
+      [
+        [960, 540],
+        [960, 540],
+      ],
+      true,
+    ],
+    ['turned pages', [[540, 960, 90]], true],
+    [
+      'a report with one wide page',
+      [
+        [612, 792],
+        [960, 540],
+      ],
+      false,
+    ],
+    ['square pages', [[600, 600]], false],
+  ]
+  for (const [name, sizes, isSlides] of rows) {
+    const pdf = guidelinePdf(['Revenue grew in May.'], '0 0 0 rg', sizes)
+    const { p } = await readBrand(t, [['report.pdf', pdf]], () => ({
+      ...empty,
+      ...blackText,
+      files: [{ file: 'report.pdf', kind: 'document' }],
+    }))
+    assert.equal(p.theme['color.text'], isSlides ? '#000000' : '#0F172A', name)
+    assert.deepEqual(p.fileSources['color.text'], isSlides ? pdfSummary : undefined, name)
+  }
+})
+
+test('a report with the color of the start changes nothing', async t => {
+  const { p } = await readBrand(t, [['report.pdf', guidelinePdf(['Revenue grew.'], '1 1 1 rg')]], () => ({
+    ...empty,
+    files: [{ file: 'report.pdf', kind: 'document' }],
+    theme: { 'color.background': '#FFFFFF' },
+    fileSources: { 'color.background': pdfSummary },
+  }))
+  assert.equal(p.sources['color.background'], 'kept')
+  assert.equal(unusedReason(p, 'color.background #FFFFFF'), undefined)
+})
+
+test('a report takes away no color of a guideline', async t => {
+  const line = 'Slides sit on #FAF9F6 and not on #000000.'
+  const brand = [
+    ['report.pdf', reportPdf],
+    ['brand.md', makers.md([line])],
+  ]
+  const { p } = await readBrand(t, brand, (_, guide) => ({
+    ...empty,
+    files: [{ file: 'report.pdf', kind: 'document' }, ...asGuide(guide)],
+    theme: { 'color.text': '#000000', 'color.background': '#FAF9F6' },
+    fileSources: { 'color.text': pdfSummary, 'color.background': guide },
+    notUsed: [{ text: line, reason: 'The line has no instruction.', from: guide }],
+  }))
+  assert.equal(p.theme['color.text'], neutralTheme['color.text'])
+  assert.equal(p.theme['color.background'], '#FAF9F6')
+  assert.equal(unusedReason(p, line), 'The line has no instruction.')
+})
+
+test('the review names each role that a report does not set', async t => {
+  const roles = ['color.text', 'color.muted', 'color.accent']
+  const { p } = await readBrand(t, [['report.pdf', reportPdf]], () => ({
+    ...empty,
+    files: [{ file: 'report.pdf', kind: 'document' }],
+    theme: Object.fromEntries(roles.map(role => [role, '#000000'])),
+    fileSources: Object.fromEntries(roles.map(role => [role, pdfSummary])),
+  }))
+  for (const role of roles) {
+    assert.equal(p.theme[role], neutralTheme[role], role)
+    assert.equal(unusedReason(p, role + ' #000000'), DOCUMENT_REASON, role)
+  }
+})
+
+test('a color in the text of a report stays out when the report also uses it on its pages', async t => {
+  const report = guidelinePdf(['Revenue grew in May. The chart is #FF0000.'], '1 0 0 rg')
+  for (const isCited of [true, false]) {
+    const { p } = await readBrand(t, [['report.pdf', report]], from => ({
+      ...empty,
+      files: [{ file: 'report.pdf', kind: 'document' }],
+      theme: { 'color.accent': '#FF0000' },
+      fileSources: isCited ? { 'color.accent': from } : {},
+    }))
+    assert.equal(p.theme['color.accent'], neutralTheme['color.accent'], String(isCited))
+  }
+})
+
+test('the words of the user can ask for the colors of a report', async t => {
+  const lay = 'L\u1ea5y m\u00e0u c\u1ee7a b\u00e1o c\u00e1o n\u00e0y.'
+  const rows = [
+    ['Make the text black.', false],
+    ['Use a white background.', false],
+    ['Our brand has #000000.', true],
+    ['Use the colors of the report.', true],
+    [lay, true],
+  ]
+  for (const [words, isAccentNamed] of rows) {
+    const { p } = await readBrand(
+      t,
+      [['report.pdf', reportPdf]],
+      () => ({
+        ...empty,
+        files: [{ file: 'report.pdf', kind: 'document' }],
+        theme: { 'color.text': '#000000', 'color.accent': '#000000' },
+        fileSources: { 'color.text': pdfSummary, 'color.accent': pdfSummary },
+      }),
+      words,
+    )
+    assert.equal(p.theme['color.text'], '#000000', words)
+    assert.equal(unusedReason(p, 'color.text #000000'), undefined, words)
+    assert.equal(p.theme['color.accent'], isAccentNamed ? '#000000' : neutralTheme['color.accent'], words)
+  }
+})
+
+test('a later request for a color wins over the report that had it', async t => {
+  const { p, view, propose, responses } = await readBrand(t, [['report.pdf', reportPdf]], () => ({
+    ...empty,
+    ...blackText,
+    files: [{ file: 'report.pdf', kind: 'document' }],
+  }))
+  need(p.theme['color.text'] === '#0F172A', 'the report gives no color')
+  responses.push([{ ...empty, theme: { 'color.text': '#000000' } }])
+  const later = await propose({ words: 'Make the text black.', previousRequestId: view.requestId })
+  assert.equal(later.proposal.theme['color.text'], '#000000')
+})
+
+test('a refused text color of a report takes the page colors with it', async t => {
+  const dark = {
+    'color.background': '#101820',
+    'color.surface': '#1B2733',
+    'color.text': '#F2F4F8',
+    'color.muted': '#B8C2CC',
+  }
+  const responses = [empty]
+  const { files, proposals, service, propose } = setup(t, responses)
+  const first = await propose('Make a dark design.')
+  const { saved } = service.save(proposals.review(first.requestId, { theme: dark }).proposal, 'Dark', 0, null)
+  need((await upload(files, 'report.pdf', reportPdf)).state === 'ready', 'report.pdf is ready')
+  responses.push({
+    ...empty,
+    files: [{ file: 'report.pdf', kind: 'document' }],
+    theme: { 'color.background': '#FFFFFF', 'color.text': '#000000', 'color.accent': '#1F6F5C' },
+    fileSources: { 'color.text': pdfSummary },
+  })
+  const from = { id: saved.id, version: saved.version }
+  const { proposal: p } = await proposals.start({ ...input, from, words: 'Use the brand files.' })
+  for (const [role, value] of Object.entries(dark)) assert.equal(p.theme[role], value, role)
+  assert.deepEqual(
+    p.notUsed.find(item => item.text === 'color.background #FFFFFF'),
+    { kind: 'other', text: 'color.background #FFFFFF', reason: DOCUMENT_REASON, from: pdfSummary },
+  )
+  assert.equal(p.theme['color.accent'], '#1F6F5C')
+
+  // The user wrote this color, so it does not come from the report.
+  const own = await proposals.start({ ...input, from, words: 'Our brand has #FFFFFF.' })
+  assert.equal(own.proposal.theme['color.background'], '#FFFFFF')
+})
+
+test('the kind of a file counts also when the model gives it later', async t => {
+  const { p } = await readBrand(t, [['report.md', Buffer.from('The chart is #1D3557.')]], from => [
+    { ...empty, theme: { 'color.accent': '#1D3557' }, fileSources: { 'color.accent': from } },
+    { files: [{ file: 'report.md', kind: 'document' }], colors: [] },
+  ])
+  assert.equal(p.theme['color.accent'], neutralTheme['color.accent'])
+  assert.equal(unusedReason(p, 'color.accent #1D3557'), DOCUMENT_REASON)
+})
+
+test('a presentation keeps the colors of its slides with each kind', async t => {
+  const box = [609600, 1219200, 4876800, 2438400]
+  const deck = await syntheticPptx({
+    slides: [1, 2, 3].map(() => ({ shapes: [{ prst: 'rect', box, fill: { srgb: 'E4F1E5' } }] })),
+  })
+  const cite = { file: 'deck.pptx', location: 'style summary' }
+  for (const value of ['document', 'guideline']) {
+    const { p } = await readBrand(t, [['deck.pptx', deck]], () => ({
+      ...empty,
+      files: [{ file: 'deck.pptx', kind: value }],
+      theme: { 'color.surface': '#E4F1E5' },
+      fileSources: { 'color.surface': cite },
+    }))
+    assert.equal(p.theme['color.surface'], '#E4F1E5', value)
+    assert.deepEqual(p.fileSources['color.surface'], cite, value)
+  }
+})
+
 test('open questions block the save', async t => {
   const { service, propose } = setup(t, [
     {
@@ -997,7 +1227,7 @@ async function refusals(t, calls) {
       async stop() {},
     },
     selectable: () => true,
-    files: new BrandFileStore({ parse: ({ name, bytes }) => extractAttachment(name, bytes) }),
+    files: new BrandFileStore({ parse: ({ name, bytes, brandFile }) => extractAttachment(name, bytes, { brandFile }) }),
     assets: new SqliteBrandAssetStore(db.db),
     decks: async () => [],
     catalog: () => service.catalog(),

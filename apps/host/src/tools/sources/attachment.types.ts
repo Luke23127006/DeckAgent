@@ -44,7 +44,13 @@ export type AttachmentPart =
 export type PdfPage = { page: number; bytes: Uint8Array }
 
 /** The observed style and the first page images of a brand PDF (FR-099.e). */
-export type PdfFacts = { pageCount: number; summary: string | null; pages: PdfPage[] }
+export type PdfFacts = {
+  pageCount: number
+  summary: string | null
+  pages: PdfPage[]
+  /** True when each page is wider than it is high, as the pages of a slide deck. */
+  isLandscape: boolean
+}
 
 export interface ParsedAttachment {
   readonly mediaType: string

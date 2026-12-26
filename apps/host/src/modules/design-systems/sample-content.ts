@@ -1,6 +1,6 @@
 import type { BrandReading, BrandSource, DesignSystem, ThemeRole } from '@deckagent/design'
 import type { DesignGuidance } from '@deckagent/host-contracts'
-import type { BrandTextFile } from './brand-files.store.ts'
+import type { BrandTextFile, PdfSample } from './brand-files.store.ts'
 import {
   beforeBan,
   namedRoles,
@@ -51,6 +51,9 @@ const PROPERTIES = new Set(['radius', 'gap', 'border', 'margin', 'spacing', 'siz
 // The style summary of a sample PPTX gives only observed styles, so its literals have no single role.
 const SUMMARY = 'style summary'
 const ANY_ROLE = 'style'
+
+// A text color must be readable on the page, so these colors are one choice.
+const PAGE_ROLES: ReadonlySet<ThemeRole> = new Set(['color.background', 'color.surface', 'color.text', 'color.muted'])
 
 type Token = { readonly value: string; readonly kind: 'word' | 'number' | 'color'; readonly unit: boolean }
 
@@ -109,14 +112,28 @@ function indexClause(clause: string, copy: Set<string>, styles: Set<string>) {
   }
 }
 
+/**
+ * The PDF files that the model reads as a document and that have no slide pages. The look of such a report is no design
+ * to follow (FR-099.o). A slide deck in a PDF file is a document for the model too, and its look is a sample.
+ */
+export function reportNames(pdfs: readonly PdfSample[], kinds: readonly ModelFile[]): ReadonlySet<string> {
+  const reports = pdfs.filter(pdf => !pdf.isLandscape && fileKind(kinds, pdf.name, SUMMARY) === 'document')
+  return new Set(reports.map(pdf => pdf.name))
+}
+
 /** The index of the original text of the sample slides and the documents, before the Host cuts the prompt. */
-export function indexSamples(files: readonly BrandTextFile[], kinds: readonly ModelFile[]): SampleIndex {
+export function indexSamples(
+  files: readonly BrandTextFile[],
+  kinds: readonly ModelFile[],
+  reports: ReadonlySet<string>,
+): SampleIndex {
   const copy = new Set<string>(),
     styles = new Set<string>(),
     guide = new Set<string>()
   for (const file of files)
     for (const part of file.parts) {
       if (part.label === SUMMARY) {
+        if (reports.has(file.name)) continue
         // A style summary gives colors and sizes before `px`. Its other numbers are counts.
         const items = tokens(part.text)
         for (const [at, item] of items.entries())
@@ -155,6 +172,8 @@ export interface RuleEvidence {
   readonly words: string
   readonly index: SampleIndex
   readonly files: readonly ModelFile[]
+  /** The names of `reportNames`. */
+  readonly reports: ReadonlySet<string>
   readonly quotes: QuoteFinder
 }
 
@@ -178,7 +197,7 @@ export function cleanSample(
   reading: BrandReading,
   guidance: DesignGuidance,
   kinds: readonly ModelRule['kind'][],
-  { words, index, files, quotes }: RuleEvidence,
+  { words, index, files, reports, quotes }: RuleEvidence,
 ): { reading: BrandReading; guidance: DesignGuidance } {
   const user = new Set(tokens(words).map(item => item.value))
   const styled = (role: string, value: string) =>
@@ -196,18 +215,55 @@ export function cleanSample(
 
   const theme = { ...reading.theme },
     sources = { ...reading.sources },
-    fileSources = { ...reading.fileSources },
-    notUsed = [...reading.notUsed]
-  for (const role of Object.keys(theme).filter((item): item is ThemeRole => Object.hasOwn(base.theme, item))) {
+    fileSources = { ...reading.fileSources }
+  const roles = Object.keys(theme).filter((item): item is ThemeRole => Object.hasOwn(base.theme, item))
+  const restore = (role: ThemeRole) => {
+    Object.assign(theme, { [role]: base.theme[role] })
+    sources[role] = 'kept'
+    delete fileSources[role]
+  }
+
+  const named = namedRoles(words)
+  const isPageNamed = [...PAGE_ROLES].some(role => named.has(role))
+  const isReport = (from: BrandSource | null | undefined) => from?.location === SUMMARY && reports.has(from.file)
+  const refused = roles.filter(
+    role =>
+      isReport(fileSources[role]) &&
+      !user.has(literal(theme[role])) &&
+      !(PAGE_ROLES.has(role) ? isPageNamed : named.has(role)),
+  )
+  // Without its text color, a page color without a source can make the text of the start unreadable.
+  const page = refused.find(role => PAGE_ROLES.has(role))
+  const paired = roles.filter(
+    role => page && PAGE_ROLES.has(role) && !fileSources[role] && !user.has(literal(theme[role])),
+  )
+  const looks = [...refused, ...paired].flatMap(role => {
+    const from = fileSources[role] ?? (page && fileSources[page]) ?? null
+    return theme[role] === base.theme[role] ? [] : [{ role, value: theme[role], from }]
+  })
+  for (const role of [...refused, ...paired]) restore(role)
+  // A line of the model about a refused color can tell that the design uses it.
+  const codes = new Set(looks.map(item => literal(item.value)))
+  const notUsed: BrandReading['notUsed'][number][] = [
+    ...reading.notUsed.filter(
+      item => !(item.kind === 'other' && isReport(item.from) && quoteWords(item.text).some(word => codes.has(word))),
+    ),
+    ...looks.map(({ role, value, from }) => ({
+      kind: 'other' as const,
+      text: `${role} ${value}`,
+      reason: DOCUMENT_REASON,
+      from,
+    })),
+  ]
+
+  for (const role of roles) {
     const value = theme[role]
     if (value === base.theme[role] || role.startsWith('font.')) continue
     if (!isCopy(literal(value)) || styled(role, literal(value))) continue
     const cite = fileSources[role]
     if (cite && placeOf(cite, files) === 'document')
       notUsed.push({ kind: 'other', text: `${role} ${value}`, reason: DOCUMENT_REASON, from: cite })
-    Object.assign(theme, { [role]: base.theme[role] })
-    sources[role] = 'kept'
-    delete fileSources[role]
+    restore(role)
   }
 
   const instructions = readInstructions(words, 0)

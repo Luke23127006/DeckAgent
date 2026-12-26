@@ -75,17 +75,20 @@ async function fontName(page: PDFPageProxy, id: string): Promise<string> {
  */
 async function readObserved(
   bytes: Uint8Array,
-): Promise<{ pageCount: number; summary: string | null; marks: ReadonlyMap<number, number> }> {
+): Promise<Omit<PdfFacts, 'pages'> & { marks: ReadonlyMap<number, number> }> {
   const { OPS } = await import('pdfjs-dist/legacy/build/pdf.mjs')
   const task = await open(bytes, { maxImageSize: 0, stopAtErrors: false })
   const fonts = new Map<string, number>()
   const fills = new Map<string, number>()
   const marks = new Map<number, number>()
+  const shapes: boolean[] = []
   try {
     const pdf = await task.promise
     for (let index = 1; index <= pdf.numPages; index++) {
       const page = await pdf.getPage(index).catch(() => null)
       if (!page) continue
+      const { width, height } = page.getViewport({ scale: 1 })
+      shapes.push(width > height)
       try {
         const operators = await page.getOperatorList()
         const { fnArray, argsArray } = operators
@@ -107,7 +110,12 @@ async function readObserved(
       }
     }
     const lines = [...line('PDF fonts', fonts), ...line('PDF fills', fills)]
-    return { pageCount: pdf.numPages, summary: lines.length > 0 ? lines.join('\n') : null, marks }
+    return {
+      pageCount: pdf.numPages,
+      summary: lines.length > 0 ? lines.join('\n') : null,
+      isLandscape: shapes.length > 0 && shapes.every(Boolean),
+      marks,
+    }
   } finally {
     await task.destroy()
   }
@@ -170,6 +178,6 @@ async function readPages(bytes: Uint8Array, marks: ReadonlyMap<number, number>):
 
 /** The observed style of a brand PDF and the images of its first pages (FR-099.e, FR-162, FR-163). */
 export async function readBrandPdf(bytes: Uint8Array): Promise<PdfFacts> {
-  const { pageCount, summary, marks } = await readObserved(bytes)
-  return { pageCount, summary, pages: await readPages(bytes, marks) }
+  const { marks, ...facts } = await readObserved(bytes)
+  return { ...facts, pages: await readPages(bytes, marks) }
 }

@@ -20,16 +20,23 @@ export async function guidelineDocx(lines) {
   return zip.close()
 }
 
-/** The lines have only ASCII characters, because the page uses a standard font without an encoding of its own. */
-export function guidelinePdf(lines) {
+/**
+ * The lines have only ASCII characters, because the page uses a standard font without an encoding of its own. `fill` is
+ * the operator of the text color, as `0 0 0 rg` for black. Without it, the page sets no color. Each item of `sizes` is
+ * one page with the same lines: [width, height, rotation] in pt and degrees.
+ */
+export function guidelinePdf(lines, fill = '', sizes = [[612, 792]]) {
   const shown = lines.map(line => `(${line.replace(/[()\\]/g, mark => '\\' + mark)}) Tj T*`)
-  const stream = `BT /F1 12 Tf 14 TL 40 740 Td ${shown.join(' ')} ET`
+  const stream = `${fill} BT /F1 12 Tf 14 TL 40 740 Td ${shown.join(' ')} ET`
   const objects = [
     '<< /Type /Catalog /Pages 2 0 R >>',
-    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
-    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>',
+    `<< /Type /Pages /Kids [${sizes.map((_, index) => `${index + 5} 0 R`).join(' ')}] /Count ${sizes.length} >>`,
     `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`,
     '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+    ...sizes.map(
+      ([width, height, rotation = 0]) =>
+        `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${width} ${height}] /Rotate ${rotation} /Contents 3 0 R /Resources << /Font << /F1 4 0 R >> >> >>`,
+    ),
   ]
   let file = '%PDF-1.4\n'
   const offsets = objects.map((object, index) => {

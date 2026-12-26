@@ -89,7 +89,13 @@ interface PartLocation {
 export type PdfPage = { page: number; bytes: Uint8Array }
 
 /** The observed style and the first page images of a brand PDF (FR-099.e). */
-export type PdfFacts = { pageCount: number; summary: string | null; pages: PdfPage[] }
+export type PdfFacts = {
+  pageCount: number
+  summary: string | null
+  pages: PdfPage[]
+  /** True when each page is wider than it is high, as the pages of a slide deck. */
+  isLandscape: boolean
+}
 
 /** The parser of the files. `AttachmentParser` implements it. */
 export interface BrandFileParser {
@@ -121,14 +127,14 @@ export interface PptxSample {
   readonly images?: readonly PptxSlideImage[]
 }
 
-export type PdfSample = { name: string; pageCount: number; pages: readonly PdfPage[] }
+export type PdfSample = { name: string; pageCount: number; pages: readonly PdfPage[]; isLandscape: boolean }
 
 interface StoredFile {
   view: BrandFileView
   readonly selected?: BrandFileUse | null
   readonly parts: BrandTextFile['parts']
   readonly kept?: Pick<BrandKeptFile, 'mediaType' | 'bytes' | 'vietnameseMissing'>
-  readonly pdf?: Pick<PdfSample, 'pageCount' | 'pages'>
+  readonly pdf?: Omit<PdfSample, 'name'>
   readonly pictures?: readonly PptxPicture[]
   readonly style?: {
     readonly slideCount: number
@@ -272,8 +278,8 @@ export class BrandFileStore {
           if (summary !== null) parts = [{ label: 'style summary', text: summary }, ...parts]
         }
         if (parsed.pdf) {
-          const { pageCount, pages, summary } = parsed.pdf
-          pdf = { pageCount, pages }
+          const { summary, ...facts } = parsed.pdf
+          pdf = facts
           // A PDF with outlined text has no text part, and its summary still gives exact colours without an image.
           if (summary !== null) parts = [{ label: 'style summary', text: summary }, ...parts]
         }

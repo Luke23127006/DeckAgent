@@ -152,6 +152,7 @@ const pdfFactsSchema = z
   .strictObject({
     pageCount: z.int().min(1).max(attachmentLimits.pages),
     summary: z.string().nullable(),
+    isLandscape: z.boolean(),
     pages: z.array(
       z.strictObject({
         page: z.int().min(1).max(attachmentLimits.pdfPages),

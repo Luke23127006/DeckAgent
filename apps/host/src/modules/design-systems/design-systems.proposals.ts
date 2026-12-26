@@ -101,7 +101,7 @@ import {
   type Observation,
 } from './observed-colours.ts'
 import { decodeToolReading, separateLogo } from './reading-forms.ts'
-import { cleanSample, indexSamples, type SampleIndex } from './sample-content.ts'
+import { cleanSample, indexSamples, reportNames, type SampleIndex } from './sample-content.ts'
 import { proposalProfile, separateGuidance } from './design-profile.ts'
 import { layoutCoverage, layoutInputs, type LayoutInput } from './layout-coverage.ts'
 import { sampleLayouts, sortedSamples, type LayoutSource } from './sample-layouts.ts'
@@ -583,13 +583,14 @@ export class DesignSystemProposals {
         item => (item.scope ?? 'all') !== 'all' || !own.some(other => other.subject === item.subject),
       )
       const cited = { ...checked, conflicts: [...found, ...own] }
-      const index = entry.sampleIndex ?? indexSamples(files, facts.files)
+      const reports = reportNames(this.options.files.pdfSamples(body.setupId), facts.files)
+      const index = previous?.sampleIndex ?? indexSamples(files, facts.files, reports)
       const clean = cleanSample(
         base,
         cited,
         guidance,
         rules.map(rule => rule.kind),
-        { words: allWords, index, files: facts.files, quotes },
+        { words: allWords, index, files: facts.files, reports, quotes },
       )
       const attributed = attributeTheme(
         base,
