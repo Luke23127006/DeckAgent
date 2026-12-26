@@ -6,8 +6,9 @@ import { Button } from '../../../components/ui/button.tsx'
 import { cn } from '../../../components/ui/cn.ts'
 import { designReviewText, themeName } from '../../../text.ts'
 import { ProfileDetails } from './profile-details.tsx'
-import { designSystemSetupText as text, designSystemsText } from '../../../text.ts'
+import { designSystemSetupText as text } from '../../../text.ts'
 import { InfoTip } from '../info-tip.tsx'
+import { RuleRow, type RuleChange } from './rule-row.tsx'
 import { panel } from './setup-classes.ts'
 
 const pixelRoles = new Set(['type.display', 'type.heading', 'type.body', 'type.caption', 'space.unit'])
@@ -22,6 +23,7 @@ export function ProposalBody(props: {
   readonly onExclude?: (id: string) => void
   readonly onRemoveFrame?: () => void
   readonly onRemoveSlideLayout?: () => void
+  readonly onChangeRule?: (change: RuleChange) => void
   readonly removing?: boolean
 }) {
   const { proposal } = props
@@ -60,29 +62,32 @@ export function ProposalBody(props: {
             {proposal.profile.layouts.map(item => designReviewText.layoutName(item.id)).join(' · ')}
           </p>
         )}
+        {!props.naming && !!proposal.readFiles?.length && (
+          <section className="grid gap-1.5">
+            <h3 className="m-0 text-(length:--t-sm) font-semibold text-(--mut)">{text.readFiles}</h3>
+            <ul className="m-0 grid list-none gap-1 p-0 text-(length:--t-sm) wrap-anywhere">
+              {proposal.readFiles.map((item, at) => (
+                <li key={at}>{text.readFile(item.file, item.kind)}</li>
+              ))}
+            </ul>
+          </section>
+        )}
         {!props.naming && proposal.rules.length > 0 && (
           <section className="grid gap-1.5">
             <h3 className="m-0 text-(length:--t-sm) font-semibold text-(--mut)">{text.rulesInWords}</h3>
             <ul className="m-0 grid list-none gap-1.5 p-0 text-(length:--t-sm)">
-              {proposal.rules.map((rule, index) => {
-                const from = proposal.ruleSources[index]
-                return (
-                  <li key={`${index}-${rule}`}>
-                    {proposal.profile?.ruleKinds[index] && (
-                      <span className="mr-2 font-medium">
-                        {designSystemsText.roles[proposal.profile.ruleKinds[index]]}
-                      </span>
-                    )}
-                    {rule}
-                    {proposal.review?.inheritedRules.includes(index) && (
-                      <span className="ml-1 text-xs text-(--mut)">{designReviewText.inherited}</span>
-                    )}
-                    {from && (
-                      <span className="ml-1.5 text-xs text-(--mut)">{text.fromFile(from.file, from.location)}</span>
-                    )}
-                  </li>
-                )
-              })}
+              {proposal.rules.map((rule, index) => (
+                <RuleRow
+                  key={`${index}-${rule}`}
+                  rule={rule}
+                  kind={proposal.profile?.ruleKinds[index]}
+                  from={proposal.ruleSources[index] ?? null}
+                  above={proposal.linesAbove?.[index] ?? null}
+                  isInherited={!!proposal.review?.inheritedRules.includes(index)}
+                  onChange={props.onChangeRule}
+                  busy={!!props.removing}
+                />
+              ))}
             </ul>
           </section>
         )}

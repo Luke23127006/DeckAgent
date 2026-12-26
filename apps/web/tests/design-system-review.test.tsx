@@ -361,6 +361,49 @@ it('shows the file of each value and the note that rules can be missed', async (
   expect(screen.getByRole('img', { name: 'DeckAgent may not have found every rule in your text.' })).toBeVisible()
 })
 
+it('shows the line above a rule and the kind of each file, and changes or removes a rule', async () => {
+  const rules = ['Stretch the logo.', 'Use one font.']
+  const from = { file: 'brand.docx', location: 'lines 1-9' }
+  const profile = (...ruleKinds: string[]) => ({ layouts: [], tokens: {}, visual: {}, ruleKinds })
+  const draft = proposal({
+    rules,
+    ruleSources: [from, null],
+    profile: profile('forbidden', 'preferred'),
+    linesAbove: ['Don\u2019t', null],
+    readFiles: [
+      { file: 'brand.docx', kind: 'guideline' },
+      { file: 'plan.docx', kind: 'document' },
+    ],
+  })
+  const bodies: unknown[] = []
+  server.use(
+    http.patch(`${origin}/api/design-systems/proposals/req-1/review`, async ({ request }) => {
+      bodies.push(await request.json())
+      const changed =
+        bodies.length === 1
+          ? { ...draft, profile: profile('forbidden', 'required') }
+          : { ...draft, rules: [rules[1]], ruleSources: [null], linesAbove: [null], profile: profile('required') }
+      return HttpResponse.json(view('proposed', { proposal: changed }))
+    }),
+  )
+  const { user } = await review(draft, { from: neutral, change: false, chooseStart: false })
+  expect(screen.getByText('Below \u201cDon\u2019t\u201d')).toBeVisible()
+  expect(screen.getByText('brand.docx · Brand guideline')).toBeVisible()
+  expect(screen.getByText('plan.docx · Document, not used for design rules')).toBeVisible()
+  expect(screen.getByRole('combobox', { name: 'Priority of the rule: Stretch the logo.' })).toHaveValue('forbidden')
+
+  await user.selectOptions(screen.getByRole('combobox', { name: 'Priority of the rule: Use one font.' }), 'Required')
+  await waitFor(() =>
+    expect(screen.getByRole('combobox', { name: 'Priority of the rule: Use one font.' })).toHaveValue('required'),
+  )
+  await user.click(screen.getByRole('button', { name: 'Remove the rule: Stretch the logo.' }))
+  await waitFor(() => expect(screen.queryByText('Stretch the logo.')).toBeNull())
+  expect(bodies).toEqual([
+    { changeRule: { text: 'Use one font.', kind: 'required' } },
+    { changeRule: { text: 'Stretch the logo.', kind: 'removed' } },
+  ])
+})
+
 it('lists the logo and the fonts of the proposal', async () => {
   server.use(
     http.get(

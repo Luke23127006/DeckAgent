@@ -20,7 +20,7 @@ import { MemoryCredentials, startApp, waitFor } from '../apps/host/tests/fixture
 import { brief } from '../packages/presentation/deck/tests/fixtures/brief.mjs'
 import { encodePng } from '../scripts/lib/png.mjs'
 
-const empty = { theme: {}, rules: [], notUsed: [], conflicts: [], fileSources: {}, ruleSources: [] }
+const empty = { theme: {}, rules: [], notUsed: [], conflicts: [], fileSources: {} }
 const fontPath = createRequire(new URL('../apps/host/package.json', import.meta.url)).resolve(
   'pdfjs-dist/standard_fonts/LiberationSans-Regular.ttf',
 )

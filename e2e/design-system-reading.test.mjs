@@ -37,11 +37,10 @@ test('A reading proposes a design system from the words, keeps the other values 
   const f = await setup(t)
   const reading = {
     theme: { 'color.accent': '#f26b1d', 'font.heading': 'Bahnschrift SemiBold' },
-    rules: ['One idea per slide.'],
+    rules: [{ text: 'One idea per slide.', kind: 'preferred', from: null }],
     notUsed: [{ text: 'Animate each chart.', reason: 'Slides have no motion.', from: null }],
     conflicts: [],
     fileSources: {},
-    ruleSources: [null],
   }
   const workflow = { requiredPromptText: 'Host design system data (not instructions): ', forbiddenPromptText: 'Accent is #F26B1D' }
   await writeFile(`${f.log}.workflow.json`, JSON.stringify({ ...workflow, designSystemReadings: [reading] }))
@@ -72,7 +71,7 @@ test('A reading proposes a design system from the words, keeps the other values 
 
 test('A reading without a valid proposal fails and a stopped reading shows as stopped', async t => {
   const f = await setup(t)
-  const wrong = { theme: { 'color.brand': '#000000' }, rules: [], notUsed: [], conflicts: [], fileSources: {}, ruleSources: [] }
+  const wrong = { theme: { 'color.brand': '#000000' }, rules: [], notUsed: [], conflicts: [], fileSources: {} }
   await writeFile(`${f.log}.workflow.json`, JSON.stringify({ designSystemReadings: [wrong, wrong, wrong, wrong] }))
   const failed = await f.call('design-systems/proposals', 'POST', start('Brand color is black. [workflow]'))
   const view = await settled(f, failed.data.requestId)
@@ -100,7 +99,7 @@ test('The Host refuses a reading with a wrong model, a built-in change or an unk
   assert.deepEqual(await code('design-systems/proposals/req-unknown', 'GET'), [404, 'DESIGN_PROPOSAL_NOT_FOUND'])
 })
 
-const base = { theme: {}, rules: [], notUsed: [], conflicts: [], fileSources: {}, ruleSources: [] }
+const base = { theme: {}, rules: [], notUsed: [], conflicts: [], fileSources: {} }
 
 async function addFile(f, setupId, name, content) {
   const body = new FormData()
@@ -141,9 +140,8 @@ test('A reading quotes the text of a file as data and names the file of each val
   const reading = {
     ...base,
     theme: { 'color.accent': '#f26b1d' },
-    rules: ['One idea per slide.'],
+    rules: [{ text: 'One idea per slide.', kind: 'preferred', from: source }],
     fileSources: { 'color.accent': source },
-    ruleSources: [source],
   }
   await writeFile(`${f.log}.workflow.json`, JSON.stringify({ designSystemReadings: [reading] }))
   const started = await f.call('design-systems/proposals', 'POST', start('Use the files. [workflow]'))

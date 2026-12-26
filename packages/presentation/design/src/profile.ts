@@ -14,6 +14,14 @@ function surface(row: Record<string, unknown>): row is Record<string, unknown> &
   return surfaceKeys.every(key => !Object.hasOwn(row, key) || inRange(row[key], 0, key === 'border' ? 8 : 96))
 }
 
+const isRuleKind = (value: unknown): value is DesignProfile['ruleKinds'][number] =>
+  value === 'required' || value === 'preferred' || value === 'forbidden'
+
+/** The kinds when the value has one known kind for each of `count` rules, or `undefined`. */
+export function validRuleKinds(value: unknown, count: number): DesignProfile['ruleKinds'] | undefined {
+  return Array.isArray(value) && value.length === count && value.every(isRuleKind) ? value : undefined
+}
+
 function valid(value: unknown, rules: readonly string[]): value is DesignProfile {
   if (!isRecord(value) || !only(value, ['tokens', 'layouts', 'visual', 'ruleKinds', 'components', 'characteristics']))
     return false
@@ -41,12 +49,7 @@ function valid(value: unknown, rules: readonly string[]): value is DesignProfile
     (visual.motion && !visual.staticFallback)
   )
     return false
-  if (
-    !Array.isArray(ruleKinds) ||
-    ruleKinds.length !== rules.length ||
-    !ruleKinds.every(kind => ['required', 'preferred', 'forbidden'].includes(kind))
-  )
-    return false
+  if (!validRuleKinds(ruleKinds, rules.length)) return false
 
   const ids = new Set<string>()
   return (

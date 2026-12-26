@@ -1,24 +1,26 @@
 import { DesignError, type DesignProfile, type DesignSystem, type PptxSlideFacts } from '@deckagent/design'
 import {
-  decodeDesignGuidance,
-  decodeDesignInsights,
-  designGuidanceIssues,
-  designInsightsIssues,
+  readDesignGuidance,
+  readDesignInsights,
+  type DesignGuidance,
+  type DesignInsights,
+  type RemovedPart,
 } from '@deckagent/host-contracts'
 
-type Guidance = NonNullable<ReturnType<typeof decodeDesignGuidance>>
-
-export function separateGuidance(input: unknown) {
-  if (!input || typeof input !== 'object' || Array.isArray(input) || (!('profile' in input) && !('insights' in input)))
-    return { reading: input, guidance: undefined, insights: {} }
-  const { profile, insights: value, ...reading }: Record<string, unknown> = { ...input }
-  const profileValue = profile === undefined ? {} : profile
-  const insightsValue = value === undefined ? {} : value
-  const guidance = decodeDesignGuidance(profileValue)
-  const insights = decodeDesignInsights(insightsValue)
-  if (!guidance) throw new DesignError('DESIGN_READING_INVALID', designGuidanceIssues(profileValue))
-  if (!insights) throw new DesignError('DESIGN_READING_INVALID', designInsightsIssues(insightsValue))
-  return { reading, guidance, insights }
+/**
+ * The profile and the insights of a reading. Each of their parts is optional, so a part with a wrong form does not
+ * refuse the reading. `removed` has each such part for the user.
+ */
+export function separateGuidance({ profile = {}, insights = {} }: Readonly<Record<string, unknown>>): {
+  guidance: DesignGuidance
+  insights: DesignInsights
+  removed: RemovedPart[]
+} {
+  const guide = readDesignGuidance(profile)
+  const insight = readDesignInsights(insights)
+  if (!guide.data) throw new DesignError('DESIGN_READING_INVALID', 'The field profile needs one object.')
+  if (!insight.data) throw new DesignError('DESIGN_READING_INVALID', 'The field insights needs one object.')
+  return { guidance: guide.data, insights: insight.data, removed: [...guide.removed, ...insight.removed] }
 }
 
 /**
@@ -66,7 +68,7 @@ function sampleLayouts(slides: readonly PptxSlideFacts[]): DesignProfile['layout
 export function proposalProfile(
   from: DesignSystem,
   rules: readonly string[],
-  guidance: Guidance | undefined,
+  guidance: DesignGuidance | undefined,
   slides: readonly PptxSlideFacts[],
 ): DesignProfile | undefined {
   const samples = sampleLayouts(slides)

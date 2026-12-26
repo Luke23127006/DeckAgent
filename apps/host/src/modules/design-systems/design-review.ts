@@ -23,10 +23,11 @@ import {
   layoutOf,
   questionTopics,
   supersededRule,
+  type RuleKind,
   type DesignInstruction,
 } from './design-instructions.ts'
 
-const REPLACED_REASON = 'Replaced by your rules.'
+export const REPLACED_REASON = 'Replaced by your rules.'
 
 /** The color of a fill with an opacity over a background: each RGB channel is `alpha * fill + (1 - alpha) * background`. */
 function blend(fill: string, background: string, alpha: number) {
@@ -177,9 +178,9 @@ const ruleKey = (text: string) =>
 export function scopedRules(
   rules: readonly string[],
   instructions: readonly DesignInstruction[],
-): { text: string; kind: 'required' | 'preferred' | 'forbidden' }[] {
+): { text: string; kind: RuleKind }[] {
   const known = new Set(rules.map(ruleKey))
-  const result = new Map<string, { text: string; kind: 'required' | 'preferred' | 'forbidden' }>()
+  const result = new Map<string, { text: string; kind: RuleKind }>()
   for (const item of instructions) {
     if (item.scope === 'all' || !item.text || known.has(ruleKey(item.text))) continue
     const kind =
@@ -205,7 +206,9 @@ export function preserveRules(
   reading: BrandReading,
   refining: boolean,
   history: readonly DesignInstruction[],
+  kinds: ReadonlyMap<string, RuleKind>,
 ): BrandReading {
+  const isReplaced = (rule: string) => supersededRule(rule, history, kinds.get(rule))
   const rows = reading.rules.map((rule, index) => ({ rule, source: reading.ruleSources[index] ?? null }))
   const inheriting = refining || from.id !== 'deckagent-neutral'
   const extra = inheriting
@@ -215,12 +218,9 @@ export function preserveRules(
           !reading.notUsed.some(item => item.kind === 'other' && item.text === rule && item.reason === REPLACED_REASON),
       )
     : []
-  const kept = rows.filter(row => !supersededRule(row.rule, history))
+  const kept = rows.filter(row => !isReplaced(row.rule))
   const replaced = [
-    ...new Set([
-      ...rows.filter(row => !kept.includes(row)).map(row => row.rule),
-      ...extra.filter(rule => supersededRule(rule, history)),
-    ]),
+    ...new Set([...rows.filter(row => !kept.includes(row)).map(row => row.rule), ...extra.filter(isReplaced)]),
   ]
   const added = extra.filter(rule => !replaced.includes(rule))
   return {

@@ -17,7 +17,7 @@ import { samplePptx } from '../apps/host/tests/fixtures/sample-pptx.mjs'
 import { encodePng } from '../scripts/lib/png.mjs'
 
 const neutral = { id: 'deckagent-neutral', version: 1 }
-const empty = { theme: {}, rules: [], notUsed: [], conflicts: [], fileSources: {}, ruleSources: [] }
+const empty = { theme: {}, rules: [], notUsed: [], conflicts: [], fileSources: {} }
 
 async function setup(t, row) {
   const dir = await mkdtemp(join(tmpdir(), 'design-system-save-'))
@@ -73,8 +73,7 @@ test('A save refuses a conflict, a taken name and a stale list, and saves a new 
   const valid = await read('setup-2', {
     ...empty,
     theme: { 'color.accent': '#F26B1D' },
-    rules: ['One idea per slide.'],
-    ruleSources: [null],
+    rules: [{ text: 'One idea per slide.', kind: 'preferred', from: null }],
   })
   const listVersion = await version()
   response = await save({ requestId: valid.requestId, name: ' deckagent   NEUTRAL ', expectedVersion: listVersion })
@@ -110,8 +109,7 @@ test('A change of a custom design system keeps its ID and name and adds 1 to the
   const reading = {
     ...empty,
     theme: { 'color.accent': '#E4572E' },
-    rules: ['One idea per slide.'],
-    ruleSources: [null],
+    rules: [{ text: 'One idea per slide.', kind: 'preferred', from: null }],
   }
   const view = await read('setup-1', reading, { id: 'custom-a1', version: 2 }, true)
   assert.deepEqual(view.proposal.target, { id: 'custom-a1', version: 2, name: 'Acme' })
@@ -277,14 +275,12 @@ test('Agent styles survive save while exclusions stay in the report', async t =>
   const { read, save, version, f } = await setup(t)
   const input = {
     ...empty,
-    rules: ['Never use gradients.'],
-    ruleSources: [null],
+    rules: [{ text: 'Never use gradients.', kind: 'forbidden', from: null }],
     notUsed: [{ text: 'Video', reason: 'Static output only.', from: null }],
     profile: {
       layouts: [{ id: 'cards', radius: 12 }, { id: 'timeline' }],
       tokens: { gap: 18, gridColumns: 12 },
       visual: { chart: 'Direct labels' },
-      ruleKinds: ['forbidden'],
     },
   }
   const first = await read('profile-first', input, neutral, false, 'Never use gradients. [workflow]')

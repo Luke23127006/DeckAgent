@@ -7,6 +7,7 @@ export {
   brandFontValue,
   normalizeDesignSystemName,
   sameDesignSystemName,
+  validPlacement,
   withBrandAssets,
 } from './brand-reading.ts'
 

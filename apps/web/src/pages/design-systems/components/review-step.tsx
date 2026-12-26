@@ -123,6 +123,7 @@ export function ReviewStep(props: {
             onRemoveFrame={() => removeFrame.mutate()}
             onRemoveSlideLayout={() => removeSlideLayout.mutate()}
             onExclude={id => exclude.mutate(id)}
+            onChangeRule={changeRule => change.mutate({ changeRule })}
             removing={removing}
             logoFields={
               logo && (

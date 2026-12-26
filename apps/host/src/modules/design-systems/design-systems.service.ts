@@ -98,6 +98,8 @@ export class DesignSystemService {
       slideLayout: _layout,
       profile: _profile,
       preview: _preview,
+      readFiles: _readFiles,
+      linesAbove: _linesAbove,
       ...fields
     } = placed
     // The report stays outside the render snapshot.

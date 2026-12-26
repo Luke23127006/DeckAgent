@@ -235,11 +235,13 @@ export type {
   DesignSlidePreview,
 } from './design-systems.ts'
 
-export { decodeDesignGuidance, decodeDesignReport, designGuidanceIssues } from './design-system-validation.ts'
+export { decodeDesignReport } from './design-system-validation.ts'
 
 export {
-  decodeDesignInsights,
-  designInsightsIssues,
+  readDesignGuidance,
+  readDesignInsights,
+  type DesignGuidance,
+  type RemovedPart,
   type DesignInsights,
   type DesignReview,
   type DesignLayoutId,

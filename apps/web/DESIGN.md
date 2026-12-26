@@ -240,6 +240,8 @@ Keep the request, uploads, model and optional context in a single column. Show t
 
 Use the same preview area for the draft, edits and save. Keep the current draft visible while a revision runs. Keep issues and logo placement visible. Put detailed values and sources in a disclosure. Preserve the draft name when returning to review. Saved designs use the same preview without editing controls. Label automatic file uses and keep the role selector available for each ready image or font.
 
+Show each text file with its kind before the style rules. Show the line above a rule in muted text, because this line can change the meaning of the rule. In the review, each rule has a selector for its kind and a named remove button. A saved design shows the kind as text.
+
 ## Notes
 
 - Literal colors outside the tokens, on purpose: `#fff` slide paper, `#d8d8dc` thumbnail bars, the blue gradient on the wordmark icon.

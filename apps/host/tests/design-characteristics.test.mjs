@@ -7,7 +7,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { builtInDesignCatalog, createDesignCatalog, readCharacteristics } from '@deckagent/design'
-import { decodeDesignGuidance, decodeDesignSystemList } from '@deckagent/host-contracts'
+import { decodeDesignSystemList, readDesignGuidance } from '@deckagent/host-contracts'
 import { proposalProfile } from '../lib/types/modules/design-systems/design-profile.js'
 
 const hash = 'a'.repeat(64)
@@ -81,12 +81,16 @@ test('the list contract keeps the characteristics', () => {
 })
 
 test('the model cannot give characteristics', () => {
-  assert.equal(decodeDesignGuidance({ characteristics }), null)
-  assert.notEqual(decodeDesignGuidance({ tokens: { gap: 12 } }), null)
+  const { data, removed } = readDesignGuidance({ characteristics, tokens: { gap: 12 } })
+  assert.deepEqual(data, { tokens: { gap: 12 } })
+  assert.deepEqual(
+    removed.map(part => part.path),
+    ['profile.characteristics'],
+  )
 })
 
 test('a new version keeps the characteristics of the starting design system', () => {
-  const next = proposalProfile(custom, custom.rules, decodeDesignGuidance({ tokens: { gap: 12 } }), [])
+  const next = proposalProfile(custom, custom.rules, { tokens: { gap: 12 } }, [])
   assert.deepEqual(next.characteristics, characteristics)
   assert.equal(next.tokens.gap, 12)
 })

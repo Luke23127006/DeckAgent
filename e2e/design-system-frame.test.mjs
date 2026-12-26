@@ -17,7 +17,7 @@ import { insertDesignSystemRow } from '../apps/host/tests/fixtures/design-system
 import { samplePptx } from '../apps/host/tests/fixtures/sample-pptx.mjs'
 
 const neutral = { id: 'deckagent-neutral', version: 1 }
-const empty = { theme: {}, rules: [], notUsed: [], conflicts: [], fileSources: {}, ruleSources: [] }
+const empty = { theme: {}, rules: [], notUsed: [], conflicts: [], fileSources: {} }
 
 async function setup(t, row) {
   const dir = await mkdtemp(join(tmpdir(), 'design-system-save-'))

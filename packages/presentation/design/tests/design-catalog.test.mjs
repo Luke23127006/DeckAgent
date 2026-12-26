@@ -183,6 +183,20 @@ test('A snapshot of a custom design system decodes after the design system leave
   assert.deepEqual(decoded.rules, ['Put the logo in the bottom-right corner.'])
 })
 
+test('A snapshot keeps the kind of each rule, and an older snapshot without kinds still decodes', () => {
+  const profile = { layouts: [], tokens: {}, visual: {}, ruleKinds: ['forbidden'] }
+  const catalog = createDesignCatalog([{ ...acme, rules: ['Stretch the logo.'], profile }])
+  const snapshot = resolveDesign({ designSystem: { id: acme.id, version: 2 } }, catalog)
+  assert.deepEqual(snapshot.ruleKinds, ['forbidden'])
+  assert.deepEqual(decodeDesignSnapshot(JSON.parse(JSON.stringify(snapshot))), snapshot)
+  assert.throws(() => decodeDesignSnapshot({ ...snapshot, ruleKinds: [] }), { code: 'DESIGN_SNAPSHOT_INVALID' })
+  assert.throws(() => decodeDesignSnapshot({ ...snapshot, ruleKinds: ['none'] }), { code: 'DESIGN_SNAPSHOT_INVALID' })
+
+  const older = resolveDesign({ designSystem: { id: acme.id, version: 2 } }, createDesignCatalog([acme]))
+  assert.equal(Object.hasOwn(older, 'ruleKinds'), false)
+  assert.deepEqual(decodeDesignSnapshot(JSON.parse(JSON.stringify(older))), older)
+})
+
 test('A version that the catalog does not contain is not found', () => {
   assert.throws(() => resolveDesign({ designSystem: { id: acme.id, version: 1 } }, createDesignCatalog([acme])), {
     code: 'DESIGN_SYSTEM_NOT_FOUND',

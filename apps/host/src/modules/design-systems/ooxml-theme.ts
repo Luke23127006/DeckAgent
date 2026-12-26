@@ -58,6 +58,26 @@ const OFFICE_COLORS: Readonly<Record<ThemeSlot, readonly string[]>> = {
 const OFFICE_MAJOR_FONTS: readonly string[] = ['Cambria', 'Calibri', 'Calibri Light', 'Aptos Display']
 const OFFICE_MINOR_FONTS: readonly string[] = ['Calibri', 'Aptos']
 
+// The theme of a new presentation in Google Slides. A PPTX export keeps this name when the user changes the colors.
+const GOOGLE_SCHEME = 'Simple Light'
+
+const GOOGLE_COLORS: Readonly<Record<ThemeSlot, readonly string[]>> = {
+  dk1: ['#000000'],
+  lt1: ['#FFFFFF'],
+  dk2: ['#595959'],
+  lt2: ['#EEEEEE'],
+  accent1: ['#4285F4', '#FFAB40'],
+  accent2: ['#212121'],
+  accent3: ['#78909C'],
+  accent4: ['#FFAB40'],
+  accent5: ['#0097A7'],
+  accent6: ['#EEFF41'],
+  hlink: ['#0097A7'],
+  folHlink: ['#0097A7'],
+}
+
+const GOOGLE_FONTS: readonly string[] = ['Arial']
+
 export const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
 
@@ -107,17 +127,27 @@ export function readOoxmlTheme(xml: string): OoxmlTheme | null {
   }
 }
 
-/** The theme without the default values of Office in a scheme with a default name of Office (FR-163). */
+/** The default colors of the program that gives the name to the scheme, or undefined for another name. */
+function defaultColors(scheme: string): Readonly<Record<ThemeSlot, readonly string[]>> | undefined {
+  if (OFFICE_SCHEMES.has(scheme)) return OFFICE_COLORS
+  return scheme === GOOGLE_SCHEME ? GOOGLE_COLORS : undefined
+}
+
+/** The theme without the default values of Office or Google Slides in a scheme with a default name (FR-163). */
 export function declaredTheme(theme: OoxmlTheme): OoxmlTheme {
-  const officeColors = OFFICE_SCHEMES.has(theme.colorScheme.trim())
-  const officeFonts = OFFICE_SCHEMES.has(theme.fontScheme.trim())
+  const scheme = theme.colorScheme.trim()
+  const defaults = defaultColors(scheme)
   const colors: Partial<Record<ThemeSlot, string>> = {}
   for (const slot of THEME_SLOTS) {
     const value = theme.colors[slot]
-    if (value !== undefined && !(officeColors && OFFICE_COLORS[slot].includes(value))) colors[slot] = value
+    if (value !== undefined && !defaults?.[slot].includes(value)) colors[slot] = value
   }
-  const face = (value: string | null, defaults: readonly string[]) =>
-    value !== null && officeFonts && defaults.includes(value) ? null : value
+
+  // Google Slides also gives the name of Office to its fonts, but Arial in a theme of Office is a choice of the user.
+  const hasDefaultFonts = OFFICE_SCHEMES.has(theme.fontScheme.trim())
+  const extra = scheme === GOOGLE_SCHEME ? GOOGLE_FONTS : []
+  const face = (value: string | null, fonts: readonly string[]) =>
+    value !== null && hasDefaultFonts && [...fonts, ...extra].includes(value) ? null : value
 
   return {
     ...theme,

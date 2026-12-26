@@ -117,6 +117,7 @@ const designSnapshotSchema = z.strictObject({
   theme: themeSchema,
   rules: texts,
   brandAssets: brandAssetsSchema,
+  ruleKinds: z.array(z.enum(['required', 'preferred', 'forbidden'])).exactOptional(),
   frame: frameSchema.exactOptional(),
   slideLayout: slideLayoutSchema.exactOptional(),
   viewport: z.strictObject({ width: z.literal(1280), height: z.literal(720) }),

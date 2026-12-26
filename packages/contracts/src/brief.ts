@@ -48,6 +48,7 @@ export interface DesignSnapshot {
   readonly template: CatalogRef
   readonly theme: ThemeValues
   readonly rules: readonly string[]
+  readonly ruleKinds?: readonly ('required' | 'preferred' | 'forbidden')[]
   readonly brandAssets: readonly BrandAssetView[]
   readonly frame?: readonly DesignSystemFrameShape[]
   readonly slideLayout?: DesignSystemSlideLayout

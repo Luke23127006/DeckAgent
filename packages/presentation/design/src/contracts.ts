@@ -234,6 +234,8 @@ export interface DesignSnapshot {
   readonly template: CatalogRef
   readonly theme: ThemeValues
   readonly rules: readonly string[]
+  /** One kind for each rule. A snapshot from before the kinds has none. */
+  readonly ruleKinds?: DesignProfile['ruleKinds']
   readonly brandAssets: readonly BrandAsset[]
   readonly frame?: readonly FrameShape[]
   readonly slideLayout?: SlideLayout

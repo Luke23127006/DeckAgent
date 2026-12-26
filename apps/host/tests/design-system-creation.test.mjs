@@ -14,8 +14,9 @@
  * (FR-166.a, FR-166.b). The words of the user and the declared theme of a deck come before the slides, and a request
  * without a code takes the color of the model (FR-163). For a role that the model leaves out, a declared theme and a
  * guideline come before the strongest color of the slides, and two declared accents are a conflict (FR-163, FR-164,
- * decision of the owner on 25/12/2026). The starting accents are #2563EB, #0D9488 and #D97706 of
- * theme.ts. The review names each layout, slide and page of the samples (FR-169). A row is mapped when each of its
+ * decision of the owner on 25/12/2026). A guideline gives the color of each role that it names directly before the
+ * color, and a color that it bans is no color of the role (FR-163, decision of the owner on 26/12/2026). The starting
+ * accents are #2563EB, #0D9488 and #D97706 of theme.ts, and its text is #0F172A. The review names each layout, slide and page of the samples (FR-169). A row is mapped when each of its
  * slides has one layout of the draft and its gap, approximated when a gap or a slide differs, and unmapped in other
  * cases. A layout with different arrangements has one row for each one (Step 4 of Task 164). A kept font file without
  * some of the 134 Vietnamese letters gives a warning and no blocker (FR-099.f, decision of the owner in Task 170).
@@ -33,6 +34,7 @@ import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs'
 import sharp from 'sharp'
 import { createDesignCatalog, designForLayout, resolveDesign } from '@deckagent/design'
 import {
+  decodeDesignReviewPatch,
   decodeDesignSystemProposalView,
   decodeDesignSystemList,
   decodeDesignReport,
@@ -67,13 +69,11 @@ const profile = {
   layouts: [{ id: 'cards', radius: 12 }, { id: 'timeline' }],
   tokens: { gap: 18, gridColumns: 12 },
   visual: { chart: 'Direct labels' },
-  ruleKinds: ['forbidden'],
 }
 
 const reading = {
   theme: {},
-  rules: ['Do not use gradients.'],
-  ruleSources: [null],
+  rules: [{ text: 'Do not use gradients.', kind: 'forbidden', from: null }],
   notUsed: [{ text: 'Video', reason: 'Static output only.', from: null }],
   conflicts: [],
   fileSources: {},
@@ -98,10 +98,7 @@ function createProposals(db, systems, files, response = reading, inspect) {
       if (inspect) await inspect(tools)
       assert.equal(resources[0].messages[0].content, body.input)
       const send = value => tools.executor.execute('propose_design_system', { json: JSON.stringify(value) })
-      assert.equal(
-        (await send({ ...reading, profile: { ...profile, layouts: [{ id: 'unsupported' }] } })).isError,
-        true,
-      )
+      assert.equal((await send({ ...reading, rules: ['A rule without a kind.'] })).isError, true)
       const reply = replies[Math.min(turn, replies.length - 1)]
       turn += 1
       assert.equal((await send(reply)).isError, false)
@@ -175,8 +172,12 @@ test('a reviewed proposal saves only the selected style with a separate report i
   const reopened = system(settings.db)
   const list = decodeDesignSystemList(reopened.list())
   const item = list.designSystems.find(d => d.id === saved.id)
-  assert.deepEqual(item.profile, { ...profile, layouts: [{ id: 'cards', radius: 12, source: 'agent' }] })
-  assert.deepEqual(item.rules, reading.rules)
+  assert.deepEqual(item.profile, {
+    ...profile,
+    layouts: [{ id: 'cards', radius: 12, source: 'agent' }],
+    ruleKinds: ['forbidden'],
+  })
+  assert.deepEqual(item.rules, ['Do not use gradients.'])
   assert.equal('notUsed' in item, false)
   const report = reopened.report(saved.id)
   assert.equal(report.sources['font.heading'], 'words')
@@ -215,8 +216,13 @@ test('sample rows and published deck layouts transfer structure without slide te
   )
   assert.deepEqual(deck.profile.layouts, [{ id: 'timeline', source: 'deck' }])
   assert.equal(JSON.stringify(deck).includes('Private customer'), false)
-  assert.throws(() => separateGuidance({ profile: { layouts: [{ id: 'cards', source: 'shared' }] } }))
-  assert.throws(() => separateGuidance({ profile: { layouts: [{ id: 'cards', gap: -1 }] } }))
+  const [kinded] = await deckStarts(
+    { list: async () => [{ sessionId: 'two', hasSlides: true }] },
+    { snapshot: () => ({ design: { ...design, rules: ['Stretch the logo.'], ruleKinds: ['forbidden'] }, slides: [] }) },
+  )
+  assert.deepEqual(kinded.profile.ruleKinds, ['forbidden'])
+  const wrong = separateGuidance({ profile: { layouts: [{ id: 'cards', source: 'shared', gap: -1 }] } })
+  assert.deepEqual(wrong.guidance, { layouts: [{ id: 'cards' }] })
   assert.throws(() => proposalProfile(design, [], { visual: { motion: 'Fade' } }, []))
   assert.throws(() =>
     createDesignCatalog([
@@ -304,6 +310,14 @@ test('the HTTP setup saves only the layouts accepted during review and exposes e
     }),
   )
   assert.equal(patch.proposal.profile.components.card.border, 1)
+  const changeRule = kind => ({ changeRule: { text: 'Do not use gradients.', kind } })
+  for (const kind of ['preferred', 'forbidden']) {
+    const { proposal } = decodeDesignSystemProposalView(
+      await call(`/proposals/${requestId}/review`, 'PATCH', changeRule(kind)),
+    )
+    assert.equal(proposal.profile.ruleKinds[proposal.rules.indexOf('Do not use gradients.')], kind)
+  }
+  assert.throws(() => decodeDesignReviewPatch(changeRule('none')), { code: 'INVALID_REQUEST' })
   const reviewed = decodeDesignSystemProposalView(await call(`/proposals/${requestId}/layouts/cards`, 'DELETE'))
   assert.deepEqual(reviewed.proposal.profile.layouts, [{ id: 'timeline', source: 'agent' }])
   assert.equal(service.version(), 0)
@@ -372,15 +386,14 @@ test('the reviewed colors, rules and preferences reflect the words even when the
     ...reading,
     theme: { 'color.accent2': '#fbccde', 'color.accent3': '#abcdef' },
     rules: [],
-    ruleSources: [],
-    profile: { layouts: [], ruleKinds: [] },
+    profile: { layouts: [] },
   })
   const { proposal } = decodeDesignSystemProposalView(
     await run.start({ ...input, from: parent, words: 'Accent #F26B1D. Do not use cards. Always use two columns.' }),
   )
   assert.equal(proposal.theme['color.accent2'], '#FBCCDE')
   assert.equal(proposal.theme['color.accent3'], '#ABCDEF')
-  assert.deepEqual(proposal.rules, reading.rules)
+  assert.deepEqual(proposal.rules, ['Do not use gradients.'])
   assert.deepEqual(proposal.profile.ruleKinds, ['forbidden'])
   assert.deepEqual(proposal.profile.layouts, [])
   assert.ok(proposal.review.blocking.some(item => item.includes('#F26B1D')))
@@ -435,7 +448,6 @@ test('only an explicit visual reference reaches the image tool and the source st
     {
       theme: {},
       rules: [],
-      ruleSources: [],
       notUsed: [],
       conflicts: [],
       fileSources: {},
@@ -504,11 +516,13 @@ test('file color loses to explicit words and the review preserves the discarded 
     ...reading,
     theme: { 'color.accent': '#332211' },
     fileSources: { 'color.accent': source },
+    files: [{ file: 'brand.md', kind: 'guideline' }],
+    colors: [{ value: '#332211', role: 'accent', use: 'allowed', quote: 'Accent #332211', from: source }],
   })
   const { proposal } = await runs.start({ ...input, words: 'Accent #F26B1D.' })
   assert.equal(proposal.theme['color.accent'], '#F26B1D')
   assert.equal(proposal.sources['color.accent'], 'words')
-  assert.deepEqual(proposal.notUsed.at(-1).from, source)
+  assert.deepEqual(proposal.notUsed.find(item => item.text.includes('#332211')).from, source)
 })
 
 test('a follow-up instruction uses the edited draft and cannot read a different setup', async t => {
@@ -548,7 +562,6 @@ test('an incomplete reading cannot silently save the default design', async t =>
     notUsed: [],
     conflicts: [],
     fileSources: {},
-    ruleSources: [],
   })
   const { proposal, requestId } = await proposals.start({ ...input, words: 'I need a distinctive look for my team.' })
   assert.ok(proposal.review.questions.length)
@@ -671,6 +684,11 @@ test('unchanged citations survive another save and a database reopen', async t =
     ...reading,
     theme: { 'color.accent': '#E4572E', 'color.text': '#222222' },
     fileSources: { 'color.accent': source, 'color.text': source },
+    files: [{ file: 'brand.md', kind: 'guideline' }],
+    colors: [
+      { value: '#E4572E', role: 'accent', use: 'allowed', quote: 'Accent #E4572E.', from: source },
+      { value: '#222222', role: 'text', use: 'allowed', quote: 'Text #222222.', from: source },
+    ],
   })
   const view = await first.start(input)
   const from = ds.save(view.proposal, 'Annual', 0, null).saved
@@ -926,6 +944,7 @@ test('DOCX declarations precede the text and keep their source', async t => {
     ...reading,
     theme: { 'color.accent': '#0B6E4F', 'type.heading': 24 },
     fileSources: { 'color.accent': at, 'type.heading': at },
+    files: ['Guide.DOCX', 'plain.docx', 'damaged.docx'].map(file => ({ file, kind: 'guideline' })),
   })
   const { proposal: p } = decodeDesignSystemProposalView(await runs.start(input))
   assert.equal(p.review.methods['color.accent'], 'docx.declared')
@@ -991,7 +1010,8 @@ test('PDF pages need consent and text uses operator evidence', async t => {
   const file = await upload('scan.pdf', scan)
   assert.deepEqual([file.state, file.read, file.rejectionCode], ['ready', false, null], 'PDF_PAGES_REJECTED')
   const tool = 'read_design_references',
-    run = inspect => createProposals(db.db, system(db.db), files, reading, inspect)
+    documents = ['type.PDF', 'large.pdf'].map(file => ({ file, kind: 'document' })),
+    run = inspect => createProposals(db.db, system(db.db), files, { ...reading, files: documents }, inspect)
   const yes = run(async tools => {
     const { content } = await tools.executor.execute(tool, {})
     assert.equal(content.length, 8)
@@ -1059,29 +1079,51 @@ const textBox = (y, text, color) => [
 const mark = (x, width, color) => ['rect', x, 5000000, width, 685800, color]
 const summary = { file: 'roles.pptx', location: 'style summary' }
 
-/** Reads a deck with one list of shapes for each slide, other `decks`, a guideline `brand.md`, with fixed replies. */
+const guidePlace = guide => ({ file: 'brand.md', location: `lines 1-${guide.length}` })
+
+/** The kind of the guideline and one color row for each use of each line. */
+function guideFacts(guide) {
+  const from = guidePlace(guide)
+  const row = (quote, text) => {
+    const [role, value] = text.split(' ')
+    const isBanned = role === 'banned'
+    return { value, role: isBanned ? 'none' : role, use: isBanned ? 'banned' : 'allowed', quote, from }
+  }
+  return {
+    files: [{ file: 'brand.md', kind: 'guideline' }],
+    colors: guide.flatMap(([line, ...uses]) => uses.map(text => row(line, text))),
+  }
+}
+
+/**
+ * Reads a deck with one list of shapes for each slide, other `decks`, and a guideline `brand.md`, with fixed replies.
+ * Each item of `guide` is one line of the guideline and the uses that the model finds in it, as `accent #0E7C93`.
+ */
 function deckReader(t) {
   const db = new SettingsDatabase(':memory:')
   t.after(() => db.close())
   const ds = system(db.db)
-  // Many readings use the same slides, and a reading does not change the store.
-  const imported = new Map()
+  // Many readings use the same slides and the same guideline, and a reading does not change the store.
+  const imported = new Map(),
+    samples = new Map()
   async function importFiles(slideShapes, { photo = false, guide = null, decks = [] }) {
     const files = new BrandFileStore(
       { parse: ({ name, bytes, brandFile }) => extractAttachment(name, bytes, { brandFile }) },
       readPptxPictures,
       readPptxStyle,
     )
-    const deck = slideShapes && {
-      logo: Uint8Array.of(1),
-      other: Uint8Array.of(2),
-      slides: slideShapes.map(() => (photo ? [['logo', 0, 0, 12192000, 6858000]] : [])),
-      slideShapes,
-    }
+    const build = () =>
+      samplePptx({
+        logo: Uint8Array.of(1),
+        other: Uint8Array.of(2),
+        slides: slideShapes.map(() => (photo ? [['logo', 0, 0, 12192000, 6858000]] : [])),
+        slideShapes,
+      })
+    if (slideShapes && !photo && !samples.has(slideShapes)) samples.set(slideShapes, await build())
     for (const [name, bytes] of [
-      ...(deck ? [['roles.pptx', await samplePptx(deck)]] : []),
+      ...(slideShapes ? [['roles.pptx', photo ? await build() : samples.get(slideShapes)]] : []),
       ...decks,
-      ...(guide === null ? [] : [['brand.md', Buffer.from(guide)]]),
+      ...(guide === null ? [] : [['brand.md', Buffer.from(guide.map(([line]) => line).join('\n'))]]),
     ])
       await files.upload({
         sessionId: 'import',
@@ -1095,10 +1137,15 @@ function deckReader(t) {
     return files
   }
   /** The last draft after one turn for each item of `turns`, a pair of the words and the reply. */
-  async function readTurns(slideShapes, turns, options) {
-    const files = (!options && imported.get(slideShapes)) || (await importFiles(slideShapes, options ?? {}))
-    if (!options) imported.set(slideShapes, files)
-    const replies = turns.map(([, reply]) => reply)
+  async function readTurns(slideShapes, turns, options = {}) {
+    const known = imported.get(slideShapes) ?? new Map()
+    imported.set(slideShapes, known)
+    const { guide = null, ...others } = options
+    const isShared = Object.keys(others).length === 0
+    const files = (isShared && known.get(guide)) || (await importFiles(slideShapes, options))
+    if (isShared) known.set(guide, files)
+    const facts = guide ? guideFacts(guide) : {}
+    const replies = turns.map(([, reply], turn) => (turn === 0 ? { ...facts, ...reply } : reply))
     const runs = createProposals(db.db, ds, files, replies)
     let view
     for (const [words] of turns)
@@ -1286,6 +1333,8 @@ test('a decision of the user or of a guideline keeps its accent role', async t =
     ['M\u00e0u nh\u1ea5n th\u1ee9 hai kh\u00f4ng ph\u1ea3i #D9531E.', reading, ['#0E7C93', '#7AB800', '#D9531E']],
     ['M\u00e0u nh\u1ea5n ph\u1ee5 1 kh\u00f4ng ph\u1ea3i #D9531E.', reading, ['#0E7C93', '#7AB800', '#D9531E']],
     ['Use #F2DC1E.', accentReading('#0E7C93', '#7AB800', '#F2DC1E'), ['#0E7C93', '#D9531E', '#F2DC1E']],
+    // The words ask for the color, but not for two roles with it.
+    ['Use #0E7C93.', accentReading('#0E7C93', '#0E7C93'), ['#0E7C93', '#D9531E', '#7AB800']],
     // One name with two colors is no conflict. The first color gets a name of one role.
     ...[
       'The secondary color is #F2DC1E and #7AB800.',
@@ -1304,13 +1353,20 @@ test('a decision of the user or of a guideline keeps its accent role', async t =
     assert.deepEqual(draft.review.blocking, [], words)
   }
 
+  // The slides decide the text also when the user gives its color to an accent.
+  const both = { ...reading, theme: { 'color.accent2': '#2A3339', 'color.text': '#101010' } }
+  const deckText = await read(brandSlides, both, 'Accent 2 is #2A3339. Use the colors of my deck.')
+  assert.deepEqual([deckText.theme['color.accent2'], deckText.theme['color.text']], ['#2A3339', '#2A3339'])
+
   // The model leaves out a color that the user asks for. The role waits for the user, and it takes no other color.
   const omitted = await read(brandSlides, reading, 'Accent 2 is #F2DC1E.')
   assert.deepEqual(accentsOf(omitted), ['#0E7C93', '#0D9488', '#D9531E'])
   assert.deepEqual(omitted.review.blocking, ['Check the requested color #F2DC1E.'])
 
-  const guide = 'Secondary accent #F2DC1E. Text #2A3339.'
-  const cited = { file: 'brand.md', location: 'lines 1-1' }
+  const secondary = value => ['Secondary accent ' + value, 'accent2 ' + value]
+  const ink = ['Text #2A3339', 'text #2A3339']
+  const guide = [secondary('#F2DC1E'), ink]
+  const cited = { file: 'brand.md', location: 'lines 1-2' }
   const from = values => ({
     ...reading,
     theme: values,
@@ -1319,32 +1375,47 @@ test('a decision of the user or of a guideline keeps its accent role', async t =
   const guided = await read(brandSlides, from({ 'color.accent2': '#F2DC1E' }), '', { guide })
   assert.deepEqual(accentsOf(guided), ['#0E7C93', '#F2DC1E', '#D9531E'])
   assert.deepEqual(guided.fileSources['color.accent2'], cited)
-  // A color that the guideline gives to another role is no decision for an accent.
+  // A color that the guideline gives to another role is no decision for an accent. The named color fills its own role.
   const twice = await read(brandSlides, from({ 'color.accent2': '#F2DC1E', 'color.accent3': '#F2DC1E' }), '', { guide })
   assert.deepEqual(accentsOf(twice), ['#0E7C93', '#F2DC1E', '#D9531E'])
   const text = await read(brandSlides, from({ 'color.text': '#2A3339', 'color.accent3': '#2A3339' }), '', { guide })
-  assert.deepEqual(accentsOf(text), ['#0E7C93', '#D9531E', '#7AB800'])
-  // A guideline can give one color to two roles by their names. `Brand color` names no role.
-  for (const [line, values, expected] of [
-    ['Secondary accent #2A3339. Text #2A3339.', ['color.accent2', 'color.text'], ['#0E7C93', '#2A3339', '#D9531E']],
-    ['Secondary accent #2A3339. Text #2A3339.', ['color.accent3', 'color.text'], ['#0E7C93', '#D9531E', '#7AB800']],
-    ['Secondary accent #F2DC1E. Text #2A3339.', ['color.accent2', 'color.text'], ['#0E7C93', '#D9531E', '#7AB800']],
-    ['Brand color #2A3339.', ['color.accent2', 'color.text'], ['#0E7C93', '#D9531E', '#7AB800']],
-    ['Secondary accent: #2A3339. Text: #2A3339.', ['color.accent2', 'color.text'], ['#0E7C93', '#2A3339', '#D9531E']],
-    ['Secondary accent: #F2DC1E. Text: #2A3339.', ['color.accent2', 'color.text'], ['#0E7C93', '#D9531E', '#7AB800']],
+  assert.deepEqual(accentsOf(text), ['#0E7C93', '#F2DC1E', '#D9531E'])
+  // A guideline can give one color to two roles. A color without a role is no decision.
+  for (const [lines, values, expected] of [
+    [
+      [secondary('#2A3339'), ink],
+      ['color.accent2', 'color.text'],
+      ['#0E7C93', '#2A3339', '#D9531E'],
+    ],
+    [
+      [secondary('#2A3339'), ink],
+      ['color.accent3', 'color.text'],
+      ['#0E7C93', '#D9531E', '#7AB800'],
+    ],
+    [
+      [secondary('#F2DC1E'), ink],
+      ['color.accent2', 'color.text'],
+      ['#0E7C93', '#F2DC1E', '#D9531E'],
+    ],
+    [
+      [['Brand color #2A3339', 'none #2A3339'], ['We opened in 1990']],
+      ['color.accent2', 'color.text'],
+      ['#0E7C93', '#D9531E', '#7AB800'],
+    ],
   ]) {
     const equal = from(Object.fromEntries(values.map(key => [key, '#2A3339'])))
-    const draft = await read(brandSlides, equal, '', { guide: line })
-    assert.deepEqual(accentsOf(draft), expected, line + values.join())
-    assert.equal(draft.theme['color.text'], '#2A3339', line)
+    const draft = await read(brandSlides, equal, '', { guide: lines })
+    assert.deepEqual(accentsOf(draft), expected, lines.join() + values.join())
+    assert.equal(draft.theme['color.text'], '#2A3339', lines.join())
   }
-  const navy = await read(brandSlides, from({ 'color.accent': '#112233' }), '', { guide: 'Primary: #112233' })
+  const navyGuide = [['Primary: #112233', 'accent #112233'], ['We opened in 1990']]
+  const navy = await read(brandSlides, from({ 'color.accent': '#112233' }), '', { guide: navyGuide })
   assert.deepEqual(accentsOf(navy), ['#112233', '#0E7C93', '#D9531E'])
   // The model cites the counts of the deck. The same color in a guideline or on a slide text is no decision.
   const [front, ...others] = brandSlides
   const mention = [[...front, textBox(4572000, 'Yellow #F2DC1E', '2A3339')], ...others]
   for (const [slides, options] of [
-    [brandSlides, { guide: 'Border #F2DC1E.' }],
+    [brandSlides, { guide: [['Border #F2DC1E.', 'border #F2DC1E']] }],
     [mention, {}],
   ]) {
     const draft = await read(slides, accentReading('#0E7C93', '#F2DC1E'), '', options)
@@ -1658,15 +1729,15 @@ test('a theme or a guideline gives the main accent and the text that the model l
   // The slides use two text colors almost equally. A caption color of the guideline is no text color.
   const inks = [['brand.pptx', await deck([text(long, '445566'), text('A body text', '5A2A44')])]]
   for (const [guide, expected] of [
-    ['Text: #5A2A44', '#5A2A44'],
-    ['Captions: #5A2A44', '#445566'],
-    ['Never use #445566.', '#5A2A44'],
+    [[['Text: #5A2A44', 'text #5A2A44']], '#5A2A44'],
+    [[['Captions: #5A2A44', 'muted #5A2A44']], '#445566'],
+    [[['Never use #445566.', 'banned #445566']], '#5A2A44'],
   ])
-    assert.equal((await read(null, reading, '', { decks: inks, guide })).theme['color.text'], expected, guide)
+    assert.equal((await read(null, reading, '', { decks: inks, guide })).theme['color.text'], expected, guide.join())
 
   // The guideline names the text color that the theme also declares. The slides use it for one short note.
   const note = [['brand.pptx', await deck([text(long, '445566'), text('A note', '1F2A44')])]]
-  const named = await read(null, reading, '', { decks: note, guide: 'Text: #1F2A44' })
+  const named = await read(null, reading, '', { decks: note, guide: [['Text: #1F2A44', 'text #1F2A44']] })
   assert.equal(named.theme['color.text'], '#1F2A44')
 
   // The declared accent is the color of the text, so it is no accent (FR-166.b).
@@ -1676,25 +1747,32 @@ test('a theme or a guideline gives the main accent and the text that the model l
 
   // Teal is on four slides, orange on three and green on two. A guideline comes before the use on the slides (FR-163).
   for (const [guide, expected] of [
-    ['Accent: #0E7C93. Text: #2A3339.', '#0E7C93'],
-    ['Accent: #D9531E', '#D9531E'],
-    ['| Main color | #D9531E |', '#D9531E'],
-    ['Accent: #7AB800', '#7AB800'],
-    // The guideline names no role, so the strongest color of the slides decides.
-    ['Brand: #D9531E', '#0E7C93'],
-    ['Brand color: #D9531E', '#0E7C93'],
+    [
+      [
+        ['Accent: #0E7C93', 'accent #0E7C93'],
+        ['Text: #2A3339', 'text #2A3339'],
+      ],
+      '#0E7C93',
+    ],
+    [[['Accent: #D9531E', 'accent #D9531E']], '#D9531E'],
+    [[['Accent: #7AB800', 'accent #7AB800']], '#7AB800'],
+    // The guideline gives the color no role, so the strongest color of the slides decides.
+    [[['Brand: #D9531E', 'none #D9531E']], '#0E7C93'],
     // The guideline gives the color to another role, or it bans the color.
-    ['Secondary color: #D9531E', '#0E7C93'],
-    ['Secondary color: #0E7C93', '#D9531E'],
-    ['Accent: #D9531E, secondary color: #0E7C93.', '#D9531E'],
-    ['Never use #0E7C93 for the accent.', '#D9531E'],
-    ['Never use teal #0E7C93.', '#D9531E'],
-    // The ban is about the use of the accent, and the color stays the accent.
-    ['Do not use the accent #0E7C93 for text.', '#0E7C93'],
-    ['Accent: #0E7C93. Secondary color on charts: #0E7C93.', '#0E7C93'],
+    [[['Secondary color: #D9531E', 'accent2 #D9531E']], '#0E7C93'],
+    [[['Secondary color: #0E7C93', 'accent2 #0E7C93']], '#D9531E'],
+    [[['Accent: #D9531E, secondary color: #0E7C93.', 'accent #D9531E', 'accent2 #0E7C93']], '#D9531E'],
+    [[['Retired: #0E7C93', 'banned #0E7C93']], '#D9531E'],
+    [
+      [
+        ['Accent: #0E7C93', 'accent #0E7C93'],
+        ['Charts: #0E7C93', 'accent2 #0E7C93'],
+      ],
+      '#0E7C93',
+    ],
   ]) {
     const draft = await read(brandSlides, reading, '', { guide })
-    assert.deepEqual([draft.theme['color.accent'], draft.theme['color.text']], [expected, '#2A3339'], guide)
+    assert.deepEqual([draft.theme['color.accent'], draft.theme['color.text']], [expected, '#2A3339'], guide.join())
   }
   // The words of a sample slide are no guideline, also in a ZIP file.
   const copy = await samplePptx({
@@ -1714,8 +1792,198 @@ test('a theme or a guideline gives the main accent and the text that the model l
 
   // The model takes the weak color of the guideline and does not cite it.
   const uncited = { ...reading, theme: { 'color.accent': '#7AB800' } }
-  const weak = await read(brandSlides, uncited, '', { guide: 'Brand: #0E7C93, #7AB800' })
+  const weak = await read(brandSlides, uncited, '', {
+    guide: [['Brand: #0E7C93, #7AB800', 'none #0E7C93', 'none #7AB800']],
+  })
   assert.equal(weak.theme['color.accent'], '#7AB800')
+})
+
+test('a color that a guideline bans is no accent and no text', async t => {
+  const { read } = deckReader(t)
+  const free = ['#0E7C93', '#D9531E', '#7AB800']
+  const banned = ['#0E7C93', '#7AB800', '#F2DC1E']
+  const guide = [['Never use #D9531E.', 'banned #D9531E']]
+  const orange = { ...reading, theme: { 'color.accent': '#D9531E' } }
+  const inGuide = { ...orange, fileSources: { 'color.accent': guidePlace(guide) } }
+  for (const reply of [reading, orange, inGuide, accentReading('#D9531E'), accentReading('', '#D9531E')]) {
+    const draft = await read(brandSlides, reply, '', { guide })
+    assert.deepEqual(accentsOf(draft), banned, JSON.stringify(reply.theme))
+    assert.deepEqual(draft.review.blocking, [])
+    assert.equal(draft.profile.ruleKinds[draft.rules.indexOf('Never use #D9531E.')], 'forbidden')
+  }
+  for (const [lines, expected] of [
+    [[['Brand: #D9531E', 'none #D9531E']], free],
+    [[['Never use #D9531E for text.', 'none #D9531E']], free],
+    // A ban of one use of the color stops the color when the model calls it banned.
+    [
+      [
+        ['Accent: #D9531E', 'accent #D9531E'],
+        ['Orange #D9531E is retired.', 'banned #D9531E'],
+      ],
+      banned,
+    ],
+    // The line does not have the color, so the Host does not accept the ban.
+    [[['Never use orange.', 'banned #D9531E'], ['Brand: #D9531E']], free],
+  ])
+    for (const reply of [reading, accentReading('#0E7C93', '#D9531E')])
+      assert.deepEqual(accentsOf(await read(brandSlides, reply, '', { guide: lines })), expected, lines.join())
+
+  // The model cites a line that bans the color.
+  const named = accentReading('#0E7C93', '#D9531E')
+  named.fileSources['color.accent2'] = guidePlace(guide)
+  assert.deepEqual(accentsOf(await read(brandSlides, named, '', { guide })), banned)
+  // Without another color of the slides, the accent keeps the starting color.
+  const alone = await read([[mark(0, 1828800, 'D9531E')]], inGuide, '', { guide })
+  assert.deepEqual([alone.theme['color.accent'], alone.sources['color.accent']], ['#2563EB', 'kept'])
+
+  // The words of the user come before the guideline. A color without its code is no request for a banned color.
+  for (const [words, expected] of [
+    ['Accent is #D9531E.', ['#D9531E', '#0E7C93', '#7AB800']],
+    ['Make the accent orange.', banned],
+  ])
+    assert.deepEqual(accentsOf(await read(brandSlides, accentReading('#D9531E'), words, { guide })), expected, words)
+
+  // The slides have one text color, so the text keeps the color of the starting design system.
+  const text = await read(brandSlides, reading, '', { guide: [['Never use #2A3339.', 'banned #2A3339']] })
+  assert.deepEqual([text.theme['color.text'], text.sources['color.text']], ['#0F172A', 'kept'])
+
+  // A declared theme gives no color that the guideline bans.
+  const themed = await syntheticPptx({
+    theme: syntheticTheme,
+    slides: [{ shapes: [{ prst: 'rect', box: [0, 5000000, 1828800, 685800], fill: { srgb: 'F2A541' } }] }],
+  })
+  const both = [['Never use #0B6E4F and #C8553D.', 'banned #0B6E4F', 'banned #C8553D']]
+  const options = { decks: [['brand.pptx', themed]], guide: both }
+  assert.deepEqual(accentsOf(await read(null, reading, '', options)).slice(0, 2), ['#F2A541', '#0D9488'])
+})
+
+test('an accent that a later turn frees takes no color that the guideline bans', async t => {
+  const { readTurns } = deckReader(t)
+  const turns = [
+    ['', reading],
+    ['Accent 3 is #7AB800.', { ...reading, theme: { 'color.accent3': '#7AB800' } }],
+  ]
+  const accents = async (...given) =>
+    accentsOf(await readTurns(brandSlides, given, { guide: [['Never use #D9531E.', 'banned #D9531E']] }))
+  assert.deepEqual(await accents(turns[0]), ['#0E7C93', '#7AB800', '#F2DC1E'])
+  assert.deepEqual(await accents(...turns), ['#0E7C93', '#F2DC1E', '#7AB800'])
+})
+
+test('a guideline gives the color of each accent and of the text', async t => {
+  const { read } = deckReader(t)
+  const plain = ['#0E7C93', '#D9531E', '#7AB800']
+  const primary = ['#D9531E', '#0E7C93', '#7AB800']
+  const both = ['#D9531E', '#7AB800', '#0E7C93']
+  const main = value => ['Primary: ' + value, 'accent ' + value]
+  const second = value => ['Secondary: ' + value, 'accent2 ' + value]
+  const brand = value => ['Brand: ' + value, 'none ' + value]
+  // A color of the counts gives way to the guideline, as a role that the model omits.
+  for (const [guide, expected] of [
+    [[second('#7AB800')], ['#0E7C93', '#7AB800', '#D9531E']],
+    [[['Third: #F2DC1E', 'accent3 #F2DC1E']], ['#0E7C93', '#D9531E', '#F2DC1E']],
+    [[main('#D9531E')], primary],
+    [[main('#D9531E'), second('#7AB800')], both],
+    [[['Primary #D9531E, secondary #7AB800', 'accent #D9531E', 'accent2 #7AB800']], both],
+    [[main('#F2DC1E')], ['#F2DC1E', '#0E7C93', '#D9531E']],
+    // Teal goes to the second accent, so the main accent takes the next color of the slides.
+    [[second('#0E7C93')], primary],
+    // No slide uses the color, and an explicit value comes before the use on the slides.
+    [[main('#8A1C4A')], ['#8A1C4A', '#0E7C93', '#D9531E']],
+    [[['Buttons: #D9531E', 'none #D9531E']], plain],
+    // The color is the starting accent, but the guideline gives it no role.
+    [[brand('#2563EB')], plain],
+    // The color of the text is no accent.
+    [[main('#2A3339')], plain],
+  ])
+    for (const reply of [reading, accentReading('#0E7C93', '#D9531E')]) {
+      const draft = await read(brandSlides, reply, '', { guide })
+      assert.deepEqual([accentsOf(draft), draft.theme['color.text']], [expected, '#2A3339'], guide.join())
+    }
+
+  const at = { file: 'brand.md', location: 'lines 1-1' }
+  const absent = await read(brandSlides, reading, '', { guide: [main('#8A1C4A')] })
+  assert.deepEqual(absent.fileSources['color.accent'], at)
+  const next = await read(brandSlides, reading, '', { guide: [second('#8A1C4A')] })
+  assert.deepEqual(accentsOf(next), ['#0E7C93', '#8A1C4A', '#D9531E'])
+  assert.deepEqual(next.fileSources['color.accent2'], at)
+  const ink = await read(brandSlides, reading, '', { guide: [['Text: #1B2A33', 'text #1B2A33']] })
+  assert.equal(ink.theme['color.text'], '#1B2A33')
+  // The slides give only the accents and the text, so the guideline gives the other roles of a deck.
+  const page = await read(brandSlides, reading, '', { guide: [['Paper: #FAF9F6', 'background #FAF9F6']] })
+  assert.deepEqual([page.theme['color.background'], page.fileSources['color.background']], ['#FAF9F6', at])
+
+  // The model takes one of two colors that the guideline gives to the role, or a color that it gives to no role.
+  const two = await read(brandSlides, accentReading('#7AB800'), '', { guide: [main('#D9531E'), main('#7AB800')] })
+  assert.equal(two.theme['color.accent'], '#7AB800')
+  const palette = { ...reading, theme: { 'color.accent': '#F2DC1E' } }
+  const accentOf = async (reply, guide) => (await read(brandSlides, reply, '', { guide })).theme['color.accent']
+  assert.equal(await accentOf(palette, [brand('#F2DC1E')]), '#F2DC1E')
+  assert.equal(await accentOf(palette, [main('#D9531E'), brand('#F2DC1E')]), '#D9531E')
+  // The words of the user come before the guideline.
+  assert.deepEqual(accentsOf(await read(brandSlides, reading, 'Do not use #7AB800.', { guide: [second('#7AB800')] })), [
+    '#0E7C93',
+    '#D9531E',
+    '#F2DC1E',
+  ])
+  // The second guideline gives accent 2 the color of the text, so it gives no other color to the role.
+  for (const guide of [[brand('#F2DC1E')], [second('#2A3339'), brand('#F2DC1E')]])
+    assert.deepEqual(
+      accentsOf(await read(brandSlides, accentReading('#0E7C93', '#F2DC1E'), '', { guide })),
+      ['#0E7C93', '#F2DC1E', '#D9531E'],
+      guide.join(),
+    )
+  // The guideline does not have the color of the model, so the slides decide.
+  const guess = { ...reading, theme: { 'color.accent': '#8A1C4A' } }
+  assert.deepEqual(accentsOf(await read(brandSlides, guess, '', { guide: [brand('#0E7C93')] })), plain)
+  // A color of a guideline is explicit, so the user decides between it and a color of the slides (FR-164).
+  const conflict = { subject: 'color.accent', values: ['#0E7C93', '#D9531E'] }
+  const open = { ...reading, conflicts: [conflict] }
+  assert.deepEqual((await read(brandSlides, open, '', { guide: [brand('#D9531E')] })).conflicts, [conflict])
+  assert.deepEqual((await read(brandSlides, open)).conflicts, [])
+  // A declared theme has the same rank as a guideline, so two different colors are a conflict (FR-163, FR-164).
+  const themed = await syntheticPptx({ theme: syntheticTheme, slides: [{ shapes: [] }] })
+  const green = { ...reading, theme: { 'color.accent': '#0B6E4F' } }
+  green.fileSources = { 'color.accent': { file: 'brand.pptx', location: 'style summary' } }
+  for (const reply of [reading, green]) {
+    const ranked = await read(brandSlides, reply, '', { decks: [['brand.pptx', themed]], guide: [main('#7AB800')] })
+    assert.deepEqual(ranked.conflicts, [
+      { subject: 'color.accent', values: ['#0B6E4F (brand.pptx, accent1)', '#7AB800 (brand.md, lines 1-1)'] },
+    ])
+    assert.equal(ranked.sources['color.accent'], 'kept')
+  }
+  // The label is no name in the words of the user.
+  assert.deepEqual(accentsOf(await read(brandSlides, reading, 'Primary: #D9531E')), plain)
+})
+
+test('the main accent that the Host takes from the slides is not the color of the text', async t => {
+  const { read } = deckReader(t)
+  const slide = (...colors) => [
+    textBox(2743200, 'A body text', '1F2A44'),
+    ...colors.map((color, at) => mark(at * 2438400, 1828800, color)),
+  ]
+  const navy = [slide('1F2A44', 'D9531E'), slide('1F2A44')]
+  const only = [slide('1F2A44')]
+  for (const reply of [reading, accentReading('#1F2A44')]) {
+    const other = await read(navy, reply)
+    assert.deepEqual([other.theme['color.accent'], other.theme['color.text']], ['#D9531E', '#1F2A44'])
+    // Without another color of the slides, the accent keeps the starting color.
+    const start = await read(only, reply)
+    assert.deepEqual([start.theme['color.accent'], start.sources['color.accent']], ['#2563EB', 'kept'])
+  }
+
+  // Without a body text on the slides, the text keeps the cited color of the titles.
+  const titled = [[textBox(457200, 'A title', '1F2A44'), mark(0, 1828800, 'D9531E')]]
+  const title = { ...reading, theme: { 'color.text': '#1F2A44' }, fileSources: { 'color.text': summary } }
+  assert.equal((await read(titled, title)).theme['color.text'], '#1F2A44')
+
+  // The user or a guideline can give one color to the accent and to the text.
+  const asked = { ...reading, theme: { 'color.accent': '#1F2A44' } }
+  assert.equal((await read(navy, asked, 'Accent is #1F2A44.')).theme['color.accent'], '#1F2A44')
+  const cited = { ...asked, fileSources: { 'color.accent': { file: 'brand.md', location: 'lines 1-1' } } }
+  const guided = await read(navy, cited, '', {
+    guide: [['Accent and text: #1F2A44.', 'accent #1F2A44', 'text #1F2A44']],
+  })
+  assert.equal(guided.theme['color.accent'], '#1F2A44')
 })
 
 test('a deck with one accent keeps the other colors of the model, and then the starting accents', async t => {
@@ -1846,7 +2114,7 @@ test('an accent that takes the color of another accent in a later turn loses no 
       ['Use my guideline.', guided],
       ['Accent is #F2DC1E.', { ...reading, theme: { 'color.accent': '#F2DC1E' } }],
     ],
-    { guide: 'Accent #112233. Secondary accent #F2DC1E.' },
+    { guide: [['Accent #112233, secondary accent #F2DC1E.', 'accent #112233', 'accent2 #F2DC1E']] },
   )
   assert.deepEqual(accentsOf(swapped), ['#F2DC1E', '#112233', '#D97706'])
   assert.deepEqual(swapped.fileSources['color.accent2'], cited)
@@ -1960,7 +2228,7 @@ test('layout coverage follows the draft and keeps all sample locations', async t
     })
     assert.equal(file.state, 'ready')
   }
-  const runs = createProposals(db.db, ds, files)
+  const runs = createProposals(db.db, ds, files, { ...reading, files: [{ file: 'a.pdf', kind: 'guideline' }] })
   const view = decodeDesignSystemProposalView(await runs.start({ ...input, inspectVisuals: false })),
     rows = view.proposal.review.layoutCoverage
   assert.ok(rows, 'LAYOUT_COVERAGE_MISSING')

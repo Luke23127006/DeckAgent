@@ -4,6 +4,7 @@ import { DesignError } from './contracts.ts'
 import { builtInDesignCatalog, selectedDesignSystem } from './catalog.ts'
 import { copyShape, copySlideLayout, validBrandAssets, validFrame, validSlideLayout } from './design-system-parts.ts'
 import { immutable, isRecord, only, text } from './json-values.ts'
+import { validRuleKinds } from './profile.ts'
 import { selectedTemplate } from './templates.ts'
 import { system, validateTheme } from './theme.ts'
 
@@ -33,6 +34,7 @@ export function resolveDesign(value: unknown = {}, catalog: DesignCatalog = buil
     template: { id: chosenTemplate.id, version: chosenTemplate.version },
     theme,
     rules: [...chosenSystem.rules],
+    ...(chosenSystem.profile ? { ruleKinds: [...chosenSystem.profile.ruleKinds] } : {}),
     brandAssets: chosenSystem.brandAssets.map(asset => ({ ...asset })),
     ...(chosenSystem.frame ? { frame: chosenSystem.frame.map(shape => copyShape(shape)) } : {}),
     ...(chosenSystem.slideLayout ? { slideLayout: copySlideLayout(chosenSystem.slideLayout) } : {}),
@@ -54,6 +56,7 @@ export function decodeDesignSnapshot(value: unknown): DesignSnapshot {
       'template',
       'theme',
       'rules',
+      'ruleKinds',
       'brandAssets',
       'frame',
       'slideLayout',
@@ -73,6 +76,9 @@ export function decodeDesignSnapshot(value: unknown): DesignSnapshot {
   )
     return invalid()
 
+  const ruleKinds = Object.hasOwn(value, 'ruleKinds')
+    ? (validRuleKinds(value.ruleKinds, value.rules.length) ?? invalid())
+    : undefined
   const brandAssets = validBrandAssets(value.brandAssets) ?? invalid()
   const frame = Object.hasOwn(value, 'frame') ? (validFrame(value.frame) ?? invalid()) : undefined
   const slideLayout = Object.hasOwn(value, 'slideLayout')
@@ -104,6 +110,7 @@ export function decodeDesignSnapshot(value: unknown): DesignSnapshot {
     template: ref(value.template),
     theme,
     rules: value.rules.map(String),
+    ...(ruleKinds ? { ruleKinds } : {}),
     brandAssets,
     ...(frame ? { frame } : {}),
     ...(slideLayout ? { slideLayout } : {}),

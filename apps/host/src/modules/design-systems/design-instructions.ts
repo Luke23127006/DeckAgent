@@ -738,6 +738,9 @@ export function decidedInstructions(
   return active.filter(item => !open.has(recordKey(item)))
 }
 
+/** What a rule asks: an obligation, a preference or a ban. */
+export type RuleKind = 'required' | 'preferred' | 'forbidden'
+
 /**
  * True when the user words replace each instruction of a rule (FR-161, UC-010.A12). A request of the rule is replaced
  * when no record with the clause text of the rule is active, an active record has its subject and scope, and no
@@ -746,9 +749,12 @@ export function decidedInstructions(
  * operator. A rule from a file or from the model can be replaced, also in the turn that gives it. A rule without
  * records is replaced only when a replaced record has its exact text.
  */
-export function supersededRule(rule: string, history: readonly DesignInstruction[]): boolean {
+export function supersededRule(rule: string, history: readonly DesignInstruction[], kind?: RuleKind): boolean {
   const active = activeInstructions(history)
-  const parsed = readInstructions(rule, 0)
+  // The text of a ban can have no word of a ban, as an item below a heading. Then only its kind shows the ban.
+  const parsed = readInstructions(rule, 0).map(item =>
+    kind === 'forbidden' && item.operator !== 'limit' ? { ...item, operator: 'forbid' as const } : item,
+  )
   if (!parsed.length) {
     const text = rule
       .trim()

@@ -16,7 +16,7 @@ import { samplePptx } from '../apps/host/tests/fixtures/sample-pptx.mjs'
 import { encodePng } from '../scripts/lib/png.mjs'
 
 const neutral = { id: 'deckagent-neutral', version: 1 }
-const empty = { theme: {}, rules: [], notUsed: [], conflicts: [], fileSources: {}, ruleSources: [] }
+const empty = { theme: {}, rules: [], notUsed: [], conflicts: [], fileSources: {} }
 
 async function setup(t) {
   const dir = await mkdtemp(join(tmpdir(), 'design-system-layout-'))

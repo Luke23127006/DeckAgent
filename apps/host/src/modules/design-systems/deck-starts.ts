@@ -37,14 +37,15 @@ export async function deckStarts(chats: ChatLister, decks: DeckReader): Promise<
       if (layout && isLayoutId(layout) && !layouts.some(l => l.id === layout))
         layouts.push({ id: layout, source: 'deck' })
     }
-    const profile = layouts.length
-      ? {
-          tokens: {},
-          visual: {},
-          ruleKinds: design.rules.map(() => 'preferred' as const),
-          layouts,
-        }
-      : undefined
+    const profile =
+      layouts.length || design.ruleKinds
+        ? {
+            tokens: {},
+            visual: {},
+            ruleKinds: design.ruleKinds ?? design.rules.map(() => 'preferred' as const),
+            layouts,
+          }
+        : undefined
     items.push({
       sessionId: chat.sessionId,
       title: chat.title ? [...chat.title].slice(0, 300).join('') : null,

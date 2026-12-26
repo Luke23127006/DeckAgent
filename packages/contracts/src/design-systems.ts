@@ -184,6 +184,10 @@ export interface DesignSystemProposal {
   readonly slideLayoutFile: BrandSource | null
   /** The cover and the content slide of the current draft. The Host computes it for each response and never stores it. */
   readonly preview?: DesignDraftPreview
+  /** How the reading takes each text file. The view shows it, and no save keeps it. */
+  readonly readFiles?: readonly { readonly file: string; readonly kind: 'guideline' | 'document' }[]
+  /** The line above each rule in its guideline, in the order of the rules. The view shows it, and no save keeps it. */
+  readonly linesAbove?: readonly (string | null)[]
 }
 
 export type DesignSystemProposalStatus = 'reading' | 'proposed' | 'failed' | 'stopped'

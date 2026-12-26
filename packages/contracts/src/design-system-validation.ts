@@ -182,24 +182,61 @@ const insightsSchema = designIntent.extend({
 
 export type DesignInsights = z.infer<typeof insightsSchema>
 
-export function decodeDesignInsights(value: unknown): DesignInsights | null {
-  const parsed = insightsSchema.safeParse(value)
-  return parsed.success ? parsed.data : null
+/** A part of a value that its schema refuses. The path of an item of a list has no index. */
+export interface RemovedPart {
+  readonly path: string
+  readonly value: unknown
 }
 
-/** The first three issues of a failed parse, each as `<field path>: <message>`, so that a model can repair its call. */
-function issueText(field: string, issues: readonly z.core.$ZodIssue[]): string {
-  return issues
-    .slice(0, 3)
-    .map(issue => [field, ...issue.path.map(String)].join('.') + ': ' + issue.message)
-    .join('; ')
+/** A value without the parts that its schema refuses, or null when the value has no correct form. */
+export interface PartialValue<T> {
+  readonly data: T | null
+  readonly removed: readonly RemovedPart[]
 }
 
-/** The issues of the field `insights` of a reading, or an empty text when the value is valid. */
-export function designInsightsIssues(value: unknown): string {
-  const parsed = insightsSchema.safeParse(value)
-  return parsed.success ? '' : issueText('insights', parsed.error.issues)
+const partAt = (value: unknown, path: readonly PropertyKey[]): unknown =>
+  path.reduce<unknown>(
+    (item, key) => (typeof item === 'object' && item !== null ? Reflect.get(item, key) : undefined),
+    value,
+  )
+
+function withoutPart(value: unknown, [key, ...rest]: readonly PropertyKey[]): unknown {
+  if (typeof value !== 'object' || value === null) return value
+  const entries = Object.entries(value).flatMap(([name, item]) =>
+    name !== String(key) ? [[name, item]] : rest.length > 0 ? [[name, withoutPart(item, rest)]] : [],
+  )
+  return Array.isArray(value) ? entries.map(([, item]) => item) : Object.fromEntries(entries)
 }
+
+const REMOVE_LIMIT = 50
+
+/** Reads a value whose parts are optional. A part with a wrong form is removed, so it does not refuse the value. */
+function readParts<T>(schema: z.ZodType<T>, value: unknown, field: string): PartialValue<T> {
+  const removed: RemovedPart[] = []
+  let rest = value
+  let last = ''
+  for (let round = 0; round < REMOVE_LIMIT; round += 1) {
+    const parsed = schema.safeParse(rest)
+    if (parsed.success) return { data: parsed.data, removed }
+    const [issue] = parsed.error.issues
+    let path = issue?.code === 'unrecognized_keys' ? [...issue.path, ...issue.keys.slice(0, 1)] : (issue?.path ?? [])
+    let part = partAt(rest, path)
+    // An item of a list without a necessary part, as a layout without its ID, goes away as a complete item.
+    if (path.join('.') === last && typeof path.at(-1) === 'string') {
+      path = path.slice(0, -1)
+      part = removed.pop()?.value
+    }
+    if (path.length === 0) break
+    last = path.join('.')
+    rest = withoutPart(rest, path)
+    removed.push({ path: [field, ...path.filter(key => typeof key === 'string')].join('.'), value: part })
+  }
+  return { data: null, removed }
+}
+
+/** The insights of a reading. A part with a wrong form is removed. */
+export const readDesignInsights = (value: unknown): PartialValue<DesignInsights> =>
+  readParts(insightsSchema, value, 'insights')
 
 const brandFileName = z.string().min(1).max(255)
 const brandFileUse = z.enum(['reference', 'logo', 'font.heading', 'font.body'])
@@ -320,6 +357,13 @@ const patchSchema = z.strictObject({
   components: designProfileSchema.shape.components,
   layout: layoutId.exactOptional(),
   rule: z.strictObject({ text: shortText, kind: z.enum(['forbidden', 'preferred', 'required']) }).exactOptional(),
+  // A change of one rule of the draft, which its text identifies.
+  changeRule: z
+    .strictObject({
+      text: z.string().min(1).max(16000),
+      kind: z.enum(['forbidden', 'preferred', 'required', 'removed']),
+    })
+    .exactOptional(),
 })
 
 export type DesignReviewPatch = z.infer<typeof patchSchema>
@@ -340,16 +384,11 @@ const designGuidanceSchema = designProfileSchema
       .exactOptional(),
   })
 
-export function decodeDesignGuidance(value: unknown) {
-  const data = designGuidanceSchema.safeParse(value)
-  return data.success ? data.data : null
-}
+export type DesignGuidance = z.infer<typeof designGuidanceSchema>
 
-/** The issues of the field `profile` of a reading, or an empty text when the value is valid. */
-export function designGuidanceIssues(value: unknown): string {
-  const data = designGuidanceSchema.safeParse(value)
-  return data.success ? '' : issueText('profile', data.error.issues)
-}
+/** The profile of a reading. A part with a wrong form is removed. */
+export const readDesignGuidance = (value: unknown): PartialValue<DesignGuidance> =>
+  readParts(designGuidanceSchema, value, 'profile')
 
 // The values that one slide kind of a resolved design shows. A response gives it, and no write request takes it.
 const slidePreviewSchema = z.strictObject({
@@ -465,6 +504,8 @@ const proposalFields = z.strictObject({
   slideLayoutFrom: z.enum(['kept', 'file']).nullable(),
   slideLayoutFile: brandSourceSchema.nullable(),
   preview: draftPreviewSchema.exactOptional(),
+  readFiles: z.array(z.strictObject({ file: nonEmptyText, kind: z.enum(['guideline', 'document']) })).exactOptional(),
+  linesAbove: z.array(z.string().min(1).nullable()).exactOptional(),
 })
 
 const proposalSchema = proposalFields.refine(

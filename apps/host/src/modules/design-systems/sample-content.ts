@@ -1,15 +1,20 @@
-import { DesignError, type BrandReading, type DesignSystem, type ThemeRole } from '@deckagent/design'
-import type { decodeDesignGuidance } from '@deckagent/host-contracts'
+import type { BrandReading, BrandSource, DesignSystem, ThemeRole } from '@deckagent/design'
+import type { DesignGuidance } from '@deckagent/host-contracts'
 import type { BrandTextFile } from './brand-files.store.ts'
-import { beforeBan, namedRoles, readInstructions, type DesignInstruction } from './design-instructions.ts'
-
-type Guidance = NonNullable<ReturnType<typeof decodeDesignGuidance>>
-type RuleKind = 'required' | 'preferred' | 'forbidden'
+import {
+  beforeBan,
+  namedRoles,
+  readInstructions,
+  type DesignInstruction,
+  type RuleKind,
+} from './design-instructions.ts'
+import { quoteFinder, quoteWords, type QuoteFinder } from './file-quotes.ts'
+import { fileKind, isGuideText, type ModelFile, type ModelRule } from './guide-reply.ts'
 
 /**
- * The words, numbers and colors of the brand files. `copy` has each token outside the style words, with each number
- * and color that no clause binds to a role. `styles` has each bound literal as `JSON.stringify([role, value])`. A color
- * or a size of a guideline is a style without the name of its role.
+ * The words, numbers and colors of the sample slides and of the documents. `copy` has each token outside the style
+ * words, with each number and color that no clause binds to a role. `styles` has each bound literal as
+ * `JSON.stringify([role, value])`. The text of a guideline is no sample copy, so its tokens are not in `copy`.
  */
 export type SampleIndex = { copy: ReadonlySet<string>; styles: ReadonlySet<string> }
 
@@ -42,14 +47,6 @@ const VOCABULARY = new Set(
 
 // The words of a style property that a number with a unit can have.
 const PROPERTIES = new Set(['radius', 'gap', 'border', 'margin', 'spacing', 'size', 'columns'])
-// The words that mark a clause as an example, a note or customer data, not a guideline.
-const EXAMPLE_WORDS = new Set(['example', 'examples', 'note', 'notes', 'customer', 'customers'])
-
-// The start of a guideline sentence with an example, a note or customer data. Its values are no style without a role.
-const EXAMPLE_START = new RegExp(
-  `^[^\\p{L}\\p{N}#]*(?:${[...EXAMPLE_WORDS, 'v\u00ed d\u1ee5', 'ghi ch\u00fa', 'kh\u00e1ch h\u00e0ng'].join('|')})(?![\\p{L}\\p{N}])`,
-  'iu',
-)
 
 // The style summary of a sample PPTX gives only observed styles, so its literals have no single role.
 const SUMMARY = 'style summary'
@@ -73,8 +70,6 @@ function tokens(text: string): Token[] {
 const isSize = (items: readonly Token[], at: number) =>
   items[at]?.kind === 'number' && (items[at].unit || ['px', 'pt'].includes(items[at + 1]?.value ?? ''))
 
-export const SENTENCE_END = /[!?;\n\r]+|\.(?!\d)|(?<!\d)\./u
-
 // A color, or a number that ends its clause, with the quotes or the marks of Markdown and tables around it.
 const STATED_VALUE =
   '["\'`*|\\s]*(?:#[0-9a-f]{6}(?![\\p{L}\\p{N}])|\\d+(?:[.,]\\d+)?(?:\\s*(?:px|pt))?["\'`*|\\s]*(?:$|[!?;,.()}\\]\\n\\r]))'
@@ -83,7 +78,7 @@ const STATED_VALUE =
 const CLAUSE_END = new RegExp(`[!?;\\n\\r()]+|:(?!${STATED_VALUE})|[.,](?!\\d)|(?<!\\d)[.,]`, 'iu')
 
 /** The clauses of a text. A mark ends a clause, but the point or the comma of a decimal number does not. */
-export function clauses(text: string): string[] {
+function clauses(text: string): string[] {
   return text
     .split(CLAUSE_END)
     .map(clause => clause.trim())
@@ -95,19 +90,7 @@ const key = (role: string, value: string) => JSON.stringify([role, value])
 /** The value of a theme value or a number as an index token. */
 const literal = (value: string | number) => (typeof value === 'number' ? String(value) : value.toLowerCase())
 
-/**
- * Adds each color and each size of a guideline sentence as a style of any role, because a guideline can name a role in a
- * table, in another language or with its own word. A value of an example or after a ban, as in "Never use red #FF0000",
- * needs the name of its role in the clause.
- */
-function indexGuideline(sentence: string, styles: Set<string>) {
-  if (!/[#\d]/u.test(sentence) || EXAMPLE_START.test(sentence)) return
-  const items = tokens(beforeBan(sentence))
-  for (const [at, item] of items.entries())
-    if (item.kind === 'color' || isSize(items, at)) styles.add(key(ANY_ROLE, item.value))
-}
-
-/** Adds the tokens of one clause of a file to the index. A number or a color without a role in its clause is copy. */
+/** Adds the tokens of one clause of a sample to the index. A number or a color without a role in its clause is copy. */
 function indexClause(clause: string, copy: Set<string>, styles: Set<string>) {
   const items = tokens(clause)
   for (const { kind, value } of items) if (kind === 'word' && !VOCABULARY.has(value)) copy.add(value)
@@ -126,10 +109,11 @@ function indexClause(clause: string, copy: Set<string>, styles: Set<string>) {
   }
 }
 
-/** The index of every original text part of the brand files, before the Host cuts the prompt. */
-export function indexSamples(files: readonly BrandTextFile[]): SampleIndex {
+/** The index of the original text of the sample slides and the documents, before the Host cuts the prompt. */
+export function indexSamples(files: readonly BrandTextFile[], kinds: readonly ModelFile[]): SampleIndex {
   const copy = new Set<string>(),
-    styles = new Set<string>()
+    styles = new Set<string>(),
+    guide = new Set<string>()
   for (const file of files)
     for (const part of file.parts) {
       if (part.label === SUMMARY) {
@@ -141,44 +125,11 @@ export function indexSamples(files: readonly BrandTextFile[]): SampleIndex {
         continue
       }
       const text = part.text.normalize('NFC')
-      // The label of a slide in a ZIP file has the name of its deck after the number.
-      if (!part.label.startsWith('slide ')) for (const item of text.split(SENTENCE_END)) indexGuideline(item, styles)
-      for (const clause of clauses(text)) indexClause(clause, copy, styles)
+      if (isGuideText(file.name, part.label) && fileKind(kinds, file.name, part.label) !== 'document')
+        for (const item of tokens(text)) guide.add(item.value)
+      else for (const clause of clauses(text)) indexClause(clause, copy, styles)
     }
-  return { copy, styles }
-}
-
-/** The text of a clause for an exact match: NFC, lower case, single spaces and no end mark. */
-const exact = (text: string) =>
-  text
-    .normalize('NFC')
-    .toLowerCase()
-    .replace(/\s+/gu, ' ')
-    .replace(/[.!?;:,\s]+$/u, '')
-    .trim()
-
-/** The clause at the cited location that is the rule, or null. A fragment is never joined with another one. */
-function citedClause(rule: string, from: BrandReading['ruleSources'][number], supplied: readonly BrandTextFile[]) {
-  if (!from) return null
-  const wanted = exact(rule)
-  for (const file of supplied) {
-    if (file.name !== from.file) continue
-    for (const part of file.parts) {
-      if (part.label !== from.location) continue
-      const found = part.text
-        .split(SENTENCE_END)
-        .map(exact)
-        .find(clause => clause === wanted)
-      if (found !== undefined) return { file: file.name, clause: found }
-    }
-  }
-  return null
-}
-
-/** True when a cited clause is a guideline: a plain directive of a `.md` or `.txt` file, not an example or a note. */
-function isGuideline(cited: { readonly file: string; readonly clause: string } | null) {
-  if (!cited || !/\.(md|txt)$/iu.test(cited.file)) return false
-  return !tokens(cited.clause).some(item => EXAMPLE_WORDS.has(item.value))
+  return { copy: new Set([...copy].filter(value => !guide.has(value))), styles }
 }
 
 const KIND_OF: Readonly<Record<DesignInstruction['operator'], RuleKind>> = {
@@ -189,40 +140,46 @@ const KIND_OF: Readonly<Record<DesignInstruction['operator'], RuleKind>> = {
   prefer: 'preferred',
 }
 
-/** The kind of a new rule, from the first row of FR-167 that applies. A label of the model is never used. */
-function ruleKind(
-  rule: string,
-  cited: { readonly file: string; readonly clause: string } | null,
-  user: readonly DesignInstruction[],
-): RuleKind {
-  for (const item of readInstructions(rule, 0)) {
-    const match = user.find(
-      record => record.subject === item.subject && record.scope === item.scope && record.operator === item.operator,
-    )
-    if (match) return KIND_OF[match.operator]
-  }
-  if (cited && isGuideline(cited) && tokens(cited.clause).some(item => VOCABULARY.has(item.value))) {
-    if (/^(must|always)\b/u.test(cited.clause)) return 'required'
-    if (/^(never|do not)\b/u.test(cited.clause)) return 'forbidden'
-  }
-  return 'preferred'
+const REPLACED_REASON = 'Replaced by your rules.'
+const DOCUMENT_REASON = 'DeckAgent reads this file as a document, not as a brand guideline.'
+const QUOTE_REASON = 'The cited location does not contain this sentence.'
+const NONE_REASON = 'The file gives no instruction in this sentence.'
+const SAMPLE_BAN_REASON = 'A sample slide cannot ban something for the design.'
+const COPY_REASON = 'The rule has sample content of a brand file.'
+/** The text of an unused rule with sample content. The report does not keep the content (FR-167). */
+const COPY_TEXT = 'A rule with sample content'
+
+/** What the Host knows about the sources of a reading. */
+export interface RuleEvidence {
+  /** All the words of the user, of every turn. */
+  readonly words: string
+  readonly index: SampleIndex
+  readonly files: readonly ModelFile[]
+  readonly quotes: QuoteFinder
+}
+
+/** The place of a rule: the words of the user, a guideline, a document or a sample slide. */
+function placeOf(from: BrandSource | null, files: readonly ModelFile[]): 'words' | 'guideline' | 'document' | 'sample' {
+  if (!from) return 'words'
+  if (!isGuideText(from.file, from.location)) return 'sample'
+  return fileKind(files, from.file, from.location) === 'document' ? 'document' : 'guideline'
 }
 
 /**
  * The reading and the guidance without sample content (FR-167, FR-168). A new value, rule or visual text with a token
- * of the brand files that the user did not write, and that no style evidence supports, does not enter the design.
- * A starting value and the words of the user always stay. The Host gives each new rule its kind from evidence.
+ * of a sample slide or a document that the user did not write, and that no style evidence supports, does not enter the
+ * design. A starting value and the words of the user always stay.
+ *
+ * The model gives the kind of a guideline rule, and the Host checks that the sentence is at its location. A rule keeps
+ * its ban or goes to `notUsed`, because a ban with another kind has the opposite meaning.
  */
 export function cleanSample(
   base: DesignSystem,
   reading: BrandReading,
-  guidance: Guidance | undefined,
-  words: string,
-  index: SampleIndex,
-  supplied: readonly BrandTextFile[],
-): { reading: BrandReading; guidance: Guidance | undefined } {
-  if (guidance?.ruleKinds && guidance.ruleKinds.length !== reading.rules.length)
-    throw new DesignError('DESIGN_READING_INVALID', 'profile.ruleKinds needs one item for each rule.')
+  guidance: DesignGuidance,
+  kinds: readonly ModelRule['kind'][],
+  { words, index, files, quotes }: RuleEvidence,
+): { reading: BrandReading; guidance: DesignGuidance } {
   const user = new Set(tokens(words).map(item => item.value))
   const styled = (role: string, value: string) =>
     index.styles.has(key(role, value)) || index.styles.has(key(ANY_ROLE, value))
@@ -239,38 +196,73 @@ export function cleanSample(
 
   const theme = { ...reading.theme },
     sources = { ...reading.sources },
-    fileSources = { ...reading.fileSources }
+    fileSources = { ...reading.fileSources },
+    notUsed = [...reading.notUsed]
   for (const role of Object.keys(theme).filter((item): item is ThemeRole => Object.hasOwn(base.theme, item))) {
     const value = theme[role]
     if (value === base.theme[role] || role.startsWith('font.')) continue
     if (!isCopy(literal(value)) || styled(role, literal(value))) continue
+    const cite = fileSources[role]
+    if (cite && placeOf(cite, files) === 'document')
+      notUsed.push({ kind: 'other', text: `${role} ${value}`, reason: DOCUMENT_REASON, from: cite })
     Object.assign(theme, { [role]: base.theme[role] })
     sources[role] = 'kept'
     delete fileSources[role]
   }
 
   const instructions = readInstructions(words, 0)
+  const own = quoteFinder([{ name: 'words', parts: [{ label: 'words', text: words }] }])
+  const requested = new Set(
+    instructions.flatMap(item => (item.operator === 'forbid' ? [] : [String(item.value).toLowerCase()])),
+  )
+  /** The kind of a rule from the words of the user. A label of the model needs these words, but a ban always stays. */
+  const kindOfWords = (rule: string, kind: RuleKind): RuleKind => {
+    for (const item of readInstructions(rule, 0)) {
+      const match = instructions.find(
+        record => record.subject === item.subject && record.scope === item.scope && record.operator === item.operator,
+      )
+      if (match) return KIND_OF[match.operator]
+    }
+    return kind === 'forbidden' || own.has(rule, { file: 'words', location: 'words' }) ? kind : 'preferred'
+  }
+
   const rules: string[] = [],
     ruleSources: BrandReading['ruleSources'][number][] = [],
     ruleKinds: RuleKind[] = []
+  const refuse = (text: string, reason: string, from: BrandSource | null) => {
+    if (!notUsed.some(item => item.kind === 'other' && item.text === text && item.reason === reason))
+      notUsed.push({ kind: 'other', text, reason, from })
+  }
   for (const [at, rule] of reading.rules.entries()) {
     const from = reading.ruleSources[at] ?? null
-    const inherited = base.rules.indexOf(rule)
-    if (inherited < 0) {
-      const cited = citedClause(rule, from, supplied)
-      if ((from && !cited) || (!isGuideline(cited) && hasCopy(rule))) continue
+    const kind = kinds[at] ?? 'preferred'
+    const keep = (value: RuleKind) => {
+      if (rules.includes(rule)) return
+      rules.push(rule)
+      ruleSources.push(from)
+      ruleKinds.push(value)
     }
-    rules.push(rule)
-    ruleSources.push(from)
-    ruleKinds.push(
-      inherited >= 0
-        ? (base.profile?.ruleKinds[inherited] ?? 'preferred')
-        : ruleKind(rule, citedClause(rule, from, supplied), instructions),
-    )
-  }
+    const inherited = base.rules.indexOf(rule)
+    if (inherited >= 0) {
+      keep(base.profile?.ruleKinds[inherited] ?? 'preferred')
+      continue
+    }
 
-  const cleaned = { ...reading, theme, sources, fileSources, rules, ruleSources }
-  if (!guidance) return { reading: cleaned, guidance }
+    const place = placeOf(from, files)
+    const isQuoted = from !== null && quotes.has(rule, from)
+    if (kind === 'none') {
+      if (place === 'guideline' && isQuoted) refuse(rule, NONE_REASON, from)
+    } else if (place === 'document') refuse(rule, DOCUMENT_REASON, from)
+    else if (place === 'guideline') {
+      const isAsked = kind === 'forbidden' && quoteWords(rule).some(word => word.startsWith('#') && requested.has(word))
+      if (!isQuoted) refuse(rule, QUOTE_REASON, from)
+      else if (isAsked) refuse(rule, REPLACED_REASON, from)
+      else keep(kind)
+    } else if (hasCopy(rule) || (from !== null && !isQuoted)) refuse(COPY_TEXT, COPY_REASON, from)
+    else if (place === 'words') keep(kindOfWords(rule, kind))
+    else if (kind === 'forbidden') refuse(rule, SAMPLE_BAN_REASON, from)
+    else keep('preferred')
+  }
 
   type Surface = { radius?: number; gap?: number; border?: number }
   const surface = <T extends Surface>(item: T): T => {
@@ -294,7 +286,7 @@ export function cleanSample(
   const tokensOf = guidance.tokens && surface(guidance.tokens)
   if (tokensOf && unsupported('columns', tokensOf.gridColumns)) delete tokensOf.gridColumns
   return {
-    reading: cleaned,
+    reading: { ...reading, theme, sources, fileSources, notUsed, rules, ruleSources },
     guidance: {
       ...guidance,
       ...(guidance.visual ? { visual } : {}),

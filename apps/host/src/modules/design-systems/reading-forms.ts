@@ -1,4 +1,4 @@
-import { DesignError } from '@deckagent/design'
+import { DesignError, validPlacement } from '@deckagent/design'
 import { isRecord } from './ooxml-theme.ts'
 
 const TOOL_ARGS_LIMIT = 128 * 1024
@@ -24,9 +24,28 @@ function valueEnd(text: string): number {
   return -1
 }
 
-/** The value of a JSON text. Closing marks after a complete value have no content, so they are ignored. */
+/** The object of a text with one closing mark before its last keys, as in `{"rules":[]},"files":[]}`, or undefined. */
+function joinedObject(text: string, end: number): unknown {
+  if (end < 0 || !/^\s*,\s*"/u.test(text.slice(end))) return undefined
+  try {
+    const first: unknown = JSON.parse(text.slice(0, end))
+    const last: unknown = JSON.parse('{' + text.slice(end).replace(/^\s*,/u, ''))
+    if (!isRecord(first) || !isRecord(last)) return undefined
+    // A key in both parts has two values, and the Host cannot know the correct one.
+    return Object.keys(last).some(key => Object.hasOwn(first, key)) ? undefined : { ...first, ...last }
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * The value of a JSON text. Closing marks after a complete value have no content, so they are ignored. An object can
+ * also have one closing mark before its last keys.
+ */
 function parseJson(text: string): unknown {
   const end = valueEnd(text)
+  const joined = joinedObject(text, end)
+  if (joined !== undefined) return joined
   const body = end > 0 && /^[\s"}\]]*$/u.test(text.slice(end)) ? text.slice(0, end) : text
   try {
     return JSON.parse(body)
@@ -62,8 +81,9 @@ function layoutForm(item: unknown): unknown {
 
 /**
  * The reading in the argument of the tool. The Host corrects a form error only when the content does not change: no
- * `conflicts`, no `from` in an unused item, a list of components, a layout as its ID or with its source, and closing
- * marks after the object. The decoders refuse all other errors, so that the model repairs them.
+ * `from` in an unused item, a list of components, a layout as its ID or with its source, one question as a text, and a
+ * closing mark at a wrong place. The profile that the Host sends has the kinds of the starting rules, so a repeated
+ * list of kinds is no content.
  */
 export function decodeToolReading(args: unknown): unknown {
   if (
@@ -79,22 +99,44 @@ export function decodeToolReading(args: unknown): unknown {
   const json = parseJson(args['json'])
   if (!isRecord(json)) return json
 
-  const { notUsed, profile } = json
+  const { notUsed, profile, insights } = json
   const reading = {
-    conflicts: [],
     ...json,
+    ...(isRecord(insights) && typeof insights['questions'] === 'string'
+      ? { insights: { ...insights, questions: [insights['questions']] } }
+      : {}),
     ...(Array.isArray(notUsed)
       ? { notUsed: notUsed.map((item: unknown) => (isRecord(item) ? { from: null, ...item } : item)) }
       : {}),
   }
   if (!isRecord(profile)) return reading
-  const { components, layouts } = profile
+  const { ruleKinds: _kinds, ...others } = profile
+  const { components, layouts } = others
   return {
     ...reading,
     profile: {
-      ...profile,
+      ...others,
       ...(Array.isArray(components) ? { components: componentRecord(components) } : {}),
       ...(Array.isArray(layouts) ? { layouts: layouts.map(layoutForm) } : {}),
     },
   }
+}
+
+const LOGO_REASON = 'The source does not give the corner and the size of the logo. Choose the place in the review.'
+
+/**
+ * The fields of a reading without a logo place that has no size or no known corner. The user chooses the place in the
+ * review (FR-099.h), so such a place does not refuse the reading. `unused` tells the corner that the source gives.
+ */
+export function separateLogo(fields: Readonly<Record<string, unknown>>): {
+  readonly fields: Readonly<Record<string, unknown>>
+  readonly unused: { readonly text: string; readonly reason: string } | null
+} {
+  const { logo, ...rest } = fields
+  if (logo === undefined || logo === null) return { fields: rest, unused: null }
+  if (!isRecord(logo)) return { fields: rest, unused: { text: 'Logo position', reason: LOGO_REASON } }
+  const { corner, size } = logo
+  if (validPlacement({ corner, size })) return { fields: { ...rest, logo: { from: null, ...logo } }, unused: null }
+  const place = validPlacement({ corner, size: 'small' }) ? `Logo position: ${String(corner)}` : 'Logo position'
+  return { fields: rest, unused: { text: place, reason: LOGO_REASON } }
 }

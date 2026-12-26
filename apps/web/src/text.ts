@@ -1006,6 +1006,12 @@ export const designSystemSetupText = {
   yourRules: 'Your rules',
   keptFrom: (name: string) => 'Kept from ' + name,
   rulesInWords: 'Style rules',
+  ruleBelow: (line: string) => 'Below \u201c' + line + '\u201d',
+  ruleKind: (rule: string) => 'Priority of the rule: ' + rule,
+  removeRule: (rule: string) => 'Remove the rule: ' + rule,
+  readFiles: 'Text files',
+  readFile: (file: string, kind: 'guideline' | 'document') =>
+    file + ' \u00b7 ' + (kind === 'guideline' ? 'Brand guideline' : 'Document, not used for design rules'),
   notUsed: 'Not used',
   notUsedOther: (text: string, reason: string, from: { readonly file: string; readonly location: string } | null) =>
     from === null ? text + ' · ' + reason : text + ' · ' + reason + ' · ' + from.file + ', ' + from.location,
