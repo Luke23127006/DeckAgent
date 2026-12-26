@@ -74,6 +74,8 @@ A measurement used DeepSeek-V4.1-Flash and six invented files in English, Vietna
 
 One pass rule of the last check failed. It said that no colour of the report is in a role. In two of three readings, the text colour `#000000` came from the style summary of the report.
 
+The owner then approved a correction. A PDF that is a document gives no colour from its style summary, and the unused list shows the colour with a reason. A PDF keeps its colours when each page is wider than it is high, because a sample deck has such pages. The model calls each file that is no guideline a document, so the kind alone cannot find a sample deck. When the words of the user name the role, the colour stays. The background, the surface, the text and the muted text are one group, so the name of one role counts for the group. The page colours without a source go back together with the text colour, so the text stays readable on a dark start. The Host now also uses the kind of a file that the model gives only in its second reply. The same six saved replies ran again without a model call. No colour of the report is in a role now, and the three drafts of the guideline did not change. This is no new measurement, because the replies are the same.
+
 In the six readings, no rule had the opposite meaning, and no banned colour had a role. The three type sizes of the guideline were in the theme in each of its three readings, but in two of them the source was `inferred`. One reading had one false ban, which is the first limit in [Not proven](#not-proven).
 
 ## Review
@@ -94,7 +96,10 @@ none
 - A number without a unit is bound only by its own clause. A table that gives a role in one clause and such a number in the next makes the number copy.
 - The model can record a dropped design proposal as a ban. The owner accepted this limit, because the user sees the rule in the review and can remove it.
 - The Host does not check that the kind of a rule, the kind of a file or the role of a colour is right. The model decides them.
-- The style summary of a PDF counts the look of its pages, also when the PDF is a document. In two of three readings, the black text colour of the report became the text colour of the design.
+- A report with only landscape pages still gives its colours. A sample deck with one portrait page gives none. No real model read a sample deck in a PDF file.
+- A sentence as `Keep the text short.` or `Ít chữ, nhiều hình.` names the text, also when it asks for no colour. Then the text colour of the report stays, as before the correction.
+- The Host refuses a page colour of a report only when the model cites the report. Without a citation, the colour is a guess of the model, and it stays when no other page colour is refused.
+- A colour that the model cites from the image of a PDF page stays, also when the PDF is a document. The declared styles of a DOCX document also stay.
 - A DOCX table gives each cell as a line. So a cell as `32 pt` or `Bold` can become a rule without its context.
 - The line above a rule can be another item of the list when the model did not give that item.
 - The measurement has one model and invented files. A result with another model can be different.
