@@ -96,7 +96,8 @@ none
 - A number without a unit is bound only by its own clause. A table that gives a role in one clause and such a number in the next makes the number copy.
 - The model can record a dropped design proposal as a ban. The owner accepted this limit, because the user sees the rule in the review and can remove it.
 - The Host does not check that the kind of a rule, the kind of a file or the role of a colour is right. The model decides them.
-- A report with only landscape pages still gives its colours. A sample deck with one portrait page gives none. No real model read a sample deck in a PDF file.
+- A report with only landscape pages still gives its colours. A sample deck with one portrait page gives none.
+- The style summary is no source of a rule. The Host refuses each rule that cites it, also in a guideline. The model gave no such rule in the last twelve readings.
 - A sentence as `Keep the text short.` or `Ít chữ, nhiều hình.` names the text, also when it asks for no colour. Then the text colour of the report stays, as before the correction.
 - The Host refuses a page colour of a report only when the model cites the report. Without a citation, the colour is a guess of the model, and it stays when no other page colour is refused.
 - A colour that the model cites from the image of a PDF page stays, also when the PDF is a document. The declared styles of a DOCX document also stay.

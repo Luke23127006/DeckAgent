@@ -47,12 +47,48 @@ I changed four decisions of the task and updated the task file.
 
 A PDF with outlined text has no text part. Its summary still makes the file readable.
 
+## Later change
+
+On 27 December 2026, a check showed that one count of all fill colours is not sufficient. The text of a dark sample deck had more fills than its pages. So the model used the text colour as the background, and the design became light. The owner approved these rules:
+
+- The summary has three lines for the colours: the pages, the text and the shapes. The line `PDF fills` is gone.
+- A rectangle that covers 90 percent of a page or more gives the colour of the page. The last such rectangle counts.
+- The pages count by page, the text by character, and the shapes by the part of one page that they cover.
+- The prompt tells the model which line gives which role. It also says that the text of a presentation gives no rule and no colour, but its style summary gives its colours.
+- The muted text takes the text colour when the new background hides the muted colour of the start. The limit is a contrast of 4.5.
+- A muted colour that is only counted on PDF pages, with a contrast below 4.5, is not used. The muted text takes the colour of the start, or the text colour when that colour is hidden too. The unused list shows the refused colour with a reason.
+
+The code of the counts is in `apps/host/src/tools/sources/pdf-colours.ts`, and its test is `apps/host/tests/brand-pdf.test.mjs`. These details of the code are not in the rules of the owner:
+
+- A transparent, masked or hidden item gives no count. A gradient and a pattern also give none.
+- A page without such a rectangle gives no page colour, and the Host does not write white for it.
+- The rule for the muted text also runs in each later turn. It checks the background and not the surface.
+
+A measurement used DeepSeek-V4.1-Flash and invented files, with three readings for each file. A deck passes when these three points are true:
+
+- The background, the text and the accent are right.
+- The muted text has a contrast of 4.5 or more.
+- No sentence of the deck is a rule.
+
+| File | One count | Three counts |
+| --- | --- | --- |
+| Light deck | 1 of 3 | 2 of 3 |
+| Dark deck | 0 of 3 | 3 of 3 |
+| Light deck with a dark cover, from PowerPoint | 1 of 3 | 3 of 3 |
+
+In the reading that failed, the model used an accent as the muted colour, with a contrast of 4.33. The rule for a counted muted colour came after this reading. With it, the nine saved replies pass without a new model call. No other draft changed.
+
+Then the model read a guideline as slides in a PDF file three times. Each reading gave 11 of 11 rules with the correct kind and 4 of 4 colours. The 58 older saved replies and nine sample decks in PPTX gave the same drafts as before.
+
 ## STOP and retries
 
-One retry in Step 5. The test of an image over the limit got a white page. The second row of the table above has the cause.
+One retry in Step 5. The test of an image over the limit got a white page. The second row of the table in [Deviations from the plan](#deviations-from-the-plan) has the cause.
+
+Eighteen readings on 27 December 2026 used an old build of the app, because I compiled only the files for the tests. Nine of them are the column `One count`. The other nine give no result for the new code.
 
 ## Not proven
 
-- The summary does not separate the colour of text from the colour of a shape.
-- Text without a fill operator is black, and the summary does not count it.
+- The measurement has one model and invented files. Three readings for each file show no error rate.
+- A muted colour that the model gives without a citation is a guess of the model. The rule for a counted colour does not refuse it.
+- Text outside the visible page also counts as text.
 - No model read the page images in this task.
