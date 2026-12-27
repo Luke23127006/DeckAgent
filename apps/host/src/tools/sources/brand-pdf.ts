@@ -1,6 +1,7 @@
 import type { PDFDocumentProxy, PDFPageProxy } from 'pdfjs-dist/legacy/build/pdf.mjs'
 import { attachmentLimits as limits } from './attachment.types.ts'
 import type { PdfFacts, PdfPage } from './attachment.types.ts'
+import { pageColours } from './pdf-colours.ts'
 
 const WIDTH = 1280
 const HEIGHT = 720
@@ -26,12 +27,15 @@ const isCanvasFactory = (value: unknown): value is CanvasFactory => hasMethods(v
 const isCanvas = (value: unknown): value is PageCanvas & { toBuffer(type: 'image/png'): Uint8Array } =>
   hasMethods(value, 'getContext', 'toBuffer')
 
-const count = (counts: Map<string, number>, key: string) => counts.set(key, (counts.get(key) ?? 0) + 1)
+const count = (counts: Map<string, number>, key: string, amount = 1) => counts.set(key, (counts.get(key) ?? 0) + amount)
+
+/** A part of a page in percent. A thin line in an accent color stays visible as 0.1. */
+const percent = (part: number) => Math.max(0.1, Math.round(part * 1000) / 10)
 
 /** One summary line with the most frequent values first. Equal counts keep the order of the first use. */
-function line(label: string, counts: ReadonlyMap<string, number>): string[] {
+function line(label: string, counts: ReadonlyMap<string, number>, show = (uses: number) => uses): string[] {
   const items = [...counts].toSorted((a, b) => b[1] - a[1]).slice(0, SUMMARY_ITEMS)
-  return items.length > 0 ? [`${label}: ${items.map(([key, uses]) => `${key}: ${uses}`).join('; ')}`] : []
+  return items.length > 0 ? [`${label}: ${items.map(([key, uses]) => `${key}: ${show(uses)}`).join('; ')}`] : []
 }
 
 const open = async (bytes: Uint8Array, options: { readonly maxImageSize: number; readonly stopAtErrors: boolean }) => {
@@ -70,8 +74,8 @@ async function fontName(page: PDFPageProxy, id: string): Promise<string> {
 }
 
 /**
- * The fonts and the fill colors that the pages set. This read decodes no image: with images, a scan of 200 pages
- * needs more time than the parser has, and one image over the pixel limit stops its page.
+ * The fonts that the pages set, and the colors of the pages, the text and the shapes. This read decodes no image: with
+ * images, a scan of 200 pages needs more time than the parser has, and one image over the pixel limit stops its page.
  */
 async function readObserved(
   bytes: Uint8Array,
@@ -79,7 +83,11 @@ async function readObserved(
   const { OPS } = await import('pdfjs-dist/legacy/build/pdf.mjs')
   const task = await open(bytes, { maxImageSize: 0, stopAtErrors: false })
   const fonts = new Map<string, number>()
-  const fills = new Map<string, number>()
+  const colours = {
+    pages: new Map<string, number>(),
+    text: new Map<string, number>(),
+    shapes: new Map<string, number>(),
+  }
   const marks = new Map<number, number>()
   const shapes: boolean[] = []
   try {
@@ -93,6 +101,10 @@ async function readObserved(
         const operators = await page.getOperatorList()
         const { fnArray, argsArray } = operators
         marks.set(index, await pageMarks(operators))
+        const { page: background, text, shapes: covered } = await pageColours(operators, page.view)
+        if (background !== null) count(colours.pages, background)
+        for (const [colour, letters] of text) count(colours.text, colour, letters)
+        for (const [colour, part] of covered) count(colours.shapes, colour, part)
         for (const [at, operator] of fnArray.entries()) {
           const args: unknown = argsArray[at]
           const value: unknown = Array.isArray(args) ? args[0] : undefined
@@ -101,7 +113,6 @@ async function readObserved(
             const name = await fontName(page, value)
             if (name !== '') count(fonts, name)
           }
-          if (operator === OPS.setFillRGBColor && /^#[0-9a-f]{6}$/i.test(value)) count(fills, value.toUpperCase())
         }
       } catch {
         // A page that PDF.js cannot read gives no more facts. The other pages stay.
@@ -109,7 +120,12 @@ async function readObserved(
         page.cleanup()
       }
     }
-    const lines = [...line('PDF fonts', fonts), ...line('PDF fills', fills)]
+    const lines = [
+      ...line('PDF fonts', fonts),
+      ...line('PDF page colours, as the count of pages', colours.pages),
+      ...line('PDF text colours, as the count of characters', colours.text),
+      ...line('PDF shape colours, as the covered percent of one page', colours.shapes, percent),
+    ]
     return {
       pageCount: pdf.numPages,
       summary: lines.length > 0 ? lines.join('\n') : null,

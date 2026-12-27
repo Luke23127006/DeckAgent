@@ -1045,13 +1045,21 @@ test('PDF pages need consent and text uses operator evidence', async t => {
   const [doc] = files.readFiles('import')
   assert.deepEqual(doc.parts[0], {
     label: 'style summary',
-    text: 'PDF fonts: Helvetica: 1\nPDF fills: #FF0000: 2; #0000FF: 1',
+    text: [
+      'PDF fonts: Helvetica: 1',
+      'PDF text colours, as the count of characters: #FF0000: 5',
+      'PDF shape colours, as the covered percent of one page: #FF0000: 0.5; #0000FF: 0.1',
+    ].join('\n'),
   })
   assert.deepEqual([doc.parts[1].label, doc.parts[1].text.trim()], ['p. 1', 'Guide'])
   // An image of 20 million pixels is over the limit. The text and the fills of its page stay.
-  const large = 'BT /F1 12 Tf (Large) Tj ET 0 0 1 rg BI /W 5000 /H 4000 /CS /RGB /BPC 8 /F /AHx ID FF0000> EI'
+  const large =
+    'BT /F1 12 Tf (Large) Tj ET 0 0 1 rg BI /W 5000 /H 4000 /CS /RGB /BPC 8 /F /AHx ID FF0000> EI 0 0 10 10 re f'
   assert.equal((await upload('large.pdf', brandPdfBytes(large))).read, true)
-  assert.match(files.readFiles('import')[1].parts[0].text, /^PDF fills: #0000FF: 1$/m)
+  assert.match(
+    files.readFiles('import')[1].parts[0].text,
+    /^PDF shape colours, as the covered percent of one page: #0000FF: 0\.5$/m,
+  )
   assert.deepEqual(
     files.pdfSamples('import').map(sample => sample.pages.length),
     [4, 1, 0],

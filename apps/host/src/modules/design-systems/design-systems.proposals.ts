@@ -41,6 +41,7 @@ import {
   mergeQuestions,
   retainEvidence,
   reviewProposal,
+  withReadableMuted,
   filterLayouts,
   preserveRules,
   preferWords,
@@ -625,7 +626,7 @@ export class DesignSystemProposals {
       )
       const decided = decidedInstructions(active, keptReading.conflicts)
       // The words of the user also win over a file value that the prior reading restores.
-      const retained = prior
+      const settled = prior
         ? separateAccents(
             prior,
             preferWords(retainEvidence(prior, keepFileEvidence(prior, keptReading, active, userText)), decided),
@@ -634,6 +635,7 @@ export class DesignSystemProposals {
             decided,
           )
         : keptReading
+      const retained = withReadableMuted(from, base, settled, guide)
       // A later change of a value ends the marker of an earlier direct edit of the role.
       if (prior && entry.edited)
         entry.edited = entry.edited.filter(

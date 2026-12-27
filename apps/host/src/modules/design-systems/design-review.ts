@@ -7,6 +7,7 @@ import {
   type DesignSnapshot,
   type DesignSystem,
   type BrandReading,
+  type BrandSource,
   type DesignProfile,
 } from '@deckagent/design'
 import type {
@@ -26,6 +27,7 @@ import {
   type RuleKind,
   type DesignInstruction,
 } from './design-instructions.ts'
+import type { GuidelineColours } from './guideline-colours.ts'
 
 export const REPLACED_REASON = 'Replaced by your rules.'
 
@@ -265,6 +267,60 @@ export function preferWords(reading: BrandReading, instructions: readonly Design
     conflicts = conflicts.filter(c => !(c.subject === key && (c.scope ?? 'all') === 'all'))
   }
   return { ...reading, theme, sources, fileSources, notUsed, conflicts }
+}
+
+const HIDDEN_REASON = 'The contrast of this color with the background is below 4.5.'
+
+/** True for a value that the Host only counted on the pages of a PDF. */
+const isPdfCount = (from: BrandSource | undefined) =>
+  from?.location === 'style summary' && from.file.toLowerCase().endsWith('.pdf')
+
+/**
+ * The reading with a readable muted text (decisions of the owner on 27/12/2026). A new background can hide the muted
+ * color of `base`. When no file and no words give a muted color, the muted text then takes the text color. A color that
+ * is only counted on the pages of a PDF is no decision of a brand, so a hidden one gives way to the muted color of
+ * `start` or to the text color. A color in the text of a guideline stays.
+ */
+export function withReadableMuted(
+  start: DesignSystem,
+  base: DesignSystem,
+  reading: BrandReading,
+  guide: GuidelineColours,
+): BrandReading {
+  const { theme, sources } = reading
+  const muted = theme['color.muted']
+  const background = theme['color.background']
+  const isReadable = (value: string) => contrast(value, background) >= MIN_CONTRAST
+  if (isReadable(muted)) return reading
+
+  const source = sources['color.muted']
+  const from = reading.fileSources['color.muted']
+  const isCounted = source === 'file' && isPdfCount(from) && !guide.has(muted.toUpperCase())
+  const isInherited =
+    source !== 'file' &&
+    source !== 'words' &&
+    !sameThemeValue(background, base.theme['color.background']) &&
+    sameThemeValue(muted, base.theme['color.muted'])
+  if (!isCounted && !isInherited) return reading
+
+  const own = start.theme['color.muted']
+  const text = theme['color.text']
+  const isOwn = isCounted && (isReadable(own) || !isReadable(text))
+  const other = isReadable(text) ? text : muted
+  const value = isOwn ? own : other
+  if (sameThemeValue(value, muted)) return reading
+
+  const fileSources = { ...reading.fileSources }
+  delete fileSources['color.muted']
+  return {
+    ...reading,
+    theme: { ...theme, 'color.muted': value },
+    sources: { ...sources, 'color.muted': isOwn ? 'kept' : 'inferred' },
+    fileSources,
+    notUsed: isCounted
+      ? [...reading.notUsed, { kind: 'other', text: `color.muted ${muted}`, reason: HIDDEN_REASON, from: from ?? null }]
+      : reading.notUsed,
+  }
 }
 
 /** The profile without the layouts that the user forbids for the whole deck. A limit or a preference is no ban. */

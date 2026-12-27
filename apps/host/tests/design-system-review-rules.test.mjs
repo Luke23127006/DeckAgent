@@ -16,6 +16,10 @@
  * (FR-096, FR-167, FR-168, decision of the owner on 26/12/2026).
  * A PDF that is a document gives no color from the counts of its pages, but the words of the user come first. A PDF with
  * only landscape pages is a sample deck, so it keeps its colors (FR-099.o).
+ * When no source gives the muted color, and the muted color of the start has a contrast below 4.5 on the new background,
+ * the muted text takes the text color. A muted color that is only counted on the pages of a PDF, with a contrast below
+ * 4.5, is not used: the muted text takes the color of the start, or the text color when that color is hidden too. A color
+ * that a guideline states or that the user gives stays (FR-099.q, decisions of the owner on 27/12/2026).
  * The prompt gives the 240000 file characters to declarations first, then the style summary, other text and sample copy.
  * The 720 by 540 pt PowerPoint example fits the 1280 by 720 px limit at 960 by 720 px.
  * A precondition throws a plain Error, not an AssertionError.
@@ -924,6 +928,7 @@ test('a document gives no value and no rule to the design', async t => {
 const DOCUMENT_REASON = 'DeckAgent reads this file as a document, not as a brand guideline.'
 const reportPdf = guidelinePdf(['Revenue grew in May. The chart is #1D3557.'], '0 0 0 rg')
 const pdfSummary = { file: 'report.pdf', location: 'style summary' }
+const textLine = 'PDF text colours, as the count of characters: #000000: 34'
 const blackText = { theme: { 'color.text': '#000000' }, fileSources: { 'color.text': pdfSummary } }
 
 test('a PDF gives the color of its pages only when it is no document', async t => {
@@ -933,7 +938,7 @@ test('a PDF gives the color of its pages only when it is no document', async t =
       ...blackText,
       files: value === null ? [] : [{ file: 'report.pdf', kind: value }],
       notUsed: [
-        { text: 'PDF fills: #000000: 1', reason: 'This color is used as color.text.', from: pdfSummary },
+        { text: textLine, reason: 'This color is used as color.text.', from: pdfSummary },
         { text: 'PDF fonts: Helvetica: 1', reason: 'The setup has no font file.', from: pdfSummary },
         {
           text: 'The old logo is #000000.',
@@ -952,7 +957,7 @@ test('a PDF gives the color of its pages only when it is no document', async t =
       value,
     )
     // The model wrote its line before the Host refused the color, so the line is not true any more.
-    assert.equal(unusedReason(p, 'PDF fills: #000000: 1') === undefined, isDocument, value)
+    assert.equal(unusedReason(p, textLine) === undefined, isDocument, value)
     assert.equal(unusedReason(p, 'PDF fonts: Helvetica: 1'), 'The setup has no font file.', value)
     assert.equal(unusedReason(p, 'The old logo is #000000.'), 'This is history.', value)
   }
@@ -1018,6 +1023,216 @@ test('a report takes away no color of a guideline', async t => {
   assert.equal(p.theme['color.text'], neutralTheme['color.text'])
   assert.equal(p.theme['color.background'], '#FAF9F6')
   assert.equal(unusedReason(p, line), 'The line has no instruction.')
+})
+
+test('the model gets the rule that a slide deck about another subject is a document', () => {
+  const text = designSystemReadingInstructions(builtInDesignCatalog.designSystems[0])
+  const line = text.split('\n').find(item => item.startsWith('files: '))
+  assert.match(line, /A presentation whose subject is not the design of a brand is a document/)
+})
+
+test('the model can take the colors of a slide deck in a PDF file', () => {
+  const lines = designSystemReadingInstructions(builtInDesignCatalog.designSystems[0]).split('\n')
+  const files = lines.find(item => item.startsWith('files: '))
+  assert.match(files, /Take no rule and no color from the text of a document/)
+  assert.match(files, /The style summary of a presentation still gives its colors/)
+  const summary = lines.find(item => item.startsWith('A PDF style summary '))
+  assert.match(summary, /page colour of the most pages is color\.background, also when it is dark/)
+  assert.match(summary, /text colour with the most characters is color\.text/)
+})
+
+const darkDeck = guidelinePdf(['Night ferry'], '0.2 0.2 0.4 rg 0 0 960 540 re f 1 1 1 rg', [[960, 540]])
+const deckSummary = { file: 'deck.pdf', location: 'style summary' }
+
+/** A reply that cites the counts of `file` for each role of `theme`. The roles of `own` have no citation. */
+const deckReply = (theme, own = {}, file = 'deck.pdf') => ({
+  ...empty,
+  files: [{ file, kind: 'document' }],
+  theme: { ...theme, ...own },
+  fileSources: Object.fromEntries(Object.keys(theme).map(role => [role, { file, location: 'style summary' }])),
+})
+
+const HIDDEN_REASON = 'The contrast of this color with the background is below 4.5.'
+
+/** A deck with a page of #333366 and shapes of #FAF9F6, #666699, #333399, #999999 and #FFFFFF. */
+const manyColors = (line = 'Night ferry') => {
+  const shapes = ['0.98 0.976 0.965', '0.4 0.4 0.6', '0.2 0.2 0.6', '0.6 0.6 0.6', '1 1 1']
+  const fills = shapes.map((fill, at) => `${fill} rg ${at * 9} 0 9 9 re f`)
+  return guidelinePdf([line], ['0.2 0.2 0.4 rg 0 0 960 800 re f', ...fills].join(' '), [[960, 800]])
+}
+
+const darkPage = { 'color.background': '#333366', 'color.surface': '#333366', 'color.text': '#FFFFFF' }
+
+test('a line of a style summary is no rule', async t => {
+  const { files } = setup(t, [empty])
+  await upload(files, 'deck.pdf', darkDeck)
+  const lines = files
+    .readFiles('import')[0]
+    .parts.find(part => part.label === 'style summary')
+    .text.split('\n')
+  need(lines.length === 3, 'the summary has a line for the fonts, the page and the text')
+  for (const kind of ['document', 'guideline']) {
+    const { p } = await readBrand(t, [['deck.pdf', darkDeck]], () => ({
+      ...deckReply(darkPage),
+      files: [{ file: 'deck.pdf', kind }],
+      rules: lines.map(line => asks(line, 'preferred', deckSummary)),
+    }))
+    assert.deepEqual(
+      p.rules.filter(rule => rule.includes('PDF')),
+      [],
+      kind,
+    )
+  }
+})
+
+test('the muted text of the start becomes the text color when the new page hides it', async t => {
+  const { p } = await readBrand(t, [['deck.pdf', darkDeck]], () => deckReply(darkPage))
+  assert.equal(p.theme['color.muted'], '#FFFFFF')
+  assert.equal(p.sources['color.muted'], 'inferred')
+  assert.equal(p.fileSources['color.muted'], undefined)
+  assert.equal(p.review.warnings.includes('Check muted text against color.background.'), false)
+  assert.deepEqual(
+    p.notUsed.filter(item => item.reason === HIDDEN_REASON),
+    [],
+  )
+})
+
+test('the muted text stays when the user gives it or when the page does not hide it', async t => {
+  const muted = 'color.muted'
+  const rows = [
+    ['the user gives it', darkPage, 'Set the muted color to #666699.', '#666699', 'words', { [muted]: '#666699' }],
+    ['a wish without a code', darkPage, 'Make the muted text purple.', '#663399', 'inferred', { [muted]: '#663399' }],
+    ['a light page', { 'color.background': '#FAF9F6' }, 'Use the brand files.', neutralTheme[muted], 'kept'],
+    ['the text is hidden too', { ...darkPage, 'color.text': '#333399' }, '', neutralTheme[muted], 'kept'],
+  ]
+  for (const [name, theme, words, value, source, own] of rows) {
+    const { p } = await readBrand(t, [['deck.pdf', manyColors()]], () => deckReply(theme, own), words)
+    need(p.theme['color.background'] === theme['color.background'], name + ': the page has the color of the deck')
+    assert.equal(p.theme[muted], value, name)
+    assert.equal(p.sources[muted], source, name)
+  }
+})
+
+test('a muted color that a PDF only counts is not used when the page hides it', async t => {
+  const muted = 'color.muted'
+  const start = neutralTheme[muted]
+  const lightPage = { 'color.background': '#FAF9F6', 'color.surface': '#FAF9F6' }
+  const rows = [
+    ['the start is hidden too', { ...darkPage, [muted]: '#666699' }, '#FFFFFF', 'inferred'],
+    ['the start is readable', { ...lightPage, [muted]: '#999999' }, start, 'kept'],
+    ['the page of the start', { 'color.background': '#FFFFFF', [muted]: '#999999' }, start, 'kept'],
+    ['the text is hidden too', { ...darkPage, 'color.text': '#333399', [muted]: '#666699' }, start, 'kept'],
+    ['a name in upper case', { ...lightPage, [muted]: '#999999' }, start, 'kept', 'DECK.PDF'],
+    ['a readable color', { ...lightPage, [muted]: '#666699' }, '#666699', 'file'],
+  ]
+  for (const [name, theme, value, source, file = 'deck.pdf'] of rows) {
+    const { p } = await readBrand(t, [[file, manyColors()]], () => deckReply(theme, {}, file))
+    need(p.theme['color.background'] === theme['color.background'], name + ': the page has the color of the deck')
+    assert.equal(p.theme[muted], value, name)
+    assert.equal(p.sources[muted], source, name)
+    const cite = { file, location: 'style summary' }
+    const isUsed = source === 'file'
+    assert.deepEqual(p.fileSources[muted], isUsed ? cite : undefined, name)
+    const unused = { kind: 'other', text: `${muted} ${theme[muted]}`, reason: HIDDEN_REASON, from: cite }
+    assert.deepEqual(
+      p.notUsed.filter(item => item.reason === HIDDEN_REASON),
+      isUsed ? [] : [unused],
+      name,
+    )
+  }
+})
+
+test('a muted color in the text of a guideline stays on each page', async t => {
+  const line = 'Captions use #666699.'
+  const theme = { ...darkPage, 'color.muted': '#666699' }
+  const rows = [
+    ['guideline', 'muted', '#666699'],
+    ['guideline', 'none', '#666699'],
+    ['document', 'none', '#FFFFFF'],
+  ]
+  for (const [kind, role, value] of rows) {
+    const { p } = await readBrand(t, [['deck.pdf', manyColors(line)]], from => ({
+      ...deckReply(theme),
+      files: [{ file: 'deck.pdf', kind }],
+      colors: [colour('#666699', role, line, from)],
+    }))
+    need(p.theme['color.background'] === '#333366', 'the page is dark')
+    assert.equal(p.theme['color.muted'], value, `${kind} ${role}`)
+  }
+})
+
+test('a muted color in the text of a document stays on each page', async t => {
+  const deck = manyColors('Muted text: #666699')
+  const { p } = await readBrand(t, [['deck.pdf', deck]], from => {
+    const reply = deckReply({ ...darkPage, 'color.muted': '#666699' })
+    return { ...reply, fileSources: { ...reply.fileSources, 'color.muted': from } }
+  })
+  need(p.theme['color.background'] === '#333366', 'the page is dark')
+  assert.equal(p.theme['color.muted'], '#666699')
+  assert.equal(p.sources['color.muted'], 'file')
+})
+
+test('a saved design system keeps its muted color when the page does not change', async t => {
+  const { propose, proposals, service } = setup(t, [{ ...empty, theme: { 'color.muted': '#BBBBBB' } }, empty])
+  const { proposal } = await propose('Set the muted color to #BBBBBB.')
+  const { saved } = service.save(proposal, 'Pale', 0, null)
+  const from = { id: saved.id, version: 1 }
+  const later = await proposals.start({ ...input, from, words: 'Use one idea per slide.' })
+  assert.equal(later.proposal.theme['color.muted'], '#BBBBBB')
+})
+
+test('a muted color of a sample PPTX stays on each page', async t => {
+  const fills = [
+    [[0, 0, 12192000, 6858000], '333366'],
+    [[609600, 1219200, 4876800, 2438400], '666699'],
+  ]
+  const shapes = fills.map(([box, srgb]) => ({ prst: 'rect', box, fill: { srgb } }))
+  const deck = await syntheticPptx({ slides: [1, 2, 3].map(() => ({ shapes })) })
+  const theme = { 'color.background': '#333366', 'color.muted': '#666699' }
+  const { p } = await readBrand(t, [['deck.pptx', deck]], () => deckReply(theme, {}, 'deck.pptx'))
+  need(p.theme['color.background'] === '#333366', 'the page is dark')
+  assert.equal(p.theme['color.muted'], '#666699')
+  assert.equal(p.sources['color.muted'], 'file')
+})
+
+test('the muted text stays readable when the user changes the page again', async t => {
+  const { p, view, propose, responses } = await readBrand(t, [['deck.pdf', darkDeck]], () => deckReply(darkPage))
+  need(p.theme['color.muted'] === '#FFFFFF', 'the muted text has the text color')
+  const light = { 'color.background': '#FFFFFF', 'color.surface': '#FFFFFF', 'color.text': '#111111' }
+  responses.push([{ ...empty, theme: light }])
+  const words = 'Set the background to #FFFFFF, the surface to #FFFFFF and the text to #111111.'
+  const { proposal } = await propose({ words, previousRequestId: view.requestId })
+  need(proposal.theme['color.background'] === '#FFFFFF', 'the page is light')
+  assert.equal(proposal.theme['color.muted'], '#111111')
+})
+
+test('a later page keeps a muted color of the words or of a guideline, and not a hidden color of the counts', async t => {
+  const line = 'Captions use #666699.'
+  const muted = { 'color.muted': '#666699' }
+  const lightPage = { 'color.background': '#FAF9F6', 'color.surface': '#FAF9F6' }
+  const stated = from => ({
+    ...deckReply(lightPage),
+    files: asGuide(from),
+    colors: [colour('#666699', 'muted', line, from)],
+  })
+  const counted = () => deckReply({ ...lightPage, ...muted })
+  const rows = [
+    ['words', () => deckReply(lightPage, muted), 'Set the muted color to #666699.', '#999999', '#666699', 'words'],
+    ['guideline', stated, 'Use the brand files.', '#999999', '#666699', 'file'],
+    ['counts', counted, 'Use the brand files.', '#999999', '#111111', 'inferred'],
+    ['counts', counted, 'Use the brand files.', '#CCCCCC', neutralTheme['color.muted'], 'kept'],
+  ]
+  for (const [name, reply, words, page, value, source] of rows) {
+    const deck = manyColors(name === 'guideline' ? line : undefined)
+    const { p, view, propose, responses } = await readBrand(t, [['deck.pdf', deck]], reply, words)
+    need(p.theme['color.muted'] === '#666699', name + ' gives the muted color')
+    responses.push([{ ...empty, theme: { 'color.background': page, 'color.surface': page, 'color.text': '#111111' } }])
+    const later = `Set the background to ${page}, the surface to ${page} and the text to #111111.`
+    const { proposal } = await propose({ words: later, previousRequestId: view.requestId })
+    need(proposal.theme['color.background'] === page, 'the page is ' + page)
+    assert.equal(proposal.theme['color.muted'], value, `${name} ${page}`)
+    assert.equal(proposal.sources['color.muted'], source, `${name} ${page}`)
+  }
 })
 
 test('the review names each role that a report does not set', async t => {
