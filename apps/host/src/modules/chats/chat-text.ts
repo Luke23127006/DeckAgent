@@ -5,6 +5,30 @@ export interface TextMessage {
 }
 
 const titleLength = 64
+const autoTitleMaxChars = 60
+
+/** Deterministic instant auto-title from the first user prompt (Decision: auto-title strategy). */
+export function deriveAutoTitle(input: string): string {
+  const cleaned = input
+    .replace(/```[a-zA-Z0-9_-]*/g, ' ')
+    .replace(/https?:\/\/[^\s]+/gi, ' ')
+    .replace(/[#*_`]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+  if (!cleaned) return 'New chat'
+  const characters = [...cleaned]
+  if (characters.length <= autoTitleMaxChars) return cleaned
+  const head = characters.slice(0, autoTitleMaxChars)
+  let boundary = -1
+  for (let index = head.length - 1; index >= 0; index--) {
+    if (/\s/.test(head[index] ?? '')) {
+      boundary = index
+      break
+    }
+  }
+  const truncated = boundary > 0 ? head.slice(0, boundary).join('').trimEnd() : head.join('')
+  return truncated || 'New chat'
+}
 
 /** A chat is named from its content: the first user message, on one line, cut to 64 characters. */
 export function chatTitle(messages: readonly TextMessage[]): string {

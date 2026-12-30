@@ -4,17 +4,21 @@ import { createRunBudget } from '../budget/index.ts'
 import type {
   AgentRuntime,
   ApprovalStep,
+  EnqueueRunInput,
   ProviderResolver,
   ProviderRunSettings,
+  QueuedRunRecord,
   RunBudgetLimits,
   RunBudgetReason,
   RunContribution,
+  RunEnqueuePlan,
   RunEvent,
   RunFinishMeta,
   RunInput,
   RunLifecycleContext,
   RunOwner,
   RunPlan,
+  RunQueueDrain,
   RunRecord,
   RunResult,
   RunSink,
@@ -53,6 +57,7 @@ interface Execution {
 export interface RunControllerOptions {
   readonly store: RunStore
   readonly admit?: (input: Parameters<RunStore['admit']>[0], persist: RunStore['admit']) => RunRecord
+  readonly enqueue?: (input: EnqueueRunInput, persist: (input: EnqueueRunInput) => QueuedRunRecord) => QueuedRunRecord
   readonly runtime?: AgentRuntime
   readonly runtimes?: RuntimeRegistry
   readonly providers: ProviderResolver
@@ -61,6 +66,7 @@ export interface RunControllerOptions {
   readonly hasTools?: boolean
   readonly retryDelayMs?: number
   readonly maxRetries?: number
+  readonly onOwnerIdle?: RunQueueDrain
 }
 
 interface ToolCapabilityOptions {
@@ -81,6 +87,7 @@ const admitPassthroughCodes = new Set([
   'ATTACHMENT_REJECTED',
   'ATTACHMENT_NOT_READY',
   'REQUEST_EMPTY',
+  'QUEUE_FULL',
 ])
 
 function errorCodeOf(error: unknown): string | undefined {
@@ -94,6 +101,19 @@ function mapAdmitError(error: unknown): RunFailure {
   if (code === 'REQUEST_ACTIVE' || code === 'RUN_OWNER_BUSY') return new RunFailure('RUN_OWNER_BUSY')
   if (code && admitPassthroughCodes.has(code)) return new RunFailure(code)
   return new RunFailure('REQUEST_NOT_SAVED')
+}
+
+const queuePassthroughCodes = new Set([
+  'QUEUE_FULL',
+  'QUEUED_REQUEST_NOT_FOUND',
+  'INVALID_REQUEST',
+  'SESSION_NOT_FOUND',
+])
+
+function mapQueueError(error: unknown): RunFailure {
+  const code = errorCodeOf(error)
+  if (code && queuePassthroughCodes.has(code)) return new RunFailure(code)
+  return mapAdmitError(error)
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -401,6 +421,214 @@ export class RunController {
     await Promise.all([...this.executions.values()].map(execution => execution.work))
   }
 
+  /** Queues one turn of an owner through the admission hook of that owner. */
+  enqueue(input: RunEnqueuePlan): QueuedRunRecord {
+    const requestId = `req-${randomUUID()}`
+    const admitInput: EnqueueRunInput = { ...input, requestId }
+    const storeEnqueue = this.options.store.enqueue
+    if (!storeEnqueue && !this.options.enqueue) throw new RunFailure('REQUEST_NOT_SAVED')
+    try {
+      const persist = (value: EnqueueRunInput): QueuedRunRecord => {
+        if (!storeEnqueue) throw new RunFailure('REQUEST_NOT_SAVED')
+        return storeEnqueue.call(this.options.store, value)
+      }
+      return this.options.enqueue ? this.options.enqueue(admitInput, persist) : persist(admitInput)
+    } catch (error) {
+      if (error instanceof RunFailure) throw error
+      throw mapQueueError(error)
+    }
+  }
+
+  listQueued(owner: RunOwner): readonly QueuedRunRecord[] {
+    return this.options.store.listQueued?.(owner) ?? []
+  }
+
+  updateQueued(owner: RunOwner, requestId: string, input: string): QueuedRunRecord {
+    const update = this.options.store.updateQueued
+    if (!update) throw new RunFailure('REQUEST_NOT_SAVED')
+    try {
+      return update.call(this.options.store, owner, requestId, input)
+    } catch (error) {
+      throw mapQueueError(error)
+    }
+  }
+
+  reorderQueued(owner: RunOwner, requestIds: readonly string[]): void {
+    const reorder = this.options.store.reorderQueued
+    if (!reorder) throw new RunFailure('REQUEST_NOT_SAVED')
+    try {
+      reorder.call(this.options.store, owner, requestIds)
+    } catch (error) {
+      throw mapQueueError(error)
+    }
+  }
+
+  removeQueued(owner: RunOwner, requestId: string): QueuedRunRecord {
+    const remove = this.options.store.removeQueued
+    if (!remove) throw new RunFailure('REQUEST_NOT_SAVED')
+    try {
+      return remove.call(this.options.store, owner, requestId)
+    } catch (error) {
+      throw mapQueueError(error)
+    }
+  }
+
+  moveQueuedToFront(owner: RunOwner, requestId: string): QueuedRunRecord {
+    const move = this.options.store.moveQueuedToFront
+    if (!move) throw new RunFailure('REQUEST_NOT_SAVED')
+    try {
+      return move.call(this.options.store, owner, requestId)
+    } catch (error) {
+      throw mapQueueError(error)
+    }
+  }
+
+  claimNextQueued(owner: RunOwner): QueuedRunRecord | undefined {
+    const claim = this.options.store.claimNextQueued
+    if (!claim) return undefined
+    try {
+      return claim.call(this.options.store, owner)
+    } catch (error) {
+      throw mapQueueError(error)
+    }
+  }
+
+  queuedCount(owner: RunOwner): number {
+    return this.options.store.queuedCount?.(owner) ?? 0
+  }
+
+  activeStatus(owner: RunOwner): 'active' | 'waiting_approval' | undefined {
+    if (this.options.store.activeStatus) return this.options.store.activeStatus(owner)
+    const active = this.options.store.activeFor(owner)
+    if (!active) return undefined
+    const record = this.options.store.get(active)
+    return record?.status === 'active' || record?.status === 'waiting_approval' ? record.status : undefined
+  }
+
+  /** Stops the active run of an owner and waits for its work to settle, bounded by releaseWait. */
+  async stopAndWaitIdle(owner: RunOwner): Promise<void> {
+    const key = runOwnerKey(owner)
+    const activeId = this.options.store.activeFor(owner)
+    const execution = this.busy.get(key) ?? (activeId ? this.executions.get(activeId) : undefined)
+    if (!execution) {
+      if (activeId) {
+        const written = this.options.store.finish(activeId, 'stopped')
+        for (const event of written ?? []) this.publish(event)
+      }
+      return
+    }
+    if (!execution.ended) {
+      this.end(execution, 'stopped')
+      execution.abort.abort()
+    }
+    let timer: NodeJS.Timeout | undefined
+    await Promise.race([
+      execution.work.catch(() => {}),
+      new Promise<void>(resolve => {
+        timer = setTimeout(resolve, releaseWait)
+        timer.unref()
+      }),
+    ])
+    if (timer) clearTimeout(timer)
+  }
+
+  /** Starts an already claimed queued request on its active row. */
+  async startClaimed(claimed: QueuedRunRecord, plan: RunPlan, options?: RunStartOptions): Promise<RunSnapshot> {
+    const requestId = claimed.requestId
+    if (this.closed) {
+      this.failClaimed(requestId, 'HOST_CLOSED')
+      throw new RunFailure('HOST_CLOSED')
+    }
+    const key = runOwnerKey(plan.owner)
+    if (this.admitting.has(key)) {
+      this.failClaimed(requestId, 'RUN_OWNER_BUSY')
+      throw new RunFailure('RUN_OWNER_BUSY')
+    }
+    this.admitting.add(key)
+    try {
+      const previous = this.busy.get(key)
+      if (previous && !previous.ended) {
+        this.failClaimed(requestId, 'RUN_OWNER_BUSY')
+        throw new RunFailure('RUN_OWNER_BUSY')
+      }
+      if (previous)
+        await Promise.race([previous.work, new Promise(resolve => setTimeout(resolve, releaseWait).unref())])
+      if (this.busy.has(key)) {
+        this.failClaimed(requestId, 'RUN_OWNER_BUSY')
+        throw new RunFailure('RUN_OWNER_BUSY')
+      }
+      if (this.busy.size >= maxBusyOwners) {
+        this.failClaimed(requestId, 'HOST_BUSY')
+        throw new RunFailure('HOST_BUSY')
+      }
+      const runtime = options?.runtime ?? this.options.runtimes?.get(plan.selection.runtimeId) ?? this.options.runtime
+      if (!runtime) {
+        this.failClaimed(requestId, 'RUNTIME_UNAVAILABLE')
+        throw new RunFailure('RUNTIME_UNAVAILABLE')
+      }
+      let provider: ProviderRunSettings | undefined
+      if (!plan.skipRuntime) {
+        const availability = await runtime.availability()
+        if (!availability.available) {
+          this.failClaimed(requestId, availability.code)
+          throw new RunFailure(availability.code, availability.detail)
+        }
+        try {
+          provider = await this.options.providers.resolve(plan.selection)
+        } catch (error) {
+          this.failClaimed(requestId, errorCodeOf(error) ?? 'REQUEST_NOT_SAVED')
+          throw error
+        }
+        if (this.closed) {
+          this.failClaimed(requestId, 'HOST_CLOSED')
+          throw new RunFailure('HOST_CLOSED')
+        }
+      }
+      const admitted = this.options.store.get(requestId)
+      if (!admitted) throw new RunFailure('REQUEST_NOT_FOUND')
+      if (admitted.status !== 'active') return this.get(requestId)
+      const execution: Execution = {
+        requestId,
+        owner: plan.owner,
+        abort: new AbortController(),
+        ...(plan.closingText ? { closingText: plan.closingText } : {}),
+        ended: false,
+        work: Promise.resolve(),
+        toolQueue: Promise.resolve(),
+        waitListeners: new Set(),
+        loopHalted: false,
+        hadUserVisibleOutput: false,
+        hadToolCall: false,
+        hadApproval: false,
+      }
+      this.executions.set(requestId, execution)
+      this.busy.set(key, execution)
+      for (const event of this.options.store.events(requestId)) this.publish(event)
+      execution.work = this.run(execution, plan, runtime, provider)
+      return {
+        requestId,
+        owner: plan.owner,
+        status: admitted.status,
+        text: '',
+        sequence: admitted.lastSequence,
+      }
+    } finally {
+      this.admitting.delete(key)
+    }
+  }
+
+  /** Marks a claimed queued request failed when its plan cannot start. */
+  failClaimed(requestId: string, errorCode: string): void {
+    if (!this.options.store.get(requestId)) return
+    const code = /^[A-Z][A-Z0-9_]{0,63}$/.test(errorCode) ? errorCode : 'REQUEST_NOT_SAVED'
+    try {
+      const written = this.options.store.finish(requestId, 'failed', code)
+      for (const event of written ?? []) this.publish(event)
+    } catch {
+      /* The request cannot be saved; the caller receives the original failure. */
+    }
+  }
+
   private async run(
     execution: Execution,
     plan: RunPlan,
@@ -603,6 +831,17 @@ export class RunController {
     for (const event of written ?? []) this.publish(event)
 
     execution.abort.abort()
+    if (written && status === 'completed' && !this.closed) {
+      const owner = execution.owner
+      queueMicrotask(() => {
+        if (this.closed) return
+        try {
+          void Promise.resolve(this.options.onOwnerIdle?.(owner)).catch(() => {})
+        } catch {
+          /* A drain failure leaves the remaining queued items for the user. */
+        }
+      })
+    }
     return !!written
   }
 

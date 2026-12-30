@@ -1,0 +1,543 @@
+/**
+ * Tests: Task 03 persisted run queue: bounded FIFO enqueue, edit/reorder/remove, auto-drain only after completed,
+ * send-now promotion, restart interruption, race-safe claims and queue HTTP routes.
+ * Environment: real `node:sqlite` databases, real `RunController` with a controllable fake runtime, and a loopback Host
+ * only for the queue route checks. No CLI, provider network or user database runs.
+ * Fault checks: allowing queued rows to collide with `requests_one_active`, draining after stopped/failed/paused,
+ * dropping queued rows on `interruptActive`, or permitting two claims of one row makes the matching assertion fail.
+ * Run: node --test tests/unit/host/run-queue.test.mjs
+ * Expected values source: docs/active/feature/wave-2-agent-app/plan/task-03-host-run-queue.md.
+ */
+import assert from 'node:assert/strict'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
+import test from 'node:test'
+import { ChatDatabase, SqliteRunStore } from '../../../apps/host/lib/types/db/index.js'
+import { SqliteAttachmentStore } from '../../../apps/host/lib/types/modules/attachments/index.js'
+import {
+  ChatError,
+  ChatRequestService,
+  ChatService,
+  SqliteChatStore,
+  createChatRequestRoutes,
+  createConversationContribution,
+  mapChatError,
+} from '../../../apps/host/lib/types/modules/chats/index.js'
+import { startHost } from '../../../apps/host/lib/types/http/start-host.js'
+import { RunController } from '../../../apps/host/lib/types/runs/lifecycle/index.js'
+import { RunFailure } from '../../../apps/host/lib/types/runs/ports.js'
+import { waitFor } from '../../fixtures/host/wait-for.mjs'
+
+const selection = { provider: 'fixture', model: 'model-a' }
+
+function deferred() {
+  let resolve = () => {}
+  const promise = new Promise(done => {
+    resolve = done
+  })
+  return { promise, resolve }
+}
+
+function lastPrompt(input) {
+  const resource = input.resources.find(item => item.kind === 'conversation')
+  return resource?.messages.at(-1)?.content ?? ''
+}
+
+async function openQueueStorage(path, notices = []) {
+  const db = new ChatDatabase(path)
+  const callback = version => notices.push(version)
+  const chats = new SqliteChatStore(db, { onChatsChanged: callback })
+  const attachments = new SqliteAttachmentStore(db)
+  const runs = new SqliteRunStore(db, {
+    onChatsChanged: callback,
+    beforeAdmit: input => {
+      chats.requireSessionInTx(input.owner.id)
+      const ready = attachments.validateReadyInTx(input.owner.id, input.attachmentIds ?? [])
+      return chats.admitUserMessageInTx(input.owner.id, input.input, ready, input.markedRegions ?? [])
+    },
+    afterAdmit: (input, messageSequence) => {
+      if (input.attachmentIds?.length)
+        attachments.linkToRequestInTx(input.requestId, messageSequence, input.attachmentIds)
+    },
+    beforeQueuedAdmit: input => {
+      chats.requireSessionInTx(input.owner.id)
+      const ready = (input.attachmentIds ?? []).map(id => attachments.get(input.owner.id, id))
+      return chats.admitUserMessageInTx(input.owner.id, input.input, ready, input.markedRegions ?? [])
+    },
+    afterQueuedAdmit: (input, messageSequence) => {
+      if (input.attachmentIds?.length)
+        attachments.linkToRequestInTx(input.requestId, messageSequence, input.attachmentIds)
+    },
+    afterEnqueue: input => {
+      chats.requireSessionInTx(input.owner.id)
+      if (input.attachmentIds?.length) attachments.linkToRequestInTx(input.requestId, undefined, input.attachmentIds)
+    },
+    onSettle: (owner, status, text) => {
+      chats.appendAssistantMessageInTx(owner.id, text, status !== 'completed')
+    },
+  })
+  return { db, chats, attachments, runs, notices }
+}
+
+async function createQueueFixture(t) {
+  const dir = await mkdtemp(join(tmpdir(), 'deckagent-run-queue-'))
+  const notices = []
+  const storage = await openQueueStorage(join(dir, 'sessions.sqlite'), notices)
+  const calls = []
+  let behavior = async (input, sink) => {
+    await sink.emit({ kind: 'text', part: 'answer', text: 'done' })
+    return { status: 'completed', usage: { modelCalls: 1 } }
+  }
+  const runtime = {
+    name: 'fixture',
+    async availability() {
+      return { available: true }
+    },
+    async run(input, sink) {
+      calls.push(input)
+      return behavior(input, sink)
+    },
+  }
+  let requests
+  const controller = new RunController({
+    store: storage.runs,
+    enqueue: (input, persist) => persist(input),
+    onOwnerIdle: owner => requests?.drainNextQueued(owner.id) ?? Promise.resolve(),
+    runtime,
+    providers: {
+      resolve: async selected => ({ ...selected, protocol: 'chat-completions', baseUrl: 'http://127.0.0.1:9/v1' }),
+    },
+    contributions: [createConversationContribution(id => storage.chats.read(id))],
+  })
+  requests = new ChatRequestService({
+    chats: storage.chats,
+    providers: {
+      providerSettings: () => [{ models: ['model-a'] }],
+      selectable: value => value.provider === 'fixture' && value.model === 'model-a',
+    },
+    runs: controller,
+    deckPlanner: {
+      prepare: async () => {
+        throw new Error('unused')
+      },
+    },
+    preflightResearch: async () => {},
+  })
+  t.after(async () => {
+    await controller.close()
+    storage.db.close()
+    await rm(dir, { recursive: true, force: true })
+  })
+  const chat = await storage.chats.create('default', selection)
+  return {
+    dir,
+    storage,
+    controller,
+    requests,
+    runtime,
+    calls,
+    chat,
+    notices,
+    setBehavior(fn) {
+      behavior = fn
+    },
+  }
+}
+
+function abortableHold(gate, signal) {
+  return Promise.race([
+    gate,
+    new Promise(resolve => {
+      if (signal.aborted) {
+        resolve()
+        return
+      }
+      signal.addEventListener('abort', () => resolve(), { once: true })
+    }),
+  ])
+}
+
+test('enqueue saves up to 10 queued turns with ascending order and rejects the 11th with QUEUE_FULL', async t => {
+  const fixture = await createQueueFixture(t)
+  const { requests, chat, controller, storage, calls } = fixture
+  const sessionId = chat.sessionId
+  const firstGate = deferred()
+  fixture.setBehavior(async (input, sink) => {
+    if (calls.length === 1) {
+      await abortableHold(firstGate.promise, input.signal)
+      if (input.signal.aborted)
+        return { status: 'failed', usage: { modelCalls: 1 }, error: { category: 'stopped', code: 'STOPPED' } }
+    }
+    await sink.emit({ kind: 'text', part: 'answer', text: 'done' })
+    return { status: 'completed', usage: { modelCalls: 1 } }
+  })
+
+  const active = await requests.submit({ sessionId, input: 'active prompt' })
+  await waitFor(() => calls.length === 1)
+  const queued = []
+  for (let index = 1; index <= 10; index += 1)
+    queued.push(await requests.enqueue(sessionId, { sessionId, input: `queued-${index}` }))
+  assert.deepEqual(
+    queued.map(item => item.queueOrder),
+    [1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
+  )
+  assert.equal(new Set(queued.map(item => item.requestId)).size, 10)
+  assert.equal(controller.get(active.requestId).status, 'active')
+  const rows = new DatabaseSync(join(fixture.dir, 'sessions.sqlite'))
+  const dbRows = rows
+    .prepare(
+      "SELECT id, status, queue_order, queued_payload FROM requests WHERE owner_id = ? AND status = 'queued' ORDER BY queue_order",
+    )
+    .all(sessionId)
+  rows.close()
+  assert.equal(dbRows.length, 10)
+  assert.equal(
+    dbRows.every(row => row.status === 'queued'),
+    true,
+  )
+  assert.equal(JSON.parse(String(dbRows[0].queued_payload)).input, 'queued-1')
+
+  await assert.rejects(
+    requests.enqueue(sessionId, { sessionId, input: 'queued-11' }),
+    error => error instanceof ChatError && error.code === 'QUEUE_FULL',
+  )
+  assert.equal(storage.runs.queuedCount({ kind: 'chat', id: sessionId }), 10)
+  firstGate.resolve()
+  await waitFor(() => controller.get(active.requestId).status === 'completed')
+})
+
+test('queued turns can be edited, reordered and removed; mismatched reorder IDs are rejected', async t => {
+  const fixture = await createQueueFixture(t)
+  const { requests, chat, storage, controller } = fixture
+  const sessionId = chat.sessionId
+  const first = await requests.enqueue(sessionId, { sessionId, input: 'first' })
+  const second = await requests.enqueue(sessionId, { sessionId, input: 'second' })
+  const third = await requests.enqueue(sessionId, { sessionId, input: 'third' })
+  assert.equal((await requests.listQueue(sessionId)).items.length, 3)
+
+  const edited = await requests.updateQueued(sessionId, first.requestId, 'first edited')
+  assert.equal(edited.input, 'first edited')
+  assert.equal(edited.queueOrder, 1)
+
+  const reordered = await requests.reorderQueue(sessionId, [third.requestId, first.requestId, second.requestId])
+  assert.deepEqual(
+    reordered.items.map(item => item.requestId),
+    [third.requestId, first.requestId, second.requestId],
+  )
+  assert.deepEqual(
+    reordered.items.map(item => item.queueOrder),
+    [1, 2, 3],
+  )
+  const rows = new DatabaseSync(join(fixture.dir, 'sessions.sqlite'))
+  const orders = rows
+    .prepare("SELECT id, queue_order FROM requests WHERE owner_id = ? AND status = 'queued' ORDER BY queue_order")
+    .all(sessionId)
+  rows.close()
+  assert.deepEqual(
+    orders.map(row => [String(row.id), Number(row.queue_order)]),
+    [
+      [third.requestId, 1],
+      [first.requestId, 2],
+      [second.requestId, 3],
+    ],
+  )
+  await assert.rejects(
+    requests.reorderQueue(sessionId, [third.requestId, first.requestId]),
+    error => error instanceof ChatError && error.code === 'INVALID_REQUEST',
+  )
+  await assert.rejects(
+    requests.reorderQueue(sessionId, [third.requestId, first.requestId, second.requestId, 'req-missing']),
+    error => error instanceof ChatError && error.code === 'INVALID_REQUEST',
+  )
+  await assert.rejects(
+    requests.reorderQueue(sessionId, [third.requestId, first.requestId, first.requestId]),
+    error => error instanceof ChatError && error.code === 'INVALID_REQUEST',
+  )
+
+  const chatService = new ChatService(
+    storage.chats,
+    storage.runs,
+    { selectedId: () => 'default', get: async () => ({ id: 'default' }), folders: () => [] },
+    { lastSelection: () => undefined, selectable: () => true, rememberSelection: () => {} },
+    { hasSlides: () => false, hasDraft: () => false },
+  )
+  assert.equal((await chatService.list()).find(item => item.sessionId === sessionId).queuedCount, 3)
+
+  assert.deepEqual(await requests.removeQueued(sessionId, first.requestId), {
+    deleted: true,
+    requestId: first.requestId,
+  })
+  const remaining = await requests.listQueue(sessionId)
+  assert.deepEqual(
+    remaining.items.map(item => item.requestId),
+    [third.requestId, second.requestId],
+  )
+  assert.equal((await chatService.list()).find(item => item.sessionId === sessionId).queuedCount, 2)
+  await assert.rejects(
+    requests.updateQueued(sessionId, first.requestId, 'missing'),
+    error => error instanceof ChatError && error.code === 'QUEUED_REQUEST_NOT_FOUND',
+  )
+  await assert.rejects(
+    requests.removeQueued(sessionId, first.requestId),
+    error => error instanceof ChatError && error.code === 'QUEUED_REQUEST_NOT_FOUND',
+  )
+  await assert.rejects(
+    requests.sendQueuedNow(sessionId, first.requestId),
+    error => error instanceof ChatError && error.code === 'QUEUED_REQUEST_NOT_FOUND',
+  )
+  assert.equal(controller.listQueued({ kind: 'chat', id: sessionId }).length, 2)
+})
+
+test('a completed run auto-drains queued turns in FIFO order with exact user message chronology', async t => {
+  const fixture = await createQueueFixture(t)
+  const { requests, chat, controller, storage, calls } = fixture
+  const sessionId = chat.sessionId
+  const firstGate = deferred()
+  fixture.setBehavior(async (input, sink) => {
+    if (calls.length === 1) {
+      await abortableHold(firstGate.promise, input.signal)
+      if (input.signal.aborted)
+        return { status: 'failed', usage: { modelCalls: 1 }, error: { category: 'stopped', code: 'STOPPED' } }
+    }
+    await sink.emit({ kind: 'text', part: 'answer', text: `reply ${lastPrompt(input)}` })
+    return { status: 'completed', usage: { modelCalls: 1 } }
+  })
+  const active = await requests.submit({ sessionId, input: 'active prompt' })
+  await waitFor(() => calls.length === 1)
+  const item1 = await requests.enqueue(sessionId, { sessionId, input: 'queued one' })
+  const item2 = await requests.enqueue(sessionId, { sessionId, input: 'queued two' })
+  firstGate.resolve()
+  await waitFor(() => controller.get(active.requestId).status === 'completed')
+  await waitFor(() => controller.get(item1.requestId).status === 'completed')
+  await waitFor(() => controller.get(item2.requestId).status === 'completed')
+  assert.deepEqual(
+    calls.map(input => lastPrompt(input)),
+    ['active prompt', 'queued one', 'queued two'],
+  )
+  const history = await storage.chats.read(sessionId)
+  assert.deepEqual(
+    history.filter(message => message.role === 'user').map(message => message.content),
+    ['active prompt', 'queued one', 'queued two'],
+  )
+  assert.deepEqual(
+    history.filter(message => message.role === 'assistant').map(message => message.content),
+    ['reply active prompt', 'reply queued one', 'reply queued two'],
+  )
+  assert.equal((await requests.listQueue(sessionId)).items.length, 0)
+})
+
+test('stopped, failed and paused runs never auto-drain queued turns', async t => {
+  for (const mode of ['stopped', 'failed', 'paused']) {
+    const fixture = await createQueueFixture(t)
+    const { requests, chat, controller, calls } = fixture
+    const sessionId = chat.sessionId
+    const gate = deferred()
+    fixture.setBehavior(async (input, sink) => {
+      if (calls.length === 1) {
+        await abortableHold(gate.promise, input.signal)
+        if (input.signal.aborted || mode === 'stopped')
+          return { status: 'failed', usage: { modelCalls: 1 }, error: { category: 'stopped', code: 'STOPPED' } }
+        if (mode === 'failed')
+          return {
+            status: 'failed',
+            usage: { modelCalls: 1 },
+            error: { category: 'provider-other', code: 'PROVIDER_ERROR' },
+          }
+        return { status: 'paused', reason: 'step-limit', usage: { modelCalls: 1 } }
+      }
+      await sink.emit({ kind: 'text', part: 'answer', text: 'must not run' })
+      return { status: 'completed', usage: { modelCalls: 1 } }
+    })
+    const active = await requests.submit({ sessionId, input: `${mode} prompt` })
+    await waitFor(() => calls.length === 1)
+    const queued = await requests.enqueue(sessionId, { sessionId, input: `after ${mode}` })
+    if (mode === 'stopped') controller.stop(active.requestId)
+    else gate.resolve()
+    await waitFor(() => controller.get(active.requestId).status === mode)
+    await new Promise(resolve => setTimeout(resolve, 40))
+    assert.equal(calls.length, 1, `${mode} does not start another run`)
+    assert.deepEqual(
+      controller.listQueued({ kind: 'chat', id: sessionId }).map(item => item.requestId),
+      [queued.requestId],
+      `${mode} keeps queued turns`,
+    )
+    assert.equal(controller.get(queued.requestId).status, 'queued')
+  }
+})
+
+test('send-now promotes item #2, stops the active run and starts the promoted request while item #1 stays queued', async t => {
+  const fixture = await createQueueFixture(t)
+  const { requests, chat, controller, calls } = fixture
+  const sessionId = chat.sessionId
+  const gates = [deferred(), deferred()]
+  fixture.setBehavior(async (input, sink) => {
+    const index = calls.length - 1
+    if (index < 2) {
+      await abortableHold(gates[index].promise, input.signal)
+      if (input.signal.aborted)
+        return { status: 'failed', usage: { modelCalls: 1 }, error: { category: 'stopped', code: 'STOPPED' } }
+    }
+    await sink.emit({ kind: 'text', part: 'answer', text: `reply ${lastPrompt(input)}` })
+    return { status: 'completed', usage: { modelCalls: 1 } }
+  })
+  const active = await requests.submit({ sessionId, input: 'active prompt' })
+  await waitFor(() => calls.length === 1)
+  const item1 = await requests.enqueue(sessionId, { sessionId, input: 'queued one' })
+  const item2 = await requests.enqueue(sessionId, { sessionId, input: 'queued two' })
+  await waitFor(() => controller.listQueued({ kind: 'chat', id: sessionId }).length === 2)
+  const promoted = await requests.sendQueuedNow(sessionId, item2.requestId)
+  assert.equal(promoted.requestId, item2.requestId)
+  assert.equal(promoted.sessionId, sessionId)
+  assert.equal(promoted.status, 'active')
+  assert.equal(controller.get(active.requestId).status, 'stopped')
+  assert.deepEqual(
+    controller.listQueued({ kind: 'chat', id: sessionId }).map(item => item.requestId),
+    [item1.requestId],
+  )
+  await waitFor(() => calls.length === 2)
+  assert.deepEqual(calls.map(input => lastPrompt(input)).slice(0, 2), ['active prompt', 'queued two'])
+  gates[1].resolve()
+  await waitFor(() => controller.get(item2.requestId).status === 'completed')
+  await waitFor(() => controller.get(item1.requestId).status === 'completed')
+})
+
+test('restart interruption marks only active runs interrupted and keeps queued payloads intact', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'deckagent-run-queue-restart-'))
+  const path = join(dir, 'sessions.sqlite')
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  const first = await openQueueStorage(path)
+  const chat = await first.chats.create('default', selection)
+  const owner = { kind: 'chat', id: chat.sessionId }
+  first.runs.admit({ requestId: 'req-before-restart', owner, input: 'active before restart', selection })
+  first.runs.enqueue({ requestId: 'req-queued-1', owner, selection, input: 'queued before restart one' })
+  first.runs.enqueue({
+    requestId: 'req-queued-2',
+    owner,
+    selection,
+    input: 'queued before restart two',
+    publicResearch: true,
+  })
+  assert.equal(first.runs.interruptActive(), 1)
+  assert.equal(first.runs.get('req-before-restart').status, 'interrupted')
+  assert.deepEqual(
+    first.runs.listQueued(owner).map(item => [item.requestId, item.input, item.payload.publicResearch]),
+    [
+      ['req-queued-1', 'queued before restart one', undefined],
+      ['req-queued-2', 'queued before restart two', true],
+    ],
+  )
+  first.db.close()
+
+  const reopened = await openQueueStorage(path)
+  try {
+    assert.equal(reopened.runs.get('req-before-restart').status, 'interrupted')
+    assert.deepEqual(
+      reopened.runs.listQueued(owner).map(item => [item.requestId, item.input, item.payload.publicResearch]),
+      [
+        ['req-queued-1', 'queued before restart one', undefined],
+        ['req-queued-2', 'queued before restart two', true],
+      ],
+    )
+  } finally {
+    reopened.db.close()
+  }
+})
+
+test('two racing drainNextQueued calls claim only one queued row', async t => {
+  const fixture = await createQueueFixture(t)
+  const { requests, chat, controller, calls } = fixture
+  const sessionId = chat.sessionId
+  const gate = deferred()
+  fixture.setBehavior(async (input, sink) => {
+    if (calls.length === 1) {
+      await abortableHold(gate.promise, input.signal)
+      if (input.signal.aborted)
+        return { status: 'failed', usage: { modelCalls: 1 }, error: { category: 'stopped', code: 'STOPPED' } }
+    }
+    await sink.emit({ kind: 'text', part: 'answer', text: 'done' })
+    return { status: 'completed', usage: { modelCalls: 1 } }
+  })
+  const item1 = await requests.enqueue(sessionId, { sessionId, input: 'one' })
+  const item2 = await requests.enqueue(sessionId, { sessionId, input: 'two' })
+  const [first, second] = await Promise.all([requests.drainNextQueued(sessionId), requests.drainNextQueued(sessionId)])
+  const started = [first, second].filter(Boolean)
+  assert.equal(started.length, 1)
+  assert.equal(started[0].requestId, item1.requestId)
+  assert.equal(controller.get(item1.requestId).status, 'active')
+  await waitFor(() => calls.length === 1)
+  assert.equal(calls.length, 1)
+  assert.deepEqual(
+    controller.listQueued({ kind: 'chat', id: sessionId }).map(item => item.requestId),
+    [item2.requestId],
+  )
+  gate.resolve()
+  await waitFor(() => controller.get(item1.requestId).status === 'completed')
+  await waitFor(() => controller.get(item2.requestId).status === 'completed')
+})
+
+test('queue HTTP routes list, enqueue, edit, reorder, remove and reject mismatched input', async t => {
+  const fixture = await createQueueFixture(t)
+  const { requests, chat, controller, calls } = fixture
+  const host = await startHost({
+    routes: [context => createChatRequestRoutes(requests, 5, context.streams)],
+    mapApplicationFailure: error => {
+      if (error instanceof RunFailure)
+        return {
+          status: error.code === 'REQUEST_EMPTY' ? 400 : 409,
+          code: error.code,
+          ...(error.detail ? { detail: error.detail } : {}),
+        }
+      return mapChatError(error)
+    },
+  })
+  t.after(() => host.close())
+  const request = async (method, path, body) => {
+    const response = await fetch(`${host.origin}${path}`, {
+      method,
+      headers: { authorization: `Bearer ${host.token}`, 'content-type': 'application/json' },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    })
+    return { status: response.status, body: await response.json() }
+  }
+  const sessionId = chat.sessionId
+  const created = await request('POST', `/api/sessions/${sessionId}/queue`, { input: 'queued over HTTP' })
+  assert.equal(created.status, 201, JSON.stringify(created.body))
+  assert.equal(created.body.input, 'queued over HTTP')
+  assert.equal(created.body.queueOrder, 1)
+  assert.equal(created.body.sessionId, sessionId)
+
+  const listed = await request('GET', `/api/sessions/${sessionId}/queue`)
+  assert.equal(listed.status, 200)
+  assert.equal(listed.body.items.length, 1)
+
+  const edited = await request('PATCH', `/api/sessions/${sessionId}/queue/${created.body.requestId}`, {
+    input: 'edited over HTTP',
+  })
+  assert.equal(edited.status, 200)
+  assert.equal(edited.body.input, 'edited over HTTP')
+
+  const reordered = await request('PUT', `/api/sessions/${sessionId}/queue/order`, {
+    requestIds: [created.body.requestId],
+  })
+  assert.equal(reordered.status, 200)
+  assert.equal(reordered.body.items[0].requestId, created.body.requestId)
+
+  const badOrder = await request('PUT', `/api/sessions/${sessionId}/queue/order`, { requestIds: ['req-missing'] })
+  assert.equal(badOrder.status, 400)
+  assert.equal(badOrder.body.error.code, 'INVALID_REQUEST')
+
+  const empty = await request('POST', `/api/sessions/${sessionId}/queue`, { sessionId, input: '   ' })
+  assert.equal(empty.status, 400)
+  assert.equal(empty.body.error.code, 'REQUEST_EMPTY')
+
+  const removed = await request('DELETE', `/api/sessions/${sessionId}/queue/${created.body.requestId}`)
+  assert.equal(removed.status, 200)
+  assert.deepEqual(removed.body, { deleted: true, requestId: created.body.requestId })
+  const missingSend = await request('POST', `/api/sessions/${sessionId}/queue/${created.body.requestId}/send-now`)
+  assert.equal(missingSend.status, 404)
+  assert.equal(missingSend.body.error.code, 'QUEUED_REQUEST_NOT_FOUND')
+  assert.equal(controller.listQueued({ kind: 'chat', id: sessionId }).length, 0)
+  assert.equal(calls.length, 0)
+})

@@ -1,10 +1,10 @@
 import type { ContractSyncVerified } from './contract-sync.ts'
 import { homedir } from 'node:os'
-import { join } from 'node:path'
+import { delimiter, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { SlideDocument } from '@deckagent/host-contracts'
 import { DeckStore, deckFailureMessage, type ConfirmedDeckPlan } from '@deckagent/deck'
-import { ChatDatabase, SettingsDatabase, SqliteRunStore, type ModelSelection } from './db/index.ts'
+import { ChatDatabase, DatabaseError, SettingsDatabase, SqliteRunStore, type ModelSelection } from './db/index.ts'
 import { createChangeFeed, type ChangeFeed } from './http/change-feed.ts'
 import type { HostOptions, HostRouteContext } from './http/http.types.ts'
 import { startHost, type StartHostOptions } from './http/start-host.ts'
@@ -135,6 +135,7 @@ function openChatStorage(path: string, options?: ChatStoreOptions) {
   const chats = new SqliteChatStore(db, options)
   const attachments = new SqliteAttachmentStore(db)
   const runs = new SqliteRunStore(db, {
+    ...(options?.onChatsChanged ? { onChatsChanged: options.onChatsChanged } : {}),
     beforeAdmit: input => {
       chats.requireSessionInTx(input.owner.id)
       const ready =
@@ -146,6 +147,25 @@ function openChatStorage(path: string, options?: ChatStoreOptions) {
     afterAdmit: (input, messageSequence) => {
       if (input.attachmentIds?.length)
         attachments.linkToRequestInTx(input.requestId, messageSequence, input.attachmentIds)
+    },
+    beforeQueuedAdmit: input => {
+      chats.requireSessionInTx(input.owner.id)
+      const ready = (input.attachmentIds ?? []).map(id => {
+        const item = attachments.get(input.owner.id, id)
+        if (item.state === 'rejected')
+          throw new DatabaseError('ATTACHMENT_REJECTED', 'Remove the rejected attachment before sending')
+        if (item.state !== 'ready') throw new DatabaseError('ATTACHMENT_NOT_READY', 'Wait for attachment preparation')
+        return item
+      })
+      return chats.admitUserMessageInTx(input.owner.id, input.input, ready, input.markedRegions ?? [])
+    },
+    afterQueuedAdmit: (input, messageSequence) => {
+      if (input.attachmentIds?.length)
+        attachments.linkToRequestInTx(input.requestId, messageSequence, input.attachmentIds)
+    },
+    afterEnqueue: input => {
+      chats.requireSessionInTx(input.owner.id)
+      if (input.attachmentIds?.length) attachments.linkToRequestInTx(input.requestId, undefined, input.attachmentIds)
     },
     onSettle: (owner, status, text) => {
       chats.appendAssistantMessageInTx(owner.id, text, status !== 'completed')
@@ -173,6 +193,11 @@ interface RuntimeLayer {
   readonly inputs: AttachmentService
   readonly settings: SettingsService
   readonly generationRuntime?: GenerationRuntimeOverride
+}
+
+interface LateRuntimePorts {
+  runs?: RunController
+  deck?: DeckService
 }
 
 /** Closes every resource even after a failure, then reports the first failure. */
@@ -297,6 +322,7 @@ async function createRuntimeLayer(
   drafts: MemoryDraftStore,
   credentials: CredentialStore,
   changeFeed: ChangeFeed,
+  late: LateRuntimePorts,
 ): Promise<RuntimeLayer> {
   const { sessions, settingsDb, settingsStore, decks, registry } = storage
   const initial = options.selection ? { ...options.selection } : undefined
@@ -327,13 +353,26 @@ async function createRuntimeLayer(
       process.env,
       options.openCode?.resourceDir ?? fileURLToPath(new URL('../resources/opencode/', import.meta.url)),
     )
+  const searchedLocations = () => {
+    const configured = options.openCode?.executable ?? (process.env.DECKAGENT_OPENCODE?.trim() || undefined)
+    if (configured) return [configured]
+    const resourceDir =
+      options.openCode?.resourceDir ?? fileURLToPath(new URL('../resources/opencode/', import.meta.url))
+    const binary = process.platform === 'win32' ? 'opencode.exe' : 'opencode'
+    const locations = [join(resourceDir, 'bin', binary)]
+    for (const folder of (process.env.PATH ?? process.env.Path ?? '').split(delimiter).filter(Boolean))
+      locations.push(join(folder, binary))
+    return locations
+  }
   const openCode = new OpenCodeAgentRuntime(
     await locateExecutable(),
     join(layout.files, 'runtime', 'opencode'),
     sessions.runs,
-    { ...options.openCode, locateExecutable },
+    { ...options.openCode, locateExecutable, searchedLocations },
   )
   await openCode.availability()
+  const existingChats = await sessions.chats.list()
+  await openCode.sweepOrphanOwnerDirs(existingChats.map(chat => `chat:${chat.sessionId}`))
   const runtimes = createRuntimeRegistry(openCode.name, [openCode])
   const defaultRuntime = () => {
     const runtime = runtimes.get()
@@ -350,7 +389,31 @@ async function createRuntimeLayer(
     runtimeAvailability: () => defaultRuntime().availability(),
     rescanRuntime: () => openCode.rescan(),
   })
-  const chats = new ChatService(sessions.chats, sessions.runs, registry, settings, chatMarks(decks, drafts))
+  const chatRuns = {
+    activeFor: (owner: { readonly kind: 'chat'; readonly id: string }) => sessions.runs.activeFor(owner),
+    activities: (owner: { readonly kind: 'chat'; readonly id: string }) => sessions.runs.activities(owner),
+    list: (owner: { readonly kind: 'chat'; readonly id: string }) => sessions.runs.list(owner),
+    activeStatus: (owner: { readonly kind: 'chat'; readonly id: string }) => sessions.runs.activeStatus(owner),
+    queuedCount: (owner: { readonly kind: 'chat'; readonly id: string }) => sessions.runs.queuedCount(owner),
+    unbind: (ownerKey: string) => sessions.runs.unbind(ownerKey),
+    stopAndWaitIdle: (owner: { readonly kind: 'chat'; readonly id: string }) =>
+      late.runs?.stopAndWaitIdle(owner) ?? Promise.resolve(),
+  }
+  const chats = new ChatService(sessions.chats, chatRuns, registry, settings, chatMarks(decks, drafts), {
+    deck: {
+      deleteChat: sessionId => {
+        if (!late.deck) throw new Error('Deck cleanup is unavailable')
+        late.deck.deleteChat(sessionId)
+      },
+    },
+    attachments: {
+      deleteChat: async sessionId => {
+        const draft = drafts.snapshot(sessionId)
+        drafts.clear(sessionId, draft.revision)
+      },
+    },
+    runtime: { deleteOwnerData: ownerKey => openCode.deleteOwnerData(ownerKey) },
+  })
 
   research = new ResearchService(
     new SqliteResearchStore(settingsDb.db),
@@ -433,6 +496,7 @@ function createHostOptions(
   assets: NonNullable<HostOptions['assets']>,
   changeFeed: ChangeFeed,
   renderer: ArtifactRenderer,
+  late: LateRuntimePorts,
 ): StartHostOptions {
   if (!contractSync) throw new Error('Contract sync failed')
   const { sessions, decks, registry } = storage
@@ -456,9 +520,15 @@ function createHostOptions(
     },
   }
   const overrideSelections = new Set<string>()
+  let requests: ChatRequestService | undefined
   const runs = new RunController({
     store: sessions.runs,
     admit: (input, persist) => runtime.inputs.admitDraft({ ...input, sessionId: input.owner.id }, persist),
+    enqueue: (input, persist) => {
+      const draftInput = { ...input, sessionId: input.owner.id }
+      return runtime.inputs.admitDraft(draftInput, () => persist(input))
+    },
+    onOwnerIdle: owner => requests?.drainNextQueued(owner.id) ?? Promise.resolve(),
     runtimes: runtime.runtimes,
     budget: options.budget ?? { modelCalls: 60, outputTokens: 200_000 },
     providers: {
@@ -475,7 +545,7 @@ function createHostOptions(
     contributions: [createConversationContribution(id => sessions.chats.read(id)), sourceToolsContribution],
     hasTools: true,
   })
-  let requests: ChatRequestService | undefined
+  late.runs = runs
   const deck = new DeckService({
     decks,
     chats,
@@ -506,6 +576,7 @@ function createHostOptions(
     },
     ...(runtime.generationRuntime ? { generationRuntime: runtime.generationRuntime } : {}),
   })
+  late.deck = deck
   requests = new ChatRequestService({
     chats: sessions.chats,
     providers: runtime.providers,
@@ -606,6 +677,7 @@ export async function startLocalWeb(options: LocalWebOptions = {}) {
     const storage = opened
     const credentials = options.credentials ?? defaultCredentialStore(layout.root)
     attachments = await AttachmentFileStore.open(layout.files, storage.sessions.attachments, drafts)
+    const late: LateRuntimePorts = {}
     runtime = await createRuntimeLayer(
       layout,
       options,
@@ -615,12 +687,13 @@ export async function startLocalWeb(options: LocalWebOptions = {}) {
       drafts,
       credentials,
       changeFeed,
+      late,
     )
     const assets = await loadWebDistAssets(fileURLToPath(new URL('../../web/dist', import.meta.url)), () =>
       storage.settingsStore.preferences(),
     )
     host = await startHost(
-      createHostOptions(layout, options, storage, runtime, attachments, assets, changeFeed, renderer),
+      createHostOptions(layout, options, storage, runtime, attachments, assets, changeFeed, renderer, late),
     )
     return {
       origin: host.origin,

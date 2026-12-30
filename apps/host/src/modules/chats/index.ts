@@ -1,5 +1,16 @@
 export { ChatService } from './chats.service.ts'
-export type { ChatMarks } from './chats.service.ts'
+
+export type {
+  ChatAttachmentCleanup,
+  ChatCleanupPorts,
+  ChatDeckCleanup,
+  ChatMarks,
+  ChatRecord,
+  ChatRuns,
+  ChatRuntimeCleanup,
+  ChatStore,
+} from './chats.service.ts'
+
 export { ChatError, mapChatError } from './chats.errors.ts'
 export { ChatRequestService } from './chat-requests.service.ts'
 export { createConversationContribution } from './chats.run-contribution.ts'

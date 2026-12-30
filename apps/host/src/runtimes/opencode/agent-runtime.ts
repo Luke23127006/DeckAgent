@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
-import { mkdir } from 'node:fs/promises'
-import { join } from 'node:path'
+import { lstat, mkdir, readdir, rm } from 'node:fs/promises'
+import { delimiter, join } from 'node:path'
 import type { ModelSelection } from '@deckagent/host-contracts'
 import type {
   AgentRuntime,
@@ -61,6 +61,8 @@ export interface OpenCodeAgentRuntimeOptions {
   readonly launcherArgs?: readonly string[]
   /** Finds the CLI again on rescan when the executable was absent or changed at startup. */
   readonly locateExecutable?: () => string | undefined | Promise<string | undefined>
+  /** Places the runtime check looked for the CLI; used only for safe diagnostics. */
+  readonly searchedLocations?: readonly string[] | (() => readonly string[])
 }
 
 const runtimeUnavailable: RunError = { category: 'runtime-unavailable', code: 'RUNTIME_UNAVAILABLE' }
@@ -112,20 +114,84 @@ export class OpenCodeAgentRuntime implements AgentRuntime {
   ) {}
 
   async availability(): Promise<RuntimeAvailability> {
-    if (!this.executable) return { available: false, code: 'RUNTIME_UNAVAILABLE' }
+    const version = this.options.version ?? pinnedVersion
+    if (!this.executable)
+      return {
+        available: false,
+        code: 'RUNTIME_UNAVAILABLE',
+        detail: {
+          searchedLocations: this.searchedLocations(),
+          fixHint:
+            'Install OpenCode or set DECKAGENT_OPENCODE to the executable path, then run the runtime check again.',
+        },
+      }
     if (!(await this.checkVersion(this.executable)))
       return {
         available: false,
         code: 'RUNTIME_VERSION_UNSUPPORTED',
-        detail: { version: this.options.version ?? pinnedVersion },
+        detail: {
+          executablePath: this.executable,
+          version,
+          fixHint: `Install OpenCode ${version} or set DECKAGENT_OPENCODE to a matching executable, then run the runtime check again.`,
+        },
       }
-    return { available: true }
+    return { available: true, detail: { executablePath: this.executable, version } }
   }
 
   async rescan(): Promise<RuntimeAvailability> {
     if (this.options.locateExecutable) this.executable = await this.options.locateExecutable()
     this.versionCheck = undefined
     return this.availability()
+  }
+
+  /** Removes the per-owner data folder and never touches the shared runtime folder. */
+  async deleteOwnerData(ownerKey: string): Promise<void> {
+    const folder = this.ownerFolder(ownerKey)
+    const info = await lstat(folder).catch(() => undefined)
+    if (!info) return
+    if (info.isSymbolicLink()) {
+      await rm(folder, { force: true })
+      return
+    }
+    await rm(folder, { recursive: true, force: true })
+  }
+
+  /** Removes chat data folders whose owner key no longer exists; the shared folder is always kept. */
+  async sweepOrphanOwnerDirs(activeOwnerKeys: Iterable<string>): Promise<number> {
+    const keep = new Set<string>()
+    for (const key of activeOwnerKeys) keep.add(this.ownerHash(key))
+    const chatsRoot = join(this.runtimeRoot, 'chats')
+    const entries = await readdir(chatsRoot, { withFileTypes: true }).catch(() => [])
+    let removed = 0
+    for (const entry of entries) {
+      if (!entry.isDirectory() || !/^[a-f0-9]{32}$/.test(entry.name) || keep.has(entry.name)) continue
+      const folder = join(chatsRoot, entry.name)
+      const info = await lstat(folder).catch(() => undefined)
+      if (!info || info.isSymbolicLink()) continue
+      await rm(folder, { recursive: true, force: true })
+      removed += 1
+    }
+    return removed
+  }
+
+  private ownerHash(ownerKey: string): string {
+    return createHash('sha256').update(ownerKey).digest('hex').slice(0, 32)
+  }
+
+  private ownerFolder(ownerKey: string): string {
+    return join(this.runtimeRoot, 'chats', this.ownerHash(ownerKey))
+  }
+
+  private searchedLocations(): readonly string[] {
+    const configured = this.options.searchedLocations
+    if (configured !== undefined) return typeof configured === 'function' ? configured() : configured
+    const envConfigured = process.env.DECKAGENT_OPENCODE?.trim()
+    if (envConfigured) return [envConfigured]
+    const binary = process.platform === 'win32' ? 'opencode.exe' : 'opencode'
+    return (process.env.PATH ?? process.env.Path ?? '')
+      .split(delimiter)
+      .filter(Boolean)
+      .map(folder => join(folder, binary))
   }
 
   async run(input: RunInput, sink: RunSink): Promise<RunResult> {
@@ -233,7 +299,7 @@ export class OpenCodeAgentRuntime implements AgentRuntime {
 
   private async folders(ownerKey: string): Promise<RuntimeFolders> {
     const shared = join(this.runtimeRoot, 'shared')
-    const owner = join(this.runtimeRoot, 'chats', createHash('sha256').update(ownerKey).digest('hex').slice(0, 32))
+    const owner = this.ownerFolder(ownerKey)
     const folders = {
       home: join(shared, 'home'),
       config: join(shared, 'config'),

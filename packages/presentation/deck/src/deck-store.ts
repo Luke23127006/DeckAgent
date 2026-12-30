@@ -1,8 +1,8 @@
-import { mkdirSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, unlinkSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import type { ArtifactDescriptor, SlideDocument } from '@deckagent/presentation-document'
-import { ArtifactFileStore } from './artifact-fs.ts'
+import { ArtifactFileStore, isManagedArtifactName, parseJsonObject, parsePreparedRecord } from './artifact-fs.ts'
 import { ArtifactReadback } from './artifact-readback.ts'
 import { ArtifactStaging } from './artifact-stage.ts'
 import { ArtifactStorage } from './artifact-store.ts'
@@ -32,7 +32,7 @@ import type { PublicationHost } from './deck-publication.ts'
 import { DeckReads } from './deck-reads.ts'
 import type { ReadHost } from './deck-reads.ts'
 import { DeckRuntime } from './deck-runtime.ts'
-import { DeckError } from './errors.ts'
+import { DeckError, isRecord } from './errors.ts'
 import type {
   ConfirmationReceipt,
   ContentProvenance,
@@ -57,11 +57,38 @@ import { initialize } from './schema.ts'
 
 type DeckHost = PublicationHost & GenerationHost & AuthoringHost
 
+function artifactExtension(manifest: Record<string, unknown> | undefined): string {
+  const descriptor = manifest?.artifact
+  if (isRecord(descriptor) && typeof descriptor.extension === 'string' && /^[a-z0-9]{1,10}$/.test(descriptor.extension))
+    return descriptor.extension
+  return 'html'
+}
+
+function manifestAssetIds(manifest: Record<string, unknown> | undefined): readonly string[] {
+  const assets = manifest?.assets
+  if (!Array.isArray(assets)) return []
+  const ids: string[] = []
+  for (const asset of assets) {
+    if (!isRecord(asset) || typeof asset.assetId !== 'string') continue
+    if (isManagedArtifactName(`${asset.assetId}.png`)) ids.push(`${asset.assetId}.png`)
+  }
+  return ids
+}
+
+function parseManifest(raw: unknown): Record<string, unknown> | undefined {
+  try {
+    return parseJsonObject(raw)
+  } catch {
+    return undefined
+  }
+}
+
 /** One authoritative deck per Session. Own close() after Host/Agent teardown.
  * All methods are synchronous so a committed state and its notice have one order.
  */
 export class DeckStore implements DeckReader {
   private readonly db: DatabaseSync
+  private readonly files: ArtifactFileStore
   private readonly briefs: BriefStorage
   private readonly outlines: OutlineStorage
   private readonly generations: GenerationStorage
@@ -97,6 +124,7 @@ export class DeckStore implements DeckReader {
       formatMap = new Map(formats.map(format => [format.id, format]))
       if (formatMap.size !== formats.length) throw new DeckError('FORMAT_DUPLICATE')
       files = new ArtifactFileStore(options.artifactRoot)
+      this.files = files
       this.images = new PreparedImageStore(db, files, options)
       const staging = new ArtifactStaging(files, this.images, formatMap)
       this.readback = new ArtifactReadback(db, files, formatMap)
@@ -382,6 +410,95 @@ export class DeckStore implements DeckReader {
       this.runtime.id(sessionId)
       return this.reads.subscribe(sessionId, listener)
     })
+  }
+
+  /** Removes every row and referenced file of one chat's deck in bottom-up foreign-key order. */
+  deleteSession(sessionId: string): void {
+    this.runtime.access(() => {
+      this.runtime.id(sessionId)
+      const candidates = new Set<string>()
+      for (const row of this.db
+        .prepare('SELECT artifact_id, manifest FROM artifact_revisions WHERE session_id = ?')
+        .all(sessionId)) {
+        const manifest = parseManifest(row.manifest)
+        candidates.add(`${String(row.artifact_id)}.${artifactExtension(manifest)}`)
+        for (const asset of manifestAssetIds(manifest)) candidates.add(asset)
+      }
+      for (const row of this.db.prepare('SELECT payload FROM prepared_images WHERE session_id = ?').all(sessionId)) {
+        try {
+          const record = parsePreparedRecord(row.payload)
+          if (record.asset && isManagedArtifactName(`${record.asset.assetId}.png`))
+            candidates.add(`${record.asset.assetId}.png`)
+        } catch {
+          /* A corrupt prepared image still lets the rest of the chat be deleted. */
+        }
+      }
+      const deletedIds = new Set<string>()
+      for (const row of this.db
+        .prepare('SELECT intent_id, request_id FROM generation_intents WHERE session_id = ?')
+        .all(sessionId)) {
+        deletedIds.add(String(row.intent_id))
+        deletedIds.add(String(row.request_id))
+      }
+      this.runtime.transaction(() => {
+        this.db.prepare('DELETE FROM artifact_revisions WHERE session_id = ?').run(sessionId)
+        this.db.prepare('DELETE FROM revisions WHERE session_id = ?').run(sessionId)
+        this.db.prepare('DELETE FROM slides WHERE session_id = ?').run(sessionId)
+        this.db.prepare('DELETE FROM publications WHERE session_id = ?').run(sessionId)
+        this.db.prepare('DELETE FROM generation_intents WHERE session_id = ?').run(sessionId)
+        this.db.prepare('DELETE FROM decks WHERE session_id = ?').run(sessionId)
+        this.db.prepare('DELETE FROM prepared_images WHERE session_id = ?').run(sessionId)
+        this.db.prepare('DELETE FROM outline_details WHERE session_id = ?').run(sessionId)
+        this.db.prepare('DELETE FROM outline_proposals WHERE session_id = ?').run(sessionId)
+        this.db.prepare('DELETE FROM outline_heads WHERE session_id = ?').run(sessionId)
+        this.db.prepare('DELETE FROM image_search_attempts WHERE session_id = ?').run(sessionId)
+        this.db.prepare('DELETE FROM brief_request_receipts WHERE session_id = ?').run(sessionId)
+        this.db.prepare('DELETE FROM brief_versions WHERE session_id = ?').run(sessionId)
+        this.db.prepare('DELETE FROM brief_heads WHERE session_id = ?').run(sessionId)
+      })
+      this.listeners.delete(sessionId)
+      for (const [key] of this.publicationsInFlight) {
+        try {
+          const parsed: unknown = JSON.parse(key)
+          if (Array.isArray(parsed) && (deletedIds.has(String(parsed[0])) || deletedIds.has(String(parsed[1]))))
+            this.publicationsInFlight.delete(key)
+        } catch {
+          /* An unknown cache key cannot belong to the deleted chat. */
+        }
+      }
+      const keep = this.referencedFileNames()
+      const root = this.files.root
+      if (root) {
+        for (const name of candidates) {
+          if (keep.has(name) || !isManagedArtifactName(name)) continue
+          const path = this.files.path(name)
+          if (!existsSync(path) || lstatSync(path).isSymbolicLink()) continue
+          try {
+            unlinkSync(path)
+          } catch {
+            /* Recovery removes an unreferenced file on the next DeckStore startup. */
+          }
+        }
+      }
+    })
+  }
+
+  private referencedFileNames(): ReadonlySet<string> {
+    const keep = new Set<string>()
+    for (const row of this.db.prepare('SELECT payload FROM prepared_images').all()) {
+      try {
+        const record = parsePreparedRecord(row.payload)
+        if (record.asset) keep.add(`${record.asset.assetId}.png`)
+      } catch {
+        /* Ignore unreadable prepared rows; they cannot reference a live file safely. */
+      }
+    }
+    for (const row of this.db.prepare('SELECT artifact_id, manifest FROM artifact_revisions').all()) {
+      const manifest = parseManifest(row.manifest)
+      keep.add(`${String(row.artifact_id)}.${artifactExtension(manifest)}`)
+      for (const asset of manifestAssetIds(manifest)) keep.add(asset)
+    }
+    return keep
   }
 
   close(): void {

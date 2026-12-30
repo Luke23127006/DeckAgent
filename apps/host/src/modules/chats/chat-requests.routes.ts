@@ -1,6 +1,12 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
-import { decodeApprovalDecisionBody, RequestValidationError } from '@deckagent/host-contracts'
-import type { RequestEvent } from '@deckagent/host-contracts'
+import {
+  decodeAgentRequest,
+  decodeApprovalDecisionBody,
+  decodeQueueReorderBody,
+  decodeQueueUpdateBody,
+  RequestValidationError,
+} from '@deckagent/host-contracts'
+import type { AgentRequest, RequestEvent } from '@deckagent/host-contracts'
 import { Router } from 'express'
 import type { ChatRequestService } from './chat-requests.service.ts'
 import {
@@ -23,6 +29,26 @@ function decodeDecision(value: unknown): 'allow-once' | 'refuse' {
     return decodeApprovalDecisionBody(value).decision
   } catch (error) {
     if (error instanceof RequestValidationError) throw new HttpError(400, error.code)
+    throw error
+  }
+}
+
+function parseBody<T>(decode: (value: unknown) => T, value: unknown): T {
+  try {
+    return decode(value)
+  } catch (error) {
+    if (error instanceof RequestValidationError) throw new HttpError(400, error.code)
+    throw error
+  }
+}
+
+function parseQueuedRequest(value: unknown, sessionId: string, maxFiles: number): AgentRequest {
+  try {
+    const body = value !== null && typeof value === 'object' && !Array.isArray(value) ? { ...value, sessionId } : value
+    return decodeAgentRequest(body, maxFiles)
+  } catch (error) {
+    if (error instanceof RequestValidationError)
+      throw new HttpError(error.code === 'REQUEST_TEXT_TOO_LONG' ? 413 : 400, error.code)
     throw error
   }
 }
@@ -124,6 +150,67 @@ export function createChatRequestRoutes(
     route(async (req, res) => {
       if (!requests) throw new HttpError(404, 'SESSION_NOT_FOUND')
       json(res, 200, await requests.compact(param(req, 'sessionId')))
+    }),
+  )
+
+  const session = params({ sessionId: WORD_ID })
+  const queued = params({ sessionId: WORD_ID, requestId: WORD_ID })
+
+  router.get(
+    '/api/sessions/:sessionId/queue',
+    session,
+    route(async (req, res) => {
+      if (!requests) throw new HttpError(404, 'SESSION_NOT_FOUND')
+      json(res, 200, await requests.listQueue(param(req, 'sessionId')))
+    }),
+  )
+
+  router.post(
+    '/api/sessions/:sessionId/queue',
+    session,
+    route(async (req, res) => {
+      if (!requests) throw new HttpError(404, 'SESSION_NOT_FOUND')
+      const sessionId = param(req, 'sessionId')
+      const body = parseQueuedRequest(await readJson(req), sessionId, maxFiles)
+      json(res, 201, await requests.enqueue(sessionId, body))
+    }),
+  )
+
+  router.put(
+    '/api/sessions/:sessionId/queue/order',
+    session,
+    route(async (req, res) => {
+      if (!requests) throw new HttpError(404, 'SESSION_NOT_FOUND')
+      const body = parseBody(decodeQueueReorderBody, await readJson(req))
+      json(res, 200, await requests.reorderQueue(param(req, 'sessionId'), body.requestIds))
+    }),
+  )
+
+  router.patch(
+    '/api/sessions/:sessionId/queue/:requestId',
+    queued,
+    route(async (req, res) => {
+      if (!requests) throw new HttpError(404, 'QUEUED_REQUEST_NOT_FOUND')
+      const body = parseBody(decodeQueueUpdateBody, await readJson(req))
+      json(res, 200, await requests.updateQueued(param(req, 'sessionId'), param(req, 'requestId'), body.input))
+    }),
+  )
+
+  router.delete(
+    '/api/sessions/:sessionId/queue/:requestId',
+    queued,
+    route(async (req, res) => {
+      if (!requests) throw new HttpError(404, 'QUEUED_REQUEST_NOT_FOUND')
+      json(res, 200, await requests.removeQueued(param(req, 'sessionId'), param(req, 'requestId')))
+    }),
+  )
+
+  router.post(
+    '/api/sessions/:sessionId/queue/:requestId/send-now',
+    queued,
+    route(async (req, res) => {
+      if (!requests) throw new HttpError(404, 'QUEUED_REQUEST_NOT_FOUND')
+      json(res, 202, await requests.sendQueuedNow(param(req, 'sessionId'), param(req, 'requestId')))
     }),
   )
 

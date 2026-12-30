@@ -1,6 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { MarkedSlideRegion } from '@deckagent/host-contracts'
-import type { RunFinishMeta, RunOwner, RunStore } from '../runs/ports.ts'
+import type { EnqueueRunInput, QueuedRunRecord, RunFinishMeta, RunOwner, RunStore } from '../runs/ports.ts'
+import { maxQueuedRequestsPerChat } from '../runs/ports.ts'
 import { ApprovalLog } from './approvals.ts'
 import { DatabaseError } from './records.ts'
 import type {
@@ -19,11 +20,17 @@ import {
   activeRequestFilter,
   activeRequestFor,
   assembleRequestText,
+  countQueuedRequests,
   listRequests,
+  listQueuedRequests,
+  nextQueueOrder,
+  queuedRow,
+  readQueuedRecord,
   readRequest,
   readRequestActivities,
   readRequestEvents,
   requireRequest,
+  serializeQueuedPayload,
 } from './request-queries.ts'
 import {
   readResearchSources,
@@ -62,7 +69,11 @@ export interface RunAdmitInput {
 export interface RunStoreHooks {
   beforeAdmit?(input: RunAdmitInput): { readonly historyStart: number; readonly messageSequence?: number }
   afterAdmit?(input: RunAdmitInput, messageSequence: number | undefined): void
+  beforeQueuedAdmit?(input: EnqueueRunInput): { readonly historyStart: number; readonly messageSequence?: number }
+  afterQueuedAdmit?(input: EnqueueRunInput, messageSequence: number | undefined): void
+  afterEnqueue?(input: EnqueueRunInput): void
   onSettle?(owner: RunOwner, status: TerminalStatus, text: string): void
+  onChatsChanged?(version: number): void
 }
 
 function parseOwnerKey(ownerKey: string): { readonly kind: string; readonly id: string } | undefined {
@@ -110,7 +121,12 @@ export class SqliteRunStore implements RunStore {
         if (request.status !== 'active' && request.status !== 'waiting_approval')
           throw new DatabaseError('REQUEST_CLOSED', 'The request has ended')
       },
-      insert: (requestId, event, timestamp) => this.insert(requestId, event, timestamp ?? new Date().toISOString()),
+      insert: (requestId, event, timestamp) => {
+        const saved = this.insert(requestId, event, timestamp ?? new Date().toISOString())
+        if (event.kind === 'status' && (event.status === 'waiting_approval' || event.status === 'active'))
+          this.bumpChatsVersion()
+        return saved
+      },
     })
   }
 
@@ -286,6 +302,205 @@ export class SqliteRunStore implements RunStore {
 
   researchSources(sessionId: string): readonly ResearchSource[] {
     return this.sessionDb.run(() => readResearchSources(this.db, sessionId))
+  }
+
+  /** Queue one turn. Queued rows live outside `requests_one_active` and keep the user's draft payload. */
+  enqueue(input: EnqueueRunInput): QueuedRunRecord {
+    return this.sessionDb.transaction(() => {
+      if (!requestIdPattern.test(input.requestId)) throw new DatabaseError('SESSION_CONFIG', 'Invalid request ID')
+      if (countQueuedRequests(this.db, input.owner) >= maxQueuedRequestsPerChat)
+        throw new DatabaseError('QUEUE_FULL', 'The chat queue is full')
+      const queueOrder = nextQueueOrder(this.db, input.owner)
+      const now = new Date().toISOString()
+      const payload = {
+        input: input.input,
+        ...(input.attachmentIds === undefined ? {} : { attachmentIds: input.attachmentIds }),
+        ...(input.markedRegions === undefined ? {} : { markedRegions: input.markedRegions }),
+        ...(input.contextRefs === undefined ? {} : { contextRefs: input.contextRefs }),
+        ...(input.publicResearch === undefined ? {} : { publicResearch: input.publicResearch }),
+        ...(input.retryOfRequestId === undefined ? {} : { retryOfRequestId: input.retryOfRequestId }),
+        ...(input.deck === undefined ? {} : { deck: input.deck }),
+        ...(input.continueDeck === true ? { continueDeck: true as const } : {}),
+      }
+      this.db
+        .prepare(
+          `INSERT INTO requests (id, owner_kind, owner_id, status, provider, model, runtime_id, reasoning_effort,
+             history_start, started_at, queue_order, queued_payload)
+           VALUES (?, ?, ?, 'queued', ?, ?, ?, ?, 0, ?, ?, ?)`,
+        )
+        .run(
+          input.requestId,
+          input.owner.kind,
+          input.owner.id,
+          input.selection.provider,
+          input.selection.model,
+          input.selection.runtimeId ?? null,
+          input.selection.reasoningEffort ?? null,
+          now,
+          queueOrder,
+          serializeQueuedPayload(payload),
+        )
+      this.hooks.afterEnqueue?.(input)
+      this.bumpChatsVersion()
+      return {
+        requestId: input.requestId,
+        owner: input.owner,
+        selection: input.selection,
+        input: payload.input,
+        queueOrder,
+        createdAt: now,
+        payload,
+      }
+    })
+  }
+
+  listQueued(owner: RunOwner): readonly QueuedRunRecord[] {
+    return this.sessionDb.run(() => listQueuedRequests(this.db, owner))
+  }
+
+  queuedCount(owner: RunOwner): number {
+    return this.sessionDb.run(() => countQueuedRequests(this.db, owner))
+  }
+
+  updateQueued(owner: RunOwner, requestId: string, input: string): QueuedRunRecord {
+    return this.sessionDb.transaction(() => {
+      const row = queuedRow(this.db, requestId)
+      if (!row || String(row.owner_kind) !== owner.kind || String(row.owner_id) !== owner.id)
+        throw new DatabaseError('QUEUED_REQUEST_NOT_FOUND', 'Queued request does not exist')
+      const record = readQueuedRecord(row)
+      const payload = { ...record.payload, input }
+      this.db
+        .prepare('UPDATE requests SET queued_payload = ? WHERE id = ?')
+        .run(serializeQueuedPayload(payload), requestId)
+      this.bumpChatsVersion()
+      return { ...record, input, payload }
+    })
+  }
+
+  reorderQueued(owner: RunOwner, requestIds: readonly string[]): void {
+    this.sessionDb.transaction(() => {
+      const queued = listQueuedRequests(this.db, owner)
+      const current = new Set(queued.map(item => item.requestId))
+      if (
+        requestIds.length !== current.size ||
+        new Set(requestIds).size !== requestIds.length ||
+        requestIds.some(requestId => !current.has(requestId))
+      )
+        throw new DatabaseError('INVALID_REQUEST', 'Queue order must contain every queued request of the chat')
+      const update = this.db.prepare("UPDATE requests SET queue_order = ? WHERE id = ? AND status = 'queued'")
+      requestIds.forEach((requestId, index) => update.run(index + 1, requestId))
+      this.bumpChatsVersion()
+    })
+  }
+
+  removeQueued(owner: RunOwner, requestId: string): QueuedRunRecord {
+    return this.sessionDb.transaction(() => {
+      const row = queuedRow(this.db, requestId)
+      if (!row || String(row.owner_kind) !== owner.kind || String(row.owner_id) !== owner.id)
+        throw new DatabaseError('QUEUED_REQUEST_NOT_FOUND', 'Queued request does not exist')
+      const record = readQueuedRecord(row)
+      this.db
+        .prepare('UPDATE attachments SET request_id = NULL, message_sequence = NULL WHERE request_id = ?')
+        .run(requestId)
+      this.db.prepare('DELETE FROM request_research WHERE request_id = ?').run(requestId)
+      this.db.prepare('DELETE FROM request_approvals WHERE request_id = ?').run(requestId)
+      this.db.prepare('DELETE FROM request_events WHERE request_id = ?').run(requestId)
+      this.db.prepare("DELETE FROM requests WHERE id = ? AND status = 'queued'").run(requestId)
+      this.bumpChatsVersion()
+      return record
+    })
+  }
+
+  moveQueuedToFront(owner: RunOwner, requestId: string): QueuedRunRecord {
+    return this.sessionDb.transaction(() => {
+      const row = queuedRow(this.db, requestId)
+      if (!row || String(row.owner_kind) !== owner.kind || String(row.owner_id) !== owner.id)
+        throw new DatabaseError('QUEUED_REQUEST_NOT_FOUND', 'Queued request does not exist')
+      const record = readQueuedRecord(row)
+      const others = this.db
+        .prepare(
+          `SELECT MIN(queue_order) AS first FROM requests
+           WHERE owner_kind = ? AND owner_id = ? AND status = 'queued' AND id != ?`,
+        )
+        .get(owner.kind, owner.id, requestId)
+      const first = others?.first === null || others?.first === undefined ? undefined : Number(others.first)
+      const queueOrder = first === undefined ? record.queueOrder : Math.min(record.queueOrder, first - 1)
+      this.db.prepare('UPDATE requests SET queue_order = ? WHERE id = ?').run(queueOrder, requestId)
+      this.bumpChatsVersion()
+      return { ...record, queueOrder }
+    })
+  }
+
+  /**
+   * Atomically promotes the first queued turn into the active slot, writing its user message at admission time.
+   * Returns undefined when the owner already has an active run or the queue is empty.
+   */
+  claimNextQueued(owner: RunOwner): QueuedRunRecord | undefined {
+    return this.sessionDb.transaction(() => {
+      if (activeRequestFor(this.db, owner)) return undefined
+      const row = this.db
+        .prepare(
+          `SELECT * FROM requests WHERE owner_kind = ? AND owner_id = ? AND status = 'queued'
+           ORDER BY queue_order ASC, rowid ASC LIMIT 1`,
+        )
+        .get(owner.kind, owner.id)
+      if (!row) return undefined
+      const record = readQueuedRecord(row)
+      const input: EnqueueRunInput = {
+        requestId: record.requestId,
+        owner,
+        selection: record.selection,
+        ...record.payload,
+      }
+      const prepared = this.hooks.beforeQueuedAdmit?.(input) ?? { historyStart: 0 }
+      const now = new Date().toISOString()
+      const changed = this.db
+        .prepare(
+          `UPDATE requests SET status = 'active', history_start = ?, started_at = ?, queue_order = NULL,
+             queued_payload = NULL, provider = ?, model = ?, runtime_id = ?, reasoning_effort = ?
+           WHERE id = ? AND status = 'queued'`,
+        )
+        .run(
+          prepared.historyStart,
+          now,
+          record.selection.provider,
+          record.selection.model,
+          record.selection.runtimeId ?? null,
+          record.selection.reasoningEffort ?? null,
+          record.requestId,
+        )
+      if (Number(changed.changes) !== 1) throw new DatabaseError('RUN_OWNER_BUSY', 'The queued request changed')
+      this.db
+        .prepare(
+          `INSERT INTO request_research (request_id, selected, attempts) VALUES (?, ?, 0)
+           ON CONFLICT (request_id) DO UPDATE SET selected = excluded.selected`,
+        )
+        .run(record.requestId, record.payload.publicResearch === true ? 1 : 0)
+      this.hooks.afterQueuedAdmit?.(input, prepared.messageSequence)
+      this.insert(record.requestId, { kind: 'status', status: 'active' }, now)
+      if (!this.hooks.beforeQueuedAdmit) this.bumpChatsVersion()
+      return record
+    })
+  }
+
+  activeStatus(owner: RunOwner): 'active' | 'waiting_approval' | undefined {
+    return this.sessionDb.run(() => {
+      const active = activeRequestFor(this.db, owner)
+      if (!active) return undefined
+      const record = readRequest(this.db, active)
+      if (record?.status === 'active' || record?.status === 'waiting_approval') return record.status
+      return undefined
+    })
+  }
+
+  private bumpChatsVersion(): void {
+    const result = this.db
+      .prepare("UPDATE change_versions SET version = version + 1 WHERE topic = 'chats' AND key = 'host'")
+      .run()
+    if (Number(result.changes) === 0) return
+    const row = this.db.prepare("SELECT version FROM change_versions WHERE topic = 'chats' AND key = 'host'").get()
+    const version = row ? Number(row.version) : 0
+    this.sessionDb.afterCommit(() => this.hooks.onChatsChanged?.(version))
   }
 
   private settle(

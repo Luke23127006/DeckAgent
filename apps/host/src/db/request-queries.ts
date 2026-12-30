@@ -1,5 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite'
-import type { RunOwner } from '../runs/ports.ts'
+import { decodeAgentRequest, RequestValidationError } from '@deckagent/host-contracts'
+import type { QueuedRunRecord, QueuedTurnPayload, RunOwner } from '../runs/ports.ts'
 import { DatabaseError } from './records.ts'
 import type {
   ActivityRecord,
@@ -222,4 +223,99 @@ export function assembleRequestText(db: DatabaseSync, requestId: string): string
     if (event.kind === 'text') parts.set(event.part, event.text)
   }
   return [...parts.values()].filter(text => text.trim()).join('\n\n')
+}
+
+export function serializeQueuedPayload(payload: QueuedTurnPayload): string {
+  return JSON.stringify({
+    input: payload.input,
+    ...(payload.attachmentIds === undefined ? {} : { attachmentIds: payload.attachmentIds }),
+    ...(payload.markedRegions === undefined ? {} : { markedRegions: payload.markedRegions }),
+    ...(payload.contextRefs === undefined ? {} : { contextRefs: payload.contextRefs }),
+    ...(payload.publicResearch === undefined ? {} : { publicResearch: payload.publicResearch }),
+    ...(payload.retryOfRequestId === undefined ? {} : { retryOfRequestId: payload.retryOfRequestId }),
+    ...(payload.deck === undefined ? {} : { deck: payload.deck }),
+    ...(payload.continueDeck === true ? { continueDeck: true } : {}),
+  })
+}
+
+export function parseQueuedPayload(raw: unknown): QueuedTurnPayload {
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(String(raw))
+  } catch {
+    throw new DatabaseError('SESSION_CORRUPT', 'Stored queued request payload cannot be read')
+  }
+  if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed))
+    throw new DatabaseError('SESSION_CORRUPT', 'Stored queued request payload is invalid')
+  try {
+    const request = decodeAgentRequest({ ...parsed, sessionId: 'chat-queued' }, Number.MAX_SAFE_INTEGER)
+    return {
+      input: request.input,
+      ...(request.attachmentIds === undefined ? {} : { attachmentIds: request.attachmentIds }),
+      ...(request.markedRegions === undefined ? {} : { markedRegions: request.markedRegions }),
+      ...(request.contextRefs === undefined ? {} : { contextRefs: request.contextRefs }),
+      ...(request.publicResearch === undefined ? {} : { publicResearch: request.publicResearch }),
+      ...(request.retryOfRequestId === undefined ? {} : { retryOfRequestId: request.retryOfRequestId }),
+      ...(request.deck === undefined ? {} : { deck: request.deck }),
+      ...(request.continueDeck === true ? { continueDeck: true as const } : {}),
+    }
+  } catch (error) {
+    if (error instanceof RequestValidationError)
+      throw new DatabaseError('SESSION_CORRUPT', 'Stored queued request payload is invalid')
+    throw error
+  }
+}
+
+export function readQueuedRecord(row: Record<string, unknown>): QueuedRunRecord {
+  if (row.owner_kind !== 'chat')
+    throw new DatabaseError('SESSION_CORRUPT', 'Stored queued request has an unknown owner kind')
+  const queueOrder = Number(row.queue_order)
+  if (row.queue_order === null || row.queue_order === undefined || !Number.isSafeInteger(queueOrder))
+    throw new DatabaseError('SESSION_CORRUPT', 'Stored queued request has an invalid queue order')
+  const payload = parseQueuedPayload(row.queued_payload)
+  return {
+    requestId: String(row.id),
+    owner: { kind: 'chat', id: String(row.owner_id) },
+    selection: readSelection(row),
+    input: payload.input,
+    queueOrder,
+    createdAt: String(row.started_at),
+    payload,
+  }
+}
+
+export function queuedRow(db: DatabaseSync, requestId: string): Record<string, unknown> | undefined {
+  return db.prepare("SELECT * FROM requests WHERE id = ? AND status = 'queued'").get(requestId)
+}
+
+export function listQueuedRequests(db: DatabaseSync, owner: RunOwner): readonly QueuedRunRecord[] {
+  return db
+    .prepare(
+      "SELECT * FROM requests WHERE owner_kind = ? AND owner_id = ? AND status = 'queued' ORDER BY queue_order ASC, rowid ASC",
+    )
+    .all(owner.kind, owner.id)
+    .map(row => readQueuedRecord(row))
+}
+
+export function readQueuedRequest(db: DatabaseSync, owner: RunOwner, requestId: string): QueuedRunRecord | undefined {
+  const row = queuedRow(db, requestId)
+  if (!row || String(row.owner_kind) !== owner.kind || String(row.owner_id) !== owner.id) return undefined
+  return readQueuedRecord(row)
+}
+
+export function nextQueueOrder(db: DatabaseSync, owner: RunOwner): number {
+  const row = db
+    .prepare(
+      "SELECT MAX(queue_order) AS last FROM requests WHERE owner_kind = ? AND owner_id = ? AND status = 'queued'",
+    )
+    .get(owner.kind, owner.id)
+  const last = row?.last === null || row?.last === undefined ? 0 : Number(row.last)
+  return (Number.isSafeInteger(last) ? last : 0) + 1
+}
+
+export function countQueuedRequests(db: DatabaseSync, owner: RunOwner): number {
+  const row = db
+    .prepare("SELECT COUNT(*) AS count FROM requests WHERE owner_kind = ? AND owner_id = ? AND status = 'queued'")
+    .get(owner.kind, owner.id)
+  return Number(row?.count ?? 0)
 }

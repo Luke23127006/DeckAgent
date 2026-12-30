@@ -2,6 +2,7 @@ import { HttpError, json, param, params, readJson, route } from '../../http/rout
 import {
   RequestValidationError,
   decodeChatCreateBody,
+  decodeChatPatchBody,
   decodeChatSearchBody,
   decodeModelSelection,
 } from '@deckagent/host-contracts'
@@ -51,11 +52,28 @@ export function createChatRoutes(chats: ChatService): Router {
     }),
   )
 
+  router.patch(
+    '/api/sessions/:sessionId',
+    params({ sessionId: /^[\w-]{1,100}$/ }),
+    route(async (req, res) => {
+      const body = parseBody(decodeChatPatchBody, await readJson(req))
+      json(res, 200, await chats.patch(param(req, 'sessionId'), body))
+    }),
+  )
+
+  router.delete(
+    '/api/sessions/:sessionId',
+    params({ sessionId: /^[\w-]{1,100}$/ }),
+    route(async (req, res) => {
+      json(res, 200, await chats.delete(param(req, 'sessionId')))
+    }),
+  )
+
   router.post(
     '/api/sessions/search',
     route(async (req, res) => {
       const body = parseBody(decodeChatSearchBody, await readJson(req))
-      json(res, 200, await chats.search(body.words))
+      json(res, 200, await chats.search(body))
     }),
   )
 

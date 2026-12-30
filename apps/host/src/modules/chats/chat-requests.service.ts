@@ -3,10 +3,19 @@ import type {
   ApprovalView,
   MarkedSlideRegion,
   ModelSelection,
+  QueueListResponse,
+  QueuedRequestView,
   RequestEvent,
   RequestSnapshot,
 } from '@deckagent/host-contracts'
-import type { RunOwner, RunPlan, RunSnapshot, RunStartOptions } from '../../runs/ports.ts'
+import type {
+  QueuedRunRecord,
+  RunEnqueuePlan,
+  RunOwner,
+  RunPlan,
+  RunSnapshot,
+  RunStartOptions,
+} from '../../runs/ports.ts'
 import { RunFailure, summarizedNotice } from '../../runs/ports.ts'
 import { ChatError } from './chats.errors.ts'
 import { toChatRequest, type ChatHistoryMessage } from './chats.service.ts'
@@ -23,6 +32,16 @@ export interface ChatRunOperations {
   latest?(owner: RunOwner): string | undefined
   selectionOf?(requestId: string): ModelSelection | undefined
   wait?(requestId: string): Promise<RunSnapshot>
+  enqueue?(input: RunEnqueuePlan): QueuedRunRecord
+  listQueued?(owner: RunOwner): readonly QueuedRunRecord[]
+  updateQueued?(owner: RunOwner, requestId: string, input: string): QueuedRunRecord
+  reorderQueued?(owner: RunOwner, requestIds: readonly string[]): void
+  removeQueued?(owner: RunOwner, requestId: string): QueuedRunRecord
+  moveQueuedToFront?(owner: RunOwner, requestId: string): QueuedRunRecord
+  claimNextQueued?(owner: RunOwner): QueuedRunRecord | undefined
+  startClaimed?(claimed: QueuedRunRecord, plan: RunPlan, options?: RunStartOptions): Promise<RunSnapshot>
+  failClaimed?(requestId: string, errorCode: string): void
+  stopAndWaitIdle?(owner: RunOwner): Promise<void>
 }
 
 export interface DeckRunPlanner {
@@ -68,6 +87,43 @@ const reasoningEfforts = ['default', 'off', 'minimal', 'low', 'medium', 'high', 
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+function toQueuedView(record: QueuedRunRecord): QueuedRequestView {
+  const payload = record.payload
+  return {
+    requestId: record.requestId,
+    sessionId: record.owner.id,
+    input: record.input,
+    queueOrder: record.queueOrder,
+    createdAt: record.createdAt,
+    ...(payload.attachmentIds === undefined ? {} : { attachmentIds: payload.attachmentIds }),
+    ...(payload.markedRegions === undefined ? {} : { markedRegions: payload.markedRegions }),
+    ...(payload.contextRefs === undefined ? {} : { contextRefs: payload.contextRefs }),
+    ...(payload.publicResearch === undefined ? {} : { publicResearch: payload.publicResearch }),
+  }
+}
+
+function queuedFailureCode(error: unknown): string {
+  if (
+    error instanceof Error &&
+    'code' in error &&
+    typeof error.code === 'string' &&
+    /^[A-Z][A-Z0-9_]{0,63}$/.test(error.code)
+  )
+    return error.code
+  return 'REQUEST_NOT_SAVED'
+}
+
+function translateQueueError(error: unknown): never {
+  if (error instanceof ChatError) throw error
+  if (error instanceof RunFailure) {
+    if (error.code === 'QUEUE_FULL') throw new ChatError('QUEUE_FULL')
+    if (error.code === 'QUEUED_REQUEST_NOT_FOUND') throw new ChatError('QUEUED_REQUEST_NOT_FOUND')
+    if (error.code === 'INVALID_REQUEST') throw new ChatError('INVALID_REQUEST')
+    if (error.code === 'SESSION_NOT_FOUND') throw new ChatError('SESSION_NOT_FOUND')
+  }
+  throw error
 }
 
 function isReasoningEffort(value: unknown): value is NonNullable<ModelSelection['reasoningEffort']> {
@@ -298,5 +354,185 @@ export class ChatRequestService {
 
   subscribe(listener: (event: RequestEvent) => void): () => void {
     return this.deps.runs.subscribe(listener)
+  }
+
+  async listQueue(sessionId: string): Promise<QueueListResponse> {
+    const info = await this.deps.chats.getInfo(sessionId).catch(() => undefined)
+    if (!info) throw new ChatError('SESSION_NOT_FOUND')
+    try {
+      const records = this.deps.runs.listQueued?.({ kind: 'chat', id: sessionId }) ?? []
+      return { sessionId, items: records.map(toQueuedView) }
+    } catch (error) {
+      translateQueueError(error)
+    }
+  }
+
+  async enqueue(sessionId: string, request: AgentRequest): Promise<QueuedRequestView> {
+    const info = await this.deps.chats.getInfo(sessionId).catch(() => undefined)
+    if (!info) throw new ChatError('SESSION_NOT_FOUND')
+    const draftText = userTypedText(request.input, request.markedRegions)
+    if (
+      !draftText.trim() &&
+      !(request.attachmentIds && request.attachmentIds.length > 0) &&
+      !request.deck?.answers?.length
+    )
+      throw new RunFailure('REQUEST_EMPTY')
+    const selected = await this.readSelection(sessionId)
+    const plan: RunEnqueuePlan = {
+      owner: { kind: 'chat', id: sessionId },
+      selection: selected,
+      input: request.input,
+      ...(request.attachmentIds === undefined ? {} : { attachmentIds: request.attachmentIds }),
+      ...(request.draftRevision === undefined ? {} : { draftRevision: request.draftRevision, draftText }),
+      ...(request.markedRegions === undefined ? {} : { markedRegions: request.markedRegions }),
+      ...(request.contextRefs === undefined ? {} : { contextRefs: request.contextRefs }),
+      ...(request.publicResearch === undefined ? {} : { publicResearch: request.publicResearch }),
+      ...(request.retryOfRequestId === undefined ? {} : { retryOfRequestId: request.retryOfRequestId }),
+      ...(request.deck === undefined ? {} : { deck: request.deck }),
+      ...(request.continueDeck === true ? { continueDeck: true as const } : {}),
+    }
+    try {
+      if (!this.deps.runs.enqueue) throw new ChatError('SESSION_UNAVAILABLE')
+      return toQueuedView(this.deps.runs.enqueue(plan))
+    } catch (error) {
+      translateQueueError(error)
+    }
+  }
+
+  async updateQueued(sessionId: string, requestId: string, input: string): Promise<QueuedRequestView> {
+    const info = await this.deps.chats.getInfo(sessionId).catch(() => undefined)
+    if (!info) throw new ChatError('SESSION_NOT_FOUND')
+    try {
+      if (!this.deps.runs.updateQueued) throw new ChatError('SESSION_UNAVAILABLE')
+      return toQueuedView(this.deps.runs.updateQueued({ kind: 'chat', id: sessionId }, requestId, input))
+    } catch (error) {
+      translateQueueError(error)
+    }
+  }
+
+  async reorderQueue(sessionId: string, requestIds: readonly string[]): Promise<QueueListResponse> {
+    const info = await this.deps.chats.getInfo(sessionId).catch(() => undefined)
+    if (!info) throw new ChatError('SESSION_NOT_FOUND')
+    try {
+      if (!this.deps.runs.reorderQueued) throw new ChatError('SESSION_UNAVAILABLE')
+      this.deps.runs.reorderQueued({ kind: 'chat', id: sessionId }, requestIds)
+    } catch (error) {
+      translateQueueError(error)
+    }
+    return this.listQueue(sessionId)
+  }
+
+  async removeQueued(
+    sessionId: string,
+    requestId: string,
+  ): Promise<{ readonly deleted: true; readonly requestId: string }> {
+    const info = await this.deps.chats.getInfo(sessionId).catch(() => undefined)
+    if (!info) throw new ChatError('SESSION_NOT_FOUND')
+    try {
+      if (!this.deps.runs.removeQueued) throw new ChatError('SESSION_UNAVAILABLE')
+      this.deps.runs.removeQueued({ kind: 'chat', id: sessionId }, requestId)
+      return { deleted: true, requestId }
+    } catch (error) {
+      translateQueueError(error)
+    }
+  }
+
+  async sendQueuedNow(sessionId: string, requestId: string): Promise<RequestSnapshot> {
+    const info = await this.deps.chats.getInfo(sessionId).catch(() => undefined)
+    if (!info) throw new ChatError('SESSION_NOT_FOUND')
+    const owner: RunOwner = { kind: 'chat', id: sessionId }
+    try {
+      const queuedItems = this.deps.runs.listQueued?.(owner) ?? []
+      const queued = queuedItems.find(item => item.requestId === requestId)
+      if (!queued) throw new ChatError('QUEUED_REQUEST_NOT_FOUND')
+      if (!this.deps.runs.moveQueuedToFront) throw new ChatError('SESSION_UNAVAILABLE')
+      this.deps.runs.moveQueuedToFront(owner, requestId)
+      await this.stopActiveForQueue(owner)
+      const snapshot = await this.drainNextQueued(sessionId)
+      if (!snapshot) throw new ChatError('QUEUED_REQUEST_NOT_FOUND')
+      return snapshot
+    } catch (error) {
+      translateQueueError(error)
+    }
+  }
+
+  async drainNextQueued(sessionId: string): Promise<RequestSnapshot | undefined> {
+    const info = await this.deps.chats.getInfo(sessionId).catch(() => undefined)
+    if (!info) return undefined
+    const owner: RunOwner = { kind: 'chat', id: sessionId }
+    const claimed = this.deps.runs.claimNextQueued?.(owner)
+    if (!claimed) return undefined
+    let prepared: { readonly plan: RunPlan; readonly options?: RunStartOptions }
+    try {
+      const payload = claimed.payload
+      const request: AgentRequest = {
+        sessionId,
+        input: payload.input,
+        ...(payload.attachmentIds === undefined ? {} : { attachmentIds: payload.attachmentIds }),
+        ...(payload.markedRegions === undefined ? {} : { markedRegions: payload.markedRegions }),
+        ...(payload.contextRefs === undefined ? {} : { contextRefs: payload.contextRefs }),
+        ...(payload.publicResearch === undefined ? {} : { publicResearch: payload.publicResearch }),
+        ...(payload.retryOfRequestId === undefined ? {} : { retryOfRequestId: payload.retryOfRequestId }),
+        ...(payload.deck === undefined ? {} : { deck: payload.deck }),
+        ...(payload.continueDeck === true ? { continueDeck: true as const } : {}),
+      }
+      prepared = await this.prepareQueuedPlan(request, claimed.selection)
+    } catch (error) {
+      this.deps.runs.failClaimed?.(claimed.requestId, queuedFailureCode(error))
+      translateQueueError(error)
+    }
+    if (!this.deps.runs.startClaimed) {
+      this.deps.runs.failClaimed?.(claimed.requestId, 'SESSION_UNAVAILABLE')
+      throw new ChatError('SESSION_UNAVAILABLE')
+    }
+    try {
+      return toChatRequest(await this.deps.runs.startClaimed(claimed, prepared.plan, prepared.options))
+    } catch (error) {
+      translateQueueError(error)
+    }
+  }
+
+  private async stopActiveForQueue(owner: RunOwner): Promise<void> {
+    if (this.deps.runs.stopAndWaitIdle) {
+      await this.deps.runs.stopAndWaitIdle(owner)
+      return
+    }
+    const active = this.deps.runs.active?.(owner)
+    if (!active) return
+    this.deps.runs.stop(active)
+    await this.deps.runs.wait?.(active)
+  }
+
+  private async prepareQueuedPlan(
+    request: AgentRequest,
+    selected: ModelSelection,
+  ): Promise<{ readonly plan: RunPlan; readonly options?: RunStartOptions }> {
+    const prepared: { readonly plan: RunPlan; readonly options?: RunStartOptions } =
+      request.deck || request.continueDeck
+        ? await this.deps.deckPlanner.prepare(request, selected)
+        : {
+            plan: {
+              owner: { kind: 'chat' as const, id: request.sessionId },
+              input: request.input,
+              selection: selected,
+              grants: {
+                publicResearch: request.publicResearch === true,
+                sourceKinds: ['workspace-files', 'attachments', 'research'] as const,
+              },
+              stepLimit: 8,
+              contributions: [],
+            },
+          }
+    const plan: RunPlan = request.markedRegions?.length
+      ? {
+          ...prepared.plan,
+          contributions: [
+            ...prepared.plan.contributions,
+            createMarkedRegionsContribution(request.markedRegions, this.deps.readSlideNodeText),
+          ],
+        }
+      : prepared.plan
+    await this.deps.preflightResearch(plan.grants.publicResearch)
+    return { plan, ...(prepared.options ? { options: prepared.options } : {}) }
   }
 }

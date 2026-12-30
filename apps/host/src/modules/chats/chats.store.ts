@@ -1,10 +1,46 @@
 import { randomUUID } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
-import { reasoningEfforts, type MarkedSlideRegion, type ReasoningEffort } from '@deckagent/host-contracts'
+import {
+  reasoningEfforts,
+  type ChatSearchResponse,
+  type MarkedSlideRegion,
+  type ReasoningEffort,
+  type TitleSource,
+} from '@deckagent/host-contracts'
 import { DatabaseError, defaultWorkspaceId } from '../../db/index.ts'
-import type { AttachmentRecord, ChatSummary, ModelSelection, ChatDatabase, SessionInfo } from '../../db/index.ts'
-import { chatMatches, chatTitle, searchWords } from './chat-text.ts'
+import type { AttachmentRecord, ModelSelection, ChatDatabase, SessionInfo } from '../../db/index.ts'
+import { chatMatches, chatTitle, deriveAutoTitle, searchWords } from './chat-text.ts'
 import { decodeMessage, type Message } from './message-validation.ts'
+
+export interface ChatPatchInput {
+  readonly title?: string
+  readonly pinned?: boolean
+  readonly archived?: boolean
+  readonly workspaceId?: string
+}
+
+export interface ChatSearchQuery {
+  readonly words: string
+  readonly workspaceId?: string
+  readonly includeArchived?: boolean
+}
+
+interface StoredChatRecord extends SessionInfo {
+  readonly title: string
+  readonly titleSource?: TitleSource
+  readonly pinnedAt: string | null
+  readonly archivedAt: string | null
+  readonly readable: boolean
+}
+
+const ftsTokenPattern = /[\p{L}\p{N}_]+/gu
+
+function readTitleSource(value: unknown): TitleSource | undefined {
+  if (value === null || value === undefined) return undefined
+  if (value !== 'auto' && value !== 'manual')
+    throw new DatabaseError('SESSION_CORRUPT', 'Stored chat has an unknown title source')
+  return value
+}
 
 export interface ChatStoreOptions {
   /** Called after a committed write that changed the chat list, with the new chats version. */
@@ -150,22 +186,14 @@ export class SqliteChatStore {
     )
   }
 
-  /** Every chat with its name. A chat whose saved work cannot be read stays listed as unreadable. */
-  async chats(): Promise<readonly ChatSummary[]> {
+  /** Every chat with its name and ordering. A chat whose saved work cannot be read stays listed as unreadable. */
+  async chats(): Promise<readonly StoredChatRecord[]> {
     return this.sessionDb.run(() =>
       this.db
-        .prepare('SELECT id FROM sessions ORDER BY updated_at DESC, id')
+        .prepare('SELECT id FROM sessions ORDER BY (pinned_at IS NULL), pinned_at DESC, updated_at DESC, id')
         .all()
-        .map(row => {
-          const info = this.info(String(row.id))!
-          try {
-            return { ...info, title: chatTitle(this.messages(info.sessionId)), readable: true }
-          } catch (error) {
-            if (error instanceof DatabaseError && error.code === 'SESSION_CORRUPT')
-              return { ...info, title: '', readable: false }
-            throw error
-          }
-        }),
+        .map(row => this.record(String(row.id)))
+        .filter((item): item is StoredChatRecord => item !== undefined),
     )
   }
 
@@ -192,12 +220,216 @@ export class SqliteChatStore {
 
   /** Chats of a removed workspace move to the default workspace, with their conversations and selected models (BR-004.V3). */
   async moveToDefault(workspaceId: string): Promise<void> {
-    this.sessionDb.transaction(() => {
-      const result = this.db
-        .prepare('UPDATE sessions SET workspace_id = ? WHERE workspace_id = ?')
-        .run(defaultWorkspaceId, workspaceId)
-      if (Number(result.changes) > 0) this.changedChats()
+    await this.moveToWorkspace(workspaceId, defaultWorkspaceId)
+  }
+
+  /** Moves every chat of one workspace to another and returns the moved chat IDs. */
+  async moveToWorkspace(fromWorkspaceId: string, toWorkspaceId: string): Promise<readonly string[]> {
+    return this.sessionDb.transaction(() => {
+      if (!fromWorkspaceId.trim() || !toWorkspaceId.trim())
+        throw new DatabaseError('SESSION_CONFIG', 'Workspace ID must not be empty')
+      if (fromWorkspaceId === toWorkspaceId) return []
+      const ids = this.db
+        .prepare('SELECT id FROM sessions WHERE workspace_id = ? ORDER BY id')
+        .all(fromWorkspaceId)
+        .map(row => String(row.id))
+      if (!ids.length) return []
+      this.db.prepare('UPDATE sessions SET workspace_id = ? WHERE workspace_id = ?').run(toWorkspaceId, fromWorkspaceId)
+      this.changedChats()
+      return ids
     })
+  }
+
+  /** Applies PATCH fields to one chat and returns the updated record. */
+  async patch(sessionId: string, patch: ChatPatchInput): Promise<StoredChatRecord> {
+    return this.sessionDb.transaction(() => {
+      this.requireSession(sessionId)
+      const assignments: string[] = []
+      const values: (string | null)[] = []
+      const now = new Date().toISOString()
+      if (patch.title !== undefined) {
+        const title = patch.title.trim()
+        if (!title || [...title].length > 100)
+          throw new DatabaseError('INVALID_REQUEST', 'Chat title must be between 1 and 100 characters')
+        assignments.push('title = ?', "title_source = 'manual'")
+        values.push(title)
+      }
+      if (patch.pinned !== undefined) {
+        assignments.push('pinned_at = ?')
+        values.push(patch.pinned ? now : null)
+      }
+      if (patch.archived !== undefined) {
+        assignments.push('archived_at = ?')
+        values.push(patch.archived ? now : null)
+      }
+      if (patch.workspaceId !== undefined) {
+        assignments.push('workspace_id = ?')
+        values.push(patch.workspaceId)
+      }
+      if (!assignments.length) throw new DatabaseError('INVALID_REQUEST', 'Chat patch has no fields')
+      this.db.prepare(`UPDATE sessions SET ${assignments.join(', ')} WHERE id = ?`).run(...values, sessionId)
+      if (patch.title !== undefined) this.syncSessionFts(sessionId, patch.title.trim())
+      this.changedChats()
+      return this.record(sessionId)!
+    })
+  }
+
+  /** Deletes a chat and its rows in bottom-up foreign-key order inside one transaction. */
+  async delete(sessionId: string): Promise<void> {
+    this.sessionDb.transaction(() => {
+      this.deleteInTx(sessionId)
+    })
+  }
+
+  /** Bottom-up delete inside an existing transaction. */
+  deleteInTx(sessionId: string): void {
+    this.requireSession(sessionId)
+    const requestIds = this.db
+      .prepare("SELECT id FROM requests WHERE owner_kind = 'chat' AND owner_id = ?")
+      .all(sessionId)
+      .map(row => String(row.id))
+    const deleteRequests = (table: string) => {
+      const statement = this.db.prepare(`DELETE FROM ${table} WHERE request_id = ?`)
+      for (const requestId of requestIds) statement.run(requestId)
+    }
+    this.db.prepare('DELETE FROM drafts WHERE session_id = ?').run(sessionId)
+    this.db.prepare('DELETE FROM sources WHERE session_id = ?').run(sessionId)
+    this.db.prepare('DELETE FROM attachments WHERE session_id = ?').run(sessionId)
+    this.db.prepare('DELETE FROM research_sources WHERE session_id = ?').run(sessionId)
+    deleteRequests('request_research')
+    this.db.prepare('DELETE FROM source_reads WHERE session_id = ?').run(sessionId)
+    deleteRequests('request_approvals')
+    deleteRequests('request_events')
+    this.db.prepare("DELETE FROM requests WHERE owner_kind = 'chat' AND owner_id = ?").run(sessionId)
+    this.db.prepare('DELETE FROM runtime_bindings WHERE owner_key = ?').run(`chat:${sessionId}`)
+    this.db.prepare('DELETE FROM messages WHERE session_id = ?').run(sessionId)
+    this.db.prepare('DELETE FROM sessions WHERE id = ?').run(sessionId)
+    this.db.prepare('DELETE FROM sessions_fts WHERE session_id = ?').run(sessionId)
+    this.db.prepare('DELETE FROM messages_fts WHERE session_id = ?').run(sessionId)
+    this.changedChats()
+  }
+
+  /** Sets the first automatic title when a manual title does not exist yet. Never overwrites a manual title. */
+  setAutoTitleIfAuto(sessionId: string, input: string): void {
+    const row = this.db.prepare('SELECT title, title_source FROM sessions WHERE id = ?').get(sessionId)
+    if (!row) return
+    const titleSource = readTitleSource(row.title_source)
+    if (titleSource === 'manual') return
+    if (titleSource === 'auto' && row.title !== null && row.title !== undefined) return
+    const title = deriveAutoTitle(input)
+    this.db.prepare("UPDATE sessions SET title = ?, title_source = 'auto' WHERE id = ?").run(title, sessionId)
+    this.syncSessionFts(sessionId, title)
+  }
+
+  /** Searches chat titles and conversation text with safe FTS5 prefix terms. */
+  async searchFts(query: ChatSearchQuery): Promise<ChatSearchResponse> {
+    return this.sessionDb.run(() => {
+      const terms = this.ftsTerms(query.words)
+      if (!terms.length) return { matches: [], total: 0 }
+      const match = terms.join(' ')
+      const titleRows = this.db
+        .prepare('SELECT session_id, bm25(sessions_fts) AS rank FROM sessions_fts WHERE sessions_fts MATCH ?')
+        .all(match)
+      const messageRows = this.db
+        .prepare(
+          `SELECT session_id, sequence, bm25(messages_fts) AS rank FROM messages_fts
+           WHERE messages_fts MATCH ? ORDER BY rank ASC, sequence ASC LIMIT 5000`,
+        )
+        .all(match)
+      const ranked = new Map<string, { rank: number; titleMatch: boolean; messageMatch: boolean }>()
+      const readRank = (value: unknown) => {
+        const rank = Number(value)
+        return Number.isFinite(rank) ? rank : 0
+      }
+      for (const row of titleRows) {
+        const id = String(row.session_id)
+        const rank = readRank(row.rank)
+        const existing = ranked.get(id)
+        ranked.set(id, {
+          rank: existing ? Math.min(existing.rank, rank) : rank,
+          titleMatch: true,
+          messageMatch: existing?.messageMatch ?? false,
+        })
+      }
+      for (const row of messageRows) {
+        const id = String(row.session_id)
+        const rank = readRank(row.rank)
+        const existing = ranked.get(id)
+        ranked.set(id, {
+          rank: existing ? Math.min(existing.rank, rank) : rank,
+          titleMatch: existing?.titleMatch ?? false,
+          messageMatch: true,
+        })
+      }
+      const sessions = new Map<
+        string,
+        { title: string; workspaceId: string; updatedAt: string; archivedAt: string | null }
+      >()
+      for (const id of ranked.keys()) {
+        const row = this.db
+          .prepare('SELECT id, title, workspace_id, updated_at, archived_at FROM sessions WHERE id = ?')
+          .get(id)
+        if (!row) continue
+        if (
+          query.workspaceId !== undefined &&
+          (row.workspace_id === null ? defaultWorkspaceId : String(row.workspace_id)) !== query.workspaceId
+        )
+          continue
+        if (query.includeArchived !== true && row.archived_at !== null) continue
+        let title = row.title === null || row.title === undefined ? '' : String(row.title)
+        if (!title) {
+          const ftsRow = this.db.prepare('SELECT title FROM sessions_fts WHERE session_id = ?').get(id)
+          title = ftsRow ? String(ftsRow.title) : ''
+        }
+        sessions.set(id, {
+          title: title || 'New chat',
+          workspaceId: row.workspace_id === null ? defaultWorkspaceId : String(row.workspace_id),
+          updatedAt: String(row.updated_at),
+          archivedAt: row.archived_at === null ? null : String(row.archived_at),
+        })
+      }
+      const ordered = [...ranked.entries()]
+        .filter(([id]) => sessions.has(id))
+        .toSorted((left, right) => {
+          if (left[1].rank !== right[1].rank) return left[1].rank - right[1].rank
+          const leftAt = sessions.get(left[0])!.updatedAt
+          const rightAt = sessions.get(right[0])!.updatedAt
+          const byTime = rightAt.localeCompare(leftAt)
+          return byTime !== 0 ? byTime : left[0].localeCompare(right[0])
+        })
+        .slice(0, 50)
+      const snippetStatement = this.db.prepare(
+        `SELECT sequence, snippet(messages_fts, 2, '', '', '...', 16) AS text FROM messages_fts
+         WHERE messages_fts MATCH ? AND session_id = ? ORDER BY bm25(messages_fts) LIMIT 3`,
+      )
+      const matches = ordered.map(([id, matchInfo]) => {
+        const session = sessions.get(id)!
+        const snippets: { messageSequence?: number; text: string }[] = (
+          snippetStatement.all(match, id) as Record<string, unknown>[]
+        ).map(row => ({
+          messageSequence: Number(row.sequence),
+          text: String(row.text),
+        }))
+        if (!snippets.length && matchInfo.titleMatch) snippets.push({ text: session.title })
+        return {
+          sessionId: id,
+          title: session.title,
+          workspaceId: session.workspaceId,
+          updatedAt: session.updatedAt,
+          snippets,
+        }
+      })
+      return { matches, total: matches.length }
+    })
+  }
+
+  private ftsTerms(words: string): readonly string[] {
+    const terms: string[] = []
+    for (const match of words.normalize('NFC').matchAll(ftsTokenPattern)) {
+      const token = match[0]
+      terms.push(`"${token.replaceAll('"', '""')}"*`)
+    }
+    return [...new Set(terms)]
   }
 
   /**
@@ -282,6 +514,7 @@ export class SqliteChatStore {
     markedRegions: readonly MarkedSlideRegion[] = [],
   ): { readonly historyStart: number; readonly messageSequence: number } {
     this.requireSession(sessionId)
+    this.setAutoTitleIfAuto(sessionId, input)
     const historyStart = Number(
       this.db.prepare('SELECT COUNT(*) AS count FROM messages WHERE session_id = ?').get(sessionId)!.count,
     )
@@ -308,10 +541,13 @@ export class SqliteChatStore {
       .get(sessionId)!
     let sequence = Number(row.last)
     const insert = this.db.prepare('INSERT INTO messages (session_id, sequence, payload) VALUES (?, ?, ?)')
+    const insertFts = this.db.prepare('INSERT INTO messages_fts (session_id, sequence, content) VALUES (?, ?, ?)')
 
     for (const message of messages) {
       const validated = validateMessage(message)
       insert.run(sessionId, ++sequence, JSON.stringify(validated))
+      if (validated.role === 'user' || validated.role === 'assistant')
+        insertFts.run(sessionId, sequence, validated.content)
     }
 
     if (messages.length) {
@@ -320,6 +556,47 @@ export class SqliteChatStore {
     }
 
     return sequence
+  }
+
+  private syncSessionFts(sessionId: string, title: string): void {
+    this.db.prepare('DELETE FROM sessions_fts WHERE session_id = ?').run(sessionId)
+    this.db.prepare('INSERT INTO sessions_fts (session_id, title) VALUES (?, ?)').run(sessionId, title)
+  }
+
+  private record(sessionId: string): StoredChatRecord | undefined {
+    const row = this.db
+      .prepare(`SELECT s.*, (SELECT COUNT(*) FROM messages m WHERE m.session_id = s.id) AS message_count
+        FROM sessions s WHERE id = ?`)
+      .get(sessionId)
+    if (!row) return undefined
+    const base = this.info(sessionId)
+    if (!base) return undefined
+    const titleSource = readTitleSource(row.title_source)
+    const pinnedAt = row.pinned_at === null || row.pinned_at === undefined ? null : String(row.pinned_at)
+    const archivedAt = row.archived_at === null || row.archived_at === undefined ? null : String(row.archived_at)
+    try {
+      const history = this.messages(sessionId)
+      const storedTitle = row.title === null || row.title === undefined ? '' : String(row.title)
+      return {
+        ...base,
+        title: storedTitle || chatTitle(history),
+        ...(titleSource === undefined ? {} : { titleSource }),
+        pinnedAt,
+        archivedAt,
+        readable: true,
+      }
+    } catch (error) {
+      if (error instanceof DatabaseError && error.code === 'SESSION_CORRUPT')
+        return {
+          ...base,
+          title: '',
+          ...(titleSource === undefined ? {} : { titleSource }),
+          pinnedAt,
+          archivedAt,
+          readable: false,
+        }
+      throw error
+    }
   }
 
   /** Increases the chats version in the current transaction and schedules the notice after commit. */
@@ -367,7 +644,9 @@ export class SqliteChatStore {
         'INSERT INTO sessions (id, created_at, updated_at, workspace_id) VALUES (?, ?, ?, ?) ON CONFLICT (id) DO NOTHING',
       )
       .run(sessionId, now, now, workspaceId)
-    return Number(result.changes) > 0
+    const inserted = Number(result.changes) > 0
+    if (inserted) this.syncSessionFts(sessionId, '')
+    return inserted
   }
 
   private requireSession(sessionId: string): void {
@@ -381,6 +660,10 @@ export class SqliteChatStore {
       FROM sessions s WHERE id = ?`)
       .get(sessionId)
     if (!row) return undefined
+    return this.toInfo(row)
+  }
+
+  private toInfo(row: Record<string, unknown>): SessionInfo {
     const reasoningEffort = readReasoningEffort(row.reasoning_effort)
     const removedReasoningEffort = readReasoningEffort(row.removed_reasoning_effort)
     return {

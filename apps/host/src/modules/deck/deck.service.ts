@@ -192,6 +192,14 @@ export class DeckService {
     return this.decks.subscribe(sessionId, listener)
   }
 
+  /** Removes the deck of a deleted chat and clears cached render regions for it. */
+  deleteChat(sessionId: string): void {
+    this.decks.deleteSession(sessionId)
+    for (const key of this.regionCache.keys()) {
+      if (key.startsWith(`${sessionId}:`)) this.regionCache.delete(key)
+    }
+  }
+
   outlineImagePreview(sessionId: string, outlineId: string, needId: string): Uint8Array {
     return this.decks.outlineImagePreview(sessionId, outlineId, needId)
   }

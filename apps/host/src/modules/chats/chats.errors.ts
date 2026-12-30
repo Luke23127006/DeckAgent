@@ -13,6 +13,10 @@ export type ChatErrorCode =
   | 'REQUEST_NOT_COMPLETED'
   | 'RUNTIME_UNAVAILABLE'
   | 'RUNTIME_VERSION_UNSUPPORTED'
+  | 'WORKSPACE_NOT_FOUND'
+  | 'QUEUE_FULL'
+  | 'QUEUED_REQUEST_NOT_FOUND'
+  | 'INVALID_REQUEST'
 
 type ChatErrorDetail = Readonly<Record<string, string | boolean>>
 
@@ -39,6 +43,10 @@ const chatStatus: Readonly<Record<ChatErrorCode, number>> = {
   REQUEST_NOT_COMPLETED: 409,
   RUNTIME_UNAVAILABLE: 503,
   RUNTIME_VERSION_UNSUPPORTED: 503,
+  WORKSPACE_NOT_FOUND: 404,
+  QUEUE_FULL: 409,
+  QUEUED_REQUEST_NOT_FOUND: 404,
+  INVALID_REQUEST: 400,
 }
 
 export function mapChatError(error: unknown): HttpFailureResponse | undefined {

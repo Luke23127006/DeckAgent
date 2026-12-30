@@ -1,5 +1,7 @@
 import type {
+  AgentRequest,
   ApprovalView,
+  ContextRef,
   MarkedSlideRegion,
   ModelSelection,
   ProviderProtocol,
@@ -10,10 +12,14 @@ import type {
   RunErrorDetail,
   RunStopReason,
   RunUsageView,
+  RuntimeDiagnosticDetail,
   TerminalStatus,
 } from '@deckagent/host-contracts'
 
 export type RunOwnerKind = 'chat'
+
+/** Maximum number of queued turns one owner can keep at the same time. */
+export const maxQueuedRequestsPerChat = 10
 
 export const summarizedNotice = 'CONVERSATION_SUMMARIZED'
 
@@ -240,11 +246,11 @@ export type RunResult =
   | { readonly status: 'failed'; readonly usage: RunUsage; readonly error: RunError; commit?(): void }
 
 export type RuntimeAvailability =
-  | { readonly available: true }
+  | { readonly available: true; readonly detail?: RuntimeDiagnosticDetail }
   | {
       readonly available: false
       readonly code: string
-      readonly detail?: Readonly<Record<string, string | boolean>>
+      readonly detail?: RuntimeDiagnosticDetail
     }
 
 export interface AgentRuntime {
@@ -253,6 +259,7 @@ export interface AgentRuntime {
   run(input: RunInput, sink: RunSink): Promise<RunResult>
   rescan?(): Promise<RuntimeAvailability>
   steer?(requestId: string, text: string): Promise<boolean>
+  deleteOwnerData?(ownerKey: string): Promise<void>
 }
 
 export interface RuntimeRegistry {
@@ -309,6 +316,53 @@ export interface RunFinishMeta {
   readonly usage?: RunUsageView
 }
 
+/** The turn fields persisted while a request waits in the queue. */
+export interface QueuedTurnPayload {
+  readonly input: string
+  readonly attachmentIds?: readonly string[]
+  readonly markedRegions?: readonly MarkedSlideRegion[]
+  readonly contextRefs?: readonly ContextRef[]
+  readonly publicResearch?: boolean
+  readonly retryOfRequestId?: string
+  readonly deck?: AgentRequest['deck']
+  readonly continueDeck?: true
+}
+
+/** One persisted queued turn as the queue store reads it. */
+export interface QueuedRunRecord {
+  readonly requestId: string
+  readonly owner: RunOwner
+  readonly selection: ModelSelection
+  readonly input: string
+  readonly queueOrder: number
+  readonly createdAt: string
+  readonly payload: QueuedTurnPayload
+}
+
+/** Input for enqueueing one turn of an owner. */
+export interface RunEnqueuePlan {
+  readonly owner: RunOwner
+  readonly selection: ModelSelection
+  readonly input: string
+  readonly attachmentIds?: readonly string[]
+  readonly draftRevision?: number
+  /** The text the user typed, when `input` also holds selected answers. The draft check uses it. */
+  readonly draftText?: string
+  readonly markedRegions?: readonly MarkedSlideRegion[]
+  readonly contextRefs?: readonly ContextRef[]
+  readonly publicResearch?: boolean
+  readonly retryOfRequestId?: string
+  readonly deck?: AgentRequest['deck']
+  readonly continueDeck?: true
+}
+
+export interface EnqueueRunInput extends RunEnqueuePlan {
+  readonly requestId: string
+}
+
+/** Called when an owner becomes idle after a completed run so the queue can start the next turn. */
+export type RunQueueDrain = (owner: RunOwner) => void | Promise<unknown>
+
 export interface RunStore {
   readonly approvals?: {
     create(
@@ -346,14 +400,36 @@ export interface RunStore {
   events(requestId: string, after?: number): readonly RequestEvent[]
   text(requestId: string): string
   activeFor(owner: RunOwner): string | undefined
+  enqueue?(input: EnqueueRunInput): QueuedRunRecord
+  listQueued?(owner: RunOwner): readonly QueuedRunRecord[]
+  updateQueued?(owner: RunOwner, requestId: string, input: string): QueuedRunRecord
+  reorderQueued?(owner: RunOwner, requestIds: readonly string[]): void
+  removeQueued?(owner: RunOwner, requestId: string): QueuedRunRecord
+  moveQueuedToFront?(owner: RunOwner, requestId: string): QueuedRunRecord
+  claimNextQueued?(owner: RunOwner): QueuedRunRecord | undefined
+  queuedCount?(owner: RunOwner): number
+  activeStatus?(owner: RunOwner): 'active' | 'waiting_approval' | undefined
+}
+
+type RunFailureDetailInput = RuntimeDiagnosticDetail | Readonly<Record<string, string | boolean | readonly string[]>>
+
+function scalarFailureDetail(detail: RunFailureDetailInput): Readonly<Record<string, string | boolean>> {
+  const result: Record<string, string | boolean> = {}
+  for (const [key, value] of Object.entries(detail)) {
+    result[key] = Array.isArray(value) ? value.join(', ') : value
+  }
+  return result
 }
 
 export class RunFailure extends Error {
+  readonly detail: Readonly<Record<string, string | boolean>> | undefined
+
   constructor(
     readonly code: string,
-    readonly detail?: Readonly<Record<string, string | boolean>>,
+    detail?: RunFailureDetailInput,
   ) {
     super(code)
     this.name = 'RunFailure'
+    this.detail = detail === undefined ? undefined : scalarFailureDetail(detail)
   }
 }

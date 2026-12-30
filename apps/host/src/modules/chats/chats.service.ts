@@ -2,16 +2,22 @@ import type { AttachmentChats } from '../attachments/index.ts'
 import type { DeckChats } from '../deck/index.ts'
 import type { RunOwner } from '../../runs/ports.ts'
 import type {
+  ActiveRequestStatus,
   AttachmentView,
+  ChatDeleteResult,
+  ChatPatchBody,
+  ChatSearchResponse,
   MarkedSlideRegion,
   ModelSelection,
   StoredActivity,
   StoredRequest,
+  TitleSource,
   WebSession,
 } from '@deckagent/host-contracts'
 import type { WorkspaceChats, WorkspaceLookup } from '../workspaces/index.ts'
 import type { ResearchChats } from '../research/index.ts'
-import { ChatError } from './chats.errors.ts'
+import { ChatError, type ChatErrorCode } from './chats.errors.ts'
+import type { ChatPatchInput, ChatSearchQuery } from './chats.store.ts'
 
 export interface ChatInfo {
   readonly workspaceId: string
@@ -27,6 +33,9 @@ export interface ChatRecord {
   readonly selection?: ModelSelection
   readonly removedSelection?: ModelSelection
   readonly title: string
+  readonly titleSource?: TitleSource
+  readonly pinnedAt?: string | null
+  readonly archivedAt?: string | null
   readonly readable: boolean
 }
 
@@ -39,7 +48,11 @@ export interface ChatStore {
   create(workspaceId: string, selection?: ModelSelection): Promise<{ readonly sessionId: string }>
   select(sessionId: string, selection: ModelSelection): Promise<unknown>
   search(words: string, chatIds: readonly string[]): Promise<readonly string[]>
+  searchFts(query: ChatSearchQuery): Promise<ChatSearchResponse>
+  patch(sessionId: string, patch: ChatPatchInput): Promise<ChatRecord>
+  delete(sessionId: string): Promise<void>
   moveToDefault(workspaceId: string): Promise<void>
+  moveToWorkspace?(fromWorkspaceId: string, toWorkspaceId: string): Promise<readonly string[]>
 }
 
 /** One stored request of a chat, with the run owner that the run store keeps. */
@@ -50,6 +63,31 @@ export interface ChatRuns {
   activeFor(owner: RunOwner): string | undefined
   activities(owner: RunOwner): readonly StoredActivity[]
   list(owner: RunOwner): readonly ChatRunRecord[]
+  activeStatus?(owner: RunOwner): ActiveRequestStatus | undefined
+  queuedCount?(owner: RunOwner): number
+  stopAndWaitIdle?(owner: RunOwner): Promise<void>
+  unbind?(ownerKey: string): void
+}
+
+/** Removes the deck rows and files of a deleted chat. `DeckService` implements it. */
+export interface ChatDeckCleanup {
+  deleteChat(sessionId: string): Promise<void> | void
+}
+
+/** Removes the attachment files and draft rows of a deleted chat. `AttachmentService` implements it. */
+export interface ChatAttachmentCleanup {
+  deleteChat(sessionId: string): Promise<void>
+}
+
+/** Removes the per-chat runtime data of a deleted chat. `OpenCodeAgentRuntime` implements it. */
+export interface ChatRuntimeCleanup {
+  deleteOwnerData(ownerKey: string): Promise<void>
+}
+
+export interface ChatCleanupPorts {
+  readonly deck?: ChatDeckCleanup
+  readonly attachments?: ChatAttachmentCleanup
+  readonly runtime?: ChatRuntimeCleanup
 }
 
 /** The model choice rules of the Browser settings. `SettingsService` implements it. */
@@ -59,14 +97,38 @@ export interface ChatModels {
   rememberSelection(value: ModelSelection): void
 }
 
+const translatableStoreCodes: Readonly<Record<string, ChatErrorCode>> = {
+  SESSION_NOT_FOUND: 'SESSION_NOT_FOUND',
+  SESSION_CORRUPT: 'CHAT_UNREADABLE',
+  DRAFT_TOO_LARGE: 'DRAFT_TOO_LARGE',
+  INVALID_REQUEST: 'INVALID_REQUEST',
+  QUEUE_FULL: 'QUEUE_FULL',
+  QUEUED_REQUEST_NOT_FOUND: 'QUEUED_REQUEST_NOT_FOUND',
+}
+
 function translateChatStoreError(error: unknown): never {
   if (error instanceof ChatError) throw error
   if (error instanceof Error && 'code' in error && typeof error.code === 'string') {
-    if (error.code === 'SESSION_NOT_FOUND') throw new ChatError('SESSION_NOT_FOUND')
-    if (error.code === 'SESSION_CORRUPT') throw new ChatError('CHAT_UNREADABLE')
-    if (error.code === 'DRAFT_TOO_LARGE') throw new ChatError('DRAFT_TOO_LARGE')
+    const mapped = translatableStoreCodes[error.code]
+    if (mapped) throw new ChatError(mapped)
   }
   throw error
+}
+
+function sortChatRecords(records: readonly ChatRecord[]): readonly ChatRecord[] {
+  return [...records].toSorted((left, right) => {
+    const leftPinned = left.pinnedAt ?? null
+    const rightPinned = right.pinnedAt ?? null
+    if (leftPinned !== null || rightPinned !== null) {
+      if (leftPinned === null) return 1
+      if (rightPinned === null) return -1
+      const byPin = rightPinned.localeCompare(leftPinned)
+      if (byPin !== 0) return byPin
+    }
+    const byUpdated = right.updatedAt.localeCompare(left.updatedAt)
+    if (byUpdated !== 0) return byUpdated
+    return left.sessionId.localeCompare(right.sessionId)
+  })
 }
 
 /** Marks that other stores own. */
@@ -83,20 +145,48 @@ export class ChatService implements WorkspaceChats, AttachmentChats, ResearchCha
     private readonly registry: WorkspaceLookup,
     private readonly models: ChatModels,
     private readonly marks: ChatMarks,
+    private readonly cleanup: ChatCleanupPorts = {},
   ) {}
 
   getInfo(id: string): Promise<ChatInfo | undefined> {
     return this.store.getInfo(id)
   }
 
-  async hasActiveRequest(workspaceId: string): Promise<boolean> {
-    return (await this.store.list())
-      .filter(chat => chat.workspaceId === workspaceId)
-      .some(chat => this.runs.activeFor({ kind: 'chat', id: chat.sessionId }))
+  async activeRequestSessionId(workspaceId: string): Promise<string | undefined> {
+    for (const chat of await this.store.list()) {
+      if (chat.workspaceId !== workspaceId) continue
+      if (this.runs.activeFor({ kind: 'chat', id: chat.sessionId })) return chat.sessionId
+    }
+    return undefined
   }
 
-  moveToDefault(workspaceId: string): Promise<void> {
-    return this.store.moveToDefault(workspaceId)
+  async hasActiveRequest(workspaceId: string): Promise<boolean> {
+    return (await this.activeRequestSessionId(workspaceId)) !== undefined
+  }
+
+  async moveToDefault(workspaceId: string): Promise<void> {
+    await this.store.moveToDefault(workspaceId)
+  }
+
+  async moveToWorkspace(fromWorkspaceId: string, toWorkspaceId: string): Promise<void> {
+    if (!this.store.moveToWorkspace) {
+      await this.store.moveToDefault(fromWorkspaceId)
+      return
+    }
+    const moved = await this.store.moveToWorkspace(fromWorkspaceId, toWorkspaceId)
+    for (const sessionId of moved) this.runs.unbind?.(`chat:${sessionId}`)
+  }
+
+  async deleteWorkspaceChats(workspaceId: string): Promise<void> {
+    const chats = (await this.store.list()).filter(chat => chat.workspaceId === workspaceId)
+    for (const chat of chats) {
+      try {
+        await this.delete(chat.sessionId)
+      } catch (error) {
+        if (error instanceof ChatError && error.code === 'SESSION_NOT_FOUND') continue
+        throw error
+      }
+    }
   }
 
   async history(id: string): Promise<readonly ChatHistoryMessage[]> {
@@ -151,25 +241,62 @@ export class ChatService implements WorkspaceChats, AttachmentChats, ResearchCha
 
   async list(): Promise<readonly WebSession[]> {
     try {
-      return (await this.store.chats()).map(chat => this.withActive(this.project(chat)))
+      return sortChatRecords(await this.store.chats()).map(chat => this.withActive(this.project(chat)))
     } catch (error) {
       translateChatStoreError(error)
     }
   }
 
-  async search(words: string): Promise<readonly WebSession[]> {
+  async search(body: ChatSearchQuery): Promise<ChatSearchResponse> {
     try {
-      const chats = await this.store.chats()
-      const found = new Set(
-        await this.store.search(
-          words,
-          chats.map(item => item.sessionId),
-        ),
-      )
-      return chats.filter(item => found.has(item.sessionId)).map(chat => this.withActive(this.project(chat)))
+      return await this.store.searchFts(body)
     } catch (error) {
       translateChatStoreError(error)
     }
+  }
+
+  async patch(sessionId: string, body: ChatPatchBody): Promise<WebSession> {
+    const existing = await this.store.getInfo(sessionId)
+    if (!existing) throw new ChatError('SESSION_NOT_FOUND')
+    if (body.workspaceId !== undefined) {
+      if (this.runs.activeFor({ kind: 'chat', id: sessionId })) throw new ChatError('SESSION_BUSY')
+      try {
+        const workspace = await this.registry.get(body.workspaceId)
+        if (!workspace) throw new ChatError('WORKSPACE_NOT_FOUND')
+      } catch (error) {
+        if (error instanceof ChatError) throw error
+        if (error instanceof Error && 'code' in error && error.code === 'WORKSPACE_NOT_FOUND')
+          throw new ChatError('WORKSPACE_NOT_FOUND')
+        throw error
+      }
+      if (this.runs.activeFor({ kind: 'chat', id: sessionId })) throw new ChatError('SESSION_BUSY')
+    }
+    try {
+      await this.store.patch(sessionId, body)
+      if (body.workspaceId !== undefined) this.runs.unbind?.(`chat:${sessionId}`)
+      return await this.chat(sessionId)
+    } catch (error) {
+      translateChatStoreError(error)
+    }
+  }
+
+  async delete(sessionId: string): Promise<ChatDeleteResult> {
+    const existing = await this.store.getInfo(sessionId)
+    if (!existing) throw new ChatError('SESSION_NOT_FOUND')
+    const owner: RunOwner = { kind: 'chat', id: sessionId }
+    await this.runs.stopAndWaitIdle?.(owner)
+    await this.cleanup.attachments?.deleteChat(sessionId)
+    if (this.runs.stopAndWaitIdle && this.runs.activeFor(owner)) {
+      while (this.runs.activeFor(owner)) await this.runs.stopAndWaitIdle(owner)
+    }
+    try {
+      await this.store.delete(sessionId)
+    } catch (error) {
+      translateChatStoreError(error)
+    }
+    await this.cleanup.deck?.deleteChat(sessionId)
+    await this.cleanup.runtime?.deleteOwnerData(`chat:${sessionId}`)
+    return { deleted: true, sessionId }
   }
 
   /** Browser projection of a chat. A chat with no user message yet is shown as a new chat. */
@@ -182,6 +309,9 @@ export class ChatService implements WorkspaceChats, AttachmentChats, ResearchCha
       workspaceId: chat.workspaceId,
       readable: chat.readable,
       title: chat.title || 'New chat',
+      ...(chat.titleSource ? { titleSource: chat.titleSource } : {}),
+      pinnedAt: chat.pinnedAt ?? null,
+      archivedAt: chat.archivedAt ?? null,
       hasSlides: chat.readable && this.marks.hasSlides(chat.sessionId),
       selectable: this.models.selectable(chat.selection),
       ...(chat.selection ? { selection: chat.selection } : {}),
@@ -191,14 +321,21 @@ export class ChatService implements WorkspaceChats, AttachmentChats, ResearchCha
   }
 
   private withActive(session: WebSession): WebSession {
-    const activeRequestId = this.runs.activeFor({ kind: 'chat', id: session.sessionId })
-    return { ...session, ...(activeRequestId ? { activeRequestId } : {}) }
+    const owner: RunOwner = { kind: 'chat', id: session.sessionId }
+    const activeRequestId = this.runs.activeFor(owner)
+    const activeRequestStatus = activeRequestId ? this.runs.activeStatus?.(owner) : undefined
+    return {
+      ...session,
+      ...(activeRequestId ? { activeRequestId } : {}),
+      ...(activeRequestStatus ? { activeRequestStatus } : {}),
+      queuedCount: this.runs.queuedCount?.(owner) ?? 0,
+    }
   }
 
   private async chat(id: string): Promise<WebSession> {
     const found = (await this.store.chats()).find(item => item.sessionId === id)
     if (!found) throw new ChatError('SESSION_NOT_FOUND')
-    return this.project(found)
+    return this.withActive(this.project(found))
   }
 }
 

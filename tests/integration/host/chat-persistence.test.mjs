@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { createHash } from 'node:crypto'
+import { existsSync } from 'node:fs'
+import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -11,6 +13,8 @@ import {
   SqliteRunStore,
   openSessionStore,
 } from '../../fixtures/host/session-store.mjs'
+import { finished, startApp, waitFor } from '../../fixtures/host/host-helpers.mjs'
+import { ManagementClient } from '../../fixtures/http-driver/index.mjs'
 import { ChatError, ChatRequestService, ChatService } from '../../../apps/host/lib/types/modules/chats/index.js'
 import { RunFailure } from '../../../apps/host/lib/types/runs/ports.js'
 
@@ -57,7 +61,7 @@ test('a v1 Session database migrates in place: chats join the default workspace 
   assert.deepEqual(await store.read('old'), [{ role: 'user', content: 'Bài cũ' }])
   store.close()
   const check = new DatabaseSync(path)
-  assert.equal(Number(check.prepare('PRAGMA user_version').get().user_version), 10)
+  assert.equal(Number(check.prepare('PRAGMA user_version').get().user_version), 11)
   check.close()
 })
 
@@ -209,7 +213,7 @@ test('corrupt research_sources rows throw SESSION_CORRUPT', async t => {
   })
 })
 
-test('a v7 Session database upgrades to schema 10 in place, keeps its chats and starts the chats version at 0', async t => {
+test('a v7 Session database upgrades to schema 11 in place, keeps its chats and starts the chats version at 0', async t => {
   const dir = await directory(t)
   const path = join(dir, 'sessions.sqlite')
   const v7 = new DatabaseSync(path)
@@ -286,11 +290,11 @@ test('a v7 Session database upgrades to schema 10 in place, keeps its chats and 
   assert.equal((await store.getInfo('chat-v7')).workspaceId, 'workspace-a')
   store.close()
   const check = new DatabaseSync(path)
-  assert.equal(Number(check.prepare('PRAGMA user_version').get().user_version), 10)
+  assert.equal(Number(check.prepare('PRAGMA user_version').get().user_version), 11)
   check.close()
 })
 
-test('a v8 Session database migrates in place to schema 10, preserves requests and bindings under run owner keys, and passes foreign_key_check', async t => {
+test('a v8 Session database migrates in place to schema 11, preserves requests and bindings under run owner keys, and passes foreign_key_check', async t => {
   const dir = await directory(t)
   const path = join(dir, 'sessions.sqlite')
   const v8 = new DatabaseSync(path)
@@ -388,7 +392,7 @@ test('a v8 Session database migrates in place to schema 10, preserves requests a
   store.close()
 
   const check = new DatabaseSync(path)
-  assert.equal(Number(check.prepare('PRAGMA user_version').get().user_version), 10)
+  assert.equal(Number(check.prepare('PRAGMA user_version').get().user_version), 11)
   assert.equal(check.prepare('PRAGMA foreign_key_check').get(), undefined)
   check.close()
 })
@@ -576,4 +580,189 @@ test('ChatService implements WorkspaceChats and projects stored chat requests', 
   await service.moveToDefault('workspace-b')
   assert.equal((await store.getInfo(chatB.sessionId)).workspaceId, 'default')
   assert.equal((await store.getInfo(chatA.sessionId)).workspaceId, 'workspace-a')
+})
+
+async function withHost(t, setup) {
+  const dir = await mkdtemp(join(tmpdir(), 'deckagent-chat-http-'))
+  const workspaceFolder = join(dir, 'project')
+  await mkdir(workspaceFolder, { recursive: true })
+  const f = await startApp(dir, {
+    options: { providerAccess: { check: async () => {}, catalog: async () => ['model-a'] } },
+  })
+  t.after(async () => {
+    await f.app.close()
+    await rm(dir, { recursive: true, force: true })
+  })
+  const settings = await f.call('settings')
+  await f.call('providers/test', 'PUT', {
+    displayName: 'Fixture',
+    protocol: 'chat-completions',
+    baseUrl: 'http://127.0.0.1:9/v1',
+    key: 'fixture',
+    models: ['model-a'],
+    new: true,
+    expectedVersion: settings.data.providersVersion,
+  })
+  return { dir, workspaceFolder, ...f, setup }
+}
+
+test('HTTP PATCH renames, pins, archives and moves chats; FTS5 search returns bounded matches', async t => {
+  const f = await withHost(t)
+  const chat = (await f.call('sessions', 'POST', { selection: { provider: 'test', model: 'model-a' } })).data
+  const path = `sessions/${chat.sessionId}`
+  const accepted = await f.call('requests', 'POST', {
+    sessionId: chat.sessionId,
+    input: '# Quarterly https://example.com **plan** C++',
+  })
+  assert.equal(accepted.status, 202, JSON.stringify(accepted.data))
+  await finished(f.client, accepted.data.requestId)
+
+  const listed = (await f.call('sessions')).data.find(item => item.sessionId === chat.sessionId)
+  assert.equal(listed.title, 'Quarterly plan C++')
+  assert.equal(listed.titleSource, 'auto')
+  assert.equal(listed.pinnedAt, null)
+  assert.equal(listed.archivedAt, null)
+  assert.equal(listed.queuedCount, 0)
+
+  const renamed = await f.call(path, 'PATCH', { title: '  Renamed chat  ' })
+  assert.equal(renamed.status, 200, JSON.stringify(renamed.data))
+  assert.equal(renamed.data.title, 'Renamed chat')
+  assert.equal(renamed.data.titleSource, 'manual')
+  const pinned = await f.call(path, 'PATCH', { pinned: true, archived: true })
+  assert.equal(pinned.status, 200)
+  assert.equal(typeof pinned.data.pinnedAt, 'string')
+  assert.equal(typeof pinned.data.archivedAt, 'string')
+  const cleared = await f.call(path, 'PATCH', { pinned: false, archived: false })
+  assert.equal(cleared.data.pinnedAt, null)
+  assert.equal(cleared.data.archivedAt, null)
+
+  const workspaces = (await f.call('workspaces')).data
+  const added = await f.call('workspaces', 'POST', {
+    folder: f.workspaceFolder,
+    expectedVersion: workspaces.version,
+  })
+  assert.equal(added.status, 200, JSON.stringify(added.data))
+  const target = added.data.workspaces.find(item => item.id !== 'default')
+  const moved = await f.call(path, 'PATCH', { workspaceId: target.id })
+  assert.equal(moved.status, 200, JSON.stringify(moved.data))
+  assert.equal(moved.data.workspaceId, target.id)
+  const missing = await f.call(path, 'PATCH', { workspaceId: 'missing-workspace' })
+  assert.equal(missing.status, 404)
+  assert.equal(missing.data.error.code, 'WORKSPACE_NOT_FOUND')
+
+  const cpp = await f.call('sessions/search', 'POST', { words: 'C++' })
+  assert.equal(cpp.status, 200, JSON.stringify(cpp.data))
+  assert.equal(
+    cpp.data.matches.some(match => match.sessionId === chat.sessionId),
+    true,
+  )
+  assert.ok(cpp.data.matches.every(match => match.snippets.length <= 3))
+  const quote = await f.call('sessions/search', 'POST', { words: '"a-b"' })
+  assert.equal(quote.status, 200)
+  const titleSearch = await f.call('sessions/search', 'POST', { words: 'Renamed' })
+  assert.equal(titleSearch.status, 200)
+  assert.equal(
+    titleSearch.data.matches.some(match => match.sessionId === chat.sessionId),
+    true,
+  )
+
+  assert.equal((await f.call(path, 'PATCH', { archived: true })).status, 200)
+  const hidden = await f.call('sessions/search', 'POST', { words: 'C++' })
+  assert.equal(
+    hidden.data.matches.some(match => match.sessionId === chat.sessionId),
+    false,
+  )
+  const included = await f.call('sessions/search', 'POST', { words: 'C++', includeArchived: true })
+  assert.equal(
+    included.data.matches.some(match => match.sessionId === chat.sessionId),
+    true,
+  )
+  const scoped = await f.call('sessions/search', 'POST', { words: 'Renamed', workspaceId: 'default' })
+  assert.equal(
+    scoped.data.matches.some(match => match.sessionId === chat.sessionId),
+    false,
+  )
+})
+
+test('HTTP DELETE removes a chat with its runtime owner folder, keeps shared data and returns 404 on a repeat', async t => {
+  const f = await withHost(t)
+  const chat = (await f.call('sessions', 'POST', { selection: { provider: 'test', model: 'model-a' } })).data
+  const path = `sessions/${chat.sessionId}`
+  const accepted = await f.call('requests', 'POST', { sessionId: chat.sessionId, input: 'Delete me' })
+  assert.equal(accepted.status, 202, JSON.stringify(accepted.data))
+  await finished(f.client, accepted.data.requestId)
+  await f.call(path, 'PATCH', { title: 'Delete this chat' })
+
+  const runtimeRoot = join(f.dir, 'data', 'files', 'runtime', 'opencode')
+  const ownerHash = createHash('sha256').update(`chat:${chat.sessionId}`).digest('hex').slice(0, 32)
+  const ownerDir = join(runtimeRoot, 'chats', ownerHash)
+  assert.equal(existsSync(ownerDir), true)
+  assert.equal(existsSync(join(runtimeRoot, 'shared')), true)
+
+  const deleted = await f.call(path, 'DELETE')
+  assert.equal(deleted.status, 200, JSON.stringify(deleted.data))
+  assert.deepEqual(deleted.data, { deleted: true, sessionId: chat.sessionId })
+  assert.equal(existsSync(ownerDir), false)
+  assert.equal(existsSync(join(runtimeRoot, 'shared')), true)
+  assert.equal(
+    (await f.call('sessions')).data.some(item => item.sessionId === chat.sessionId),
+    false,
+  )
+  assert.equal(
+    (await f.call('sessions/search', 'POST', { words: 'Delete', includeArchived: true })).data.matches.some(
+      match => match.sessionId === chat.sessionId,
+    ),
+    false,
+  )
+  const repeated = await f.call(path, 'DELETE')
+  assert.equal(repeated.status, 404)
+  assert.equal(repeated.data.error.code, 'SESSION_NOT_FOUND')
+
+  const empty = (await f.call('sessions', 'POST', {})).data
+  const emptyDeleted = await f.call(`sessions/${empty.sessionId}`, 'DELETE')
+  assert.equal(emptyDeleted.status, 200)
+})
+
+test('HTTP queue captures and clears the draft and promotes queued attachments into the run', async t => {
+  const f = await withHost(t)
+  const chat = (await f.call('sessions', 'POST', { selection: { provider: 'test', model: 'model-a' } })).data
+  const management = new ManagementClient(f.app.origin, f.app.token)
+  const png = await readFile(new URL('../../fixtures/host/attachments/sample.png', import.meta.url))
+  const uploaded = await management.uploadAttachment(chat.sessionId, new File([png], 'sample.png'), 0)
+  const attachmentId = uploaded.attachment.attachmentId
+  const prepared = await waitFor(async () => {
+    const item = (await f.call(`sessions/${chat.sessionId}/attachments/${attachmentId}`)).data
+    return item.state !== 'preparing' ? item : undefined
+  })
+  assert.equal(prepared.state, 'ready')
+  const draft = await f.call(`sessions/${chat.sessionId}/draft`, 'PUT', {
+    text: 'Describe this image',
+    expectedRevision: uploaded.draft.revision,
+  })
+  assert.equal(draft.status, 200, JSON.stringify(draft.data))
+  const queued = await f.call(`sessions/${chat.sessionId}/queue`, 'POST', {
+    input: 'Describe this image',
+    attachmentIds: [attachmentId],
+    draftRevision: draft.data.revision,
+  })
+  assert.equal(queued.status, 201, JSON.stringify(queued.data))
+  assert.deepEqual(queued.data.attachmentIds, [attachmentId])
+  const cleared = await f.call(`sessions/${chat.sessionId}/draft`)
+  assert.equal(cleared.data.text, '')
+  assert.deepEqual(cleared.data.attachmentIds, [])
+  const listed = await f.call(`sessions/${chat.sessionId}/queue`)
+  assert.equal(listed.data.items[0].requestId, queued.data.requestId)
+
+  const sent = await f.call(`sessions/${chat.sessionId}/queue/${queued.data.requestId}/send-now`, 'POST')
+  assert.equal(sent.status, 202, JSON.stringify(sent.data))
+  assert.equal(sent.data.requestId, queued.data.requestId)
+  const events = await finished(f.client, queued.data.requestId)
+  assert.deepEqual([events.at(-1).kind, events.at(-1).status], ['status', 'completed'])
+  const history = await f.call(`sessions/${chat.sessionId}/history`)
+  const user = history.data.find(message => message.role === 'user')
+  assert.equal(user.content, 'Describe this image')
+  assert.equal(
+    user.attachments.some(item => item.attachmentId === attachmentId),
+    true,
+  )
 })
