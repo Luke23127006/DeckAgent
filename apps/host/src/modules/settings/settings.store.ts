@@ -4,6 +4,9 @@ import {
   backgroundIds,
   decodeModelSelection,
   type ModelSelection,
+  type NotificationPreferences,
+  type SendKeyMode,
+  sendKeyModes,
   type WebPreferences,
 } from '@deckagent/host-contracts'
 import { SettingsError } from './settings.errors.ts'
@@ -12,10 +15,64 @@ import { SettingsError } from './settings.errors.ts'
 export interface PreferencesChange {
   readonly theme?: WebPreferences['theme']
   readonly background?: BackgroundId
+  readonly sendKey?: SendKeyMode
+  readonly notifications?: NotificationPreferences
+  readonly defaultModel?: ModelSelection | null
+  readonly onboardingDismissed?: boolean
 }
+
+const preferenceKeys = "'theme', 'background', 'sendKey', 'notifications', 'defaultModel', 'onboardingDismissed'"
 
 function isBackground(value: unknown): value is BackgroundId {
   return typeof value === 'string' && (backgroundIds as readonly string[]).includes(value)
+}
+
+function isSendKey(value: unknown): value is SendKeyMode {
+  return typeof value === 'string' && (sendKeyModes as readonly string[]).includes(value)
+}
+
+function isNotifications(value: unknown): value is NotificationPreferences {
+  return (
+    !!value &&
+    typeof value === 'object' &&
+    !Array.isArray(value) &&
+    typeof (value as { desktop?: unknown }).desktop === 'boolean' &&
+    typeof (value as { sound?: unknown }).sound === 'boolean'
+  )
+}
+
+function parseNotifications(value: unknown): NotificationPreferences {
+  if (typeof value !== 'string') return { desktop: false, sound: false }
+  try {
+    const parsed: unknown = JSON.parse(value)
+    if (isNotifications(parsed)) return { desktop: parsed.desktop, sound: parsed.sound }
+  } catch {
+    // Damaged values fall back to the documented defaults.
+  }
+  return { desktop: false, sound: false }
+}
+
+function parseDefaultModel(value: unknown): ModelSelection | null {
+  if (typeof value !== 'string') return null
+  try {
+    return decodeModelSelection(JSON.parse(value))
+  } catch {
+    return null
+  }
+}
+
+function modelSelectionPayload(value: ModelSelection): string {
+  const stored: ModelSelection = {
+    ...(value.runtimeId === undefined ? {} : { runtimeId: value.runtimeId }),
+    provider: value.provider,
+    model: value.model,
+    ...(value.reasoningEffort === undefined ? {} : { reasoningEffort: value.reasoningEffort }),
+  }
+  return JSON.stringify(stored)
+}
+
+function invalidPreference(): never {
+  throw new Error('Invalid preference value')
 }
 
 /** Durable SQLite store for Host preferences and last model selection in `web.sqlite`. */
@@ -33,20 +90,38 @@ export class SqliteSettingsStore {
   }
 
   preferences(): WebPreferences {
-    const rows = this.db.prepare("SELECT key, value FROM preferences WHERE key IN ('theme', 'background')").all()
+    const rows = this.db.prepare(`SELECT key, value FROM preferences WHERE key IN (${preferenceKeys})`).all()
     const stored = (key: string): unknown => rows.find(row => row.key === key)?.value
     const theme = stored('theme')
     const background = stored('background')
+    const sendKey = stored('sendKey')
+    const onboardingDismissed = stored('onboardingDismissed')
     return {
       theme: theme === 'light' || theme === 'dark' ? theme : 'system',
       // `/theme.js` writes this value into the page, so a stored value outside the list is never returned.
       background: isBackground(background) ? background : 'none',
+      sendKey: isSendKey(sendKey) ? sendKey : 'enter',
+      notifications: parseNotifications(stored('notifications')),
+      defaultModel: parseDefaultModel(stored('defaultModel')),
+      onboardingDismissed: onboardingDismissed === '1',
       version: this.preferencesVersion(),
     }
   }
 
   /** Saves the preferences that `change` contains. The other preferences keep their saved values. */
   savePreferences(change: PreferencesChange, expectedVersion: number): WebPreferences {
+    if (change.sendKey !== undefined && !isSendKey(change.sendKey)) invalidPreference()
+    if (change.notifications !== undefined && !isNotifications(change.notifications)) invalidPreference()
+    if (
+      change.defaultModel !== undefined &&
+      change.defaultModel !== null &&
+      (typeof change.defaultModel !== 'object' ||
+        typeof change.defaultModel.provider !== 'string' ||
+        typeof change.defaultModel.model !== 'string')
+    )
+      invalidPreference()
+    if (change.onboardingDismissed !== undefined && typeof change.onboardingDismissed !== 'boolean') invalidPreference()
+
     this.db.exec('BEGIN IMMEDIATE')
     let version: number
     try {
@@ -56,6 +131,16 @@ export class SqliteSettingsStore {
       )
       if (change.theme !== undefined) save.run('theme', change.theme)
       if (change.background !== undefined) save.run('background', change.background)
+      if (change.sendKey !== undefined) save.run('sendKey', change.sendKey)
+      if (change.notifications !== undefined)
+        save.run(
+          'notifications',
+          JSON.stringify({ desktop: change.notifications.desktop, sound: change.notifications.sound }),
+        )
+      if (change.defaultModel === null) this.db.prepare("DELETE FROM preferences WHERE key = 'defaultModel'").run()
+      else if (change.defaultModel !== undefined) save.run('defaultModel', modelSelectionPayload(change.defaultModel))
+      if (change.onboardingDismissed !== undefined)
+        save.run('onboardingDismissed', change.onboardingDismissed ? '1' : '0')
       this.db
         .prepare("UPDATE change_versions SET version = version + 1 WHERE topic = 'preferences' AND key = 'host'")
         .run()
@@ -71,17 +156,11 @@ export class SqliteSettingsStore {
 
   /** FR-053: the most recent choice of a model in any chat, kept across restarts. */
   rememberSelection(value: ModelSelection): void {
-    const stored: ModelSelection = {
-      ...(value.runtimeId === undefined ? {} : { runtimeId: value.runtimeId }),
-      provider: value.provider,
-      model: value.model,
-      ...(value.reasoningEffort === undefined ? {} : { reasoningEffort: value.reasoningEffort }),
-    }
     this.db
       .prepare(
         "INSERT INTO preferences (key, value) VALUES ('lastSelection', ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
       )
-      .run(JSON.stringify(stored))
+      .run(modelSelectionPayload(value))
   }
 
   readLastSelection(): ModelSelection | undefined {

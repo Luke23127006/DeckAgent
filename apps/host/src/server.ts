@@ -62,8 +62,11 @@ import {
   mapResearchError,
 } from './modules/research/index.ts'
 import {
+  DiagnosticsLogBuffer,
+  DiagnosticsService,
   SettingsService,
   SqliteSettingsStore,
+  createDiagnosticsRoutes,
   createSettingsRoutes,
   mapSettingsError,
 } from './modules/settings/index.ts'
@@ -197,12 +200,14 @@ interface RuntimeLayer {
   readonly images: WebImageResearch
   readonly inputs: AttachmentService
   readonly settings: SettingsService
+  readonly diagnostics: DiagnosticsService
   readonly generationRuntime?: GenerationRuntimeOverride
 }
 
 interface LateRuntimePorts {
   runs?: RunController
   deck?: DeckService
+  inputs?: AttachmentService
 }
 
 /** Closes every resource even after a failure, then reports the first failure. */
@@ -318,6 +323,12 @@ async function openStorageLayer(
   }
 }
 
+function credentialReference(value: unknown): string | undefined {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return undefined
+  const reference = (value as { credentialRef?: unknown }).credentialRef
+  return typeof reference === 'string' ? reference : undefined
+}
+
 async function createRuntimeLayer(
   layout: StorageLayout,
   options: LocalWebOptions,
@@ -328,10 +339,14 @@ async function createRuntimeLayer(
   credentials: CredentialStore,
   changeFeed: ChangeFeed,
   late: LateRuntimePorts,
+  diagnosticsLog: DiagnosticsLogBuffer,
 ): Promise<RuntimeLayer> {
   const { sessions, settingsDb, settingsStore, decks, registry } = storage
   const initial = options.selection ? { ...options.selection } : undefined
-  const providers = new ProviderService(new SqliteProviderStore(settingsDb.db), credentials, {
+  const providerStore = new SqliteProviderStore(settingsDb.db)
+  const researchStore = new SqliteResearchStore(settingsDb.db)
+  let refreshStoredSecrets: () => void = () => {}
+  const providers = new ProviderService(providerStore, credentials, {
     check:
       options.providerAccess?.check ??
       (async (endpoint, key) => {
@@ -349,7 +364,10 @@ async function createRuntimeLayer(
     modelsRemoved: async (provider, models) => {
       await sessions.chats.clearSelections(provider, models)
     },
-    onProvidersChanged: version => changeFeed.publish({ topic: 'providers', key: 'host', version }),
+    onProvidersChanged: version => {
+      changeFeed.publish({ topic: 'providers', key: 'host', version })
+      refreshStoredSecrets()
+    },
   })
   await providers.load(options.connections, initial)
   const locateExecutable = () =>
@@ -375,7 +393,7 @@ async function createRuntimeLayer(
     sessions.runs,
     { ...options.openCode, locateExecutable, searchedLocations },
   )
-  await openCode.availability()
+  const initialAvailability = await openCode.availability()
   const existingChats = await sessions.chats.list()
   await openCode.sweepOrphanOwnerDirs(existingChats.map(chat => `chat:${chat.sessionId}`))
   const runtimes = createRuntimeRegistry(openCode.name, [openCode])
@@ -413,22 +431,119 @@ async function createRuntimeLayer(
     },
     attachments: {
       deleteChat: async sessionId => {
-        const draft = drafts.snapshot(sessionId)
-        drafts.clear(sessionId, draft.revision)
+        if (late.inputs) {
+          await late.inputs.deleteChat(sessionId)
+          return
+        }
+        drafts.delete(sessionId)
       },
     },
     runtime: { deleteOwnerData: ownerKey => openCode.deleteOwnerData(ownerKey) },
   })
 
   research = new ResearchService(
-    new SqliteResearchStore(settingsDb.db),
+    researchStore,
     credentials,
     chats,
     sessions.runs,
     options.researchAccess ? options.researchAccess.key : process.env.TAVILY_API_KEY,
     new TavilyClient(options.researchAccess?.fetch),
-    version => changeFeed.publish({ topic: 'preferences', key: 'host', version }),
+    version => {
+      changeFeed.publish({ topic: 'preferences', key: 'host', version })
+      refreshStoredSecrets()
+    },
   )
+
+  const liveSecrets = async (): Promise<readonly (string | undefined)[]> => {
+    const values: (string | undefined)[] = [
+      options.researchAccess ? options.researchAccess.key : process.env.TAVILY_API_KEY,
+    ]
+    for (const connection of options.connections ?? []) {
+      if (connection.apiKeyEnv) values.push(process.env[connection.apiKeyEnv])
+    }
+    const references = new Set<string>()
+    for (const row of providerStore.rows()) {
+      try {
+        const reference = credentialReference(JSON.parse(row.payload))
+        if (reference) references.add(reference)
+      } catch {
+        // A damaged row cannot contribute a credential reference.
+      }
+    }
+    const researchPayload = researchStore.read()
+    if (researchPayload !== undefined) {
+      try {
+        const reference = credentialReference(JSON.parse(researchPayload))
+        if (reference) references.add(reference)
+      } catch {
+        // A damaged research row cannot contribute a credential reference.
+      }
+    }
+    for (const reference of references) {
+      try {
+        values.push(await credentials.read(reference))
+      } catch {
+        // An unreadable credential cannot be registered as a live secret.
+      }
+    }
+    return values
+  }
+  refreshStoredSecrets = () => {
+    void liveSecrets()
+      .then(secrets => diagnosticsLog.registerSecrets(secrets))
+      .catch(() => {})
+  }
+  diagnosticsLog.registerSecrets(await liveSecrets())
+  diagnosticsLog.push(
+    initialAvailability.available ? 'info' : 'warn',
+    'runtime',
+    initialAvailability.available ? 'Runtime is available' : 'Runtime is unavailable',
+    initialAvailability.available ? undefined : initialAvailability.code,
+  )
+
+  const diagnostics = new DiagnosticsService(diagnosticsLog, {
+    dataRoot: layout.root,
+    readSettingsSummary: () => {
+      const preferences = settings.preferences()
+      return {
+        providers: providers.providerSettings().map(provider => ({
+          id: provider.id,
+          protocol: provider.protocol,
+          modelCount: provider.models.length,
+          hasKey: provider.hasKey,
+          keyAvailable: provider.keyAvailable,
+          builtIn: provider.builtIn,
+        })),
+        ...(research ? { research: research.settings() } : {}),
+        preferences: {
+          theme: preferences.theme,
+          background: preferences.background,
+          sendKey: preferences.sendKey ?? 'enter',
+          notifications: preferences.notifications ?? { desktop: false, sound: false },
+          onboardingDismissed: preferences.onboardingDismissed === true,
+          defaultModel: preferences.defaultModel
+            ? { provider: preferences.defaultModel.provider, model: preferences.defaultModel.model }
+            : null,
+        },
+        persistentKeys: providers.persistentKeys,
+        providersVersion: providers.version(),
+        preferencesVersion: settings.preferencesVersion(),
+        builtInsCount: providers.builtIns.length,
+      }
+    },
+    readWorkspacesSummary: async () => {
+      const workspaces = await registry.list()
+      return {
+        workspaces: workspaces.map(workspace => ({
+          id: workspace.id,
+          name: workspace.name,
+          folderStatus: workspace.folderStatus,
+        })),
+      }
+    },
+    readRuntimeAvailability: () => openCode.availability(),
+    liveSecrets,
+  })
 
   const images = new WebImageResearch(
     research,
@@ -436,21 +551,24 @@ async function createRuntimeLayer(
     new AttachmentParser(),
     new PublicImageReader(options.imageAccess?.fetch, options.imageAccess?.resolve),
   )
+  const inputs = new AttachmentService(
+    chats,
+    sessions.attachments,
+    drafts,
+    attachments,
+    new AttachmentParser(),
+    attachmentLimits,
+  )
+  late.inputs = inputs
   return {
     chats,
     providers,
     runtimes,
     research,
     images,
-    inputs: new AttachmentService(
-      chats,
-      sessions.attachments,
-      drafts,
-      attachments,
-      new AttachmentParser(),
-      attachmentLimits,
-    ),
+    inputs,
     settings,
+    diagnostics,
     ...(options.generationRuntime ? { generationRuntime: options.generationRuntime } : {}),
   }
 }
@@ -492,32 +610,6 @@ function readSlideNodeText(document: SlideDocument, nodeId: string, subPath: str
   return undefined
 }
 
-interface ChatWorkspaceMover {
-  moveToWorkspace(fromWorkspaceId: string, toWorkspaceId: string): Promise<void> | void
-}
-
-interface ChatWorkspaceDeleter {
-  deleteWorkspaceChats(workspaceId: string): Promise<void> | void
-}
-
-function isChatWorkspaceMover(value: unknown): value is ChatWorkspaceMover {
-  return (
-    typeof value === 'object' &&
-    value !== null &&
-    'moveToWorkspace' in value &&
-    typeof value.moveToWorkspace === 'function'
-  )
-}
-
-function isChatWorkspaceDeleter(value: unknown): value is ChatWorkspaceDeleter {
-  return (
-    typeof value === 'object' &&
-    value !== null &&
-    'deleteWorkspaceChats' in value &&
-    typeof value.deleteWorkspaceChats === 'function'
-  )
-}
-
 function createHostOptions(
   layout: StorageLayout,
   options: LocalWebOptions,
@@ -556,24 +648,16 @@ function createHostOptions(
     unbindWorkspaceChats(sessionIds)
   }
   const workspaceChats: WorkspaceChats = {
-    activeRequestSessionId: async workspaceId => {
-      for (const chat of await sessions.chats.list()) {
-        if (chat.workspaceId !== workspaceId) continue
-        if (sessions.runs.activeFor({ kind: 'chat', id: chat.sessionId })) return chat.sessionId
-      }
-      return undefined
-    },
+    activeRequestSessionId: workspaceId => chats.activeRequestSessionId(workspaceId),
     moveToDefault: moveWorkspaceChatsToDefault,
     moveToWorkspace: async (fromWorkspaceId, toWorkspaceId) => {
       const sessionIds = await workspaceChatIds(fromWorkspaceId)
-      if (isChatWorkspaceMover(chats)) await chats.moveToWorkspace(fromWorkspaceId, toWorkspaceId)
-      else await chats.moveToDefault(fromWorkspaceId)
+      await chats.moveToWorkspace(fromWorkspaceId, toWorkspaceId)
       unbindWorkspaceChats(sessionIds)
     },
     deleteWorkspaceChats: async workspaceId => {
       const sessionIds = await workspaceChatIds(workspaceId)
-      if (isChatWorkspaceDeleter(chats)) await chats.deleteWorkspaceChats(workspaceId)
-      else await chats.moveToDefault(workspaceId)
+      await chats.deleteWorkspaceChats(workspaceId)
       unbindWorkspaceChats(sessionIds)
     },
   }
@@ -681,20 +765,30 @@ function createHostOptions(
     },
   })
 
+  const diagnostics = runtime.diagnostics
   return {
-    mapApplicationFailure: error =>
-      mapWorkspaceError(error) ??
-      mapChatError(error) ??
-      mapProviderError(error) ??
-      mapAttachmentError(error) ??
-      mapResearchError(error) ??
-      mapDeckError(error) ??
-      mapSourceToolFailure(error) ??
-      mapSettingsError(error),
+    mapApplicationFailure: error => {
+      const mapped =
+        mapWorkspaceError(error) ??
+        mapChatError(error) ??
+        mapProviderError(error) ??
+        mapAttachmentError(error) ??
+        mapResearchError(error) ??
+        mapDeckError(error) ??
+        mapSourceToolFailure(error) ??
+        mapSettingsError(error)
+      const code = mapped?.code ?? (error instanceof Error && error.name ? error.name : 'UNKNOWN_ERROR')
+      const detail = error instanceof Error ? `${error.name}: ${error.message}` : undefined
+      diagnostics.record('error', 'http', `Request failed: ${code}`, detail)
+      return mapped
+    },
     failureMessage: deckFailureMessage,
     assets,
     spaFallback: true,
-    onClose: () => closeResources([() => workspaceService.close(), () => runs.close(), () => sourceParser.close()]),
+    onClose: () => {
+      diagnostics.record('info', 'host', 'Host closing')
+      return closeResources([() => workspaceService.close(), () => runs.close(), () => sourceParser.close()])
+    },
     ...(options.port === undefined ? {} : { port: options.port }),
     routes: [
       createWorkspaceRoutes(workspaceService, workspaceFiles),
@@ -703,6 +797,7 @@ function createHostOptions(
       createAttachmentRoutes(runtime.inputs),
       createResearchRoutes(runtime.research),
       createSettingsRoutes(runtime.settings),
+      createDiagnosticsRoutes(runtime.diagnostics),
       (context: HostRouteContext) => createDeckRoutes(deck, context),
       (context: HostRouteContext) => createChatRequestRoutes(requests, runtime.inputs.maxFiles, context.streams),
     ],
@@ -734,6 +829,14 @@ export async function startLocalWeb(options: LocalWebOptions = {}) {
   const commonsImages = new CommonsImages(new AttachmentParser(), options.imageAccess?.fetch)
   const renderer = artifactRenderer(join(layout.files, 'runtime', 'artifact-check'))
   const changeFeed = createChangeFeed()
+  const diagnosticsLog = new DiagnosticsLogBuffer(1_000)
+  diagnosticsLog.registerSecrets([
+    process.env.TAVILY_API_KEY,
+    options.researchAccess ? options.researchAccess.key : undefined,
+    ...(options.connections ?? []).map(connection =>
+      connection.apiKeyEnv ? process.env[connection.apiKeyEnv] : undefined,
+    ),
+  ])
   let opened: StorageLayer | undefined
   let runtime: RuntimeLayer | undefined
   let attachments: AttachmentFileStore | undefined
@@ -754,6 +857,7 @@ export async function startLocalWeb(options: LocalWebOptions = {}) {
 
   try {
     opened = await openStorageLayer(layout, options, renderer, commonsImages, () => runtime?.inputs, changeFeed)
+    diagnosticsLog.info('storage', 'Application storage opened')
     const storage = opened
     const drafts = new SqliteDraftStore(storage.sessions.db, (key, version) =>
       changeFeed.publish({ topic: 'draft', key, version }),
@@ -771,6 +875,7 @@ export async function startLocalWeb(options: LocalWebOptions = {}) {
       credentials,
       changeFeed,
       late,
+      diagnosticsLog,
     )
     const assets = await loadWebDistAssets(fileURLToPath(new URL('../../web/dist', import.meta.url)), () =>
       storage.settingsStore.preferences(),
@@ -778,6 +883,7 @@ export async function startLocalWeb(options: LocalWebOptions = {}) {
     host = await startHost(
       createHostOptions(layout, options, storage, runtime, attachments, assets, changeFeed, renderer, late),
     )
+    runtime.diagnostics.record('info', 'host', 'Host started')
     return {
       origin: host.origin,
       token: host.token,
@@ -789,6 +895,8 @@ export async function startLocalWeb(options: LocalWebOptions = {}) {
       },
     }
   } catch (error) {
+    const detail = error instanceof Error ? `${error.name}: ${error.message}` : 'Unknown startup error'
+    diagnosticsLog.error('host', 'Host startup failed', detail)
     await closeResources(closers.toReversed())
     throw error
   }
