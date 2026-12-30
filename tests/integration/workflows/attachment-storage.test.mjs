@@ -5,11 +5,7 @@ import { join } from 'node:path'
 import test from 'node:test'
 import { DatabaseSync } from 'node:sqlite'
 import { openSessionStore } from '../../fixtures/host/session-store.mjs'
-import {
-  AttachmentParser,
-  AttachmentFileStore,
-  MemoryDraftStore,
-} from '../../fixtures/host/host-helpers.mjs'
+import { AttachmentParser, AttachmentFileStore, MemoryDraftStore } from '../../fixtures/host/host-helpers.mjs'
 
 async function fixture(t) {
   const dir = await mkdtemp(join(tmpdir(), 'deckagent-attachments-'))

@@ -1,14 +1,18 @@
 import { decodeBoundProposal } from '@deckagent/host-contracts'
 import { fetchAuthorized, isRecord } from './http.mjs'
+
 function id(value) {
   return typeof value === 'string' && /^[A-Za-z0-9_-]{1,100}$/.test(value)
 }
+
 function integer(value) {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
 }
+
 function text(value, max) {
   return typeof value === 'string' && !!value.trim() && value.length <= max
 }
+
 function proposal(value, sessionId) {
   if (isRecord(value) && value.brief !== undefined) return decodeBoundProposal(value, sessionId)
   if (
@@ -44,14 +48,17 @@ function proposal(value, sessionId) {
     slides,
   }
 }
+
 /** Outline versions are independent of Deck revisions. Reads never replay requests. */
 export class OutlineClient {
   origin
   token
+
   constructor(origin, token) {
     this.origin = origin
     this.token = token
   }
+
   async snapshot(sessionId, signal) {
     const response = await fetchAuthorized(
       this.origin,

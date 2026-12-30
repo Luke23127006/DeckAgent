@@ -1,9 +1,12 @@
 import { fetchAuthorized, isRecord } from './http.mjs'
+
 const id = v => typeof v === 'string' && /^[\w-]{1,100}$/.test(v)
 const positive = v => typeof v === 'number' && Number.isSafeInteger(v) && v > 0
+
 const invalid = () => {
   throw new Error('INVALID_GENERATION_RESPONSE')
 }
+
 function receipt(v, sessionId) {
   if (
     !isRecord(v) ||
@@ -36,13 +39,16 @@ function receipt(v, sessionId) {
     createdAt: v.createdAt,
   }
 }
+
 export class ConfirmationClient {
   origin
   token
+
   constructor(origin, token) {
     this.origin = origin
     this.token = token
   }
+
   async confirm(sessionId, target) {
     const response = await fetchAuthorized(
       this.origin,

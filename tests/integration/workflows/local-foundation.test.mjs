@@ -495,6 +495,7 @@ test('chat writes publish a chats notice after the commit, and each connection s
 })
 
 const providerAccess = { check: async () => {}, catalog: async () => [] }
+
 const fixtureProvider = models => ({
   displayName: 'Fixture',
   protocol: 'chat-completions',

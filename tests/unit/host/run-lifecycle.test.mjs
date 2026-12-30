@@ -14,7 +14,11 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { RunController } from '../../../apps/host/lib/types/runs/lifecycle/index.js'
 import { RunFailure } from '../../../apps/host/lib/types/runs/ports.js'
-import { SourceToolFailure, createSourceToolsContribution, mapSourceToolFailure } from '../../../apps/host/lib/types/tools/index.js'
+import {
+  SourceToolFailure,
+  createSourceToolsContribution,
+  mapSourceToolFailure,
+} from '../../../apps/host/lib/types/tools/index.js'
 import { waitFor } from '../../fixtures/host/wait-for.mjs'
 
 const owner = { kind: 'chat', id: 'chat-1' }

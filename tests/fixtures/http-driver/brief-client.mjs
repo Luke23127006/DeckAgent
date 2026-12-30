@@ -1,14 +1,18 @@
 import { decodeBriefView } from '@deckagent/host-contracts'
 import { fetchAuthorized, isRecord } from './http.mjs'
+
 const text = v => typeof v === 'string' && !!v.trim() && v.isWellFormed()
 const strings = v => Array.isArray(v) && v.every(text)
+
 export class BriefClient {
   origin
   token
+
   constructor(origin, token) {
     this.origin = origin
     this.token = token
   }
+
   async request(sessionId, version, input) {
     const response = await fetchAuthorized(
       this.origin,
@@ -51,12 +55,15 @@ export class BriefClient {
     if (version !== undefined && view.version !== version) throw new Error('INVALID_RESPONSE')
     return view
   }
+
   snapshot(sessionId, version) {
     return this.request(sessionId, version)
   }
+
   save(sessionId, expectedVersion, draft) {
     return this.request(sessionId, undefined, { expectedVersion, draft })
   }
+
   async interview(sessionId) {
     const response = await fetchAuthorized(
       this.origin,

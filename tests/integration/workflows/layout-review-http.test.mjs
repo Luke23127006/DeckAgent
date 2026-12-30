@@ -9,7 +9,9 @@ import { brief } from '../../fixtures/deck/brief.mjs'
 
 const longBullet =
   'Forests and oceans are vital natural environments that sustain life and help maintain balance across our planet'
+
 const shortBullet = 'Forests and oceans sustain life and help maintain environmental balance.'
+
 async function fixture(t) {
   const dir = await mkdtemp(join(tmpdir(), 'layout-review-http-'))
   let searches = 0

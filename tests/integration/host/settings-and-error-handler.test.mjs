@@ -30,9 +30,22 @@ import {
   SqliteAttachmentStore,
   mapAttachmentError,
 } from '../../../apps/host/lib/types/modules/attachments/index.js'
-import { ChatRequestService, ChatService, SqliteChatStore, mapChatError } from '../../../apps/host/lib/types/modules/chats/index.js'
-import { ResearchService, SqliteResearchStore, mapResearchError } from '../../../apps/host/lib/types/modules/research/index.js'
-import { SettingsService, SqliteSettingsStore, mapSettingsError } from '../../../apps/host/lib/types/modules/settings/index.js'
+import {
+  ChatRequestService,
+  ChatService,
+  SqliteChatStore,
+  mapChatError,
+} from '../../../apps/host/lib/types/modules/chats/index.js'
+import {
+  ResearchService,
+  SqliteResearchStore,
+  mapResearchError,
+} from '../../../apps/host/lib/types/modules/research/index.js'
+import {
+  SettingsService,
+  SqliteSettingsStore,
+  mapSettingsError,
+} from '../../../apps/host/lib/types/modules/settings/index.js'
 import { RunController } from '../../../apps/host/lib/types/runs/index.js'
 import { RunFailure } from '../../../apps/host/lib/types/runs/ports.js'
 

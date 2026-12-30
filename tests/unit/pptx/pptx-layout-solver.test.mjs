@@ -7,7 +7,13 @@ import {
   decodeLayoutWarnings,
   decodeSlidePreviewPayload,
 } from '@deckagent/presentation-document'
-import { PX_PER_INCH, pxToInches, pxToPoints, renderSolvedSlideToSvgDataUrl, solvePptxSlide } from '@deckagent/pptx-format'
+import {
+  PX_PER_INCH,
+  pxToInches,
+  pxToPoints,
+  renderSolvedSlideToSvgDataUrl,
+  solvePptxSlide,
+} from '@deckagent/pptx-format'
 
 const design = resolveDesign()
 const fonts = { 'system-ui, sans-serif': 'Arial' }

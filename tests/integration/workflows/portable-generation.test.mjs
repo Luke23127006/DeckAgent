@@ -87,6 +87,7 @@ async function fixture(t, options = {}) {
     },
   }
 }
+
 function target(decks) {
   const p = decks.outlineSnapshot('chat').proposals.at(-1),
     b = decks.briefSnapshot('chat').current
@@ -98,12 +99,14 @@ function target(decks) {
     briefVersion: b.version,
   }
 }
+
 function start(decks) {
   const receipt = decks.confirmGeneration('chat', target(decks), { provider: 'fixture', model: 'model' })
   decks.admitGeneration('chat', receipt.intentId, receipt.requestId)
   const grant = decks.startGeneration('chat', receipt.intentId, receipt.requestId)
   return decks.generationCapability(grant, new AbortController().signal)
 }
+
 test('two-image plans prepare before confirmation, retry offline, validate without publishing and reopen exact content', async t => {
   const f = await fixture(t)
   const token = await f.decks.prepareOutlineImages('chat', f.input, new AbortController().signal)
@@ -158,6 +161,7 @@ test('two-image plans prepare before confirmation, retry offline, validate witho
   assert.deepEqual(f.decks.nativeArtifact('chat', slideId, 1), native)
   assert.equal(f.calls(), 2)
 })
+
 test('missing essential images block confirmation; explicit optional revision records omissions', async t => {
   const f = await fixture(t, {
     researchImage: async () => {
@@ -202,6 +206,7 @@ test('missing essential images block confirmation; explicit optional revision re
   await cap.publish({ stageId: stage.stageId, slideId, expectedRevision: 0, publicationId: 'optional' })
   assert.deepEqual(f.decks.content('chat', slideId, 1).imageOmissions, ['forest', 'ocean'])
 })
+
 test('prepared tokens cannot be used for a changed proposal and cancelled preparation never commits', async t => {
   const f = await fixture(t)
   const token = await f.decks.prepareOutlineImages('chat', f.input, new AbortController().signal)
@@ -214,6 +219,7 @@ test('prepared tokens cannot be used for a changed proposal and cancelled prepar
   await assert.rejects(f.decks.prepareOutlineImages('chat', f.input, controller.signal), { name: 'AbortError' })
   assert.equal(f.decks.outlineSnapshot('chat').proposals.length, 0)
 })
+
 test('native PPTX proof uses editable text, image objects and notes from the same document', async t => {
   const f = await fixture(t)
   const token = await f.decks.prepareOutlineImages('chat', f.input, new AbortController().signal)

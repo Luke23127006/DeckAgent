@@ -46,7 +46,10 @@ async function openComposerMenu(evaluate) {
   await evaluate(
     `(() => { if (document.querySelector('[data-composer-menu]').hidden) document.querySelector('.attachment-action').click(); return true })()`,
   )
-  await eventually(() => evaluate(`!document.querySelector('[data-composer-menu]').hidden`), 'The plus menu did not open')
+  await eventually(
+    () => evaluate(`!document.querySelector('[data-composer-menu]').hidden`),
+    'The plus menu did not open',
+  )
   // The menu opens with a short fade and scale; measure it only when it stands still.
   await eventually(
     () => evaluate(`document.querySelector('[data-composer-menu]').getAnimations().length === 0`),
@@ -55,8 +58,7 @@ async function openComposerMenu(evaluate) {
 }
 
 /** Closes an open menu with Escape, as a user does. */
-const closeMenu = evaluate =>
-  evaluate(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); true`)
+const closeMenu = evaluate => evaluate(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); true`)
 
 /** Turns a choice of the plus menu on or off with a press on its row, then closes the menu. */
 async function toggleMenuItem(evaluate, name) {
@@ -359,13 +361,20 @@ test('chat and deck controls show one effective research choice and matching inp
   )
   // Within 2 pixels: the line boxes round to whole pixels in another way when the placeholder changes.
   const topInDeck = await modeTop()
-  assert.ok(Math.abs(topInDeck - topInChat) <= 2, `The chip of the mode does not move when the mode changes: ${topInChat} then ${topInDeck}`)
+  assert.ok(
+    Math.abs(topInDeck - topInChat) <= 2,
+    `The chip of the mode does not move when the mode changes: ${topInChat} then ${topInDeck}`,
+  )
   assert.equal(
     await evaluate(`!!document.querySelector('.deck-workflow[data-page] [aria-label="Open questions"]:not([hidden])')`),
     true,
     'The questions of the interview come below the composer on the page',
   )
-  assert.equal(await evaluate(`!!document.querySelector('.workspace-recents:not([hidden])')`), false, 'The recent chats give way to the interview')
+  assert.equal(
+    await evaluate(`!!document.querySelector('.workspace-recents:not([hidden])')`),
+    false,
+    'The recent chats give way to the interview',
+  )
   await openComposerMenu(evaluate)
   assert.equal(
     await evaluate(`document.querySelector('.public-research-choice').checkVisibility()`),
@@ -381,7 +390,11 @@ test('chat and deck controls show one effective research choice and matching inp
   await closeMenu(evaluate)
   await mode('chat')
   assert.ok(Math.abs((await modeTop()) - topInChat) <= 2, 'The chip of the mode is back where it was')
-  assert.equal(await evaluate(`!!document.querySelector('.workspace-recents')`), true, 'The chat mode shows the recent chats again')
+  assert.equal(
+    await evaluate(`!!document.querySelector('.workspace-recents')`),
+    true,
+    'The chat mode shows the recent chats again',
+  )
   await openComposerMenu(evaluate)
   assert.equal(await evaluate(`document.querySelector('.public-research-choice').checkVisibility()`), true)
   assert.equal(
@@ -390,14 +403,21 @@ test('chat and deck controls show one effective research choice and matching inp
     'The chat mode hides the research choice of a deck',
   )
   assert.equal(await evaluate(`document.querySelector('[data-menu-item="research-setup"]').textContent`), 'Set up')
-  assert.equal(await evaluate(`!!document.querySelector('[data-menu-item="sources"]')`), false, 'No found sources without a key')
+  assert.equal(
+    await evaluate(`!!document.querySelector('[data-menu-item="sources"]')`),
+    false,
+    'No found sources without a key',
+  )
   await closeMenu(evaluate)
   assert.equal(
     await evaluate(`document.querySelector('.public-research-choice').checked`),
     false,
     'Changing mode must not grant generic Chat research',
   )
-  assert.equal(await evaluate(`document.querySelector('.composer textarea').placeholder`), 'New chat in Default workspace')
+  assert.equal(
+    await evaluate(`document.querySelector('.composer textarea').placeholder`),
+    'New chat in Default workspace',
+  )
 })
 
 test('research row of the plus menu keeps its name on one line and stays clickable on desktop and mobile without sending a request', {
@@ -484,13 +504,7 @@ test('research row of the plus menu keeps its name on one line and stays clickab
     true,
     'Opening service information must not toggle the research choice',
   )
-  assert.equal(
-    await requestCount(
-      app,
-      await evaluate(`sessionStorage.getItem('deckagent-session')`),
-    ),
-    0,
-  )
+  assert.equal(await requestCount(app, await evaluate(`sessionStorage.getItem('deckagent-session')`)), 0)
 })
 
 test('Outline review names its exact target, hides resolved interview questions and selects revision explicitly', {
@@ -595,10 +609,7 @@ test('Outline review names its exact target, hides resolved interview questions 
     true,
   )
   assert.equal(await evaluate(`document.querySelector('.outline-dock').dataset.outlineId`), current.outlineId)
-  assert.equal(
-    await evaluate(`document.querySelector('.deck-workflow [aria-label="Open questions"]').hidden`),
-    true,
-  )
+  assert.equal(await evaluate(`document.querySelector('.deck-workflow [aria-label="Open questions"]').hidden`), true)
   assert.equal(
     await evaluate(
       `document.querySelector('.outline-proposal[data-status=current] [aria-label="Planned content"]').textContent.split('Explain the purpose').length-1`,
@@ -717,7 +728,9 @@ test('Create deck UI collects missing answers, revises, confirms once, previews 
     'Outline not shown',
   )
   assert.equal(
-    await evaluate(`[...document.querySelectorAll('.outline-actions button')].some(b=>b.textContent==='Cancel the outline')`),
+    await evaluate(
+      `[...document.querySelectorAll('.outline-actions button')].some(b=>b.textContent==='Cancel the outline')`,
+    ),
     false,
   )
   const old = await evaluate(`document.querySelector('.outline-proposal[data-status=current]').dataset.outlineId`)
@@ -931,9 +944,7 @@ test('web-image Outline completion clears request controls and history reopens a
   }
   await writeFile(`${log}.workflow.json`, JSON.stringify({ brief: draft, outline: plan, selectImages: true }))
   let unknownLicence = false
-  const png = await readFile(
-    new URL('../fixtures/host/attachments/sample.png', import.meta.url),
-  )
+  const png = await readFile(new URL('../fixtures/host/attachments/sample.png', import.meta.url))
   app = await startLocalWeb({
     dataDir: join(dir, 'data'),
     ...fixtureProvider('workflow'),
@@ -985,10 +996,7 @@ test('web-image Outline completion clears request controls and history reopens a
     'Target Chat missing',
   )
   await chooseChat(evaluate, target)
-  await eventually(
-    () => evaluate(`!document.querySelector('[data-choice="mode"]').disabled`),
-    'Deck mode not ready',
-  )
+  await eventually(() => evaluate(`!document.querySelector('[data-choice="mode"]').disabled`), 'Deck mode not ready')
   await evaluate(
     `window.__originalOutlineFetch=window.fetch.bind(window);window.__outlineFaultSeen=false;window.fetch=async (...args)=>{const url=String(args[0]);if(url.endsWith('/outline')){const requests=await (await window.__originalOutlineFetch(url.replace(/\\/outline$/,'/requests'),args[1])).json();if(requests.some(r=>r.status==='completed')){window.__outlineFaultSeen=true;throw new Error('fixture Outline refresh unavailable')}}return window.__originalOutlineFetch(...args)};true`,
   )
@@ -1134,37 +1142,97 @@ test('saving a Custom API model ID from the input makes it available without a s
   await evaluate(
     `document.querySelector('[aria-label="Select model"]').click();document.querySelector('[aria-label="Add provider"]').click(); true`,
   )
-  await eventually(() => evaluate(`location.pathname === '/settings' && !!document.querySelector('.settings-dialog[open] :is(.settings-start, .settings-form)')`), 'Settings dialog missing')
-  await evaluate(`document.querySelector('.settings-start') && [...document.querySelectorAll('.settings-choice')].find(button => button.textContent.startsWith('Custom model API')).click(); true`)
+  await eventually(
+    () =>
+      evaluate(
+        `location.pathname === '/settings' && !!document.querySelector('.settings-dialog[open] :is(.settings-start, .settings-form)')`,
+      ),
+    'Settings dialog missing',
+  )
+  await evaluate(
+    `document.querySelector('.settings-start') && [...document.querySelectorAll('.settings-choice')].find(button => button.textContent.startsWith('Custom model API')).click(); true`,
+  )
   await eventually(() => evaluate(`!!document.querySelector('[aria-label="Provider ID"]')`), 'Provider form missing')
-  const setField = async (label, value, textarea = false) => evaluate(`{
+  const setField = async (label, value, textarea = false) =>
+    evaluate(`{
     const input = document.querySelector('[aria-label="' + ${JSON.stringify(label)} + '"]');
     Object.getOwnPropertyDescriptor(${textarea ? 'HTMLTextAreaElement' : 'HTMLInputElement'}.prototype, 'value').set.call(input, ${JSON.stringify(value)});
     input.dispatchEvent(new Event('input', {bubbles: true}));
   } true`)
   await setField('Provider ID', 'River AI')
-  assert.equal(await evaluate(`document.querySelector('[aria-label="Provider ID"]').validity.patternMismatch`), true,
-    'A display name with spaces must not be accepted as a provider URL identity')
+  assert.equal(
+    await evaluate(`document.querySelector('[aria-label="Provider ID"]').validity.patternMismatch`),
+    true,
+    'A display name with spaces must not be accepted as a provider URL identity',
+  )
   await setField('Provider ID', 'custom-fixture')
   await setField('Display name', 'Custom fixture')
   await setField('Base URL', endpoint.baseUrl)
   await setField('Model ID', 'wizard-model')
   await evaluate(`document.querySelector('.settings-dialog form').requestSubmit();true`)
-  await eventually(() => evaluate(`document.querySelector('.settings-dialog[open] [role=status]')?.textContent.includes('is saved')`), 'Model save did not finish')
+  await eventually(
+    () => evaluate(`document.querySelector('.settings-dialog[open] [role=status]')?.textContent.includes('is saved')`),
+    'Model save did not finish',
+  )
   await protocol.call('Page.reload')
-  await eventually(() => evaluate(`location.pathname === '/settings' && document.querySelector('.settings-dialog nav')?.textContent.includes('Custom fixture')`), 'Settings reload lost authentication or the saved provider', {
-    describe: () => evaluate(`({path:location.pathname,hasToken:location.hash.startsWith('#token='),text:document.body.innerText.slice(0,400)})`),
+  await eventually(
+    () =>
+      evaluate(
+        `location.pathname === '/settings' && document.querySelector('.settings-dialog nav')?.textContent.includes('Custom fixture')`,
+      ),
+    'Settings reload lost authentication or the saved provider',
+    {
+      describe: () =>
+        evaluate(
+          `({path:location.pathname,hasToken:location.hash.startsWith('#token='),text:document.body.innerText.slice(0,400)})`,
+        ),
+    },
+  )
+  await protocol.call('Emulation.setDeviceMetricsOverride', {
+    width: 390,
+    height: 600,
+    deviceScaleFactor: 1,
+    mobile: false,
   })
-  await protocol.call('Emulation.setDeviceMetricsOverride', { width: 390, height: 600, deviceScaleFactor: 1, mobile: false })
-  await eventually(() => evaluate(`document.querySelector('.settings-dialog').getBoundingClientRect().width === innerWidth`), 'Mobile Settings must fill the screen')
-  assert.equal(await evaluate(`getComputedStyle(document.querySelector('.settings-nav')).flexDirection`), 'row', 'Mobile Settings must show the providers as one strip')
-  assert.equal(await evaluate(`document.querySelector('.settings-scroll').scrollHeight > document.querySelector('.settings-scroll').clientHeight`), true, 'Mobile Settings must scroll inside the dialog')
-  assert.equal(await evaluate(`document.querySelector('.settings-footer [type=submit]').getBoundingClientRect().bottom <= innerHeight`), true, 'Mobile Settings must keep Save on the screen')
-  await protocol.call('Emulation.setDeviceMetricsOverride', { width: 1600, height: 1000, deviceScaleFactor: 1, mobile: false })
+  await eventually(
+    () => evaluate(`document.querySelector('.settings-dialog').getBoundingClientRect().width === innerWidth`),
+    'Mobile Settings must fill the screen',
+  )
+  assert.equal(
+    await evaluate(`getComputedStyle(document.querySelector('.settings-nav')).flexDirection`),
+    'row',
+    'Mobile Settings must show the providers as one strip',
+  )
+  assert.equal(
+    await evaluate(
+      `document.querySelector('.settings-scroll').scrollHeight > document.querySelector('.settings-scroll').clientHeight`,
+    ),
+    true,
+    'Mobile Settings must scroll inside the dialog',
+  )
+  assert.equal(
+    await evaluate(
+      `document.querySelector('.settings-footer [type=submit]').getBoundingClientRect().bottom <= innerHeight`,
+    ),
+    true,
+    'Mobile Settings must keep Save on the screen',
+  )
+  await protocol.call('Emulation.setDeviceMetricsOverride', {
+    width: 1600,
+    height: 1000,
+    deviceScaleFactor: 1,
+    mobile: false,
+  })
   await evaluate(`document.querySelector('[aria-label="Back to chat"]').click();true`)
-  await eventually(() => evaluate(`document.querySelector('.composer select')?.textContent.includes('wizard-model')`), 'Saved model is missing')
-  assert.equal(await evaluate(`document.querySelector('.composer select').value`), '',
-    'Adding a model must not choose it for the Chat automatically')
+  await eventually(
+    () => evaluate(`document.querySelector('.composer select')?.textContent.includes('wizard-model')`),
+    'Saved model is missing',
+  )
+  assert.equal(
+    await evaluate(`document.querySelector('.composer select').value`),
+    '',
+    'Adding a model must not choose it for the Chat automatically',
+  )
 })
 
 test('interactive composer: model choice, Send, live reply and Stop survive a reload; drafts stay per chat', {
@@ -1215,9 +1283,7 @@ test('interactive composer: model choice, Send, live reply and Stop survive a re
       ),
     'Selection not saved',
   )
-  const chatId = await evaluate(
-    `sessionStorage.getItem('deckagent-session')`,
-  )
+  const chatId = await evaluate(`sessionStorage.getItem('deckagent-session')`)
   assert.equal(await requestCount(app, chatId), 0, 'Selecting a model must not start work')
   await eventually(
     () => evaluate(`!${send}.disabled && !${note}.checkVisibility()`),
@@ -1286,10 +1352,7 @@ test('interactive composer: model choice, Send, live reply and Stop survive a re
   // Going to another chat stops nothing (UC-003 A13); coming back shows the request still running.
   await evaluate(`document.querySelector('.workspace-controls [aria-current=location]').click(); true`)
   await eventually(
-    () =>
-      evaluate(
-        `sessionStorage.getItem('deckagent-session') !== ${JSON.stringify(chatId)}`,
-      ),
+    () => evaluate(`sessionStorage.getItem('deckagent-session') !== ${JSON.stringify(chatId)}`),
     'Another chat could not be opened while a request runs',
   )
   await eventually(
@@ -1376,39 +1439,84 @@ test('interactive composer: model choice, Send, live reply and Stop survive a re
   await evaluate(
     `document.querySelector('[aria-label="Select model"]').click();document.querySelector('.model-manage').click();true`,
   )
-  await eventually(() => evaluate(`location.pathname === '/settings' && !!document.querySelector('.settings-dialog[open] :is(.settings-start, .settings-form)')`), 'Settings dialog missing')
-  await evaluate(`document.querySelector('.settings-start') && [...document.querySelectorAll('.settings-choice')].find(button => button.textContent.startsWith('Custom model API')).click(); true`)
+  await eventually(
+    () =>
+      evaluate(
+        `location.pathname === '/settings' && !!document.querySelector('.settings-dialog[open] :is(.settings-start, .settings-form)')`,
+      ),
+    'Settings dialog missing',
+  )
+  await evaluate(
+    `document.querySelector('.settings-start') && [...document.querySelectorAll('.settings-choice')].find(button => button.textContent.startsWith('Custom model API')).click(); true`,
+  )
   await eventually(() => evaluate(`!!document.querySelector('[aria-label="Provider ID"]')`), 'Provider form missing')
-  const setProviderField = async (label, value, textarea = false) => evaluate(`{
+  const setProviderField = async (label, value, textarea = false) =>
+    evaluate(`{
     const input = document.querySelector('[aria-label="' + ${JSON.stringify(label)} + '"]');
     Object.getOwnPropertyDescriptor(${textarea ? 'HTMLTextAreaElement' : 'HTMLInputElement'}.prototype, 'value').set.call(input, ${JSON.stringify(value)});
     input.dispatchEvent(new Event('input', {bubbles: true}));
   } true`)
   await setProviderField('Display name', 'Unsaved')
-  await evaluate(`window.__discardPrompts=0;window.__settingsIndex=history.state.idx;window.confirm=()=>{window.__discardPrompts++;return false};history.back();true`)
-  await eventually(() => evaluate(`window.__discardPrompts === 1 && history.state.idx === window.__settingsIndex`), 'History discard guard missing', {
-    describe: () => evaluate(`({prompts:window.__discardPrompts,index:history.state.idx,expected:window.__settingsIndex,path:location.pathname})`),
-  })
-  assert.equal(await evaluate(`document.querySelector('[aria-label="Display name"]').value`), 'Unsaved', 'Rejected history navigation must keep the draft')
+  await evaluate(
+    `window.__discardPrompts=0;window.__settingsIndex=history.state.idx;window.confirm=()=>{window.__discardPrompts++;return false};history.back();true`,
+  )
+  await eventually(
+    () => evaluate(`window.__discardPrompts === 1 && history.state.idx === window.__settingsIndex`),
+    'History discard guard missing',
+    {
+      describe: () =>
+        evaluate(
+          `({prompts:window.__discardPrompts,index:history.state.idx,expected:window.__settingsIndex,path:location.pathname})`,
+        ),
+    },
+  )
+  assert.equal(
+    await evaluate(`document.querySelector('[aria-label="Display name"]').value`),
+    'Unsaved',
+    'Rejected history navigation must keep the draft',
+  )
   await evaluate(`window.confirm=()=>false;document.querySelector('[aria-label="Back to chat"]').click();true`)
   assert.equal(await evaluate(`location.pathname`), '/settings', 'Declining discard must keep Settings open')
   await evaluate(`window.confirm=()=>true;document.querySelector('[aria-label="Back to chat"]').click();true`)
   await eventually(() => evaluate(`!!document.querySelector('.composer select')`), 'Settings did not return to chat')
-  await evaluate(`document.querySelector('[aria-label="Select model"]').click();document.querySelector('[aria-label="Add provider"]').click();true`)
-  await eventually(() => evaluate(`location.pathname === '/settings' && !!document.querySelector('.settings-dialog[open] :is(.settings-start, .settings-form)')`), 'Settings dialog missing')
-  await evaluate(`document.querySelector('.settings-start') && [...document.querySelectorAll('.settings-choice')].find(button => button.textContent.startsWith('Custom model API')).click(); true`)
-  await eventually(() => evaluate(`!!document.querySelector('[aria-label="Provider ID"]:not(:disabled)')`), 'Provider form missing')
+  await evaluate(
+    `document.querySelector('[aria-label="Select model"]').click();document.querySelector('[aria-label="Add provider"]').click();true`,
+  )
+  await eventually(
+    () =>
+      evaluate(
+        `location.pathname === '/settings' && !!document.querySelector('.settings-dialog[open] :is(.settings-start, .settings-form)')`,
+      ),
+    'Settings dialog missing',
+  )
+  await evaluate(
+    `document.querySelector('.settings-start') && [...document.querySelectorAll('.settings-choice')].find(button => button.textContent.startsWith('Custom model API')).click(); true`,
+  )
+  await eventually(
+    () => evaluate(`!!document.querySelector('[aria-label="Provider ID"]:not(:disabled)')`),
+    'Provider form missing',
+  )
   await setProviderField('Provider ID', 'wizard-api')
   await setProviderField('Display name', 'Wizard API')
   await setProviderField('Base URL', 'http://127.0.0.1:1/v1')
   await evaluate(`document.querySelector('.settings-dialog form').requestSubmit();true`)
-  await eventually(() => evaluate(`document.querySelector('.settings-dialog[open] [role=alert]')?.textContent.includes('did not answer')`), 'A silent provider was not refused')
+  await eventually(
+    () =>
+      evaluate(`document.querySelector('.settings-dialog[open] [role=alert]')?.textContent.includes('did not answer')`),
+    'A silent provider was not refused',
+  )
   await setProviderField('Base URL', endpoint.baseUrl)
   await setProviderField('Model ID', 'wizard-model')
   await evaluate(`document.querySelector('.settings-dialog form').requestSubmit();true`)
-  await eventually(() => evaluate(`document.querySelector('.settings-dialog[open] [role=status]')?.textContent.includes('is saved')`), 'Provider save did not finish')
+  await eventually(
+    () => evaluate(`document.querySelector('.settings-dialog[open] [role=status]')?.textContent.includes('is saved')`),
+    'Provider save did not finish',
+  )
   await evaluate(`document.querySelector('[aria-label="Back to chat"]').click();true`)
-  await eventually(() => evaluate(`document.querySelector('.composer select')?.textContent.includes('wizard-model')`), 'Saved model missing from chat')
+  await eventually(
+    () => evaluate(`document.querySelector('.composer select')?.textContent.includes('wizard-model')`),
+    'Saved model missing from chat',
+  )
   assert.equal(
     await evaluate(`document.querySelector('.composer select').value.includes('interactive')`),
     true,
@@ -1623,9 +1731,7 @@ test('Deck Canvas renders saved revisions, keeps selection and restores content 
     'Returning from large deck lost selection',
   )
   const savedModel = await evaluate(`document.querySelector('.composer select').value`)
-  await evaluate(
-    `document.querySelector('.workspace-controls [aria-current=location]').click(); true`,
-  )
+  await evaluate(`document.querySelector('.workspace-controls [aria-current=location]').click(); true`)
   await eventually(
     () =>
       evaluate(
@@ -1941,8 +2047,7 @@ test('public research is explicit, config checks the free key and stored excerpt
     'A new interface must not implicitly authorize outside research',
   )
   await eventually(
-    () =>
-      evaluate(`document.querySelector('[data-menu-item="sources"]')?.getAttribute('aria-disabled') === null`),
+    () => evaluate(`document.querySelector('[data-menu-item="sources"]')?.getAttribute('aria-disabled') === null`),
     'Restored Chat sources are not ready',
   )
   await openComposerMenu(evaluate)
@@ -1952,12 +2057,19 @@ test('public research is explicit, config checks the free key and stored excerpt
     'Saved excerpts not visible after reload',
   )
   assert.equal(await evaluate(`window.researchInjected === true`), false)
-  assert.equal(await evaluate(`!!document.querySelector('.research-dialog input')`), false, 'The found sources have no key field')
+  assert.equal(
+    await evaluate(`!!document.querySelector('.research-dialog input')`),
+    false,
+    'The found sources have no key field',
+  )
   assert.equal(await evaluate(`document.querySelector('.research-dialog a').href`), 'https://example.org/report')
   await evaluate(
     `document.querySelector('.research-dialog').close(); [...document.querySelectorAll('button')].find(b=>b.textContent==='Search settings').click(); true`,
   )
-  await eventually(() => evaluate(`!!document.querySelector('.research-settings')`), 'Settings did not open at the Tavily key')
+  await eventually(
+    () => evaluate(`!!document.querySelector('.research-settings')`),
+    'Settings did not open at the Tavily key',
+  )
   await evaluate(
     `[...document.querySelectorAll('.research-settings button')].find(b=>b.textContent==='Check the key from .env').click(); true`,
   )
@@ -2047,9 +2159,7 @@ test('attachments survive reload and Chat switching, preview safely, reject inva
   })
   await protocol.call('DOM.setFileInputFiles', {
     nodeId: pickerNode.nodeId,
-    files: [
-      fileURLToPath(new URL('../fixtures/host/attachments/sample.png', import.meta.url)),
-    ],
+    files: [fileURLToPath(new URL('../fixtures/host/attachments/sample.png', import.meta.url))],
   })
   await eventually(
     () =>
@@ -2234,9 +2344,7 @@ test('real browser boots without a model: workspaces, chats, drafts and an unrea
   await protocol.call('Page.navigate', { url: `${app.origin}/#token=${app.token}` })
   await eventually(
     () =>
-      evaluate(
-        `!!document.querySelector('.workspace-page-title') && !!sessionStorage.getItem('deckagent-session')`,
-      ),
+      evaluate(`!!document.querySelector('.workspace-page-title') && !!sessionStorage.getItem('deckagent-session')`),
     'Browser boot failed',
   )
   assert.equal(await evaluate(`document.querySelector('.conversation-header h1').textContent`), 'New chat')
@@ -2271,9 +2379,7 @@ test('real browser boots without a model: workspaces, chats, drafts and an unrea
     'Unreadable chat',
     'A chat whose saved work cannot be read stays listed',
   )
-  const firstChat = await evaluate(
-    `sessionStorage.getItem('deckagent-session')`,
-  )
+  const firstChat = await evaluate(`sessionStorage.getItem('deckagent-session')`)
   await evaluate(
     `{const ta=document.querySelector('.composer textarea'); ta.value='Nháp A'; ta.dispatchEvent(new Event('input'))} true`,
   )
@@ -2286,10 +2392,7 @@ test('real browser boots without a model: workspaces, chats, drafts and an unrea
       ),
     'Unreadable chat was not reported',
   )
-  assert.equal(
-    await evaluate(`sessionStorage.getItem('deckagent-session')`),
-    firstChat,
-  )
+  assert.equal(await evaluate(`sessionStorage.getItem('deckagent-session')`), firstChat)
   assert.equal(await evaluate(`document.querySelector('.composer textarea').value`), 'Nháp A')
   assert.equal(
     await evaluate(`!!document.querySelector('.chat-navigation [data-session-id="damaged"]')`),
@@ -2340,9 +2443,7 @@ test('real browser boots without a model: workspaces, chats, drafts and an unrea
       ),
     'New chat did not open in the workspace',
   )
-  const projectChat = await evaluate(
-    `sessionStorage.getItem('deckagent-session')`,
-  )
+  const projectChat = await evaluate(`sessionStorage.getItem('deckagent-session')`)
   assert.notEqual(projectChat, firstChat)
   await evaluate(
     `{const ta=document.querySelector('.composer textarea'); ta.value='Nháp B'; ta.dispatchEvent(new Event('input'))} true`,
@@ -2400,7 +2501,9 @@ test('real browser boots without a model: workspaces, chats, drafts and an unrea
   )
   await eventually(
     () =>
-      evaluate(`document.querySelector('.workspace-dialog [role=alert]').textContent.includes('at least one character')`),
+      evaluate(
+        `document.querySelector('.workspace-dialog [role=alert]').textContent.includes('at least one character')`,
+      ),
     'Empty name was not refused',
   )
   await evaluate(
@@ -2408,20 +2511,30 @@ test('real browser boots without a model: workspaces, chats, drafts and an unrea
   )
   await eventually(
     () =>
-      evaluate(`document.querySelector('.workspace-controls [aria-current=location] [data-part=name]')?.textContent === 'Dự án Việt'`),
+      evaluate(
+        `document.querySelector('.workspace-controls [aria-current=location] [data-part=name]')?.textContent === 'Dự án Việt'`,
+      ),
     'Rename failed',
   )
   // UC-013 A2: remove after confirm; its chats move to the default workspace; the default workspace is in use.
   await evaluate(`document.querySelector('[data-action=remove-workspace]').click(); true`)
-  await eventually(() => evaluate(`document.querySelector('.workspace-dialog').open`), 'Remove confirmation did not open')
+  await eventually(
+    () => evaluate(`document.querySelector('.workspace-dialog').open`),
+    'Remove confirmation did not open',
+  )
   assert.equal(
-    await evaluate(`document.querySelector('.workspace-dialog').textContent.includes('DeckAgent keeps the project folder and all its files')`),
+    await evaluate(
+      `document.querySelector('.workspace-dialog').textContent.includes('DeckAgent keeps the project folder and all its files')`,
+    ),
     true,
     'The confirmation says what stays',
   )
   await evaluate(`document.querySelector('.workspace-dialog form').requestSubmit(); true`)
   await eventually(
-    () => evaluate(`document.querySelector('.workspace-controls [aria-current=location]').closest('[data-workspace-id]').dataset.workspaceId === 'default'`),
+    () =>
+      evaluate(
+        `document.querySelector('.workspace-controls [aria-current=location]').closest('[data-workspace-id]').dataset.workspaceId === 'default'`,
+      ),
     'Default workspace not in use after remove',
   )
   await eventually(
@@ -2438,7 +2551,9 @@ test('real browser boots without a model: workspaces, chats, drafts and an unrea
     'Moved chat lost its draft',
   )
   assert.equal(
-    await evaluate(`document.querySelector('.workspace-controls [aria-current=location]').closest('[data-workspace-id]').dataset.workspaceId`),
+    await evaluate(
+      `document.querySelector('.workspace-controls [aria-current=location]').closest('[data-workspace-id]').dataset.workspaceId`,
+    ),
     'default',
     'Opening a chat of the default workspace keeps the default workspace in use',
   )
@@ -2566,7 +2681,9 @@ test('Browser updates workspaces from /api/changes and handles WORKSPACES_STALE 
   assert.equal(await evaluate(`window.__workspaceWrites`), 1, 'Browser must not resend the stale write')
   assert.equal(await evaluate(`document.querySelector('.workspace-dialog').open`), true)
   assert.equal(
-    await evaluate(`document.querySelector('.workspace-controls [aria-current=location] [data-part=name]')?.textContent`),
+    await evaluate(
+      `document.querySelector('.workspace-controls [aria-current=location] [data-part=name]')?.textContent`,
+    ),
     'Tên mới bên ngoài',
   )
 })
@@ -2589,10 +2706,7 @@ test('Browser shows a chat that another client creates, from the chats notice of
   app = await startLocalWeb({ dataDir: join(dir, 'data'), home: join(dir, 'home'), ...fixtureProvider('chats') })
   await protocol.call('Page.enable')
   await protocol.call('Page.navigate', { url: `${app.origin}/#token=${app.token}` })
-  await eventually(
-    () => evaluate(`!!sessionStorage.getItem('deckagent-session')`),
-    'Browser boot failed',
-  )
+  await eventually(() => evaluate(`!!sessionStorage.getItem('deckagent-session')`), 'Browser boot failed')
   await evaluate(`{
     const original = window.fetch;
     window.__chatListReads = 0;
@@ -2615,9 +2729,7 @@ test('Browser shows a chat that another client creates, from the chats notice of
   )
   assert.ok((await evaluate('window.__chatListReads')) >= 1, 'Browser must read the chat list again')
   assert.equal(
-    await evaluate(
-      `sessionStorage.getItem('deckagent-session') === '${created.sessionId}'`,
-    ),
+    await evaluate(`sessionStorage.getItem('deckagent-session') === '${created.sessionId}'`),
     false,
     'A chats notice must not open the new chat',
   )
@@ -2646,10 +2758,7 @@ async function openProviderChanges(t, name) {
   const { protocol, evaluate } = state.session
   await protocol.call('Page.enable')
   await protocol.call('Page.navigate', { url: `${state.app.origin}/#token=${state.app.token}` })
-  await eventually(
-    () => evaluate(`!!sessionStorage.getItem('deckagent-session')`),
-    'Browser boot failed',
-  )
+  await eventually(() => evaluate(`!!sessionStorage.getItem('deckagent-session')`), 'Browser boot failed')
   await delay(500)
   const saveOther = async () => {
     const response = await fetch(`${state.app.origin}/api/providers/other`, {
@@ -2689,18 +2798,38 @@ test('A settings save after a change in another client gets PROVIDERS_STALE, rea
   timeout: 60000,
 }, async t => {
   const { evaluate, saveOther } = await openProviderChanges(t, 'provider-stale')
-  await evaluate(`document.querySelector('[aria-label="Select model"]').click();document.querySelector('.model-manage').click();true`)
-  await eventually(() => evaluate(`location.pathname === '/settings' && !!document.querySelector('[aria-label="Provider ID"]')`), 'Settings route missing')
-  await evaluate(`[...document.querySelectorAll('.settings-dialog nav button')].find(button => button.textContent.startsWith('fixture')).click();true`)
-  await eventually(() => evaluate(`document.querySelector('[aria-label="Display name"]').value === 'fixture'`), 'Saved provider missing')
+  await evaluate(
+    `document.querySelector('[aria-label="Select model"]').click();document.querySelector('.model-manage').click();true`,
+  )
+  await eventually(
+    () => evaluate(`location.pathname === '/settings' && !!document.querySelector('[aria-label="Provider ID"]')`),
+    'Settings route missing',
+  )
+  await evaluate(
+    `[...document.querySelectorAll('.settings-dialog nav button')].find(button => button.textContent.startsWith('fixture')).click();true`,
+  )
+  await eventually(
+    () => evaluate(`document.querySelector('[aria-label="Display name"]').value === 'fixture'`),
+    'Saved provider missing',
+  )
   await evaluate(`{
     const input = document.querySelector('[aria-label="Display name"]');
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, 'Renamed');
     input.dispatchEvent(new Event('input', {bubbles: true}));
   } true`)
   await saveOther()
-  await eventually(() => evaluate(`[...document.querySelectorAll('.settings-dialog nav button')].some(button => button.textContent.startsWith('Other'))`), 'Provider notice missing')
-  assert.equal(await evaluate(`document.querySelector('[aria-label="Display name"]').value`), 'Renamed', 'A notice must not replace the draft')
+  await eventually(
+    () =>
+      evaluate(
+        `[...document.querySelectorAll('.settings-dialog nav button')].some(button => button.textContent.startsWith('Other'))`,
+      ),
+    'Provider notice missing',
+  )
+  assert.equal(
+    await evaluate(`document.querySelector('[aria-label="Display name"]').value`),
+    'Renamed',
+    'A notice must not replace the draft',
+  )
   await evaluate(`{
     const original = window.fetch;
     window.__providerWrites = 0;
@@ -2710,9 +2839,20 @@ test('A settings save after a change in another client gets PROVIDERS_STALE, rea
     };
     document.querySelector('.settings-dialog form').requestSubmit();
   } true`)
-  await eventually(() => evaluate(`document.querySelector('.settings-dialog[open] [role=status]')?.textContent.includes('The provider list changed')`), 'Stale notice missing')
+  await eventually(
+    () =>
+      evaluate(
+        `document.querySelector('.settings-dialog[open] [role=status]')?.textContent.includes('The provider list changed')`,
+      ),
+    'Stale notice missing',
+  )
   assert.equal(await evaluate(`document.querySelector('[aria-label="Display name"]').value`), 'fixture')
-  assert.equal(await evaluate(`[...document.querySelectorAll('.settings-dialog nav button')].some(button => button.textContent.startsWith('Other'))`), true)
+  assert.equal(
+    await evaluate(
+      `[...document.querySelectorAll('.settings-dialog nav button')].some(button => button.textContent.startsWith('Other'))`,
+    ),
+    true,
+  )
   assert.equal(await evaluate('window.__providerWrites'), 1, 'The Browser must not retry a stale write')
 })
 
@@ -2734,13 +2874,8 @@ test('Browser updates the open draft from the draft notice of /api/sessions/:ses
   const { protocol, evaluate } = state.session
   await protocol.call('Page.enable')
   await protocol.call('Page.navigate', { url: `${state.app.origin}/#token=${state.app.token}` })
-  await eventually(
-    () => evaluate(`!!sessionStorage.getItem('deckagent-session')`),
-    'Browser boot failed',
-  )
-  const sessionId = await evaluate(
-    `sessionStorage.getItem('deckagent-session')`,
-  )
+  await eventually(() => evaluate(`!!sessionStorage.getItem('deckagent-session')`), 'Browser boot failed')
+  const sessionId = await evaluate(`sessionStorage.getItem('deckagent-session')`)
   await delay(300)
   const saved = await fetch(`${state.app.origin}/api/sessions/${sessionId}/draft`, {
     method: 'PUT',
@@ -2785,13 +2920,8 @@ test('A draft save after a change in another client gets DRAFT_CONFLICT, keeps t
   const { protocol, evaluate } = state.session
   await protocol.call('Page.enable')
   await protocol.call('Page.navigate', { url: `${state.app.origin}/#token=${state.app.token}` })
-  await eventually(
-    () => evaluate(`!!sessionStorage.getItem('deckagent-session')`),
-    'Browser boot failed',
-  )
-  const sessionId = await evaluate(
-    `sessionStorage.getItem('deckagent-session')`,
-  )
+  await eventually(() => evaluate(`!!sessionStorage.getItem('deckagent-session')`), 'Browser boot failed')
+  const sessionId = await evaluate(`sessionStorage.getItem('deckagent-session')`)
   await delay(300)
   await evaluate(`{
     const original = window.fetch;
@@ -2932,7 +3062,8 @@ test('A research save after a change in another client gets PREFERENCES_STALE, r
   })
   assert.equal(remote.status, 200)
   await eventually(
-    () => evaluate(`document.querySelector('[data-settings-item="research:tavily"] small')?.textContent === 'Not set up'`),
+    () =>
+      evaluate(`document.querySelector('[data-settings-item="research:tavily"] small')?.textContent === 'Not set up'`),
     'Browser did not receive the preferences notice',
   )
   assert.equal(
@@ -2986,10 +3117,7 @@ test('Browser updates Brief and Outline views from brief and outline notices on 
   const { protocol, evaluate } = state.session
   await protocol.call('Page.enable')
   await protocol.call('Page.navigate', { url: `${state.app.origin}/#token=${state.app.token}` })
-  await eventually(
-    () => evaluate(`!!sessionStorage.getItem('deckagent-session')`),
-    'Browser did not open initial chat',
-  )
+  await eventually(() => evaluate(`!!sessionStorage.getItem('deckagent-session')`), 'Browser did not open initial chat')
   const sessionId = await evaluate(`sessionStorage.getItem('deckagent-session')`)
   await delay(300)
   const headers = { authorization: `Bearer ${state.app.token}`, 'content-type': 'application/json' }
@@ -3102,9 +3230,18 @@ test('the navigation resizes by drag and keys, remembers its width, and gives it
   assert.equal(await evaluate(`getComputedStyle(${divider}).display`), 'none', 'The divider is hidden when collapsed')
   await evaluate(`document.querySelector('.nav-toggle').click(); true`)
   await widthIs(480, 'An open navigation takes the width of the user again')
-  await protocol.call('Emulation.setDeviceMetricsOverride', { width: 600, height: 900, deviceScaleFactor: 1, mobile: false })
+  await protocol.call('Emulation.setDeviceMetricsOverride', {
+    width: 600,
+    height: 900,
+    deviceScaleFactor: 1,
+    mobile: false,
+  })
   await widthIs(600, 'The narrow layout gives the navigation the whole width')
-  assert.equal(await evaluate(`getComputedStyle(${divider}).display`), 'none', 'The divider is hidden on a narrow screen')
+  assert.equal(
+    await evaluate(`getComputedStyle(${divider}).display`),
+    'none',
+    'The divider is hidden on a narrow screen',
+  )
 })
 
 test('selected interview answers go to DeckAgent as a selection, not as text in the composer', {
@@ -3121,7 +3258,11 @@ test('selected interview answers go to DeckAgent as a selection, not as text in 
   })
   session = await openBrowser(dir)
   const { protocol, evaluate } = session
-  app = await startLocalWeb({ dataDir: join(dir, 'data'), ...fixtureProvider('interactive'), openCode: fakeOpenCode(dir) })
+  app = await startLocalWeb({
+    dataDir: join(dir, 'data'),
+    ...fixtureProvider('interactive'),
+    openCode: fakeOpenCode(dir),
+  })
   await protocol.call('Page.navigate', { url: `${app.origin}/#token=${app.token}` })
   await eventually(
     () => evaluate(`document.querySelector('[aria-label="Select model"]')?.disabled === false`),
@@ -3147,7 +3288,9 @@ test('selected interview answers go to DeckAgent as a selection, not as text in 
   await evaluate(`document.querySelector('[data-question="audience"] [data-value="Beginners"]').click(); true`)
   assert.equal(await evaluate(`document.querySelector('.composer textarea').value`), '', 'A selection writes no text')
   // A skip sends no answer, so it waits until the selection is sent.
-  await evaluate(`[...document.querySelectorAll('.deck-workflow button')].find(b => b.textContent === 'Skip the remaining questions').click(); true`)
+  await evaluate(
+    `[...document.querySelectorAll('.deck-workflow button')].find(b => b.textContent === 'Skip the remaining questions').click(); true`,
+  )
   await eventually(
     () => evaluate(`document.querySelector('.request-status')?.textContent.includes('before you skip')`),
     'Skip did not ask to send the selection first',

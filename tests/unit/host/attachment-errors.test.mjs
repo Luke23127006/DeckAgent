@@ -7,7 +7,11 @@
  */
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { AttachmentError, MemoryDraftStore, mapAttachmentError } from '../../../apps/host/lib/types/modules/attachments/index.js'
+import {
+  AttachmentError,
+  MemoryDraftStore,
+  mapAttachmentError,
+} from '../../../apps/host/lib/types/modules/attachments/index.js'
 
 test('attachment errors keep HTTP statuses and hide internal messages', () => {
   const statuses = {

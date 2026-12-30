@@ -12,18 +12,22 @@ import {
   decodePreferences,
   decodeWorkspaceList,
 } from './management-decoders.mjs'
+
 function invalid() {
   throw new Error('INVALID_RESPONSE')
 }
+
 /** A refused management request: `message` is the stable error code; `detail` holds only safe facts. */
 export class ManagementError extends Error {
   detail
+
   constructor(code, detail = {}) {
     super(code)
     this.detail = detail
     this.name = 'ManagementError'
   }
 }
+
 const allowedCodes = [
   'RESEARCH_UNAVAILABLE',
   'RESEARCH_KEY_UNAVAILABLE',
@@ -77,14 +81,17 @@ const allowedCodes = [
   'WORKSPACE_NAME_TOO_LONG',
   'WORKSPACES_STALE',
 ]
+
 /** Validates management responses separately from request streaming. */
 export class ManagementClient {
   origin
   token
+
   constructor(origin, token) {
     this.origin = origin
     this.token = token
   }
+
   async request(path, method = 'GET', value) {
     const response = await fetchAuthorized(this.origin, this.token, `/api/${path}`, {
       method,
@@ -100,44 +107,56 @@ export class ManagementClient {
     }
     return response.json()
   }
+
   async settings() {
     return decodeSettings(await this.request('settings'))
   }
+
   async saveResearch(value, expectedVersion) {
     await this.request('research', 'PUT', { ...value, expectedVersion })
   }
+
   async removeResearch(expectedVersion) {
     await this.request('research', 'DELETE', { expectedVersion })
   }
+
   async researchSources(id) {
     return decodeResearchSources(await this.request(`sessions/${encodeURIComponent(id)}/research-sources`))
   }
+
   async preferences() {
     return decodePreferences(await this.request('preferences'))
   }
+
   async saveTheme(theme, expectedVersion) {
     return decodePreferences(await this.request('preferences', 'PUT', { theme, expectedVersion }))
   }
+
   async sessions() {
     const data = await this.request('sessions')
     if (!Array.isArray(data)) invalid()
     return data.map(decodeSession)
   }
+
   async create(selection) {
     return decodeSession(await this.request('sessions', 'POST', selection ? { selection } : {}))
   }
+
   async select(id, value) {
     return decodeSession(await this.request(`sessions/${encodeURIComponent(id)}/selection`, 'PUT', value))
   }
+
   async draftState(id) {
     return decodeDraft(await this.request(`sessions/${encodeURIComponent(id)}/draft`), id)
   }
+
   async saveDraftState(id, text, expectedRevision) {
     return decodeDraft(
       await this.request(`sessions/${encodeURIComponent(id)}/draft`, 'PUT', { text, expectedRevision }),
       id,
     )
   }
+
   async attachmentRequest(path, init = {}) {
     const response = await fetchAuthorized(this.origin, this.token, `/api/${path}`, init)
     if (!response.ok) {
@@ -149,6 +168,7 @@ export class ManagementClient {
     }
     return response
   }
+
   async uploadAttachment(id, file, expectedRevision) {
     const body = new FormData()
     body.append('expectedRevision', String(expectedRevision))
@@ -161,6 +181,7 @@ export class ManagementClient {
     if (!isRecord(value)) invalid()
     return { attachment: decodeAttachment(value.attachment), draft: decodeDraft(value.draft, id) }
   }
+
   async removeAttachment(id, attachmentId, expectedRevision) {
     const path = `sessions/${encodeURIComponent(id)}/attachments/${encodeURIComponent(attachmentId)}`
     const response = await this.attachmentRequest(path, {
@@ -170,6 +191,7 @@ export class ManagementClient {
     })
     return decodeDraft(await response.json(), id)
   }
+
   async previewAttachment(id, attachmentId) {
     const response = await this.attachmentRequest(
       `sessions/${encodeURIComponent(id)}/attachments/${encodeURIComponent(attachmentId)}/preview`,
@@ -177,22 +199,28 @@ export class ManagementClient {
     if (response.headers.get('content-type') === 'image/png') return response.blob()
     return decodePreviewText(await response.json())
   }
+
   async workspaces() {
     return decodeWorkspaceList(await this.request('workspaces'))
   }
+
   async save(id, value, expectedVersion) {
     if (!/^[\w.-]{1,100}$/.test(id)) throw new ManagementError('INVALID_PROVIDER', { field: 'providerId' })
     await this.request(`providers/${encodeURIComponent(id)}`, 'PUT', { ...value, expectedVersion })
   }
+
   async remove(id, expectedVersion) {
     await this.request(`providers/${encodeURIComponent(id)}`, 'DELETE', { expectedVersion })
   }
+
   async catalog(id) {
     return decodeCatalog(await this.request(`providers/${encodeURIComponent(id)}/catalog`))
   }
+
   async activities(id) {
     return decodeActivities(await this.request(`sessions/${encodeURIComponent(id)}/activities`))
   }
+
   async requests(id) {
     return decodeRequests(await this.request(`sessions/${encodeURIComponent(id)}/requests`))
   }

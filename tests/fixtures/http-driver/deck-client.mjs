@@ -1,19 +1,25 @@
 import { decodeGeneration } from '@deckagent/host-contracts'
 import { decodeArtifactDescriptor, decodeContentOrigins, decodeSlideDocument } from '@deckagent/presentation-document'
 import { fetchAuthorized, readSseFrames } from './http.mjs'
+
 function object(value) {
   return !!value && typeof value === 'object' && !Array.isArray(value)
 }
+
 function id(value) {
   return typeof value === 'string' && /^[\w-]{1,100}$/.test(value)
 }
+
 function integer(value) {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
 }
+
 function invalid() {
   throw new Error('INVALID_DECK_RESPONSE')
 }
+
 const IMAGE_LICENSES = ['public-domain', 'CC0', 'CC BY', 'Pexels', 'unknown']
+
 function decodeImageCredits(value) {
   if (!Array.isArray(value) || value.length > 100) invalid()
   return value.map(item => {
@@ -45,23 +51,28 @@ function decodeImageCredits(value) {
     }
   })
 }
+
 function decodeStringArray(value) {
   if (!Array.isArray(value)) invalid()
   return value.map(item => (typeof item === 'string' ? item : invalid()))
 }
+
 function change(value, sessionId) {
   if (!object(value) || value.sessionId !== sessionId || value.deckId !== sessionId || !integer(value.version))
     invalid()
   return { sessionId, deckId: sessionId, version: value.version }
 }
+
 /** Full authenticated metadata reads plus small SSE invalidations; no HTML in notices. */
 export class DeckClient {
   origin
   token
+
   constructor(origin, token) {
     this.origin = origin
     this.token = token
   }
+
   async request(sessionId, suffix, signal) {
     if (!id(sessionId)) invalid()
     const response = await fetchAuthorized(
@@ -73,6 +84,7 @@ export class DeckClient {
     if (!response.ok) throw new Error(response.status === 401 ? 'AUTH_REQUIRED' : 'DECK_REQUEST_FAILED')
     return response
   }
+
   async snapshot(sessionId, signal) {
     const value = await (await this.request(sessionId, '', signal)).json()
     const base = change(value, sessionId)
@@ -112,6 +124,7 @@ export class DeckClient {
     if (generation && generation.receipt.outlineId !== value.outlineId) invalid()
     return { ...base, outlineId: value.outlineId, slides, ...(generation ? { generation } : {}) }
   }
+
   async content(sessionId, slideId, revision, signal) {
     if (!id(slideId) || !integer(revision) || !revision) invalid()
     const value = await (
@@ -152,6 +165,7 @@ export class DeckClient {
       ...(Array.isArray(value.provenance) ? { provenance: decodeContentOrigins(value.provenance) } : {}),
     }
   }
+
   /** A connection always starts with a current-version notice, including an empty deck. */
   async *watch(sessionId, signal) {
     const response = await this.request(sessionId, '/events', signal)

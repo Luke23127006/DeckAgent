@@ -1,8 +1,10 @@
 import { decodeAttachment } from '@deckagent/host-contracts'
 import { isRecord } from './http.mjs'
+
 function invalid() {
   throw new Error('INVALID_RESPONSE')
 }
+
 function decodeResearchSettings(value) {
   if (
     !isRecord(value) ||
@@ -14,16 +16,20 @@ function decodeResearchSettings(value) {
     invalid()
   return { provider: 'tavily', configured: value.configured, environmentKey: value.environmentKey, freeOnly: true }
 }
+
 const protocols = ['chat-completions', 'responses', 'anthropic-messages', 'gemini']
 const requestStatuses = ['active', 'waiting_approval', 'completed', 'failed', 'stopped', 'interrupted']
+
 function protocol(value) {
   return protocols.find(item => item === value) ?? invalid()
 }
+
 function selection(value) {
   if (value === undefined) return undefined
   if (!isRecord(value) || typeof value.provider !== 'string' || typeof value.model !== 'string') invalid()
   return { provider: value.provider, model: value.model }
 }
+
 function provider(value) {
   if (
     !isRecord(value) ||
@@ -47,6 +53,7 @@ function provider(value) {
     models: value.models.map(item => (typeof item === 'string' ? item : invalid())),
   }
 }
+
 export function decodeSettings(value) {
   if (
     !isRecord(value) ||
@@ -95,6 +102,7 @@ export function decodeSettings(value) {
     },
   }
 }
+
 export function decodeSession(value) {
   if (
     !isRecord(value) ||
@@ -132,7 +140,9 @@ export function decodeSession(value) {
     ...(typeof value.activeRequestId === 'string' ? { activeRequestId: value.activeRequestId } : {}),
   }
 }
+
 const workspaceStatuses = ['none', 'available', 'unreadable', 'different-folder']
+
 export function decodeWorkspaceList(value) {
   if (
     !isRecord(value) ||
@@ -166,6 +176,7 @@ export function decodeWorkspaceList(value) {
     }),
   }
 }
+
 export function decodeResearchSources(value) {
   if (!Array.isArray(value)) invalid()
   return value.map(item => {
@@ -188,6 +199,7 @@ export function decodeResearchSources(value) {
     }
   })
 }
+
 export function decodePreferences(value) {
   if (
     !isRecord(value) ||
@@ -199,9 +211,11 @@ export function decodePreferences(value) {
     invalid()
   return { theme: value.theme, version: value.version }
 }
+
 export function decodeTheme(value) {
   return decodePreferences(value).theme
 }
+
 export function decodeActivities(value) {
   if (!Array.isArray(value)) invalid()
   return value.map(item => {
@@ -228,6 +242,7 @@ export function decodeActivities(value) {
     }
   })
 }
+
 export function decodeRequests(value) {
   if (!Array.isArray(value)) invalid()
   return value.map(item => {
@@ -261,6 +276,7 @@ export function decodeRequests(value) {
     }
   })
 }
+
 export function decodeDraft(value, id) {
   if (!isRecord(value) || value.sessionId !== id || typeof value.text !== 'string') invalid()
   if (value.revision === undefined && value.attachmentIds === undefined && value.attachments === undefined)
@@ -277,10 +293,12 @@ export function decodeDraft(value, id) {
     invalid()
   return { sessionId: id, text: value.text, revision: value.revision, attachmentIds: ids, attachments }
 }
+
 export function decodeCatalog(value) {
   if (!Array.isArray(value)) invalid()
   return value.map(item => (typeof item === 'string' ? item : invalid()))
 }
+
 export function decodePreviewText(value) {
   if (!isRecord(value) || typeof value.text !== 'string') invalid()
   return value.text

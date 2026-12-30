@@ -189,7 +189,11 @@ test('provider setup: checked before saving, failed checks save nothing, keys ne
   assert.deepEqual((await call('settings')).data.providers[0].models, ['model-a', 'hand-typed-model', 'another'])
 
   // Delete: configuration, models and key leave DeckAgent.
-  assert.equal((await call('providers/fixture', 'DELETE', { expectedVersion: (await call('settings')).data.providersVersion })).status, 200)
+  assert.equal(
+    (await call('providers/fixture', 'DELETE', { expectedVersion: (await call('settings')).data.providersVersion }))
+      .status,
+    200,
+  )
   assert.deepEqual((await call('settings')).data.providers, [])
   assert.equal(credentials.values.size, 0)
 })
@@ -538,9 +542,13 @@ test('workspace with an active request is not removed or moved; provider changes
   assert.equal((await call('sessions')).data.find(item => item.sessionId === chat.sessionId).workspaceId, workspaceId)
   const hung = await client.send({ sessionId: chat.sessionId, input: 'hold [hang]' })
   await waitFor(async () => (await client.snapshot(hung.requestId)).text)
-  assert.equal((await call(`workspaces/${workspaceId}`, 'DELETE', { expectedVersion: added.version })).data.error.code, 'WORKSPACE_REQUEST_ACTIVE')
   assert.equal(
-    (await call(`workspaces/${workspaceId}/folder`, 'PUT', { folder: moved, expectedVersion: added.version })).data.error.code,
+    (await call(`workspaces/${workspaceId}`, 'DELETE', { expectedVersion: added.version })).data.error.code,
+    'WORKSPACE_REQUEST_ACTIVE',
+  )
+  assert.equal(
+    (await call(`workspaces/${workspaceId}/folder`, 'PUT', { folder: moved, expectedVersion: added.version })).data
+      .error.code,
     'WORKSPACE_REQUEST_ACTIVE',
   )
   assert.equal((await client.snapshot(hung.requestId)).status, 'active', 'The refusal stops no request (UC-013 A5)')
@@ -637,7 +645,11 @@ test('Windows credential store: keys are kept protected under Application Storag
     [[true, true]],
   )
   assert.equal(settings.persistentKeys, true)
-  assert.equal((await call('providers/fixture', 'DELETE', { expectedVersion: (await call('settings')).data.providersVersion })).status, 200)
+  assert.equal(
+    (await call('providers/fixture', 'DELETE', { expectedVersion: (await call('settings')).data.providersVersion }))
+      .status,
+    200,
+  )
   assert.deepEqual(await listTree(join(data, 'credentials')), [], 'Deleting the configuration deletes its key')
 })
 

@@ -1,5 +1,6 @@
 import { decodeAttachment, requestEvent } from '@deckagent/host-contracts'
 import { fetchAuthorized, readJsonError, readSseFrames } from './http.mjs'
+
 function approvalView(value) {
   if (
     !object(value) ||
@@ -28,21 +29,26 @@ function approvalView(value) {
     state,
   }
 }
+
 function object(value) {
   return !!value && typeof value === 'object' && !Array.isArray(value)
 }
+
 const statuses = ['active', 'waiting_approval', 'completed', 'failed', 'stopped', 'interrupted']
 const code = /^[A-Z][A-Z0-9_]{0,63}$/
 const requestId = /^[\w-]{1,100}$/
+
 /** Whether a request still holds its chat's active slot. */
 export function isActive(status) {
   return status === 'active' || status === 'waiting_approval'
 }
+
 function status(value) {
   const found = statuses.find(item => item === value)
   if (!found) throw new Error('INVALID_RESPONSE')
   return found
 }
+
 function snapshot(value) {
   if (
     !object(value) ||
@@ -73,15 +79,18 @@ function snapshot(value) {
     ...(pending === undefined ? {} : { pendingApproval: pending }),
   }
 }
+
 /** A refused Host call: `message` is the stable code; `detail` holds only safe facts such as a reason word. */
 export class HostRequestError extends Error {
   detail
+
   constructor(code, detail = {}) {
     super(code)
     this.detail = detail
     this.name = 'HostRequestError'
   }
 }
+
 const allowed = [
   'BRIEF_REPAIR_LIMIT',
   'BRIEF_PROPOSAL_REQUIRED',
@@ -122,10 +131,12 @@ const allowed = [
   'REQUESTS_UNAVAILABLE',
   'INVALID_REQUEST',
 ]
+
 /** Uses fetch for authenticated SSE: credentials never enter query strings or history. */
 export class HostClient {
   origin
   token
+
   async decide(request, approvalId, decision) {
     return approvalView(
       await (
@@ -140,10 +151,12 @@ export class HostClient {
       ).json(),
     )
   }
+
   constructor(origin, token) {
     this.origin = origin
     this.token = token
   }
+
   async request(path, init = {}) {
     const response = await fetchAuthorized(this.origin, this.token, path, init)
     if (!response.ok) {
@@ -155,6 +168,7 @@ export class HostClient {
     }
     return response
   }
+
   async send(request) {
     return snapshot(
       await (
@@ -166,6 +180,7 @@ export class HostClient {
       ).json(),
     )
   }
+
   async outlineImage(sessionId, outlineId, needId) {
     const response = await this.request(
       `/api/sessions/${encodeURIComponent(sessionId)}/outlines/${encodeURIComponent(outlineId)}/images/${encodeURIComponent(needId)}`,
@@ -175,14 +190,17 @@ export class HostClient {
     if (blob.size > 256 * 1024) throw new HostRequestError('HOST_REQUEST_FAILED')
     return blob
   }
+
   async snapshot(id) {
     return snapshot(await (await this.request(`/api/requests/${encodeURIComponent(id)}`)).json())
   }
+
   async stop(id) {
     return snapshot(
       await (await this.request(`/api/requests/${encodeURIComponent(id)}/stop`, { method: 'POST' })).json(),
     )
   }
+
   async history(id) {
     const data = await (await this.request(`/api/sessions/${encodeURIComponent(id)}/history`)).json()
     if (!Array.isArray(data)) throw new Error('INVALID_RESPONSE')
@@ -217,6 +235,7 @@ export class HostClient {
       }
     })
   }
+
   /**
    * Saved events after `after`, then live ones, until the request ends. A dropped connection throws
    * `CONNECTION_LOST`; calling again with the last sequence continues with no gap and no repeat.

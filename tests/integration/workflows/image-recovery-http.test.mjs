@@ -424,7 +424,11 @@ test('a stale image ID reports the current positions and cannot silently complet
     imageProviderChoice: 'commons',
   }
   const send = () =>
-    f.call('requests', 'POST', { sessionId: f.id, input: 'Change the source for the unfinished images [workflow]', deck })
+    f.call('requests', 'POST', {
+      sessionId: f.id,
+      input: 'Change the source for the unfinished images [workflow]',
+      deck,
+    })
   const stale = await send()
   assert.equal(stale.status, 202)
   const errors = await finished(f.client, stale.data.requestId)

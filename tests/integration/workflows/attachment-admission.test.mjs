@@ -320,7 +320,10 @@ test('draft writes and attachment preparation send draft notices on /api/session
     while (cut >= 0) {
       const frame = buffer.slice(0, cut)
       buffer = buffer.slice(cut + 2)
-      const data = frame.split('\n').find(line => line.startsWith('data: '))?.slice(6)
+      const data = frame
+        .split('\n')
+        .find(line => line.startsWith('data: '))
+        ?.slice(6)
       if (data) {
         const notice = JSON.parse(data)
         const waiter = waiters.shift()
@@ -362,7 +365,11 @@ test('draft writes and attachment preparation send draft notices on /api/session
 
 test('draft save and attachment removal require a non-negative integer expectedRevision', async t => {
   const { api, id } = await fixture(t)
-  for (const body of [{ text: 'no revision' }, { text: 'neg', expectedRevision: -1 }, { text: 'str', expectedRevision: '0' }]) {
+  for (const body of [
+    { text: 'no revision' },
+    { text: 'neg', expectedRevision: -1 },
+    { text: 'str', expectedRevision: '0' },
+  ]) {
     const res = await api(`sessions/${id}/draft`, 'PUT', body)
     assert.deepEqual([res.status, res.data.error.code], [400, 'INVALID_REQUEST'])
   }

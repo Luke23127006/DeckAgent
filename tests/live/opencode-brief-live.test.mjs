@@ -24,6 +24,7 @@ function toolData(value, predicate) {
     if (found) return found
   }
 }
+
 test('real CLI receives the canonical Brief schema and repairs field errors before staging seven slides', {
   skip: process.env.DECKAGENT_OPENCODE_LIVE !== '1',
   timeout: 90000,

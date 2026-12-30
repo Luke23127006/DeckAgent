@@ -21,7 +21,10 @@ import {
 } from '../../../apps/host/lib/types/runtimes/opencode/config.js'
 import { seedConversationPrompt } from '../../../apps/host/lib/types/runtimes/opencode/history.js'
 import { OpenCodeAgentRuntime } from '../../../apps/host/lib/types/runtimes/opencode/index.js'
-import { UnsupportedProviderError, providerConfiguration } from '../../../apps/host/lib/types/runtimes/opencode/provider.js'
+import {
+  UnsupportedProviderError,
+  providerConfiguration,
+} from '../../../apps/host/lib/types/runtimes/opencode/provider.js'
 import { runProcess } from '../../../apps/host/lib/types/runtimes/opencode/process.js'
 import { createStreamTracker } from '../../../apps/host/lib/types/runtimes/opencode/stream-tracker.js'
 import { waitFor } from '../../fixtures/host/wait-for.mjs'

@@ -12,6 +12,7 @@ import { brief } from '../fixtures/deck/brief.mjs'
 
 const executable = process.env.DECKAGENT_OPENCODE
 const enabled = process.env.DECKAGENT_OPENCODE_LIVE === '1'
+
 function stageResult(value) {
   if (typeof value === 'string') {
     try {

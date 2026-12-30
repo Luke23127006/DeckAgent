@@ -1,6 +1,7 @@
 export function isRecord(value) {
   return !!value && typeof value === 'object' && !Array.isArray(value)
 }
+
 export function fetchAuthorized(origin, token, path, init = {}) {
   return fetch(`${origin}${path}`, {
     ...init,
@@ -9,6 +10,7 @@ export function fetchAuthorized(origin, token, path, init = {}) {
     headers: { ...init.headers, authorization: `Bearer ${token}` },
   })
 }
+
 export async function readJsonError(response, allowedCodes, fallbackCode, options) {
   const data = await response.json().catch(() => undefined)
   const error = isRecord(data) && isRecord(data.error) ? data.error : undefined
@@ -20,6 +22,7 @@ export async function readJsonError(response, allowedCodes, fallbackCode, option
   const code = known ?? (options?.fallback401 && response.status === 401 ? 'AUTH_REQUIRED' : fallbackCode)
   return { code, detail }
 }
+
 export async function* readSseFrames(response, options) {
   if (!response.body || !response.headers.get('content-type')?.startsWith('text/event-stream'))
     throw new Error(options.invalidError)

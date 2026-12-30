@@ -41,7 +41,14 @@ const EXCLUDED_PRODUCTION_SEGMENTS = new Set(['lib', 'tests', 'node_modules'])
 
 const EXCLUDED_TEST_SEGMENTS = new Set(['lib', 'dist', 'node_modules'])
 
-const TEST_GROUP_ORDER = ['tests/unit/', 'tests/integration/', 'tests/e2e/', 'tests/live/', 'tests/tooling/', 'apps/web/tests/']
+const TEST_GROUP_ORDER = [
+  'tests/unit/',
+  'tests/integration/',
+  'tests/e2e/',
+  'tests/live/',
+  'tests/tooling/',
+  'apps/web/tests/',
+]
 
 const LONG_FUNCTION_THRESHOLD = 80
 
