@@ -2583,6 +2583,13 @@ test('real browser boots without a model: workspaces, chats, drafts and an unrea
     'Reload lost the draft of the open chat',
   )
   // FR-141: rename with whitespace dropped.
+  await eventually(
+    () =>
+      evaluate(
+        `[...document.querySelectorAll('.workspace-controls [data-part=pick]')].some(b => b.querySelector('[data-part=name]')?.textContent.startsWith('Dự án') && !b.disabled)`,
+      ),
+    'Workspace pick not ready',
+  )
   await evaluate(
     `[...document.querySelectorAll('.workspace-controls [data-part=pick]')].find(b=>b.querySelector('[data-part=name]').textContent.startsWith('Dự án')).click(); true`,
   )
