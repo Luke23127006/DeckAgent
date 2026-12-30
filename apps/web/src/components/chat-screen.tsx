@@ -11,15 +11,17 @@ import {
   TriangleAlert,
   X,
 } from 'lucide-react'
-import type { CSSProperties } from 'react'
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router'
 import type { Conversation } from '../hooks/use-conversation.ts'
 import { usePanelResizer } from '../hooks/use-panel-resizer.ts'
 import type { PanelBounds } from '../hooks/use-panel-resizer.ts'
 import { requestLimit, sendBlocked, useConversation } from '../hooks/use-conversation.ts'
 import { DeckScreens, useDeckScreens } from '../hooks/use-deck-screens.ts'
+import { NEW_CHAT_EVENT, STOP_RUN_EVENT, TOGGLE_SIDEBAR_EVENT } from '../hooks/use-global-shortcuts.ts'
+import { useMenu } from '../hooks/use-menu.ts'
 import { useMotion } from '../hooks/use-motion.ts'
+import { requestNotificationPermissionOnce } from '../hooks/use-run-notifications.ts'
 import { useWorkspaces } from '../hooks/use-workspaces.ts'
 import { BackgroundControl } from './background-control.tsx'
 import { conversationText, deckText, researchText, shortcutsText, workspacePageText } from '../text.ts'
@@ -107,74 +109,32 @@ function navigationBounds(): PanelBounds {
   return { minimum: navigationMinimum, maximum: Math.max(navigationMinimum, Math.min(navigationMaximum, room)) }
 }
 
-/** The settings menu of the navigation. It closes on Escape and on a press outside it. */
+/** The settings menu of the navigation, with menu semantics and arrow-key movement through its items. */
 function AccountMenu(props: {
   readonly onModelSettings: () => void
   readonly onResearch: () => void
   readonly onReconnect: () => void
 }) {
-  const [open, setOpen] = useState(false)
-  const [style, setStyle] = useState<CSSProperties>({})
-  const [side, setSide] = useState('below')
   const [shortcutsOpen, setShortcutsOpen] = useState(false)
-  const trigger = useRef<HTMLButtonElement>(null)
-  const menu = useRef<HTMLDivElement>(null)
-
-  useEffect(() => {
-    if (!open) return
-
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return
-      setOpen(false)
-      trigger.current?.focus()
-    }
-    const onPointer = (event: PointerEvent) => {
-      const target = event.target
-      if (target instanceof Node && !menu.current?.contains(target) && !trigger.current?.contains(target))
-        setOpen(false)
-    }
-    document.addEventListener('keydown', onKey)
-    document.addEventListener('pointerdown', onPointer)
-    return () => {
-      document.removeEventListener('keydown', onKey)
-      document.removeEventListener('pointerdown', onPointer)
-    }
-  }, [open])
-
-  const show = () => {
-    const box = trigger.current?.getBoundingClientRect()
-    if (box) {
-      const width = Math.min(280, innerWidth - 16)
-      const above = box.top > innerHeight / 2
-      setSide(above ? 'above' : 'below')
-      setStyle({
-        width: `${width}px`,
-        left: `${Math.max(8, Math.min(box.left, innerWidth - width - 8))}px`,
-        ...(above ? { bottom: `${innerHeight - box.top + 8}px` } : { top: `${box.bottom + 8}px` }),
-      })
-    }
-    setOpen(true)
-  }
+  const menu = useMenu({ width: 280, align: 'start' })
   const choose = (action: () => void) => () => {
-    setOpen(false)
+    menu.close()
     action()
   }
   // The menu item that opened the dialog is hidden now, so the focus goes back to the menu button.
   const closeShortcuts = () => {
     setShortcutsOpen(false)
-    trigger.current?.focus()
+    menu.close(true)
   }
   return (
     <>
       <button
-        ref={trigger}
+        {...menu.triggerProps}
         type="button"
         className="account-trigger group"
         title={conversationText.settings}
         aria-haspopup="menu"
         aria-controls="account-menu"
-        aria-expanded={open ? 'true' : 'false'}
-        onClick={() => (open ? setOpen(false) : show())}
       >
         <span className="account-avatar">
           <SlidersHorizontal size={15} strokeWidth={1.75} aria-hidden />
@@ -188,25 +148,24 @@ function AccountMenu(props: {
         />
       </button>
       <div
-        ref={menu}
+        {...menu.menuProps}
         id="account-menu"
         className="account-menu"
         role="menu"
         aria-label={conversationText.menuLabel}
-        hidden={!open}
-        data-side={side}
-        style={style}
       >
         <p className="menu-note">{conversationText.menuNote}</p>
-        <button
+        <Button
           type="button"
+          variant="menu"
+          role="menuitem"
           className="settings-open"
           title={conversationText.modelSettings}
           onClick={choose(props.onModelSettings)}
         >
           <SlidersHorizontal size={18} strokeWidth={1.75} aria-hidden />
           {conversationText.modelSettings}
-        </button>
+        </Button>
         <div className="menu-section">
           <span>{conversationText.theme}</span>
           <ThemeControl />
@@ -215,17 +174,17 @@ function AccountMenu(props: {
           <span>{conversationText.background}</span>
           <BackgroundControl />
         </div>
-        <button type="button" onClick={choose(props.onResearch)}>
+        <Button type="button" variant="menu" role="menuitem" onClick={choose(props.onResearch)}>
           {researchText.settings}
-        </button>
-        <Button type="button" variant="menu" onClick={choose(() => setShortcutsOpen(true))}>
+        </Button>
+        <Button type="button" variant="menu" role="menuitem" onClick={choose(() => setShortcutsOpen(true))}>
           <Keyboard size={18} strokeWidth={1.75} aria-hidden className="shrink-0" />
           {shortcutsText.open}
         </Button>
-        <button type="button" id="reconnect" onClick={choose(props.onReconnect)}>
+        <Button type="button" variant="menu" role="menuitem" id="reconnect" onClick={choose(props.onReconnect)}>
           <History size={18} strokeWidth={1.75} aria-hidden />
           {conversationText.reconnect}
-        </button>
+        </Button>
       </div>
       <KeyboardShortcutsDialog open={shortcutsOpen} onClose={closeShortcuts} />
     </>
@@ -306,6 +265,7 @@ function Composer(props: {
       data-slot="request"
       onSubmit={event => {
         event.preventDefault()
+        requestNotificationPermissionOnce()
         conversation.run(conversation.submit(conversation.text))
       }}
     >
@@ -467,6 +427,34 @@ export function ChatScreen(props: { readonly initialSessionId?: string; readonly
 
   useMotion(root)
 
+  const setNavigation = useCallback((value: boolean) => {
+    setCollapsed(value)
+    try {
+      localStorage.setItem('deckagent-nav', value ? 'collapsed' : 'open')
+    } catch {
+      /* Optional layout preference. */
+    }
+  }, [])
+
+  // Global shortcuts forward the actions that the open screen owns.
+  useEffect(() => {
+    const newChat = () => {
+      void startChat(conversation)
+    }
+    const toggleSidebar = () => setNavigation(!collapsed)
+    const stopRun = () => {
+      if (conversation.activeRequestId) conversation.stop()
+    }
+    window.addEventListener(NEW_CHAT_EVENT, newChat)
+    window.addEventListener(TOGGLE_SIDEBAR_EVENT, toggleSidebar)
+    window.addEventListener(STOP_RUN_EVENT, stopRun)
+    return () => {
+      window.removeEventListener(NEW_CHAT_EVENT, newChat)
+      window.removeEventListener(TOGGLE_SIDEBAR_EVENT, toggleSidebar)
+      window.removeEventListener(STOP_RUN_EVENT, stopRun)
+    }
+  }, [collapsed, conversation, setNavigation])
+
   // The narrow layout puts the navigation above the chat; the chat takes the height that is left.
   useEffect(() => {
     const size = new ResizeObserver(() => {
@@ -477,15 +465,6 @@ export function ChatScreen(props: { readonly initialSessionId?: string; readonly
 
     return () => size.disconnect()
   }, [navigation])
-
-  const setNavigation = (value: boolean) => {
-    setCollapsed(value)
-    try {
-      localStorage.setItem('deckagent-nav', value ? 'collapsed' : 'open')
-    } catch {
-      /* Optional layout preference. */
-    }
-  }
 
   const current = conversation.current
   const activeId = conversation.activeRequestId

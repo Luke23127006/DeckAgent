@@ -11,6 +11,7 @@ import type {
 } from '@deckagent/host-contracts'
 import { providerProtocols } from '@deckagent/host-contracts'
 import { Button } from '../../../components/ui/button.tsx'
+import { useConfirmDialog } from '../../../contexts/confirm-dialog-context.tsx'
 import {
   settingsError,
   settingsErrorDetail,
@@ -95,6 +96,7 @@ export function ProviderForm({
   const [testResult, setTestResult] = useState<ProviderTestResponse | null>(null)
   const [baselineVersion] = useState(version)
   const [failure, setFailure] = useState<unknown>(null)
+  const { confirm } = useConfirmDialog()
   const mutation = useProviderMutation()
   const catalog = useDraftProviderCatalog()
   const test = useProviderConnectionTest()
@@ -154,6 +156,21 @@ export function ProviderForm({
   function fail(cause: unknown) {
     setFailure(cause)
     if (settingsError(cause) === 'PROVIDERS_STALE') onStale()
+  }
+
+  async function removeProvider() {
+    if (!saved) return
+    const ok = await confirm({
+      title: text.confirmRemoveTitle,
+      description: text.confirmRemoveDescription,
+      confirmLabel: text.confirmRemoveLabel,
+      destructive: true,
+    })
+    if (!ok) return
+    mutation.mutate(
+      { id: saved.id, expectedVersion: baselineVersion },
+      { onSuccess: onRemoved, onError: fail, onSettled: () => mutation.reset() },
+    )
   }
 
   function loadCatalog() {
@@ -485,17 +502,7 @@ export function ProviderForm({
         </div>
         <footer className="settings-footer">
           {saved && (
-            <button
-              type="button"
-              className="settings-button settings-danger"
-              onClick={() => {
-                if (window.confirm(text.confirmRemove))
-                  mutation.mutate(
-                    { id: saved.id, expectedVersion: baselineVersion },
-                    { onSuccess: onRemoved, onError: fail, onSettled: () => mutation.reset() },
-                  )
-              }}
-            >
+            <button type="button" className="settings-button settings-danger" onClick={() => void removeProvider()}>
               {text.remove}
             </button>
           )}

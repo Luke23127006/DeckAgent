@@ -1,5 +1,6 @@
 import { X } from 'lucide-react'
 import { Fragment } from 'react'
+import { SHORTCUT_REGISTRY } from '../hooks/use-global-shortcuts.ts'
 import { shortcutsText as text } from '../text.ts'
 import { Button } from './ui/button.tsx'
 import { Dialog } from './ui/dialog.tsx'
@@ -26,9 +27,9 @@ export function KeyboardShortcutsDialog(props: { readonly open: boolean; readonl
           </Button>
         </header>
         <dl className="m-0 grid">
-          {text.shortcuts.map(shortcut => (
+          {SHORTCUT_REGISTRY.map(shortcut => (
             <div
-              key={shortcut.keyName}
+              key={shortcut.id}
               className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-4 border-b border-border py-2.5 last:border-b-0"
             >
               <dt className="col-start-2 row-start-1 flex items-center gap-1 text-xs text-muted-foreground">
