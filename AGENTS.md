@@ -21,22 +21,25 @@
 
 ## Router
 
-Mỗi loại quy tắc có một nơi sở hữu; mô hình các tầng nằm trong [Conventions](docs/conventions/README.md). Mục này chỉ nói khi nào đọc gì và chạy lệnh nào.
+Mỗi loại quy tắc có một nơi sở hữu; kiến trúc nằm trong [Agent core](docs/architecture/agent-core.md) và [Direct Editing](docs/architecture/direct-edit.md). Mục này chỉ nói khi nào đọc gì và chạy lệnh nào.
 
 | Khi | Đọc / dùng |
 | --- | --- |
-| Planning or executing merge work, Direct Editing integration, or the V3 UI update | Read [Merge Workstream](docs/build/merge/README.md#owner-provided-context) first. The starting codebase is V2. Direct Editing uses a V1-based branch. Integrate Direct Editing, update to V3, fix defects, then run acceptance checks. Design System implementation is outside scope. |
+| Planning or executing merge work, Direct Editing integration, or the V3 UI update | Read [Merge Workstream](docs/active/merge/README.md#owner-provided-context) first. The starting codebase is V2. Direct Editing uses a V1-based branch. Integrate Direct Editing, update to V3, fix defects, then run acceptance checks. Design System implementation is outside scope. |
 | Viết hoặc sửa code production | [Code](docs/conventions/code.md), [Project Structure](docs/conventions/project-structure.md). Ưu tiên convention của framework hoặc tool đang dùng; áp dụng convention của project khi framework không quy định |
-| Làm hoặc sửa giao diện của `apps/web/` | [Design](docs/design/README.md): `apps/web/DESIGN.md` và `apps/web/PRODUCT.md`, cùng mục Style của [Code](docs/conventions/code.md). Chạy `check:ui-style` và `test:ui` (sau `build`, chạy `test:e2e` khi cần kiểm trình duyệt thật) |
+| Làm hoặc sửa giao diện của `apps/web/` | [Design System](apps/web/DESIGN.md) và [Product](apps/web/PRODUCT.md), cùng mục Style của [Code](docs/conventions/code.md). Chạy `check:ui-style` và `test:ui` (sau `build`, chạy `test:e2e` khi cần kiểm trình duyệt thật) |
 | Viết hoặc sửa test | [Testware](docs/conventions/testware.md) |
-| Viết hoặc sửa tài liệu trong `docs/` | [Documentation Conventions](docs/conventions/docs.md) và file convention của loại tài liệu đó |
-| Viết hoặc sửa use case (`docs/UCs/`) | [Use Case Documentation](docs/conventions/use-cases.md) |
-| Viết hoặc sửa tài liệu kiến trúc (`docs/architecture/`) | [Architecture Documentation](docs/conventions/architecture.md) |
-| Cần biết sản phẩm phải làm gì, hệ thống được dựng thế nào | [Use Cases](docs/UCs/README.md), [Architecture](docs/architecture/README.md) |
-| Ghi hoặc tra cứu kiến thức có nguồn (pattern, anti-pattern, kết quả research) | [Knowledge](docs/knowledge/README.md), [Knowledge Documentation](docs/conventions/knowledge.md). Lỗi hành vi đã xảy ra của agent không thuộc Knowledge: ghi trong `LESSONS.md` |
-| Viết plan triển khai | Skill `write-implementation-plan` (`.agents/skills/write-implementation-plan/SKILL.md`). Plan nằm trong `docs/build/` |
+| Viết hoặc sửa tài liệu trong `docs/` | Giữ ngôn ngữ hiện có của từng file; chạy `node scripts/check-docs.mjs` để kiểm link |
+| Cần biết kiến trúc hệ thống | [Agent core](docs/architecture/agent-core.md), [Direct Editing](docs/architecture/direct-edit.md) |
+| Viết plan triển khai | Skill `write-implementation-plan` (`.agents/skills/write-implementation-plan/SKILL.md`). Plan đang chạy nằm trong `docs/active/` và bị xóa khi hoàn thành |
 | Viết text cho agent đọc | Tiếng Anh: skill `asd-ste100` (`.agents/skills/asd-ste100/SKILL.md`). Tiếng Việt: skill `ste-vi` (`.agents/skills/ste-vi/SKILL.md`) |
-| Check báo lỗi | Sửa theo message của rule. Không thêm directive tắt rule, `@ts-expect-error` hoặc comment để lách rule |
+| Check báo lỗi | Sửa theo message của rule. Không thêm directive tắt rule, `@ts-expect-error` hoặc comment để lách rule. Nếu check chặn một thay đổi cấu trúc hợp lý, không lách — báo user và đề xuất cập nhật rule/cấu trúc |
+
+## Structural Changes
+
+- **Tự làm (không cần hỏi):** thêm file hoặc thư mục con trong owner/module đã có (ví dụ `apps/host/src/modules/<name>/<subtopic>/`, `apps/web/src/pages/<page>/components/`); thêm domain module mới theo đúng khuôn `apps/host/src/modules/<name>/` khi task yêu cầu domain mới.
+- **Dừng và đề xuất với user trước khi tạo hoặc sửa:** thêm top-level layer folder mới trong `apps/host/src/` hoặc `apps/web/src/`, thêm application mới trong `apps/`, thêm package mới trong `packages/`, thay đổi chiều dependency trong [Project Structure](docs/conventions/project-structure.md#dependency-rules), hoặc sửa `.oxlintrc.json` / `scripts/check-boundaries.mjs`.
+- Khi đề xuất, nêu ngắn 3 ý: (1) vì sao owner hiện có không chứa được, (2) ranh giới và chiều phụ thuộc của layer/package mới, (3) các file cần cập nhật đồng bộ (`docs/conventions/project-structure.md`, `.oxlintrc.json`, `scripts/check-boundaries.mjs`).
 
 ## Kiểm chứng theo thay đổi
 
@@ -48,7 +51,7 @@ Mỗi loại quy tắc có một nơi sở hữu; mô hình các tầng nằm tr
 
 ## Responses
 
-Trả lời người dùng bằng tiếng Việt; giữ thuật ngữ chuyên ngành bằng tiếng Anh khi phổ biến hoặc chính xác hơn bản dịch. Ngôn ngữ và văn phong của tài liệu nằm trong [Documentation Conventions](docs/conventions/docs.md#ngôn-ngữ-và-văn-phong).
+Trả lời người dùng bằng tiếng Việt; giữ thuật ngữ chuyên ngành bằng tiếng Anh khi phổ biến hoặc chính xác hơn bản dịch. Tài liệu giữ ngôn ngữ và văn phong hiện có của từng file.
 
 ## Lesson Learned & Pitfalls
 

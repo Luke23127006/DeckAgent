@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 
 const TARGET_PATTERN =
-  /^(?:(?:apps\/[^/]+|packages\/(?:[^/]+\/)*[^/]+)\/src\/|apps\/[^/]+\/mocks\/|docs\/design\/prototypes\/|config\/)/
+  /^(?:(?:apps\/[^/]+|packages\/(?:[^/]+\/)*[^/]+)\/src\/|apps\/[^/]+\/mocks\/|config\/)/
 
 const TARGET_EXTENSIONS = ['.ts', '.tsx', '.mts', '.cts', '.js', '.mjs', '.cjs', '.css', '.html', '.json']
 

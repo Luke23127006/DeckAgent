@@ -2,7 +2,7 @@
 
 Đọc file này để biết những lỗi đã gặp trong project DeckAgent và quy tắc cụ thể để tránh lặp lại các lỗi đó.
 
-File này là nguồn dữ liệu chính (single source of truth) cho Lesson Learned. Chỉ thêm hoặc sửa bài học khi người dùng đã chấp thuận. Chỉ ghi bài học cho lỗi trong quá trình làm việc mà nhìn file kết quả không thấy được, và không chặn được bằng kiến trúc, type, lint hoặc test. Quy tắc kiểm được trên file kết quả thuộc [Conventions](docs/conventions/README.md).
+File này là nguồn dữ liệu chính (single source of truth) cho Lesson Learned. Chỉ thêm hoặc sửa bài học khi người dùng đã chấp thuận. Chỉ ghi bài học cho lỗi trong quá trình làm việc mà nhìn file kết quả không thấy được, và không chặn được bằng kiến trúc, type, lint hoặc test. Quy tắc kiểm được trên file kết quả thuộc các file convention trong `docs/conventions/`.
 
 ## Quy ước
 

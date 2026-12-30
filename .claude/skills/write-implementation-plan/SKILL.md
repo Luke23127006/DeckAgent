@@ -23,20 +23,22 @@ Write the plan in clear, unambiguous English. Follow the style principles of `as
 A plan is a folder, not a single file:
 
 ```text
-docs/build/<workstream>/<topic>/plan/
+docs/active/<workstream>/<topic>/plan/
 ```
+
+Active plans are deleted when the workstream finishes.
 
 `<workstream>` states the kind of change:
 
 | Workstream | The plan changes | User-visible behavior |
 | --- | --- | --- |
-| `feature` | Product code to add or extend behavior specified in `docs/UCs/` | Changes |
+| `feature` | Product code to add or extend behavior specified in the approved product spec or user request | Changes |
 | `fix` | Product code to restore specified behavior | Restores specified behavior |
 | `refactor` | Code structure, documents, rules, or checks | Does not change |
 | `ops` | Build, CI, packaging, release, or runtime environment | Does not change |
 
 `<topic>` is a short kebab-case slug for the area being changed:
-- For `feature`: match the use case file name in `docs/UCs/` without `.md` (for example `upload` for `docs/UCs/upload.md`).
+- For `feature`: use a short kebab-case feature slug (for example `upload`).
 - For `fix`: use `issue-<number>` when a GitHub Issue exists, or a short kebab-case bug slug.
 - For `refactor` and `ops`: use a descriptive kebab-case slug (for example `boundaries`, `web-react`, `ci`, `runtime`).
 
@@ -48,8 +50,6 @@ The plan folder contains:
 | --- | --- |
 | `README.md` | Big-picture architecture, ownership map, decisions, cross-task invariants, global constraints, task protocol, and ordered task table. |
 | `task-NN-<slug>.md` | One cohesive task (`NN` = two digits: `01`, `02`, ...; `<slug>` in kebab-case). |
-
-After creating the plan folder, add a link to `<topic>/plan/README.md` in `docs/build/README.md` so `check:docs` passes.
 
 Persisted report files (`../reports/task-NN-<slug>.md` and `../reports/README.md`) are **optional**. In normal delegated execution (for example via River/subagents), the executor returns changed files, command results, and open issues directly in its reply. Create `../reports/` only when the user or workstream explicitly asks for a committed audit trail.
 
@@ -97,7 +97,7 @@ Include a skill in `Read first` when the task matches:
 | Changes a module boundary or public interface | `.agents/skills/codebase-design/SKILL.md` |
 | Writes English text read by agents or tools (skills, lint/error messages) | `.agents/skills/asd-ste100/SKILL.md` |
 | Writes Vietnamese text read by agents (`docs/conventions/`, `AGENTS.md`) | `.agents/skills/ste-vi/SKILL.md` |
-| Writes or changes documentation in `docs/` | `docs/conventions/docs.md` |
+| Writes or changes documentation in `docs/` | Preserve the existing file language and run `pnpm check:docs` |
 
 ## Plan README template
 
@@ -236,6 +236,6 @@ Before handing the plan to the user, verify:
 5. **Self-contained & consistent:** Every task stands alone with `README.md`; exported names/signatures produced by earlier tasks match what later tasks consume.
 6. **Signal-to-noise:** No pasted boilerplate code/test dumps, no fragile line numbers, no copied command logs.
 7. **Real checks & prerequisites:** Every verification command is a real repository command with objective pass criteria, fresh-worktree build prerequisites (such as `pnpm build`) are stated, and no machine-specific flags (such as `--maxWorkers=2`) or unavailable command wrappers are hardcoded in the plan.
-8. **Docs compliance:** Plan lives under `docs/build/<workstream>/<topic>/plan/`, `docs/build/README.md` links to it, and `pnpm check:docs` passes.
+8. **Docs compliance:** Plan lives under docs/active/<workstream>/<topic>/plan/ and pnpm check:docs passes.
 
 Fix any issues found, then present the plan path to the user for review.

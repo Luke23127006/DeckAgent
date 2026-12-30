@@ -45,6 +45,7 @@ Mỗi state có đúng một authoritative owner. Component khác chỉ thay đ�
 - Tạo folder bên trong module khi một trách nhiệm nội bộ cần tách riêng và có ownership, exclusion và dependency rõ ràng.
 - Tạo package khi component cần public contract và dependency boundary riêng, và không có I/O. Package mới phải có consumer cụ thể hoặc một dependency cần chặn.
 - Không tạo package chỉ vì số file tăng, vì một module cần code của module khác, vì muốn có một layer theo Clean Architecture, hoặc vì muốn đặt interface vào một chỗ chung.
+- Top-level layer folder dưới `apps/host/src/` và `apps/web/src/` được `check:boundaries` kiểm bằng `unknown-layer-folder`. Thêm layer mới cần user chấp thuận và cập nhật đồng bộ `docs/conventions/project-structure.md`, `.oxlintrc.json` và `scripts/check-boundaries.mjs`.
 
 Khi hai component cần import lẫn nhau, xem lại ownership và chiều phụ thuộc trước khi tạo abstraction hoặc package mới.
 
@@ -151,13 +152,13 @@ Canvas editor tách editor core trong `src/editor/` khỏi component React trong
 | `presentation/pptx/` | Portable content thành PPTX artifact thế nào? | PPTX conversion, font mapping, PPTX validation | Deck lifecycle, request permission, publication authority |
 | `presentation/deck/` | Deck state và publication thay đổi hợp lệ thế nào? | Deck lifecycle, Brief và Outline state, generation state và grant, revision và publication invariant, artifact ownership | Vòng đời run, concrete HTML/PPTX adapter, workflow xuyên domain |
 
-`packages/presentation/deck/` giữ dạng package để duy trì boundary `deck-concrete-adapter` và cung cấp type cho Host lifecycle. `apps/host/src/modules/deck/` sở hữu deck routes, workflows và adapters [[1]](#ref-1).
+`packages/presentation/deck/` giữ dạng package để duy trì boundary `deck-concrete-adapter` và cung cấp type cho Host lifecycle. `apps/host/src/modules/deck/` sở hữu deck routes, workflows và adapters.
 
 ### Tests, scripts và docs
 
 - Test của Node.js đặt trong `tests/`, chia theo tầng: `tests/unit/`, `tests/integration/`, `tests/e2e/`, `tests/live/`, `tests/tooling/`, với fixture dùng chung trong `tests/fixtures/`. Test của `apps/web/` chạy bằng Vitest trong `apps/web/tests/unit/` và `apps/web/tests/ui/`.
 - `scripts/` chỉ chứa developer tooling (build, check, repository operation). Không đặt business logic hoặc runtime capability vào `scripts/`.
-- Ownership của tài liệu nằm trong [Documentation Conventions](docs.md). File này không thay tài liệu về system architecture, state machine hay database schema trong `docs/architecture/`.
+- File này không thay tài liệu về system architecture, state machine hay database schema trong `docs/architecture/`.
 
 ## Hình dạng module
 
@@ -218,7 +219,7 @@ Bảng ánh xạ lỗi sang HTTP status chia theo owner của lỗi. Error handl
 
 ## Trong lúc chuyển
 
-Các folder đích của Target Structure Refactor [[2]](#ref-2) đã hoàn tất, gồm `apps/host/`, `apps/web/`, `packages/contracts/` và `packages/presentation/`. Kiểm tra tương đương kiểu lúc compile (`tsc -b`) giữa `@deckagent/host-contracts`, `apps/host/src/db/` và `@deckagent/deck` nằm trong `apps/host/src/contract-sync.ts`.
+Các folder đích của Target Structure Refactor đã hoàn tất, gồm `apps/host/`, `apps/web/`, `packages/contracts/` và `packages/presentation/`. Kiểm tra tương đương kiểu lúc compile (`tsc -b`) giữa `@deckagent/host-contracts`, `apps/host/src/db/` và `@deckagent/deck` nằm trong `apps/host/src/contract-sync.ts`.
 
 ## Enforcement
 
@@ -226,6 +227,7 @@ Cột "Chặn bởi" chỉ ghi công cụ đã có trong repo. Cột "Check mụ
 
 | Rule | Chặn bởi | Check mục tiêu |
 | --- | --- | --- |
+| Top-level folder trong `apps/host/src/` và `apps/web/src/` thuộc danh sách layer đã khai báo | `check:boundaries` (`unknown-layer-folder`) | — |
 | Import package chỉ qua `exports`, không qua private subpath, relative path hoặc alias | `oxlint` (`no-restricted-imports`), `check:boundaries` (`private-package-import`, `tsconfig-private-alias`, `unresolved-internal-import`) | — |
 | Browser không import Node-only module | Browser build, `oxlint` (`no-restricted-imports`), `check:boundaries` (`browser-node-import`) | — |
 | Feature, integration, runtime và module không lộ private implementation | `check:boundaries` (`feature-private-import`, `integration-private-import`, `runtime-private-import`, `module-private-import`) | — |
@@ -241,18 +243,15 @@ Cột "Chặn bởi" chỉ ghi công cụ đã có trong repo. Cột "Check mụ
 | Route không import store, `*.migrations.ts`, `db/` hoặc SQL driver. Service không import Express, `db/` hoặc SQL driver. Chỉ `*.store.ts` được import `db/`. Chỉ `*.routes.ts` và `*.errors.ts` được import `http/route-helpers.ts` (vẫn chặn `http/{app,start-host,error-handler,change-feed}*`). Module không import store của module khác, tool hoặc runtime | `oxlint` (`no-restricted-imports`) cho `apps/host/src/modules/`, `*.store.ts`, `*.routes.ts`, `*.service.ts` và `*.errors.ts` | — |
 | `apps/web/` chỉ import `packages/contracts/` | `check:boundaries` (`browser-node-import`) cho toàn bộ `apps/web/src/`: chặn Node-only module, mọi workspace package khác `@deckagent/host-contracts` và relative import vào application khác. `oxlint` (`no-restricted-imports`) chặn Node-only module và mọi package khác `@deckagent/host-contracts` trong các folder của `apps/web/src/` | — |
 | Page, layout, context và component không gọi `api/`. Component, layout và context không import page. Hook không import page, component hay layout | `oxlint` (`no-restricted-imports`) cho `apps/web/src/{pages,components,layouts,contexts,hooks}/` | — |
-| `api/` và `editor/` không import React, TanStack Query hay UI code. `editor/` không gọi `api/` | `oxlint` (`no-restricted-imports`) cho `apps/web/src/{api,editor}/` | — |
+| `api/`, `editor/` và `background/` không import React, TanStack Query hay UI code. `editor/` và `background/` không gọi `api/` | `oxlint` (`no-restricted-imports`) cho `apps/web/src/{api,editor,background}/` | — |
 | Code production không import `mocks/` hay `msw`, trừ `src/main.tsx` | `oxlint` (`no-restricted-imports`) cho import tĩnh. Review cho import động. Vite build plugin (forbidMocksInBuild) kèm fixture âm trong tests/tooling/vite-build-mocks.test.mjs | — |
 | Không dùng `dangerouslySetInnerHTML`. Tên file trong `apps/web/src/` và `apps/web/mocks/` là kebab-case | `oxlint` (`react/no-danger`, `unicorn/filename-case`) | — |
 | Một page không import page khác | Review | — |
 | Tool executor không tự cấp capability, không import module, HTTP, `node:fs`, `node:sqlite`, `db/` hoặc Express | `oxlint` (`no-restricted-imports`) cho `apps/host/src/tools/executors/` | — |
 | State authority, permission, failure invariant | Behavioral test, review | — |
 
+`role-file-symbol` áp dụng tự động cho mọi module dưới `apps/host/src/modules/*/`, không cần danh sách module cố định. Các check format adapter (`format-adapter-dependency`, `deck-concrete-adapter`) tự suy ra từ mọi workspace dưới `packages/presentation/*/` trừ `design/`, `document/` và `deck/`.
+
 Ưu tiên TypeScript, `exports` và lint trước khi viết check script riêng. Chỉ viết check script khi công cụ hiện có không kiểm được boundary. Mỗi check kiểm một ownership rule trong file này. Check không chứa bản sao của toàn bộ kiến trúc. Mỗi check phải có negative fixture hoặc test chứng minh check bắt được vi phạm. Build thành công không phải bằng chứng duy nhất cho dependency boundary.
 
 Không sửa dependency boundary bằng alias, re-export hoặc module `shared` chỉ để check pass.
-
-## References
-
-1. <a id="ref-1"></a>[Layout đích](../build/refactor/target-structure/target-layout.md)
-2. <a id="ref-2"></a>[Target Structure Refactor](../build/refactor/target-structure/README.md)

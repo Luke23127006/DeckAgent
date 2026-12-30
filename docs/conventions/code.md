@@ -12,7 +12,7 @@ Mỗi quy tắc ghi công cụ chặn nó trong ngoặc. Không ghi một quy t�
 - Type và interface mang tên contract hoặc khái niệm mà chúng biểu diễn *(review)*.
 - Boolean mang tên một điều kiện đúng hoặc sai, ví dụ `isPublished` *(review)*.
 - Một khái niệm có một tên trong mọi module. Không đổi tên chỉ để tránh lặp từ *(review)*.
-- Không dùng `data`, `manager`, `handler`, `coordinator` khi tên đó không phân biệt được trách nhiệm. Hậu tố `Controller` và `Repository` chỉ dùng khi hậu tố mô tả đúng vai trò. Hậu tố `Service` và `Store` chỉ dùng cho class chính của file vai trò trong bảng [File vai trò và symbol](#file-vai-trò-và-symbol) *(review, check-boundaries `role-file-symbol` cho các module trong danh sách của check)*.
+- Không dùng `data`, `manager`, `handler`, `coordinator` khi tên đó không phân biệt được trách nhiệm. Hậu tố `Controller` và `Repository` chỉ dùng khi hậu tố mô tả đúng vai trò. Hậu tố `Service` và `Store` chỉ dùng cho class chính của file vai trò trong bảng [File vai trò và symbol](#file-vai-trò-và-symbol) *(review, check-boundaries `role-file-symbol` cho mọi module trong `apps/host/src/modules/`)*.
 
 ### File vai trò và symbol
 
@@ -32,7 +32,7 @@ Tên file cho biết vai trò của file. Symbol chính của file lặp lại v
 
 ### Tên cho khái niệm kỹ thuật
 
-Tên trong code theo bảng thuật ngữ sản phẩm trong [Use Cases](../UCs/README.md#thuật-ngữ). Bảng dưới cho tên của các khái niệm mà bảng thuật ngữ sản phẩm không có, hoặc có nhiều tên trong code *(review)*.
+Bảng dưới cho tên của các khái niệm kỹ thuật trong code, kể cả khái niệm có nhiều tên *(review)*.
 
 | Khái niệm | Tên trong code | Không dùng | Quy tắc |
 | --- | --- | --- | --- |
@@ -70,7 +70,7 @@ Biome quyết định indent, độ dài dòng và dấu câu *(format: Biome)*.
 ## Ngôn ngữ
 
 - Code production trong `apps/*/src` và `packages/**/src` chỉ dùng tiếng Anh. Quy tắc này áp dụng cho văn bản người dùng thấy, error message, status message, text gửi cho model và comment *(lint, hook post-edit: `check-source-language` rule `source-language`)*.
-- Mock trong `apps/*/mocks/` và prototype trong `docs/design/prototypes/` chỉ dùng tiếng Anh. File JSON trong `config/` và ví dụ slide trong `scripts/lib/layout-fixtures.mjs` cũng theo quy tắc này *(lint, hook post-edit: `source-language`)*.
+- Mock trong `apps/*/mocks/` chỉ dùng tiếng Anh. File JSON trong `config/` và ví dụ slide trong `scripts/lib/layout-fixtures.mjs` cũng theo quy tắc này *(lint, hook post-edit: `source-language`)*.
 - Model trả lời theo ngôn ngữ của user. Quy tắc tiếng Anh không áp dụng cho nội dung user nhập hoặc nội dung model tạo *(review)*.
 - Message mà người dùng hoặc agent đọc theo ASD-STE100. Dùng skill `asd-ste100` khi viết hoặc sửa message *(review)*.
 - Ngoại lệ: test và script được dùng dữ liệu mẫu tiếng Việt, ví dụ để kiểm deck tiếng Việt hiển thị đúng.
