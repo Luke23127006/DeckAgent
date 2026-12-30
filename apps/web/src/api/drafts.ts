@@ -1,5 +1,5 @@
 import { decodeAttachmentUpload, decodeChatDraft, decodePreviewText } from '@deckagent/host-contracts'
-import type { MarkedSlideRegion } from '@deckagent/host-contracts'
+import type { ContextRef, MarkedSlideRegion } from '@deckagent/host-contracts'
 import { ApiClientError, apiFetch, apiJson, readApiError } from './client.ts'
 
 function draftPath(sessionId: string, part: string): string {
@@ -11,12 +11,14 @@ export function readDraft(sessionId: string) {
   return apiJson(draftPath(sessionId, 'draft'), value => decodeChatDraft(value, sessionId))
 }
 
-/** Saves the draft text and marked regions. A changed revision gets `DRAFT_CONFLICT`. */
+/** Saves the draft text, marked regions, context references and public research choice. */
 export function saveDraft(
   sessionId: string,
   text: string,
   expectedRevision: number,
   markedRegions?: readonly MarkedSlideRegion[],
+  contextRefs?: readonly ContextRef[],
+  publicResearch?: boolean,
 ) {
   return apiJson(draftPath(sessionId, 'draft'), value => decodeChatDraft(value, sessionId), {
     method: 'PUT',
@@ -25,14 +27,19 @@ export function saveDraft(
       text,
       expectedRevision,
       ...(markedRegions === undefined ? {} : { markedRegions }),
+      ...(contextRefs === undefined ? {} : { contextRefs }),
+      ...(publicResearch === undefined ? {} : { publicResearch }),
     }),
   })
 }
 
-/** Adds one file to the draft. */
-export function uploadAttachment(sessionId: string, file: File, expectedRevision: number) {
+/**
+ * Adds one file to the draft. A batch of uploads omits `expectedRevision` so that the Host serializes the
+ * registrations behind its per-chat lock instead of rejecting later files with `DRAFT_CONFLICT`.
+ */
+export function uploadAttachment(sessionId: string, file: File, expectedRevision?: number) {
   const body = new FormData()
-  body.append('expectedRevision', String(expectedRevision))
+  if (expectedRevision !== undefined) body.append('expectedRevision', String(expectedRevision))
   body.append('file', file)
   return apiJson(draftPath(sessionId, 'attachments'), value => decodeAttachmentUpload(value, sessionId), {
     method: 'POST',

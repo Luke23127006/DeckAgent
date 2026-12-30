@@ -3,6 +3,7 @@ import type {
   ChangeNotice,
   ChatDraft,
   ConfirmationTarget,
+  ContextRef,
   DeckRequest,
   DeckSnapshot,
   HistoryMessage,
@@ -52,6 +53,8 @@ import { getWorkspaces, workspacesKeys } from '../api/workspaces.ts'
 import { conversationText, failureFeedback } from '../text.ts'
 import { useChatNotices } from './use-chat-notices.ts'
 import { useChats } from './use-chats.ts'
+import { ParallelUploadQueue, useParallelUploads } from './use-parallel-uploads.ts'
+import type { LocalUpload } from './use-parallel-uploads.ts'
 import { useRequestStream } from './use-request-stream.ts'
 import { useSettings } from './use-settings.ts'
 import type {
@@ -65,6 +68,19 @@ import type {
 
 /** The longest request text in code points. */
 export const requestLimit = 16000
+
+/** The ratio of the composer or context window at which the soft budget warning shows. */
+export const contextBudgetWarnRatio = 0.75
+
+/** The number of Unicode code points at which a paste becomes an attachment. */
+export const longPasteAutoAttachChars = 8000
+
+export interface ComposerSnapshot {
+  readonly text: string
+  readonly markedRegions: readonly MarkedSlideRegion[]
+  readonly contextRefs: readonly ContextRef[]
+  readonly publicResearch: boolean
+}
 
 /** The deck screens of the open chat: the Brief workflow and the published deck. The conversation calls this port. */
 export interface ConversationDeck {
@@ -89,10 +105,13 @@ export interface ConversationStatus {
   readonly title?: string
 }
 
+export type AttachmentOmission = string | { readonly code: string; readonly entry?: string }
+
 export interface AttachmentPreview {
   readonly name: string
   readonly text?: string
   readonly imageUrl?: string
+  readonly omitted?: readonly AttachmentOmission[]
 }
 
 export interface ConversationOptions {
@@ -169,7 +188,10 @@ export class Conversation<D extends ConversationDeck = ConversationDeck> {
   private draftModelSelection: ModelSelection | undefined
   private draftResearch = false
   private unsentMarked: readonly MarkedSlideRegion[] = []
+  private unsentContextRefs: readonly ContextRef[] = []
   private readonly localMarked = new Map<string, readonly MarkedSlideRegion[]>()
+  private readonly localContextRefs = new Map<string, readonly ContextRef[]>()
+  private optimisticSubmit: { id: string | undefined; snapshot: ComposerSnapshot } | undefined
   private freshSessionId: string | undefined
   private pendingDeckCommand: DeckRequest | undefined
   private hasPendingDeckCommand = false
@@ -196,6 +218,7 @@ export class Conversation<D extends ConversationDeck = ConversationDeck> {
   chatTitle: string = conversationText.newChat
   opening: number | undefined
   creating = false
+  private creationWork: Promise<WebSession | undefined> | undefined
   generation = 0
   reconnecting = false
   readonly sending = new Set<string>()
@@ -219,13 +242,17 @@ export class Conversation<D extends ConversationDeck = ConversationDeck> {
   private readonly attachmentBusy = new Set<string>()
 
   readonly deck: D
+  readonly uploads: ParallelUploadQueue
 
   constructor(
     private readonly cache: QueryClient,
     createDeck: (owner: Conversation<D>) => D,
     private readonly options: ConversationOptions,
+    uploads: ParallelUploadQueue = new ParallelUploadQueue(),
   ) {
     this.deck = createDeck(this)
+    this.uploads = uploads
+    this.uploads.setListener(() => this.changed())
   }
 
   /** The composer gives its text field. */
@@ -290,8 +317,46 @@ export class Conversation<D extends ConversationDeck = ConversationDeck> {
   }
 
   get text(): string {
+    if (this.optimisticActive()) return ''
     if (this.input) return this.input.value
     return this.isUnsent() ? this.unsentText : ''
+  }
+
+  private optimisticActive(): boolean {
+    return this.optimisticSubmit !== undefined && this.optimisticSubmit.id === this.currentId
+  }
+
+  private beginOptimistic(id: string | undefined, snapshot: ComposerSnapshot): void {
+    this.optimisticSubmit = { id, snapshot }
+    if (this.input) this.input.value = ''
+    this.changed()
+  }
+
+  private restoreOptimistic(snapshot: ComposerSnapshot, id: string | undefined): void {
+    if (this.optimisticSubmit?.snapshot === snapshot) this.optimisticSubmit = undefined
+    if (id === undefined) {
+      if (this.input) this.input.value = snapshot.text
+      if (this.isUnsent()) this.unsentText = snapshot.text
+      this.unsentMarked = snapshot.markedRegions
+      this.unsentContextRefs = snapshot.contextRefs
+      this.draftResearch = snapshot.publicResearch
+    } else {
+      if (this.input) this.input.value = snapshot.text
+      this.drafts.set(id, snapshot.text)
+      this.localMarked.set(id, snapshot.markedRegions)
+      this.localContextRefs.set(id, snapshot.contextRefs)
+      this.research.set(id, snapshot.publicResearch)
+    }
+    this.changed()
+  }
+
+  private captureSnapshot(text: string): ComposerSnapshot {
+    return {
+      text,
+      markedRegions: [...this.markedRegions()],
+      contextRefs: [...this.contextRefs()],
+      publicResearch: this.researchEnabled(),
+    }
   }
 
   /** The latest usage of the open chat, preferring the active request and then the newest saved request. */
@@ -416,9 +481,93 @@ export class Conversation<D extends ConversationDeck = ConversationDeck> {
 
   /** The marked regions of the open chat or of the unsent page. */
   markedRegions(): readonly MarkedSlideRegion[] {
+    if (this.optimisticActive()) return []
     if (this.isUnsent()) return this.unsentMarked
     if (!this.currentId) return []
     return this.localMarked.get(this.currentId) ?? this.draftStates.get(this.currentId)?.markedRegions ?? []
+  }
+
+  /** The @mention context references of the open chat or of the unsent page. */
+  contextRefs(): readonly ContextRef[] {
+    if (this.optimisticActive()) return []
+    return this.underlyingContextRefs()
+  }
+
+  private underlyingContextRefs(): readonly ContextRef[] {
+    if (this.isUnsent()) return this.unsentContextRefs
+    if (!this.currentId) return []
+    return this.localContextRefs.get(this.currentId) ?? this.draftStates.get(this.currentId)?.contextRefs ?? []
+  }
+
+  private sameContextRefs(left: readonly ContextRef[], right: readonly ContextRef[]): boolean {
+    if (left.length !== right.length) return false
+    return left.every((item, index) => {
+      const other = right[index]
+      if (!other || item.kind !== other.kind) return false
+      if (item.kind === 'workspace-file' && other.kind === 'workspace-file')
+        return item.path === other.path && item.label === other.label
+      if (item.kind === 'workspace-folder' && other.kind === 'workspace-folder')
+        return item.path === other.path && item.label === other.label
+      if (item.kind === 'attachment' && other.kind === 'attachment')
+        return item.attachmentId === other.attachmentId && item.label === other.label
+      if (item.kind === 'slide' && other.kind === 'slide')
+        return item.slideId === other.slideId && item.label === other.label
+      return false
+    })
+  }
+
+  private setContextRefs(next: readonly ContextRef[]): void {
+    if (this.isUnsent()) {
+      this.unsentContextRefs = next
+      this.changed()
+      return
+    }
+    const id = this.currentId
+    if (!id) return
+    this.localContextRefs.set(id, next)
+    const text = this.input ? this.input.value : (this.drafts.get(id) ?? this.draftStates.get(id)?.text ?? '')
+    this.saveDraft(text)
+    this.changed()
+  }
+
+  addContextRef(reference: ContextRef): void {
+    const current = this.underlyingContextRefs()
+    const exists = current.some(item => {
+      if (item.kind !== reference.kind) return false
+      if (item.kind === 'workspace-file' && reference.kind === 'workspace-file') return item.path === reference.path
+      if (item.kind === 'workspace-folder' && reference.kind === 'workspace-folder') return item.path === reference.path
+      if (item.kind === 'attachment' && reference.kind === 'attachment')
+        return item.attachmentId === reference.attachmentId
+      if (item.kind === 'slide' && reference.kind === 'slide') return item.slideId === reference.slideId
+      return false
+    })
+    if (exists) return
+    this.setContextRefs([...current, reference])
+  }
+
+  removeContextRef(reference: ContextRef): void {
+    const current = this.underlyingContextRefs()
+    const next = current.filter(item => {
+      if (item.kind !== reference.kind) return true
+      if (item.kind === 'workspace-file' && reference.kind === 'workspace-file') return item.path !== reference.path
+      if (item.kind === 'workspace-folder' && reference.kind === 'workspace-folder') return item.path !== reference.path
+      if (item.kind === 'attachment' && reference.kind === 'attachment')
+        return item.attachmentId !== reference.attachmentId
+      if (item.kind === 'slide' && reference.kind === 'slide') return item.slideId !== reference.slideId
+      return true
+    })
+    if (next.length !== current.length) this.setContextRefs(next)
+  }
+
+  private clearContextRefs(id: string, expected: readonly ContextRef[]): void {
+    const current = this.localContextRefs.get(id) ?? this.draftStates.get(id)?.contextRefs ?? []
+    if (!this.sameContextRefs(current, expected)) return
+    this.localContextRefs.set(id, [])
+    const draft = this.draftStates.get(id)
+    if (draft?.contextRefs?.length) {
+      const { contextRefs: _refs, ...rest } = draft
+      this.draftStates.set(id, rest)
+    }
   }
 
   private sameMarkedRegions(left: readonly MarkedSlideRegion[], right: readonly MarkedSlideRegion[]): boolean {
@@ -484,18 +633,44 @@ export class Conversation<D extends ConversationDeck = ConversationDeck> {
   }
 
   attachmentsBusy(): boolean {
-    if (this.currentId) return this.attachmentBusy.has(this.currentId)
+    if (this.currentId) return this.attachmentBusy.has(this.currentId) || this.uploads.hasBusy(this.currentId)
     return this.isUnsent() && this.creating
   }
 
-  researchEnabled(): boolean {
+  localUploads(): readonly LocalUpload[] {
+    if (!this.currentId) return []
+    return this.uploads.listFor(this.currentId)
+  }
+
+  uploadThumbnails(): ReadonlyMap<string, string> {
+    return this.uploads.thumbnails()
+  }
+
+  retryUpload(id: string): void {
+    this.uploads.retry(id)
+  }
+
+  removeUpload(id: string): void {
+    this.uploads.remove(id)
+  }
+
+  private underlyingResearchEnabled(): boolean {
     if (this.currentId) return this.research.get(this.currentId) === true
     return this.isUnsent() && this.draftResearch
+  }
+
+  researchEnabled(): boolean {
+    if (this.optimisticActive()) return false
+    return this.underlyingResearchEnabled()
   }
 
   setResearch(enabled: boolean): void {
     if (this.currentId) {
       this.research.set(this.currentId, enabled)
+      const text = this.input
+        ? this.input.value
+        : (this.drafts.get(this.currentId) ?? this.draftStates.get(this.currentId)?.text ?? '')
+      this.saveDraft(text)
       this.changed()
       return
     }
@@ -704,6 +879,8 @@ export class Conversation<D extends ConversationDeck = ConversationDeck> {
     this.draftModelSelection = undefined
     this.draftResearch = false
     this.unsentMarked = []
+    this.unsentContextRefs = []
+    this.optimisticSubmit = undefined
     this.freshSessionId = undefined
     this.pendingDeckCommand = undefined
     this.hasPendingDeckCommand = false
@@ -747,6 +924,8 @@ export class Conversation<D extends ConversationDeck = ConversationDeck> {
     this.draftModelSelection = undefined
     this.draftResearch = false
     this.unsentMarked = []
+    this.unsentContextRefs = []
+    this.optimisticSubmit = undefined
     this.freshSessionId = undefined
     this.pendingDeckCommand = undefined
     this.hasPendingDeckCommand = false
@@ -953,6 +1132,7 @@ export class Conversation<D extends ConversationDeck = ConversationDeck> {
     const id = created.sessionId
     const localSelection = this.draftModelSelection
     const markedRegions = this.unsentMarked
+    const contextRefs = this.unsentContextRefs
     const research = this.draftResearch
     const entry: WebSession = localSelection
       ? { ...created, selection: created.selection ?? localSelection, selectable: true }
@@ -966,6 +1146,7 @@ export class Conversation<D extends ConversationDeck = ConversationDeck> {
     this.draftModelSelection = undefined
     this.draftResearch = false
     this.unsentMarked = []
+    this.unsentContextRefs = []
     this.freshSessionId = id
     this.activeRequestId = undefined
     this.resetRecords()
@@ -974,8 +1155,17 @@ export class Conversation<D extends ConversationDeck = ConversationDeck> {
     this.status = undefined
     this.opening = undefined
     this.localMarked.set(id, markedRegions)
-    this.draftStates.set(id, { sessionId: id, text: '', revision: 0, attachmentIds: [], attachments: [] })
+    this.localContextRefs.set(id, contextRefs)
+    this.draftStates.set(id, {
+      sessionId: id,
+      text: '',
+      revision: 0,
+      attachmentIds: [],
+      attachments: [],
+      ...(contextRefs.length ? { contextRefs } : {}),
+    })
     if (research) this.research.set(id, true)
+    if (this.optimisticSubmit && this.optimisticSubmit.id === undefined) this.optimisticSubmit.id = id
 
     try {
       sessionStorage.setItem('deckagent-session', id)
@@ -991,16 +1181,20 @@ export class Conversation<D extends ConversationDeck = ConversationDeck> {
     const generation = this.generation
     this.creating = true
     this.changed()
-
-    try {
-      const created = await createChat(this.draftModelSelection)
-      if (this.disposed || this.generation !== generation || !this.isUnsent()) return undefined
-      this.adoptCreated(created)
-      return created
-    } finally {
-      this.creating = false
-      this.changed()
-    }
+    const work = (async () => {
+      try {
+        const created = await createChat(this.draftModelSelection)
+        if (this.disposed || this.generation !== generation || !this.isUnsent()) return undefined
+        this.adoptCreated(created)
+        return created
+      } finally {
+        this.creating = false
+        this.creationWork = undefined
+        this.changed()
+      }
+    })()
+    this.creationWork = work
+    return work
   }
 
   private deckCommandForUnsent(skip: boolean): DeckRequest | undefined {
@@ -1014,21 +1208,33 @@ export class Conversation<D extends ConversationDeck = ConversationDeck> {
   private async submitFromUnsent(text: string, skip: boolean, continueDeck: boolean): Promise<void> {
     if (this.creating || sendBlocked(undefined, this.settings, this.draftModelSelection)) return
     const answers = !skip && !continueDeck && this.deck.hasAnswers()
-    if (!text.trim() && !answers) return
+    if (!text.trim() && !answers && this.contextRefs().length === 0) return
     if ([...text].length > requestLimit) {
       this.setStatus({ text: conversationText.tooLong, kind: 'error' })
       return
     }
 
+    const snapshot = this.captureSnapshot(text)
     this.pendingDeckCommand = continueDeck ? undefined : this.deckCommandForUnsent(skip)
     this.hasPendingDeckCommand = !continueDeck
-    const created = await this.createFromUnsent()
+    this.beginOptimistic(undefined, snapshot)
+
+    let created: WebSession | undefined
+    try {
+      created = await this.createFromUnsent()
+    } catch (error) {
+      this.restoreOptimistic(snapshot, undefined)
+      this.pendingDeckCommand = undefined
+      this.hasPendingDeckCommand = false
+      throw error
+    }
     if (!created) {
+      if (this.optimisticSubmit?.snapshot === snapshot) this.restoreOptimistic(snapshot, this.currentId)
       this.pendingDeckCommand = undefined
       this.hasPendingDeckCommand = false
       return
     }
-    await this.submit(text, skip, continueDeck)
+    await this.submitSnapshot(created.sessionId, snapshot, skip, continueDeck, false, true)
   }
 
   async submit(text: string, skip = false, continueDeck = false): Promise<void> {
@@ -1045,13 +1251,27 @@ export class Conversation<D extends ConversationDeck = ConversationDeck> {
 
     // Selected interview answers are content of a deck request, also without typed text.
     const answers = !skip && !continueDeck && this.deck.hasAnswers()
-    if (!text.trim() && !this.draftStates.get(id)?.attachments?.length && !answers) return
+    if (!text.trim() && !this.draftStates.get(id)?.attachments?.length && !answers && this.contextRefs().length === 0)
+      return
 
     if ([...text].length > requestLimit) {
       this.setStatus({ text: conversationText.tooLong, kind: 'error' })
       return
     }
 
+    const snapshot = this.captureSnapshot(text)
+    this.beginOptimistic(id, snapshot)
+    await this.submitSnapshot(id, snapshot, skip, continueDeck, queueing, false)
+  }
+
+  private async submitSnapshot(
+    id: string,
+    snapshot: ComposerSnapshot,
+    skip: boolean,
+    continueDeck: boolean,
+    queueing: boolean,
+    createdFromUnsent: boolean,
+  ): Promise<void> {
     const expected = this.generation
     const command = continueDeck
       ? undefined
@@ -1060,29 +1280,37 @@ export class Conversation<D extends ConversationDeck = ConversationDeck> {
         : this.freshSessionId === id
           ? undefined
           : this.deck.command(skip, this.currentProposal())
-    const publicResearch = command?.sourceChoice?.publicResearch ?? this.research.get(id) === true
-    const markedRegions = this.markedRegions()
+    const publicResearch = command?.sourceChoice?.publicResearch ?? snapshot.publicResearch
+    const markedRegions = snapshot.markedRegions
+    const contextRefs = snapshot.contextRefs
     this.sending.add(id)
     this.status = { text: conversationText.sending, kind: 'sending' }
     this.changed()
 
     try {
       // A refused send leaves the draft unchanged; only an accepted request empties the composer.
-      if (!(await this.flushDraft(id))) return
+      if (!(await this.flushDraft(id))) {
+        if (this.currentId === id && this.optimisticSubmit?.snapshot === snapshot) this.restoreOptimistic(snapshot, id)
+        return
+      }
       const outcome = await this.enqueueDraft(id, async () => {
         const draft = this.draftStates.get(id)
         const draftRevision = draft?.revision
-        const draftMatches = draft?.text === text
+        const draftMatches = draft?.text === snapshot.text
         const draftHasContent =
-          draftMatches || (draft?.attachmentIds?.length ?? 0) > 0 || (draft?.markedRegions?.length ?? 0) > 0
+          draftMatches ||
+          (draft?.attachmentIds?.length ?? 0) > 0 ||
+          (draft?.markedRegions?.length ?? 0) > 0 ||
+          (draft?.contextRefs?.length ?? 0) > 0
         const consumesDraft = draftRevision !== undefined && (continueDeck ? draftMatches : draftHasContent)
         const body = {
           sessionId: id,
-          input: text,
+          input: snapshot.text,
           ...(continueDeck ? { continueDeck: true as const } : {}),
           publicResearch,
           ...(command ? { deck: command } : {}),
           ...(markedRegions.length ? { markedRegions } : {}),
+          ...(contextRefs.length ? { contextRefs } : {}),
           ...(consumesDraft ? { draftRevision, attachmentIds: draft?.attachmentIds ?? [] } : {}),
         }
         const result = queueing
@@ -1095,18 +1323,19 @@ export class Conversation<D extends ConversationDeck = ConversationDeck> {
           )
         return result
       })
+      if (this.optimisticSubmit?.snapshot === snapshot) this.optimisticSubmit = undefined
       if (this.generation === expected && this.currentId === id) {
         if (command?.answers) this.deck.clearAnswers()
-        if (this.text === text) {
-          this.setText('')
-          this.drafts.set(id, '')
-        }
+        this.setText('')
+        this.drafts.set(id, '')
         this.clearMarkedRegions(id, markedRegions)
+        this.clearContextRefs(id, contextRefs)
+        this.research.set(id, false)
         this.pendingDeckCommand = undefined
         this.hasPendingDeckCommand = false
         this.status = undefined
         if (outcome.kind === 'sent') {
-          const createdOnDemand = this.freshSessionId === id
+          const createdOnDemand = createdFromUnsent || this.freshSessionId === id
           this.freshSessionId = undefined
           this.activeRequestId = outcome.accepted.requestId
           this.snapshot(outcome.accepted)
@@ -1121,6 +1350,9 @@ export class Conversation<D extends ConversationDeck = ConversationDeck> {
         return
       }
       await Promise.all([this.refresh(), this.showHistory(id, expected), this.showActivities(id, expected)])
+    } catch (error) {
+      if (this.currentId === id && this.optimisticSubmit?.snapshot === snapshot) this.restoreOptimistic(snapshot, id)
+      throw error
     } finally {
       this.sending.delete(id)
       this.changed()
@@ -1389,14 +1621,23 @@ export class Conversation<D extends ConversationDeck = ConversationDeck> {
       return known && known.state !== 'preparing' && item.state === 'preparing' ? known : item
     })
     this.draftStates.set(draft.sessionId, { ...draft, ...(attachments ? { attachments } : {}) })
-    if (!this.pendingDrafts.has(draft.sessionId)) this.localMarked.set(draft.sessionId, draft.markedRegions ?? [])
+    if (!this.pendingDrafts.has(draft.sessionId)) {
+      this.localMarked.set(draft.sessionId, draft.markedRegions ?? [])
+      if (draft.contextRefs !== undefined) this.localContextRefs.set(draft.sessionId, draft.contextRefs)
+      if (draft.publicResearch !== undefined) this.research.set(draft.sessionId, draft.publicResearch)
+    }
     if (this.currentId === draft.sessionId) this.changed()
   }
 
   /** A newer `draft` notice of the open chat. The editor takes the new text only when it holds no unsaved edit. */
   async onDraftNotice(id: string, version: number): Promise<void> {
     if (this.disposed || this.currentId !== id || version <= (this.noticeVersions.get(id) ?? -1)) return
-    if (this.attachmentBusy.has(id) || this.pendingDrafts.has(id) || this.syncingNotices.has(id)) {
+    if (
+      this.attachmentBusy.has(id) ||
+      this.uploads.hasBusy(id) ||
+      this.pendingDrafts.has(id) ||
+      this.syncingNotices.has(id)
+    ) {
       this.pendingNotices.set(id, Math.max(version, this.pendingNotices.get(id) ?? -1))
       return
     }
@@ -1448,10 +1689,15 @@ export class Conversation<D extends ConversationDeck = ConversationDeck> {
       try {
         const text = this.drafts.get(id) ?? ''
         const markedRegions = this.localMarked.get(id) ?? this.draftStates.get(id)?.markedRegions ?? []
+        const contextRefs = this.localContextRefs.get(id) ?? this.draftStates.get(id)?.contextRefs ?? []
+        const publicResearch = this.research.get(id) === true
         await this.enqueueDraft(id, async () => {
           const revision = this.draftStates.get(id)?.revision
           if (revision === undefined) throw new Error('DRAFT_CONFLICT')
-          this.receiveDraft(await drafts.saveDraft(id, text, revision, markedRegions), true)
+          this.receiveDraft(
+            await drafts.saveDraft(id, text, revision, markedRegions, contextRefs, publicResearch),
+            true,
+          )
         })
         return true
       } catch (error) {
@@ -1472,62 +1718,71 @@ export class Conversation<D extends ConversationDeck = ConversationDeck> {
     this.receiveDraft(draft, true)
     this.drafts.set(id, draft.text)
     this.localMarked.set(id, draft.markedRegions ?? [])
+    this.localContextRefs.set(id, draft.contextRefs ?? [])
+    this.research.set(id, draft.publicResearch === true)
     return draft.text
   }
 
-  private async performUpload(id: string, files: readonly File[]): Promise<boolean> {
+  private async uploadOneAttachment(
+    sessionId: string,
+    file: File,
+    context: { readonly id: string; readonly retry: boolean },
+  ): Promise<{ readonly attachmentId: string }> {
+    const revision = this.draftStates.get(sessionId)?.revision
+    const useRevision = !context.retry && revision !== undefined && !this.uploads.hasOtherPending(sessionId, context.id)
     try {
-      if (!(await this.flushDraft(id))) return false
-      for (const file of files)
-        await this.enqueueDraft(id, async () => {
-          const revision = this.draftStates.get(id)?.revision
-          if (revision === undefined) throw new Error('DRAFT_CONFLICT')
-          this.receiveDraft((await drafts.uploadAttachment(id, file, revision)).draft)
-        })
-      await this.refresh()
-      return true
+      const result = await drafts.uploadAttachment(sessionId, file, useRevision ? revision : undefined)
+      this.receiveDraft(result.draft)
+      return { attachmentId: result.attachment.attachmentId }
     } catch (error) {
-      const draft = await drafts.readDraft(id).catch(() => undefined)
-      if (draft) this.receiveDraft(draft)
+      if (useRevision && errorCode(error) === 'DRAFT_CONFLICT') {
+        const result = await drafts.uploadAttachment(sessionId, file)
+        this.receiveDraft(result.draft)
+        return { attachmentId: result.attachment.attachmentId }
+      }
       throw error
-    } finally {
-      this.attachmentBusy.delete(id)
-      this.changed()
-      this.drainPendingNotice(id)
     }
-  }
-
-  private async uploadFromUnsent(files: readonly File[]): Promise<void> {
-    if (this.creating) return
-    const localText = this.text
-    const created = await this.createFromUnsent()
-    if (!created) return
-    const id = created.sessionId
-    if (localText.trim() || this.markedRegions().length > 0) this.saveDraft(localText)
-    this.attachmentBusy.add(id)
-    this.changed()
-
-    const uploaded = await this.performUpload(id, files)
-    if (uploaded && this.currentId === id) this.options.navigateToChat?.(id)
   }
 
   async uploadAttachments(files: readonly File[]): Promise<void> {
     if (files.length === 0) return
-    if (!this.currentId) {
-      if (!this.isUnsent() || this.creating) return
-      await this.uploadFromUnsent(files)
-      return
+    let id = this.currentId
+    let createdFromUnsent = false
+    if (!id) {
+      if (!this.isUnsent()) return
+      const localText = this.text
+      const waited = this.creating
+      const created = waited ? await this.creationWork : await this.createFromUnsent()
+      if (!created) return
+      id = created.sessionId
+      createdFromUnsent = !waited
+      if (
+        localText.trim() ||
+        this.markedRegions().length > 0 ||
+        this.contextRefs().length > 0 ||
+        this.researchEnabled()
+      )
+        this.saveDraft(localText)
     }
-    const id = this.currentId
-    if (this.attachmentBusy.has(id)) return
-    this.attachmentBusy.add(id)
-    this.changed()
-    await this.performUpload(id, files)
+    if (!(await this.flushDraft(id))) return
+    let uploadedAny = false
+    try {
+      await this.uploads.enqueue(id, files, async (file, context) => {
+        const outcome = await this.uploadOneAttachment(id, file, context)
+        uploadedAny = true
+        return outcome
+      })
+      await this.refresh()
+    } finally {
+      this.changed()
+      this.drainPendingNotice(id)
+    }
+    if (createdFromUnsent && uploadedAny && this.currentId === id) this.options.navigateToChat?.(id)
   }
 
   async removeAttachment(attachmentId: string): Promise<void> {
     const id = this.currentId
-    if (!id || this.attachmentBusy.has(id)) return
+    if (!id || this.attachmentBusy.has(id) || this.uploads.hasBusy(id)) return
     this.attachmentBusy.add(id)
     this.changed()
     try {
@@ -1537,6 +1792,7 @@ export class Conversation<D extends ConversationDeck = ConversationDeck> {
         if (revision === undefined) throw new Error('DRAFT_CONFLICT')
         this.receiveDraft(await drafts.removeAttachment(id, attachmentId, revision))
       })
+      this.uploads.release(attachmentId)
       await this.refresh()
     } catch (error) {
       const draft = await drafts.readDraft(id).catch(() => undefined)
@@ -1547,6 +1803,14 @@ export class Conversation<D extends ConversationDeck = ConversationDeck> {
       this.changed()
       this.drainPendingNotice(id)
     }
+  }
+
+  async retryAttachment(attachmentId: string): Promise<void> {
+    const id = this.currentId
+    const file = this.uploads.fileForAttachment(attachmentId)
+    if (!id || !file) return
+    await this.removeAttachment(attachmentId)
+    await this.uploadAttachments([file])
   }
 
   async previewAttachment(item: AttachmentView): Promise<void> {
@@ -1557,11 +1821,12 @@ export class Conversation<D extends ConversationDeck = ConversationDeck> {
     if (this.currentId !== id) return
 
     this.closePreview()
+    const omitted = item.preparation?.omitted ?? []
 
     this.preview =
       typeof preview === 'string'
-        ? { name: item.name, text: preview }
-        : { name: item.name, imageUrl: URL.createObjectURL(preview) }
+        ? { name: item.name, text: preview, ...(omitted.length ? { omitted } : {}) }
+        : { name: item.name, imageUrl: URL.createObjectURL(preview), ...(omitted.length ? { omitted } : {}) }
 
     this.changed()
   }
@@ -1617,7 +1882,10 @@ export class Conversation<D extends ConversationDeck = ConversationDeck> {
   dispose(): void {
     this.disposed = true
     for (const timer of this.pendingDrafts.values()) clearTimeout(timer)
-    if (this.preview?.imageUrl) URL.revokeObjectURL(this.preview.imageUrl)
+    if (this.preview?.imageUrl) {
+      if (typeof URL.revokeObjectURL === 'function') URL.revokeObjectURL(this.preview.imageUrl)
+    }
+    this.uploads.dispose()
   }
 }
 
@@ -1630,7 +1898,8 @@ export function useConversation<D extends ConversationDeck>(
   options: ConversationOptions,
 ): Conversation<D> {
   const cache = useQueryClient()
-  const [conversation] = useState(() => new Conversation(cache, createDeck, options))
+  const uploads = useParallelUploads()
+  const [conversation] = useState(() => new Conversation(cache, createDeck, options, uploads))
   useSyncExternalStore(conversation.subscribe, conversation.getVersion)
 
   useEffect(() => {

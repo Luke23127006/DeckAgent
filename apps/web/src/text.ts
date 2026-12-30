@@ -1121,6 +1121,7 @@ export const attachmentText = {
     UPLOAD_CANCELLED: 'The preparation stopped. Remove the file, then add it again if necessary.',
     ATTACHMENT_NOT_SAVED: 'The file was not saved. Check the local data, then try again.',
     HOST_BUSY: 'DeckAgent is preparing too many files. Try again later.',
+    HOST_REQUEST_FAILED: 'The file was not uploaded. Check the connection, then try again.',
   } as Readonly<Record<string, string>>,
   unusable: 'You cannot use this file. Remove the file, then try again.',
   preparing: 'Preparing',
@@ -1137,6 +1138,56 @@ export const attachmentText = {
   draftFiles: 'Draft files',
   previewNote: 'The preview has a limit. The file status shows the parts that DeckAgent did not read or made smaller.',
   closePreview: 'Close preview',
+  uploading: 'Uploading…',
+  queued: 'Waiting to upload',
+  uploadFailed: 'The file was not uploaded. Try again.',
+  retry: 'Retry',
+  omittedTitle: 'Parts of this file were not read',
+  omittedNote: 'DeckAgent did not give these parts to the model:',
+  omittedCode: (code: string, entry?: string) => (entry ? `${code} (${entry})` : code),
+  copy: 'Copy text',
+  copied: 'Copied',
+  copyFailed: 'The preview text was not copied. Check the connection and try again.',
+} as const
+
+/** Clipboard, drag-and-drop and @mention text of the composer. */
+export const composerUploadText = {
+  dropTitle: 'Drop files to attach',
+  dropHint: 'Folders are not attached here. Add the folder as a Workspace instead.',
+  folderBlockedTitle: 'Folders cannot be attached here',
+  folderBlocked: 'Add the folder as a Workspace instead, then drop files from it.',
+  longPasteTitle: 'Long paste attached as a file',
+  longPaste: (chars: string, name: string) => `The ${chars} characters that you pasted became the attachment ${name}.`,
+  pasteImageTitle: 'Image added from the clipboard',
+  pasteImageFailed: 'The image in the clipboard was not added.',
+  clipboardUnavailable: 'The clipboard could not be read.',
+} as const
+
+/** The @mention menu of the composer: workspace files, chat attachments and deck slides. */
+export const mentionText = {
+  label: 'Mention context',
+  remove: 'Remove context reference',
+  workspace: 'Workspace files',
+  attachments: 'Chat attachments',
+  slides: 'Deck slides',
+  empty: 'No matching files, attachments or slides.',
+  searching: 'Searching the workspace…',
+  workspaceFile: 'File',
+  workspaceFolder: 'Folder',
+  attachment: 'Attachment',
+  slide: 'Slide',
+  optionLabel: (kind: string, name: string, detail?: string) =>
+    detail ? `${kind} ${name} ${detail}` : `${kind} ${name}`,
+} as const
+
+/** The character counter and soft context budget warning of the composer. */
+export const composerText = {
+  counter: (count: number, limit: number) => `${count.toLocaleString('en-US')} / ${limit.toLocaleString('en-US')}`,
+  counterLabel: (count: number, limit: number) => `${count} of ${limit} characters`,
+  budgetWarning: 'Near limit: more than 75% of the context budget is used.',
+  budgetWarningTitle: 'Shorten the text or compact the conversation before the limit is reached.',
+  sendTitle: (sendKey: 'enter' | 'mod-enter') =>
+    sendKey === 'mod-enter' ? 'Send request (Ctrl/Cmd+Enter)' : 'Send request (Enter)',
 } as const
 
 export const researchText = {

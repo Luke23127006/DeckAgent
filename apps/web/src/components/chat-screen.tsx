@@ -1,4 +1,4 @@
-import type { MarkedSlideRegion, WebSession } from '@deckagent/host-contracts'
+import type { ContextRef, MarkedSlideRegion, WebSession, WebSettings } from '@deckagent/host-contracts'
 import {
   AlignLeft,
   ArrowUp,
@@ -14,21 +14,34 @@ import {
   X,
 } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
+import type { ClipboardEvent as ReactClipboardEvent } from 'react'
 import { useLocation, useNavigate } from 'react-router'
+import { useToast } from '../contexts/toast-context.tsx'
 import type { Conversation } from '../hooks/use-conversation.ts'
 import { usePanelResizer } from '../hooks/use-panel-resizer.ts'
 import type { PanelBounds } from '../hooks/use-panel-resizer.ts'
-import { requestLimit, sendBlocked, useConversation } from '../hooks/use-conversation.ts'
+import {
+  contextBudgetWarnRatio,
+  longPasteAutoAttachChars,
+  requestLimit,
+  sendBlocked,
+  useConversation,
+} from '../hooks/use-conversation.ts'
 import { DeckScreens, useDeckScreens } from '../hooks/use-deck-screens.ts'
 import { NEW_CHAT_EVENT, STOP_RUN_EVENT, TOGGLE_SIDEBAR_EVENT } from '../hooks/use-global-shortcuts.ts'
 import { useMenu } from '../hooks/use-menu.ts'
 import { useMotion } from '../hooks/use-motion.ts'
+import { usePreferences } from '../hooks/use-preferences.ts'
 import { requestNotificationPermissionOnce } from '../hooks/use-run-notifications.ts'
 import { maxQueuedRequests, useRunQueue } from '../hooks/use-run-queue.ts'
+import { useWorkspaceFileSearch } from '../hooks/use-workspace-files.ts'
 import { useWorkspaces } from '../hooks/use-workspaces.ts'
 import {
+  composerText,
+  composerUploadText,
   conversationText,
   deckText,
+  mentionText,
   queueText,
   requestsUnavailableText,
   settingsShellText,
@@ -40,7 +53,10 @@ import { ContextMeter } from './context-meter.tsx'
 import { ConversationMessages } from './conversation-messages.tsx'
 import { ComposerMenu } from './composer-menu.tsx'
 import { DeckWorkflow, ModeChip } from './deck-workflow.tsx'
+import { DropOverlay } from './drop-overlay.tsx'
 import { KeyboardShortcutsDialog } from './keyboard-shortcuts-dialog.tsx'
+import { MentionMenu } from './mention-menu.tsx'
+import type { MentionGroup, MentionOption } from './mention-menu.tsx'
 import { ModelPicker } from './model-picker.tsx'
 import { OutlineDock } from './outline-card.tsx'
 import type { OutlineActions } from './outline-card.tsx'
@@ -209,6 +225,90 @@ function AccountMenu(props: {
   )
 }
 
+interface MentionTrigger {
+  readonly at: number
+  readonly end: number
+  readonly query: string
+}
+
+function findMentionTrigger(value: string, caret: number): MentionTrigger | undefined {
+  const before = value.slice(0, caret)
+  const match = /(?:^|\s)@([^\s@]*)$/.exec(before)
+  if (!match) return undefined
+  const query = match[1] ?? ''
+  return { at: caret - query.length - 1, end: caret, query }
+}
+
+function contextRefLabel(reference: ContextRef): string {
+  if (reference.kind === 'workspace-file' || reference.kind === 'workspace-folder')
+    return reference.label ?? reference.path
+  if (reference.kind === 'attachment') return reference.label ?? reference.attachmentId
+  return reference.label ?? reference.slideId
+}
+
+function contextRefKey(reference: ContextRef): string {
+  if (reference.kind === 'workspace-file' || reference.kind === 'workspace-folder')
+    return `${reference.kind}:${reference.path}`
+  if (reference.kind === 'attachment') return `attachment:${reference.attachmentId}`
+  return `slide:${reference.slideId}`
+}
+
+function contextBudgetRatio(conversation: Conversation<DeckScreens>, settings: WebSettings): number | undefined {
+  const usage = conversation.usage
+  const inputTokens = usage?.inputTokens
+  if (!usage || typeof inputTokens !== 'number' || !Number.isFinite(inputTokens)) return undefined
+  let window = usage.contextWindow
+  if (typeof window !== 'number' || !Number.isFinite(window) || window <= 0) {
+    const selection = conversation.selectedModel ?? conversation.current?.selection
+    const provider = selection ? settings.providers.find(item => item.id === selection.provider) : undefined
+    const descriptor = selection ? provider?.modelDescriptors?.find(item => item.id === selection.model) : undefined
+    const candidate = descriptor?.capabilities?.contextWindow
+    if (typeof candidate === 'number' && Number.isFinite(candidate) && candidate > 0) window = candidate
+  }
+  if (typeof window !== 'number' || !Number.isFinite(window) || window <= 0) return undefined
+  return inputTokens / window
+}
+
+function dragHasFiles(data: DataTransfer | null): boolean {
+  if (!data) return false
+  const types = data.types ? Array.from(data.types) : []
+  if (types.includes('Files')) return true
+  if (data.files && data.files.length > 0) return true
+  const items = data.items ? Array.from(data.items) : []
+  return items.some(item => item.kind === 'file')
+}
+
+function droppedFiles(data: DataTransfer | null): { readonly files: readonly File[]; readonly hasDirectory: boolean } {
+  const files: File[] = []
+  let hasDirectory = false
+  const items = data?.items ? Array.from(data.items) : []
+  for (const item of items) {
+    if (item.kind !== 'file') continue
+    const candidate = item as DataTransferItem & {
+      webkitGetAsEntry?: () => { readonly isDirectory?: boolean } | null
+    }
+    const entry = typeof candidate.webkitGetAsEntry === 'function' ? candidate.webkitGetAsEntry() : null
+    if (entry?.isDirectory === true) {
+      hasDirectory = true
+      continue
+    }
+    const file = typeof item.getAsFile === 'function' ? item.getAsFile() : null
+    if (file) files.push(file)
+  }
+  if (items.length === 0 && data?.files) files.push(...Array.from(data.files))
+  return { files, hasDirectory }
+}
+
+function clipboardImageFiles(items: readonly DataTransferItem[]): readonly File[] {
+  const files: File[] = []
+  for (const item of items) {
+    if (item.kind !== 'file' || !item.type.startsWith('image/')) continue
+    const file = typeof item.getAsFile === 'function' ? item.getAsFile() : null
+    if (file) files.push(file)
+  }
+  return files
+}
+
 /** The composer: the draft text, its files, the research choice, the model and Send or Stop. */
 function Composer(props: {
   readonly conversation: Conversation<DeckScreens>
@@ -225,8 +325,14 @@ function Composer(props: {
   const { conversation, deck } = props
   const navigate = useNavigate()
   const location = useLocation()
+  const toast = useToast()
+  const preferences = usePreferences()
+  const sendKey = preferences.data?.sendKey === 'mod-enter' ? 'mod-enter' : 'enter'
   const input = useRef<HTMLTextAreaElement>(null)
   const form = useRef<HTMLFormElement>(null)
+  const [mention, setMention] = useState<MentionTrigger>()
+  const [mentionDismissed, setMentionDismissed] = useState(false)
+  const [debouncedMentionQuery, setDebouncedMentionQuery] = useState('')
   const current = conversation.current
   const settings = conversation.settings
   const blocked = sendBlocked(current, settings, conversation.selectedModel)
@@ -235,11 +341,45 @@ function Composer(props: {
   const queueFull = !!activeId && props.queueCount >= maxQueuedRequests
   const disabled = conversation.submitDisabled() || queueFull
   const text = conversation.text
+  const contextRefs = conversation.contextRefs()
+  const localUploads = conversation.localUploads()
+  const thumbnails = conversation.uploadThumbnails()
+  const workspaceId = conversation.workspaceId ?? ''
+  const workspace = conversation.workspaces?.workspaces.find(item => item.id === workspaceId)
+  const workspaceAvailable = !!workspace && workspace.folderStatus === 'available' && workspace.folder !== null
+  const mentionOpen = mention !== undefined && !mentionDismissed
+  const mentionQuery = mention?.query ?? ''
+  const activeMentionQuery = mentionOpen && mentionQuery.trim() ? debouncedMentionQuery : ''
+  const workspaceSearch = useWorkspaceFileSearch(
+    workspaceId,
+    activeMentionQuery,
+    mentionOpen && workspaceAvailable && activeMentionQuery.trim().length > 0,
+  )
   // Selected interview answers can be sent without typed text.
   const ariaDisabled =
-    disabled || (!text.trim() && !draft?.attachments?.length && !deck.hasAnswers()) || [...text].length > requestLimit
+    disabled ||
+    (!text.trim() && !draft?.attachments?.length && !deck.hasAnswers() && contextRefs.length === 0) ||
+    [...text].length > requestLimit
   const pickerId = 'composer-files'
   const hint = deck.inputHint(conversation.currentProposal())
+  const charCount = [...text].length
+  const usageRatio = contextBudgetRatio(conversation, settings)
+  const overBudget =
+    charCount >= requestLimit * contextBudgetWarnRatio ||
+    (usageRatio !== undefined && usageRatio >= contextBudgetWarnRatio)
+
+  const fitInput = useCallback(() => {
+    const node = input.current
+    if (!node) return
+    node.style.height = 'auto'
+    node.style.height = `${Math.min(180, Math.max(44, node.scrollHeight))}px`
+  }, [])
+
+  useEffect(() => {
+    if (!mentionOpen || !mentionQuery.trim()) return
+    const timer = setTimeout(() => setDebouncedMentionQuery(mentionQuery), 150)
+    return () => clearTimeout(timer)
+  }, [mentionOpen, mentionQuery])
 
   // A native listener also gets an `input` event that does not bubble, as a script sends it.
   useEffect(() => {
@@ -247,34 +387,181 @@ function Composer(props: {
     if (!node) return
 
     conversation.attachInput(node)
-    const fit = () => {
-      node.style.height = 'auto'
-      node.style.height = `${Math.min(180, Math.max(44, node.scrollHeight))}px`
-    }
     const onInput = () => {
+      const caret = node.selectionStart ?? node.value.length
+      const next = findMentionTrigger(node.value, caret)
+      setMention(next)
+      if (next) setMentionDismissed(false)
       conversation.saveDraft()
       conversation.changed()
-      fit()
+      fitInput()
     }
     const onKey = (event: KeyboardEvent) => {
-      if (event.key !== 'Enter' || event.shiftKey || event.isComposing) return
+      if (event.isComposing || event.keyCode === 229) return
+      if (mentionOpen) return
+      if (event.key !== 'Enter') return
+      const modifier = event.ctrlKey || event.metaKey
+      const sends =
+        sendKey === 'mod-enter'
+          ? modifier && !event.shiftKey && !event.altKey
+          : !modifier && !event.shiftKey && !event.altKey
+      if (!sends) return
+      if (event.repeat) {
+        event.preventDefault()
+        return
+      }
       event.preventDefault()
       if (
         !conversation.submitDisabled() &&
-        (node.value.trim() || conversation.draft()?.attachments?.length || conversation.deck.hasAnswers())
+        (node.value.trim() ||
+          conversation.draft()?.attachments?.length ||
+          conversation.deck.hasAnswers() ||
+          conversation.contextRefs().length > 0)
       )
         form.current?.requestSubmit()
     }
     node.addEventListener('input', onInput)
     node.addEventListener('keydown', onKey)
-    fit()
+    fitInput()
 
     return () => {
       node.removeEventListener('input', onInput)
       node.removeEventListener('keydown', onKey)
       conversation.detachInput(node)
     }
-  }, [conversation])
+  }, [conversation, mentionOpen, sendKey, fitInput])
+
+  const selectMention = (option: MentionOption) => {
+    const node = input.current
+    const trigger = mention
+    if (node && trigger) {
+      const value = node.value
+      const next = value.slice(0, trigger.at) + value.slice(trigger.end)
+      node.value = next
+      node.focus()
+      node.setSelectionRange(trigger.at, trigger.at)
+      conversation.saveDraft(next)
+      conversation.changed()
+      fitInput()
+    }
+    setMention(undefined)
+    setMentionDismissed(false)
+    conversation.addContextRef(option.ref)
+  }
+
+  const readClipboard = async () => {
+    const clipboard = typeof navigator === 'undefined' ? undefined : navigator.clipboard
+    if (!clipboard || typeof clipboard.read !== 'function') return
+    try {
+      const clipboardItems = Array.from(await clipboard.read())
+      const files: File[] = []
+      for (const item of clipboardItems) {
+        const type = item.types.find(value => value.startsWith('image/'))
+        if (!type) continue
+        const blob = await item.getType(type)
+        const subtype = type.slice('image/'.length).replace('jpeg', 'jpg') || 'png'
+        files.push(new File([blob], `pasted-image.${subtype}`, { type }))
+      }
+      if (files.length === 0) return
+      toast.push({ kind: 'info', title: composerUploadText.pasteImageTitle })
+      conversation.run(conversation.uploadAttachments(files))
+    } catch {
+      /* Clipboard read is optional; the browser can refuse it. */
+    }
+  }
+
+  const handlePaste = (event: ReactClipboardEvent<HTMLFormElement>) => {
+    const data = event.clipboardData
+    const items = data?.items ? Array.from(data.items) : []
+    const images = clipboardImageFiles(items)
+    if (images.length > 0) {
+      event.preventDefault()
+      conversation.run(conversation.uploadAttachments(images))
+      return
+    }
+    const pasted = data?.getData('text/plain') ?? ''
+    if (pasted) {
+      const pastedLength = [...pasted].length
+      if (pastedLength > longPasteAutoAttachChars) {
+        event.preventDefault()
+        const name = 'pasted-text.txt'
+        const file = new File([pasted], name, { type: 'text/plain' })
+        toast.push({
+          kind: 'info',
+          title: composerUploadText.longPasteTitle,
+          description: composerUploadText.longPaste(pastedLength.toLocaleString('en-US'), name),
+        })
+        conversation.run(conversation.uploadAttachments([file]))
+      }
+      return
+    }
+    if (items.some(item => item.kind === 'file')) return
+    event.preventDefault()
+    void readClipboard()
+  }
+
+  const query = mentionQuery.trim().toLowerCase()
+  const workspaceOptions: MentionOption[] = []
+  if (
+    mentionOpen &&
+    workspaceAvailable &&
+    query.length > 0 &&
+    activeMentionQuery === mentionQuery &&
+    workspaceSearch.data
+  ) {
+    for (const entry of workspaceSearch.data.entries) {
+      const kind = entry.kind === 'directory' ? ('workspace-folder' as const) : ('workspace-file' as const)
+      workspaceOptions.push({
+        id: `workspace:${entry.kind}:${entry.path}`,
+        kind,
+        label: entry.name,
+        detail: entry.path,
+        ref:
+          kind === 'workspace-folder'
+            ? { kind, path: entry.path, label: entry.name }
+            : { kind, path: entry.path, label: entry.name },
+      })
+    }
+  }
+  const attachmentOptions: MentionOption[] = (draft?.attachments ?? [])
+    .filter(item => item.state !== 'rejected' && item.name.toLowerCase().includes(query))
+    .map(item => ({
+      id: `attachment:${item.attachmentId}`,
+      kind: 'attachment' as const,
+      label: item.name,
+      ref: { kind: 'attachment' as const, attachmentId: item.attachmentId, label: item.name },
+    }))
+  const slideTitles = new Map<string, string>()
+  if (deck.deck && deck.deck.sessionId === conversation.currentId) {
+    for (const slide of deck.deck.slides) slideTitles.set(slide.slideId, slide.title || slide.slideId)
+  }
+  for (const slide of conversation.currentProposal()?.slides ?? []) {
+    if (!slideTitles.has(slide.slideId)) slideTitles.set(slide.slideId, slide.title || slide.slideId)
+  }
+  const slideOptions: MentionOption[] = [...slideTitles.entries()]
+    .filter(([slideId, title]) => slideId.toLowerCase().includes(query) || title.toLowerCase().includes(query))
+    .map(([slideId, title]) => ({
+      id: `slide:${slideId}`,
+      kind: 'slide' as const,
+      label: title,
+      ref: { kind: 'slide' as const, slideId, label: title },
+    }))
+  const mentionGroups: MentionGroup[] = mentionOpen
+    ? [
+        ...(workspaceOptions.length
+          ? [{ id: 'workspace', label: mentionText.workspace, options: workspaceOptions }]
+          : []),
+        ...(attachmentOptions.length
+          ? [{ id: 'attachments', label: mentionText.attachments, options: attachmentOptions }]
+          : []),
+        ...(slideOptions.length ? [{ id: 'slides', label: mentionText.slides, options: slideOptions }] : []),
+      ]
+    : []
+  const mentionSearching =
+    mentionOpen &&
+    workspaceAvailable &&
+    mentionQuery.trim().length > 0 &&
+    (activeMentionQuery !== mentionQuery || workspaceSearch.isPending || workspaceSearch.isFetching)
 
   const busy = conversation.working() || conversation.busy
   const unsent = conversation.isUnsent()
@@ -283,9 +570,10 @@ function Composer(props: {
   return (
     <form
       ref={form}
-      className="composer"
+      className="composer relative"
       noValidate
       data-slot="request"
+      onPaste={handlePaste}
       onSubmit={event => {
         event.preventDefault()
         requestNotificationPermissionOnce()
@@ -342,13 +630,48 @@ function Composer(props: {
           })}
         </div>
       )}
+      {contextRefs.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1.5 px-2 pt-2 text-xs" aria-label={mentionText.label}>
+          {contextRefs.map(reference => (
+            <span
+              key={contextRefKey(reference)}
+              data-context-kind={reference.kind}
+              className="inline-flex items-center gap-1 rounded-full bg-accent px-2 py-0.5 text-accent-foreground"
+            >
+              <span>{contextRefLabel(reference)}</span>
+              <Button
+                variant="ghost"
+                size="icon"
+                type="button"
+                aria-label={mentionText.remove}
+                onClick={() => conversation.removeContextRef(reference)}
+              >
+                <X size={14} strokeWidth={1.75} aria-hidden />
+              </Button>
+            </span>
+          ))}
+        </div>
+      )}
       <AttachmentDraft
         draft={draft}
         busy={conversation.attachmentsBusy()}
+        uploads={localUploads}
+        thumbnails={thumbnails}
+        onRetryUpload={id => conversation.retryUpload(id)}
+        onRemoveUpload={id => conversation.removeUpload(id)}
+        onRetryAttachment={id => conversation.run(conversation.retryAttachment(id))}
         onPreview={item => conversation.run(conversation.previewAttachment(item))}
         onRemove={id => conversation.run(conversation.removeAttachment(id))}
       />
       <AttachmentPicker id={pickerId} onFiles={files => conversation.run(conversation.uploadAttachments(files))} />
+      <MentionMenu
+        key={mentionOpen ? `${mention?.at ?? 0}:${mention?.query ?? ''}` : 'closed'}
+        open={mentionOpen}
+        groups={mentionGroups}
+        searching={mentionSearching}
+        onSelect={selectMention}
+        onDismiss={() => setMentionDismissed(true)}
+      />
       <textarea
         ref={input}
         name="input"
@@ -359,6 +682,11 @@ function Composer(props: {
             : deckText.inputHints[hint]
         }
         aria-label={conversationText.inputLabel}
+        aria-expanded={mentionOpen}
+        aria-controls={mentionOpen ? 'composer-mention-menu' : undefined}
+        aria-activedescendant={
+          mentionOpen && mentionGroups.some(group => group.options.length > 0) ? 'composer-mention-option-0' : undefined
+        }
       />
       <div className="composer-actions">
         <div className="composer-controls">
@@ -383,6 +711,26 @@ function Composer(props: {
             <ModeChip deck={deck} busy={busy} />
           </ComposerMenu>
         </div>
+        <div className="flex min-w-0 flex-wrap items-center gap-2 text-xs text-muted-foreground">
+          <span
+            data-slot="composer-counter"
+            className="tabular-nums"
+            aria-label={composerText.counterLabel(charCount, requestLimit)}
+          >
+            {composerText.counter(charCount, requestLimit)}
+          </span>
+          {overBudget && (
+            <span
+              data-slot="context-budget-warning"
+              role="status"
+              title={composerText.budgetWarningTitle}
+              className="inline-flex items-center gap-1 text-destructive"
+            >
+              <TriangleAlert size={12} strokeWidth={1.75} aria-hidden className="shrink-0" />
+              {composerText.budgetWarning}
+            </span>
+          )}
+        </div>
         <div className="composer-primary">
           <ModelPicker
             settings={settings}
@@ -403,7 +751,7 @@ function Composer(props: {
             type="submit"
             className="send-action"
             aria-label={conversationText.send}
-            title={activeId ? queueText.sendQueuedTitle : conversationText.sendTitle}
+            title={activeId ? queueText.sendQueuedTitle : composerText.sendTitle(sendKey)}
             disabled={disabled}
             aria-disabled={ariaDisabled ? 'true' : 'false'}
           >
@@ -434,6 +782,7 @@ function Composer(props: {
 export function ChatScreen(props: { readonly initialSessionId?: string; readonly onMissingChat?: () => void }) {
   const navigate = useNavigate()
   const location = useLocation()
+  const { push: pushToast } = useToast()
   // The conversation keeps the options of its first render; the settings read the place of this screen now.
   const place = useRef(location)
   useEffect(() => {
@@ -444,6 +793,7 @@ export function ChatScreen(props: { readonly initialSessionId?: string; readonly
   const [collapsed, setCollapsed] = useState(readCollapsed)
   const [navigationWidth] = useState(readNavigationWidth)
   const [chatSearch, setChatSearch] = useState('')
+  const [dragActive, setDragActive] = useState(false)
   const { container: navigation, divider } = usePanelResizer({
     initial: navigationWidth,
     save: saveNavigationWidth,
@@ -510,6 +860,53 @@ export function ChatScreen(props: { readonly initialSessionId?: string; readonly
 
     return () => size.disconnect()
   }, [navigation])
+
+  // A file drag on the window shows the drop target and never navigates the tab to the file.
+  useEffect(() => {
+    let depth = 0
+    const onDragEnter = (event: DragEvent) => {
+      if (!dragHasFiles(event.dataTransfer)) return
+      event.preventDefault()
+      depth += 1
+      setDragActive(true)
+    }
+    const onDragOver = (event: DragEvent) => {
+      if (!dragHasFiles(event.dataTransfer)) return
+      event.preventDefault()
+      if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy'
+    }
+    const onDragLeave = (event: DragEvent) => {
+      if (!dragHasFiles(event.dataTransfer)) return
+      depth = Math.max(0, depth - 1)
+      if (depth === 0) setDragActive(false)
+    }
+    const onDrop = (event: DragEvent) => {
+      const data = event.dataTransfer
+      if (!dragHasFiles(data)) return
+      event.preventDefault()
+      depth = 0
+      setDragActive(false)
+      const { files, hasDirectory } = droppedFiles(data)
+      if (hasDirectory) {
+        pushToast({
+          kind: 'error',
+          title: composerUploadText.folderBlockedTitle,
+          description: composerUploadText.folderBlocked,
+        })
+      }
+      if (files.length > 0) conversation.run(conversation.uploadAttachments(files))
+    }
+    window.addEventListener('dragenter', onDragEnter)
+    window.addEventListener('dragover', onDragOver)
+    window.addEventListener('dragleave', onDragLeave)
+    window.addEventListener('drop', onDrop)
+    return () => {
+      window.removeEventListener('dragenter', onDragEnter)
+      window.removeEventListener('dragover', onDragOver)
+      window.removeEventListener('dragleave', onDragLeave)
+      window.removeEventListener('drop', onDrop)
+    }
+  }, [conversation, pushToast])
 
   const current = conversation.current
   const currentId = conversation.currentId
@@ -741,6 +1138,7 @@ export function ChatScreen(props: { readonly initialSessionId?: string; readonly
           onClose={() => conversation.closePreview()}
         />
       )}
+      <DropOverlay active={dragActive} />
     </main>
   )
 }
