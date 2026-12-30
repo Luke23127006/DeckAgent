@@ -17,11 +17,20 @@ export interface ToolLoopGuard {
   record(name: string, args: unknown, isError: boolean, readOnly?: boolean): ToolLoopDecision
 }
 
-const readOnlyPrefixes = ['list_', 'read_', 'get_', 'search_', 'find_', 'inspect_', 'check_']
+const readOnlyTools = new Set([
+  'list_sources',
+  'read_source',
+  'read_external',
+  'read_attachment',
+  'read_research',
+  'read_slide_draft',
+  'read_generation_plan',
+  'research_public',
+])
 
 /** A read-only tool cannot change state, so its success does not prove that the failing work recovered. */
 export function isReadOnlyToolName(name: string): boolean {
-  return readOnlyPrefixes.some(prefix => name.startsWith(prefix))
+  return readOnlyTools.has(name)
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

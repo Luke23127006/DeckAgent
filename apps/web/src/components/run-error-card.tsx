@@ -36,7 +36,7 @@ export interface RunErrorCardProps {
   readonly errorDetail?: RunErrorDetail | undefined
   readonly interrupted?: boolean
   readonly busy?: boolean
-  readonly onRetryNow: () => void
+  readonly onRetryNow?: (() => void) | undefined
   readonly onOpenSettings: () => void
   readonly onEditPrompt: () => void
 }
@@ -75,9 +75,11 @@ export function RunErrorCard(props: RunErrorCardProps) {
         </div>
       </div>
       <div className="flex flex-wrap items-center gap-2">
-        <Button variant="primary" size="compact" type="button" disabled={busy} onClick={props.onRetryNow}>
-          {runErrorText.retryNow}
-        </Button>
+        {props.onRetryNow && (
+          <Button variant="primary" size="compact" type="button" disabled={busy} onClick={props.onRetryNow}>
+            {runErrorText.retryNow}
+          </Button>
+        )}
         {offersSettings ? (
           <Button variant="default" size="compact" type="button" onClick={props.onOpenSettings}>
             {runErrorText.openSettings}
@@ -142,7 +144,7 @@ export interface RunPausedCardProps {
   readonly requestId: string
   readonly stopReason?: RunStopReason | undefined
   readonly busy?: boolean
-  readonly onContinue: (requestId: string) => void
+  readonly onContinue?: ((requestId: string) => void) | undefined
   readonly onOpenSettings: () => void
 }
 
@@ -169,9 +171,17 @@ export function RunPausedCard(props: RunPausedCardProps) {
         </div>
       </div>
       <div className="flex flex-wrap items-center gap-2">
-        <Button variant="primary" size="compact" type="button" disabled={busy} onClick={() => onContinue(requestId)}>
-          {budget ? runPausedText.continue : runPausedText.continueSteps}
-        </Button>
+        {onContinue && (
+          <Button
+            variant="primary"
+            size="compact"
+            type="button"
+            disabled={busy}
+            onClick={() => onContinue?.(requestId)}
+          >
+            {budget ? runPausedText.continue : runPausedText.continueSteps}
+          </Button>
+        )}
         {budget && (
           <Button variant="default" size="compact" type="button" onClick={props.onOpenSettings}>
             {runPausedText.openSettings}

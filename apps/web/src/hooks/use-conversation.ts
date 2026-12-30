@@ -135,13 +135,11 @@ export function sendBlocked(
   const usable = (provider: WebSettings['providers'][number]) =>
     provider.models.length > 0 && !(provider.hasKey && !provider.keyAvailable)
 
-  if (selection) {
-    const provider = settings.providers.find(item => item.id === selection.provider)
-    if (!provider || !usable(provider) || !provider.models.includes(selection.model)) return conversationText.noModel
-    return undefined
-  }
+  if (!selection) return conversationText.noModel
 
-  return settings.providers.some(usable) ? undefined : conversationText.noModel
+  const provider = settings.providers.find(item => item.id === selection.provider)
+  if (!provider || !usable(provider) || !provider.models.includes(selection.model)) return conversationText.noModel
+  return undefined
 }
 
 /**

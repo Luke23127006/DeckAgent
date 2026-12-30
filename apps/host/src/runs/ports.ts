@@ -342,6 +342,7 @@ export interface RunStore {
     meta?: RunFinishMeta,
   ): readonly RequestEvent[] | undefined
   get(requestId: string): RunRecord | undefined
+  list(owner: RunOwner): readonly RunRecord[]
   events(requestId: string, after?: number): readonly RequestEvent[]
   text(requestId: string): string
   activeFor(owner: RunOwner): string | undefined

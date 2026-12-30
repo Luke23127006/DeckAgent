@@ -143,6 +143,7 @@ export function ConversationMessages(props: {
         disconnected={records.disconnected.has(id)}
         original={request === undefined ? undefined : history[request.historyStart]}
         newest={id === lastId}
+        isLatestRequest={id === lastId}
         actions={actions}
         busy={props.busy ?? false}
         thinkingText={records.thinkingText.get(id) ?? ''}

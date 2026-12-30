@@ -286,6 +286,30 @@ it('blocks Send and creates no chat when no provider is configured on the unsent
   expect(sessionPosts).toBe(0)
 })
 
+it('blocks Send and creates no chat when a provider exists but no model is selected on the unsent page', async () => {
+  let sessionPosts = 0
+  server.use(
+    http.get(`${origin}/api/workspaces`, () => HttpResponse.json(workspaceList())),
+    http.get(`${origin}/api/sessions`, () => HttpResponse.json([])),
+    http.post(`${origin}/api/sessions`, () => {
+      sessionPosts += 1
+      return HttpResponse.json(chat('unexpected-chat'))
+    }),
+  )
+  const user = userEvent.setup()
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <MemoryRouter initialEntries={['/']}>
+        <AppRoutes />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  )
+  await screen.findByRole('heading', { level: 1, name: 'Default' })
+  await user.type(screen.getByLabelText('Request text'), 'Build Q4 deck')
+  expect(screen.getByRole('button', { name: 'Send request' })).toBeDisabled()
+  expect(sessionPosts).toBe(0)
+})
+
 it('creates one chat with the chosen model and reasoning effort on the first send, navigates to it, and clears the composer', async () => {
   const events: string[] = []
   const createdChats: WebSession[] = []
@@ -488,6 +512,8 @@ it('keeps the unsent page and its text when creating the chat fails, then create
     </QueryClientProvider>,
   )
   await screen.findByRole('heading', { level: 1, name: 'Default' })
+  await user.click(screen.getByRole('button', { name: 'Select model' }))
+  await user.click(await screen.findByRole('button', { name: /^o3/ }))
   const textarea = screen.getByLabelText('Request text')
   await user.type(textarea, 'Build Q4 deck')
   await user.click(screen.getByRole('button', { name: 'Send request' }))
@@ -649,6 +675,7 @@ it('creates only one chat when two sends start while the first chat creation is 
   const conversation = new Conversation(cache, () => deck, { openSettings: () => {}, missingChat: () => {} })
   await conversation.refresh()
   await conversation.newChat()
+  await conversation.chooseModel({ provider: 'openai', model: 'o3' })
   const first = conversation.submit('Build Q4 deck')
   const second = conversation.submit('Build Q4 deck')
   gateResolve?.()
@@ -696,6 +723,7 @@ it('sends a Deck request on the first lazy chat creation', async () => {
   conversation.attachInput(textarea)
   await conversation.refresh()
   await conversation.newChat()
+  await conversation.chooseModel({ provider: 'openai', model: 'o3' })
   textarea.value = 'Build Q4 deck'
   await conversation.submit(conversation.text)
   expect(bodies).toEqual([
@@ -749,6 +777,7 @@ it('keeps the composer when the request fails after the chat was created, and re
   conversation.attachInput(textarea)
   await conversation.refresh()
   await conversation.newChat()
+  await conversation.chooseModel({ provider: 'openai', model: 'o3' })
   textarea.value = 'Build Q4 deck'
   await expect(conversation.submit(conversation.text)).rejects.toBeInstanceOf(ApiClientError)
   expect(conversation.currentId).toBe('new-chat-id')
@@ -780,6 +809,7 @@ it('keeps a client error from the lazy create in the status without changing the
   const conversation = new Conversation(cache, () => deck, { openSettings: () => {}, missingChat: () => {} })
   await conversation.refresh()
   await conversation.newChat()
+  await conversation.chooseModel({ provider: 'openai', model: 'o3' })
   await expect(conversation.submit('Build Q4 deck')).rejects.toBeInstanceOf(ApiClientError)
   expect(conversation.currentId).toBeUndefined()
   expect(conversation.isUnsent()).toBe(true)

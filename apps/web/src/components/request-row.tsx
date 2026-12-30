@@ -132,6 +132,8 @@ export function RequestRow(props: {
   readonly disconnected: boolean
   readonly original: HistoryMessage | undefined
   readonly newest: boolean
+  /** False for an older request that a newer request superseded: its Retry now and Continue actions are unavailable. */
+  readonly isLatestRequest?: boolean
   readonly actions: RequestRowActions
   readonly thinkingText?: string
   readonly thinkingActive?: boolean
@@ -156,6 +158,7 @@ export function RequestRow(props: {
   const [nowMs, setNowMs] = useState(() => Date.now())
   const [userOpen, setUserOpen] = useState<boolean | undefined>(undefined)
   const active = activeStatus(state)
+  const isLatestRequest = props.isLatestRequest ?? true
   const newestFailed = props.newest && (state === 'failed' || state === 'interrupted')
   const open = userOpen ?? (active ? !hasFinalText : newestFailed)
 
@@ -267,7 +270,13 @@ export function RequestRow(props: {
           errorDetail={errorDetail}
           interrupted={state === 'interrupted'}
           busy={busy}
-          onRetryNow={() => actions.retryNow?.(id)}
+          onRetryNow={
+            isLatestRequest
+              ? () => {
+                  actions.retryNow?.(id)
+                }
+              : undefined
+          }
           onOpenSettings={() => actions.settings()}
           onEditPrompt={() => {
             if (!originalText) return
@@ -281,7 +290,13 @@ export function RequestRow(props: {
           requestId={id}
           stopReason={stopReason}
           busy={busy}
-          onContinue={requestId => actions.continueRequest?.(requestId)}
+          onContinue={
+            isLatestRequest
+              ? requestId => {
+                  actions.continueRequest?.(requestId)
+                }
+              : undefined
+          }
           onOpenSettings={() => actions.settings()}
         />
       )}

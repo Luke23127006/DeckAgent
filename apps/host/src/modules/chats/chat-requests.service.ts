@@ -20,6 +20,7 @@ export interface ChatRunOperations {
   stop(requestId: string): RunSnapshot
   subscribe(listener: (event: RequestEvent) => void): () => void
   active?(owner: RunOwner): string | undefined
+  latest?(owner: RunOwner): string | undefined
   selectionOf?(requestId: string): ModelSelection | undefined
   wait?(requestId: string): Promise<RunSnapshot>
 }
@@ -171,6 +172,8 @@ export class ChatRequestService {
   async continue(requestId: string): Promise<RequestSnapshot> {
     const request = this.deps.runs.get(requestId)
     if (request.status !== 'paused') throw new ChatError('REQUEST_NOT_PAUSED')
+    const latest = this.deps.runs.latest?.(request.owner)
+    if (latest !== undefined && latest !== requestId) throw new ChatError('REQUEST_NOT_PAUSED')
     const sessionId = request.owner.id
     const selection = await this.continueSelection(sessionId, request, requestId)
     const continuation = await this.deps.continueGeneration?.(sessionId, requestId, selection)
@@ -217,7 +220,7 @@ export class ChatRequestService {
       input: 'Summarize the conversation concisely so it can continue.',
       selection,
       grants: { publicResearch: false, sourceKinds: [] },
-      stepLimit: 'none',
+      stepLimit: 1,
       contributions: [
         {
           name: 'conversation-compact',

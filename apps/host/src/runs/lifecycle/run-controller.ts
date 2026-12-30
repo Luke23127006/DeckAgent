@@ -364,6 +364,11 @@ export class RunController {
     return this.options.store.activeFor(owner)
   }
 
+  /** The newest saved request of an owner, as saved. */
+  latest(owner: RunOwner): string | undefined {
+    return this.options.store.list(owner).at(-1)?.requestId
+  }
+
   /**
    * User Stop: takes effect at once even when the runtime sends nothing (NFR-011). The terminal status is saved first,
    * so the execution's later events are refused; then its process is ended.

@@ -266,6 +266,42 @@ describe('RunPausedCard', () => {
     expect(onContinue).toHaveBeenCalledWith('req-1')
   })
 
+  it('hides Retry now and Continue on superseded older rows while keeping Edit prompt', () => {
+    render(
+      <>
+        <RequestRow
+          id="req-old-failed"
+          number={1}
+          state="failed"
+          live={snapshot({ requestId: 'req-old-failed', status: 'failed', errorCode: 'REQUEST_FAILED' })}
+          stored={storedRequest({ requestId: 'req-old-failed', errorCode: 'REQUEST_FAILED' })}
+          records={[]}
+          disconnected={false}
+          original={{ role: 'user', content: 'Old failed turn' }}
+          newest={false}
+          isLatestRequest={false}
+          actions={{ ...baseActions, retryNow: () => {} }}
+        />
+        <RequestRow
+          id="req-old-paused"
+          number={2}
+          state="paused"
+          live={snapshot({ requestId: 'req-old-paused', status: 'paused', stopReason: 'budget-exceeded' })}
+          stored={storedRequest({ requestId: 'req-old-paused', status: 'paused', stopReason: 'budget-exceeded' })}
+          records={[]}
+          disconnected={false}
+          original={{ role: 'user', content: 'Old paused turn' }}
+          newest={false}
+          isLatestRequest={false}
+          actions={{ ...baseActions, continueRequest: () => {} }}
+        />
+      </>,
+    )
+    expect(screen.queryByRole('button', { name: 'Retry now' })).toBeNull()
+    expect(screen.queryByRole('button', { name: /Continue/ })).toBeNull()
+    expect(screen.getAllByRole('button', { name: 'Edit prompt' }).length).toBeGreaterThan(0)
+  })
+
   it('shows step-limit paused copy in the request row without failure copy', () => {
     render(
       <RequestRow

@@ -222,6 +222,11 @@ function createMemoryRunStore() {
       }
       return undefined
     },
+    list(runOwner) {
+      return [...records.values()].filter(
+        record => record.owner.kind === runOwner.kind && record.owner.id === runOwner.id,
+      )
+    },
   }
 }
 
@@ -393,6 +398,25 @@ test('tool loop guard does not reset consecutive errors on a successful read-onl
     action: 'halt',
     reason: 'consecutive-errors',
     count: 10,
+  })
+})
+
+test('tool loop guard treats find_slide_image as state-changing and read_source or research_public as read-only', () => {
+  const reset = createToolLoopGuard()
+  for (let index = 1; index <= 4; index += 1)
+    assert.equal(reset.record('record_slide_content', { index }, true).action, 'ok')
+  assert.deepEqual(reset.record('find_slide_image', { query: 'chart' }, false), { action: 'ok', count: 0 })
+  assert.deepEqual(reset.record('record_slide_content', { index: 5 }, true), { action: 'ok', count: 1 })
+
+  const readOnly = createToolLoopGuard()
+  for (let index = 1; index <= 4; index += 1)
+    assert.equal(readOnly.record('record_slide_content', { index }, true).action, 'ok')
+  assert.deepEqual(readOnly.record('read_source', { path: 'notes.txt' }, false), { action: 'ok', count: 0 })
+  assert.deepEqual(readOnly.record('research_public', { query: 'fact' }, false), { action: 'ok', count: 0 })
+  assert.deepEqual(readOnly.record('record_slide_content', { index: 5 }, true), {
+    action: 'warn',
+    reason: 'consecutive-errors',
+    count: 5,
   })
 })
 
@@ -973,6 +997,27 @@ test('POST /api/requests/:requestId/continue resumes a paused request and refuse
   assert.equal(missing.body.error.code, 'REQUEST_NOT_FOUND')
 })
 
+test('POST /api/requests/:requestId/continue refuses a paused request superseded by a newer request', async t => {
+  const store = createMemoryRunStore()
+  const runtime = runtimeWith(async () => ({ status: 'paused', reason: 'step-limit', usage: { modelCalls: 1 } }))
+  const controller = new RunController({ store, runtime, providers })
+  t.after(() => controller.close())
+  const chats = memoryChats({ 'chat-1': { info: { selection } } })
+  const { service } = createRequestService({ chats, controller })
+  const host = await startLoopback(t, [context => createChatRequestRoutes(service, 5, context.streams)])
+
+  const oldPaused = await controller.start(plan(owner))
+  await waitFor(() => controller.get(oldPaused.requestId).status === 'paused')
+  const newer = await controller.start(plan(owner))
+  await waitFor(() => controller.get(newer.requestId).status === 'paused')
+  assert.notEqual(newer.requestId, oldPaused.requestId)
+
+  const stale = await host.request('POST', `/api/requests/${oldPaused.requestId}/continue`)
+  assert.equal(stale.status, 409)
+  assert.equal(stale.body.error.code, 'REQUEST_NOT_PAUSED')
+  assert.equal(store.admitCalls.length, 2)
+})
+
 test('POST /api/sessions/:sessionId/compact summarizes an idle chat and rejects a busy chat', async t => {
   const store = createMemoryRunStore()
   let releaseBusy
@@ -1029,7 +1074,7 @@ test('POST /api/sessions/:sessionId/compact summarizes an idle chat and rejects 
       .some(event => event.kind === 'notice' && event.code === 'CONVERSATION_SUMMARIZED'),
   )
   assert.match(runtimeInputs.at(-1).instructions.join('\n'), /summar/i)
-  assert.equal(runtimeInputs.at(-1).stepLimit, 'none')
+  assert.equal(runtimeInputs.at(-1).stepLimit, 1)
 
   holdBusy = true
   const busy = await controller.start(plan({ kind: 'chat', id: 'chat-busy' }))
