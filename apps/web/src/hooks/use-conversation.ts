@@ -10,6 +10,8 @@ import type {
   ModelSelection,
   OutlineProposal,
   OutlineSnapshot,
+  QueueListResponse,
+  QueuedRequestView,
   RequestSnapshot,
   RunUsageView,
   StoredActivity,
@@ -35,7 +37,17 @@ import { ApiClientError } from '../api/client.ts'
 import { confirmOutline, readOutlines } from '../api/deck.ts'
 import * as drafts from '../api/drafts.ts'
 import { getSettings, providersKeys } from '../api/providers.ts'
-import { continueRequest, decideApproval, isActive, readRequest, sendRequest, stopRequest } from '../api/requests.ts'
+import {
+  continueRequest,
+  decideApproval,
+  enqueueRequest,
+  isActive,
+  maxQueuedRequests,
+  readRequest,
+  requestsKeys,
+  sendRequest,
+  stopRequest,
+} from '../api/requests.ts'
 import { getWorkspaces, workspacesKeys } from '../api/workspaces.ts'
 import { conversationText, failureFeedback } from '../text.ts'
 import { useChatNotices } from './use-chat-notices.ts'
@@ -492,6 +504,16 @@ export class Conversation<D extends ConversationDeck = ConversationDeck> {
     this.changed()
   }
 
+  /** The queued turns of the open chat that the Browser last read. */
+  queueItems(): readonly QueuedRequestView[] {
+    if (!this.currentId) return []
+    return this.cache.getQueryData<QueueListResponse>(requestsKeys.queue(this.currentId))?.items ?? []
+  }
+
+  private queueFull(): boolean {
+    return this.queueItems().length >= maxQueuedRequests
+  }
+
   /** Why Send is unavailable now, as a list of conditions. The composer shows the text of `sendBlocked`. */
   submitDisabled(): boolean {
     const current = this.current
@@ -506,7 +528,7 @@ export class Conversation<D extends ConversationDeck = ConversationDeck> {
       (!!this.currentId && (this.sending.has(this.currentId) || this.selecting.has(this.currentId))) ||
       this.attachmentsBusy() ||
       (draft?.attachments?.some(item => item.state !== 'ready') ?? false) ||
-      !!this.activeRequestId
+      (!!this.activeRequestId && this.queueFull())
     )
   }
 
@@ -1012,6 +1034,7 @@ export class Conversation<D extends ConversationDeck = ConversationDeck> {
   async submit(text: string, skip = false, continueDeck = false): Promise<void> {
     if (this.isUnsent()) return this.submitFromUnsent(text, skip, continueDeck)
     const current = this.current
+    const queueing = !!this.activeRequestId
     if (!current || (continueDeck ? this.continueDisabled() : this.submitDisabled())) return
 
     const id = current.sessionId
@@ -1046,14 +1069,14 @@ export class Conversation<D extends ConversationDeck = ConversationDeck> {
     try {
       // A refused send leaves the draft unchanged; only an accepted request empties the composer.
       if (!(await this.flushDraft(id))) return
-      const accepted = await this.enqueueDraft(id, async () => {
+      const outcome = await this.enqueueDraft(id, async () => {
         const draft = this.draftStates.get(id)
         const draftRevision = draft?.revision
         const draftMatches = draft?.text === text
         const draftHasContent =
           draftMatches || (draft?.attachmentIds?.length ?? 0) > 0 || (draft?.markedRegions?.length ?? 0) > 0
         const consumesDraft = draftRevision !== undefined && (continueDeck ? draftMatches : draftHasContent)
-        const reply = await sendRequest({
+        const body = {
           sessionId: id,
           input: text,
           ...(continueDeck ? { continueDeck: true as const } : {}),
@@ -1061,15 +1084,16 @@ export class Conversation<D extends ConversationDeck = ConversationDeck> {
           ...(command ? { deck: command } : {}),
           ...(markedRegions.length ? { markedRegions } : {}),
           ...(consumesDraft ? { draftRevision, attachmentIds: draft?.attachmentIds ?? [] } : {}),
-        })
-
+        }
+        const result = queueing
+          ? { kind: 'queued' as const, queued: await enqueueRequest(id, body) }
+          : { kind: 'sent' as const, accepted: await sendRequest(body) }
         if (consumesDraft)
           this.receiveDraft(
             { sessionId: id, text: '', revision: draftRevision + 1, attachmentIds: [], attachments: [] },
             true,
           )
-
-        return reply
+        return result
       })
       if (this.generation === expected && this.currentId === id) {
         if (command?.answers) this.deck.clearAnswers()
@@ -1078,21 +1102,47 @@ export class Conversation<D extends ConversationDeck = ConversationDeck> {
           this.drafts.set(id, '')
         }
         this.clearMarkedRegions(id, markedRegions)
-        const createdOnDemand = this.freshSessionId === id
-        this.freshSessionId = undefined
         this.pendingDeckCommand = undefined
         this.hasPendingDeckCommand = false
-        this.activeRequestId = accepted.requestId
-        this.snapshot(accepted)
         this.status = undefined
-        this.changed()
-        if (createdOnDemand) this.options.navigateToChat?.(id)
+        if (outcome.kind === 'sent') {
+          const createdOnDemand = this.freshSessionId === id
+          this.freshSessionId = undefined
+          this.activeRequestId = outcome.accepted.requestId
+          this.snapshot(outcome.accepted)
+          this.changed()
+          if (createdOnDemand) this.options.navigateToChat?.(id)
+        } else {
+          this.changed()
+        }
+      }
+      if (outcome.kind === 'queued') {
+        await Promise.all([this.cache.invalidateQueries({ queryKey: requestsKeys.queue(id) }), this.refresh()])
+        return
       }
       await Promise.all([this.refresh(), this.showHistory(id, expected), this.showActivities(id, expected)])
     } finally {
       this.sending.delete(id)
       this.changed()
     }
+  }
+
+  /** Takes the request that the Host started after Send now on a queued turn. */
+  adoptQueuedStart(value: RequestSnapshot): void {
+    if (this.currentId !== value.sessionId) return
+    const expected = this.generation
+    this.activeRequestId = value.requestId
+    this.endedRequests.delete(value.requestId)
+    this.snapshot(value)
+    this.status = undefined
+    this.changed()
+    this.run(
+      Promise.all([
+        this.refresh(),
+        this.showHistory(value.sessionId, expected),
+        this.showActivities(value.sessionId, expected),
+      ]).then(() => {}),
+    )
   }
 
   /** The continue control of an unfinished deck is unavailable while a request runs or a send is in progress. */

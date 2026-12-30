@@ -1688,3 +1688,43 @@ export const requestsUnavailableText = {
   openModels: 'Open Models & Runtimes',
   checkRuntime: 'Check Runtime',
 } as const
+
+export const codeBlockText = {
+  copy: 'Copy',
+  copied: 'Copied',
+  copyFailed: 'The code did not copy. Check the connection and try again.',
+  expand: (lines: number) => `Expand (${lines} lines)`,
+  collapse: 'Collapse',
+} as const
+
+/** The labels of the conversation message actions, the rail and the jump-to-latest control. */
+export const conversationUxText = {
+  copy: 'Copy',
+  copied: 'Copied',
+  copyFailed: 'The message did not copy. Check the connection and try again.',
+  thinkingOnly: 'Thinking',
+  jumpToLatest: 'Jump to latest',
+  messageRail: 'Message navigation',
+  jumpToMessage: (number: number) => `Jump to message ${number}`,
+} as const
+
+/** The labels and failure text of the queued sends above the composer. */
+export const queueText = {
+  label: 'Queued messages',
+  heading: (count: number) => counted(count, 'queued message', 'queued messages'),
+  edit: 'Edit',
+  save: 'Save',
+  cancel: 'Cancel',
+  moveUp: 'Move up',
+  moveDown: 'Move down',
+  delete: 'Delete',
+  sendNow: 'Send now',
+  inputLabel: 'Queued message text',
+  full: 'The queue is full. Wait for a queued message to start, or remove one, before you send another.',
+  failedTitle: 'The queue did not change',
+  editFailed: 'The queued message was not changed. Check the connection and try again.',
+  reorderFailed: 'The queue order was not changed. Check the connection and try again.',
+  deleteFailed: 'The queued message was not removed. Check the connection and try again.',
+  sendNowFailed: 'The queued message did not start. Check the connection and try again.',
+  sendQueuedTitle: 'Send and queue this message (Enter)',
+} as const
