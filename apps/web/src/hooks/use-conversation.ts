@@ -10,6 +10,7 @@ import type {
   OutlineProposal,
   OutlineSnapshot,
   RequestSnapshot,
+  RunUsageView,
   StoredActivity,
   StoredRequest,
   WebSession,
@@ -21,6 +22,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import {
   chatsKeys,
+  compactChat,
   createChat,
   listActivities,
   listChats,
@@ -32,14 +34,21 @@ import { ApiClientError } from '../api/client.ts'
 import { confirmOutline, readOutlines } from '../api/deck.ts'
 import * as drafts from '../api/drafts.ts'
 import { getSettings, providersKeys } from '../api/providers.ts'
-import { decideApproval, isActive, readRequest, sendRequest, stopRequest } from '../api/requests.ts'
+import { continueRequest, decideApproval, isActive, readRequest, sendRequest, stopRequest } from '../api/requests.ts'
 import { getWorkspaces, workspacesKeys } from '../api/workspaces.ts'
 import { conversationText, failureFeedback } from '../text.ts'
 import { useChatNotices } from './use-chat-notices.ts'
 import { useChats } from './use-chats.ts'
 import { useRequestStream } from './use-request-stream.ts'
 import { useSettings } from './use-settings.ts'
-import type { RequestStreamProgress, RequestStreamTarget, ToolLoopWarning } from './use-request-stream.ts'
+import type {
+  ProviderRetryState,
+  RequestStreamProgress,
+  RequestStreamTarget,
+  StreamConnectionState,
+  StreamConnectionStatus,
+  ToolLoopWarning,
+} from './use-request-stream.ts'
 
 /** The longest request text in code points. */
 export const requestLimit = 16000
@@ -134,6 +143,13 @@ export class Conversation<D extends ConversationDeck = ConversationDeck> {
   readonly toolLoopWarnings = new Map<string, ToolLoopWarning>()
   readonly disconnected = new Set<string>()
   readonly summarized = new Set<string>()
+  readonly compacting = new Set<string>()
+  private readonly usages = new Map<string, RunUsageView>()
+  private readonly streamReconnects = new Map<string, () => void>()
+  streamStatus: StreamConnectionStatus = 'idle'
+  streamAttempt = 0
+  streamMaxAttempts = 5
+  providerRetry: ProviderRetryState | undefined
   outlines: OutlineSnapshot | undefined
   historyPresent = false
   chatTitle: string = conversationText.newChat
@@ -216,6 +232,82 @@ export class Conversation<D extends ConversationDeck = ConversationDeck> {
 
   get text(): string {
     return this.input?.value ?? ''
+  }
+
+  /** The latest usage of the open chat, preferring the active request and then the newest saved request. */
+  get usage(): RunUsageView | undefined {
+    const active = this.activeRequestId
+      ? (this.usages.get(this.activeRequestId) ?? this.live.get(this.activeRequestId)?.usage)
+      : undefined
+    if (active) return active
+
+    const ordered = [...this.requests].toSorted((a, b) => a.historyStart - b.historyStart)
+    for (let index = ordered.length - 1; index >= 0; index--) {
+      const request = ordered[index]
+      if (!request) continue
+      const usage = this.usages.get(request.requestId) ?? request.usage
+      if (usage) return usage
+    }
+
+    const live = [...this.live.values()]
+    for (let index = live.length - 1; index >= 0; index--) {
+      const usage = live[index]?.usage
+      if (usage) return usage
+    }
+    return undefined
+  }
+
+  isCompacting(): boolean {
+    return !!this.currentId && this.compacting.has(this.currentId)
+  }
+
+  setStreamConnection(state: StreamConnectionState): void {
+    if (
+      this.streamStatus === state.status &&
+      this.streamAttempt === state.attempt &&
+      this.streamMaxAttempts === state.maxAttempts
+    )
+      return
+    this.streamStatus = state.status
+    this.streamAttempt = state.attempt
+    this.streamMaxAttempts = state.maxAttempts
+    this.changed()
+  }
+
+  setProviderRetry(state: ProviderRetryState | undefined): void {
+    const current = this.providerRetry
+    const same =
+      current === state ||
+      (current !== undefined &&
+        state !== undefined &&
+        current.attempt === state.attempt &&
+        current.maxRetries === state.maxRetries &&
+        current.delayMs === state.delayMs)
+    if (same) return
+    this.providerRetry = state
+    this.changed()
+  }
+
+  setStreamReconnect(requestId: string, generation: number, reconnect: (() => void) | undefined): void {
+    const key = `${requestId}/${generation}`
+    if (reconnect) this.streamReconnects.set(key, reconnect)
+    else this.streamReconnects.delete(key)
+  }
+
+  /** Restarts the stream of the active request now. */
+  reconnectStream(): void {
+    const target = this.streamTarget()
+    if (!target) return
+    this.streamReconnects.get(`${target.requestId}/${target.generation}`)?.()
+  }
+
+  recordUsage(requestId: string, usage: RunUsageView): void {
+    this.usages.set(requestId, usage)
+    if (this.currentId && this.live.has(requestId)) {
+      const snapshot = this.live.get(requestId)
+      if (snapshot) this.live.set(requestId, { ...snapshot, usage })
+    }
+    this.changed()
   }
 
   private setText(value: string): void {
@@ -403,7 +495,10 @@ export class Conversation<D extends ConversationDeck = ConversationDeck> {
     const previous = this.live.get(value.requestId)
     if (previous && !isActive(previous.status) && isActive(value.status)) return
     if (previous && previous.sequence > value.sequence) return
-    this.live.set(value.requestId, value)
+    const previousUsage = this.usages.get(value.requestId) ?? previous?.usage
+    const next = value.usage === undefined && previousUsage !== undefined ? { ...value, usage: previousUsage } : value
+    if (next.usage) this.usages.set(value.requestId, next.usage)
+    this.live.set(value.requestId, next)
     this.disconnected.delete(value.requestId)
     if (progress) {
       if (progress.thinkingText) this.thinkingText.set(value.requestId, progress.thinkingText)
@@ -425,6 +520,12 @@ export class Conversation<D extends ConversationDeck = ConversationDeck> {
     this.toolLoopWarnings.clear()
     this.disconnected.clear()
     this.summarized.clear()
+    this.usages.clear()
+    this.streamReconnects.clear()
+    this.streamStatus = 'idle'
+    this.streamAttempt = 0
+    this.streamMaxAttempts = 5
+    this.providerRetry = undefined
     this.outlines = undefined
   }
 
@@ -763,6 +864,102 @@ export class Conversation<D extends ConversationDeck = ConversationDeck> {
     this.input?.setSelectionRange(text.length, text.length)
     this.saveDraft()
     this.changed()
+  }
+
+  /** Resubmits the failed turn in one click, with its typed text and ready attachments. */
+  async retryNow(requestId: string): Promise<void> {
+    const current = this.current
+    if (!current || this.working() || this.busy) return
+
+    const stored = this.requests.find(request => request.requestId === requestId)
+    const original = stored === undefined ? undefined : this.history[stored.historyStart]
+    if (!stored || !original || original.role !== 'user') return
+    const attachmentIds =
+      original.attachments?.filter(item => item.state === 'ready').map(item => item.attachmentId) ?? []
+    if (!original.content.trim() && attachmentIds.length === 0) return
+    if ([...original.content].length > requestLimit) {
+      this.setStatus({ text: conversationText.tooLong, kind: 'error' })
+      return
+    }
+
+    const id = current.sessionId
+    const expected = this.generation
+    this.sending.add(id)
+    this.status = { text: conversationText.sending, kind: 'sending' }
+    this.changed()
+
+    try {
+      const accepted = await sendRequest({
+        sessionId: id,
+        input: original.content,
+        ...(attachmentIds.length > 0 ? { attachmentIds } : {}),
+        ...(stored.publicResearch === true ? { publicResearch: true } : {}),
+        ...(original.markedRegions?.length ? { markedRegions: original.markedRegions } : {}),
+      })
+      if (this.generation === expected && this.currentId === id) {
+        this.activeRequestId = accepted.requestId
+        this.snapshot(accepted)
+        this.status = undefined
+        this.changed()
+      }
+      await Promise.all([this.refresh(), this.showHistory(id, expected), this.showActivities(id, expected)])
+    } finally {
+      this.sending.delete(id)
+      this.changed()
+    }
+  }
+
+  /** Continues a paused request for the next bounded step window. */
+  async continuePausedRequest(requestId: string): Promise<void> {
+    const id = this.currentId
+    if (!id || this.working() || this.busy) return
+    const expected = this.generation
+    this.sending.add(id)
+    this.status = { text: conversationText.sending, kind: 'sending' }
+    this.changed()
+
+    try {
+      const accepted = await continueRequest(requestId)
+      if (this.generation === expected && this.currentId === id) {
+        this.activeRequestId = accepted.requestId
+        this.snapshot(accepted)
+        this.status = undefined
+        this.changed()
+      }
+      await Promise.all([this.refresh(), this.showHistory(id, expected), this.showActivities(id, expected)])
+    } finally {
+      this.sending.delete(id)
+      this.changed()
+    }
+  }
+
+  /** Starts the bounded conversation summary request of the open chat. */
+  async compactConversation(): Promise<void> {
+    const id = this.currentId
+    if (!id || this.working() || this.busy || this.compacting.has(id)) return
+    const expected = this.generation
+    this.compacting.add(id)
+    this.changed()
+
+    try {
+      const result = await compactChat(id)
+      if (this.generation === expected && this.currentId === id) {
+        if (!this.activeRequestId && !this.endedRequests.has(result.requestId)) {
+          this.activeRequestId = result.requestId
+          this.snapshot({
+            requestId: result.requestId,
+            sessionId: id,
+            status: 'active',
+            text: '',
+            sequence: 0,
+          })
+        }
+        await Promise.all([this.refresh(), this.showHistory(id, expected), this.showActivities(id, expected)])
+      }
+    } finally {
+      this.compacting.delete(id)
+      this.changed()
+    }
   }
 
   continueDeck(): void {
@@ -1115,7 +1312,8 @@ export function useConversation<D extends ConversationDeck>(
   }, [conversation, chats])
 
   useChatNotices(conversation.currentId, notice => conversation.onNotice(notice))
-  useRequestStream(conversation.streamTarget(), {
+  const streamTarget = conversation.streamTarget()
+  const stream = useRequestStream(streamTarget, {
     snapshot: (target, value, progress) => {
       if (conversation.isStreamCurrent(target)) conversation.snapshot(value, progress)
     },
@@ -1131,6 +1329,22 @@ export function useConversation<D extends ConversationDeck>(
     ended: target => {
       if (conversation.isStreamCurrent(target)) conversation.run(conversation.finish(target))
     },
+    connection: (target, state) => {
+      if (conversation.isStreamCurrent(target)) conversation.setStreamConnection(state)
+    },
+    providerRetry: (target, state) => {
+      if (conversation.isStreamCurrent(target)) conversation.setProviderRetry(state)
+    },
+    usage: (target, usage) => {
+      if (conversation.isStreamCurrent(target)) conversation.recordUsage(target.requestId, usage)
+    },
   })
+  const streamRequestId = streamTarget?.requestId
+  const streamGeneration = streamTarget?.generation
+  useEffect(() => {
+    if (streamRequestId === undefined || streamGeneration === undefined) return
+    conversation.setStreamReconnect(streamRequestId, streamGeneration, stream.reconnect)
+    return () => conversation.setStreamReconnect(streamRequestId, streamGeneration, undefined)
+  }, [conversation, stream.reconnect, streamRequestId, streamGeneration])
   return conversation
 }

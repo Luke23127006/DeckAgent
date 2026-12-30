@@ -605,6 +605,11 @@ export const requestFailureText: Readonly<Record<string, readonly [string, strin
     'Check the API key and the model permission in Model settings.',
     true,
   ],
+  PROVIDER_QUOTA: [
+    'The provider account quota is used',
+    'Check the account quota in Model settings, then try again.',
+    true,
+  ],
   PROVIDER_RATE_LIMIT: [
     'The provider usage limit is reached',
     'Wait, or check the account limit, before you send a new request. DeckAgent does not change the model.',
@@ -722,6 +727,42 @@ export const requestText = {
 } as const
 
 /** The label and body text of the collapsible thinking stream. */
+/** The standalone failure card of a failed or interrupted request. */
+export const runErrorText = {
+  interruptedTitle: 'The answer is not complete',
+  interruptedDetail: 'The request stopped before the model completed the answer. DeckAgent keeps the saved part.',
+  diagnostics: 'Diagnostics',
+  copyDetails: 'Copy details',
+  copyFailed: 'The details did not copy.',
+  retryNow: 'Retry now',
+  openSettings: 'Open model settings',
+  editPrompt: 'Edit prompt',
+  errorCode: (code: string) => `Error code: ${code}`,
+  httpStatus: (status: number) => `HTTP status: ${status}`,
+  errorType: (type: string) => `Error type: ${type}`,
+  requestId: (id: string) => `Request ID: ${id}`,
+  stderrTail: 'Stderr tail',
+} as const
+
+/** The standalone card of a request that paused at a safety limit. */
+export const runPausedText = {
+  stepLimitTitle: 'Paused after reaching the step limit',
+  stepLimitDetail: 'DeckAgent stopped at the step limit to keep this run bounded. Continue for up to 8 more steps.',
+  budgetTitle: 'Paused at the run safety budget',
+  budgetDetail: 'DeckAgent stopped at the run safety budget. Check the model settings before you continue.',
+  continueSteps: 'Continue (+8 steps)',
+  continue: 'Continue',
+  openSettings: 'Open model settings',
+} as const
+
+/** The connection and provider retry banner of the conversation. */
+export const reconnectText = {
+  reconnecting: (attempt: number, maxAttempts: number) => `Reconnecting (${attempt}/${maxAttempts})...`,
+  exhausted: 'Connection lost',
+  reconnect: 'Reconnect',
+  providerRetry: (attempt: number, maxRetries: number) => `Provider busy — retrying (${attempt}/${maxRetries})...`,
+} as const
+
 export const thinkingText = {
   streaming: (seconds: number) => `Thinking… · ${seconds}s`,
   done: (seconds: number) => `Thought for ${seconds}s`,
@@ -879,6 +920,29 @@ function contextSizeText(tokens: number): string {
   if (tokens >= 1_000) return `${compactCount(tokens / 1_000)}K`
   return String(tokens)
 }
+
+/** A token count as a short label, for example 400, 1.2K or 165K. */
+export function formatTokenCount(value: number): string {
+  if (!Number.isFinite(value) || value < 0) return '0'
+  if (value >= 1_000_000) return `${compactCount(value / 1_000_000)}M`
+  if (value >= 1_000) return `${compactCount(value / 1_000)}K`
+  return String(Math.round(value))
+}
+
+/** The compact context and token meter of the composer. */
+export const contextMeterText = {
+  label: 'Context and token usage',
+  tokens: (input: number | undefined, output: number | undefined) => {
+    const parts: string[] = []
+    if (input !== undefined) parts.push(`${formatTokenCount(input)} in`)
+    if (output !== undefined) parts.push(`${formatTokenCount(output)} out`)
+    return parts.join(' · ')
+  },
+  percent: (value: number) => `${value}%`,
+  nearLimit: 'Near limit',
+  compact: 'Compact conversation',
+  compacting: 'Compacting…',
+} as const
 
 export const modelPickerText = {
   choose: 'Select model',

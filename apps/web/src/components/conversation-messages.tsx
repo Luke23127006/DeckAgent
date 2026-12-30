@@ -89,6 +89,7 @@ export function ConversationMessages(props: {
   readonly actions: RequestRowActions
   readonly preview: (item: AttachmentView) => void
   readonly outlineActions: OutlineActions
+  readonly busy?: boolean
 }) {
   const { records, actions } = props
   const ref = useRef<HTMLDivElement>(null)
@@ -127,6 +128,7 @@ export function ConversationMessages(props: {
         original={request === undefined ? undefined : history[request.historyStart]}
         newest={id === lastId}
         actions={actions}
+        busy={props.busy ?? false}
         thinkingText={records.thinkingText.get(id) ?? ''}
         thinkingActive={records.thinkingActive.get(id) ?? false}
         hasFinalText={Boolean(live?.text.trim())}

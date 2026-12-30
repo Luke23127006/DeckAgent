@@ -18,6 +18,21 @@ function chatPath(sessionId: string, part: string): string {
   return `/api/sessions/${encodeURIComponent(sessionId)}/${part}`
 }
 
+export interface CompactChatReply {
+  readonly compacted: true
+  readonly requestId: string
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function decodeCompactChatReply(value: unknown): CompactChatReply {
+  if (!isRecord(value) || value.compacted !== true || typeof value.requestId !== 'string' || !value.requestId)
+    throw new Error('INVALID_RESPONSE')
+  return { compacted: true, requestId: value.requestId }
+}
+
 /** Reads every saved chat from GET /api/sessions. */
 export function listChats(signal?: AbortSignal) {
   return apiJson('/api/sessions', decodeChatList, { signal: signal ?? null })
@@ -54,4 +69,9 @@ export function listRequests(sessionId: string) {
 /** Reads the saved activities of one chat. */
 export function listActivities(sessionId: string) {
   return apiJson(chatPath(sessionId, 'activities'), decodeStoredActivities)
+}
+
+/** Starts a bounded summary of the conversation in a chat. */
+export function compactChat(sessionId: string): Promise<CompactChatReply> {
+  return apiJson(chatPath(sessionId, 'compact'), decodeCompactChatReply, { method: 'POST' })
 }

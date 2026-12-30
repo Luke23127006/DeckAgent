@@ -6,11 +6,12 @@ import type {
   StoredActivity,
   StoredRequest,
 } from '@deckagent/host-contracts'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { TriangleAlert } from 'lucide-react'
 import type { ToolLoopWarning } from '../hooks/use-request-stream.ts'
-import { failureFeedback, failureOffersSettings, formatDuration, requestText } from '../text.ts'
+import { failureFeedback, formatDuration, requestText } from '../text.ts'
 import { MessageContent } from './message-content.tsx'
+import { RunErrorCard, RunPausedCard } from './run-error-card.tsx'
 import { ThinkingBlock } from './thinking-block.tsx'
 import { ToolRow } from './tool-row.tsx'
 
@@ -65,6 +66,9 @@ export interface RequestRowActions {
   readonly settings: () => void
   readonly draft: () => string
   readonly approve: (requestId: string, approvalId: string, decision: 'allow-once' | 'refuse') => Promise<void>
+  readonly retryNow?: (requestId: string) => void
+  readonly continueRequest?: (requestId: string) => void
+  readonly editPrompt?: (text: string) => void
 }
 
 function ApprovalCard(props: { readonly pending: ApprovalView; readonly actions: RequestRowActions }) {
@@ -98,54 +102,6 @@ function ApprovalCard(props: { readonly pending: ApprovalView; readonly actions:
   )
 }
 
-function RetryActions(props: {
-  readonly state: RequestStatus
-  readonly errorCode: string | undefined
-  readonly original: HistoryMessage | undefined
-  readonly actions: RequestRowActions
-}) {
-  const { state, errorCode, original, actions } = props
-  const [note, setNote] = useState('')
-  const asked = useRef<string | undefined>(undefined)
-
-  const failed = state === 'failed' || state === 'interrupted'
-  const settings = failed && failureOffersSettings(errorCode)
-  const text = failed && original?.role === 'user' && original.content ? original.content : undefined
-  if (!settings && text === undefined) return <div className="request-actions" hidden />
-
-  return (
-    <div className="request-actions">
-      {settings && (
-        <button type="button" onClick={() => actions.settings()}>
-          {requestText.openSettings}
-        </button>
-      )}
-      {text !== undefined && (
-        <button
-          type="button"
-          onClick={() => {
-            // A draft in the composer is never replaced by one click: the first click asks, the second replaces.
-            const draft = actions.draft().trim()
-            if (draft && draft !== text.trim() && asked.current !== draft) {
-              asked.current = draft
-              setNote(requestText.retryAsk)
-              return
-            }
-            asked.current = undefined
-            actions.retry(text)
-            setNote(requestText.retryDone)
-          }}
-        >
-          {requestText.retry}
-        </button>
-      )}
-      <p className="request-action-note" role="status">
-        {note}
-      </p>
-    </div>
-  )
-}
-
 function timestampMs(value: string | undefined): number | undefined {
   if (!value) return undefined
   const ms = Date.parse(value)
@@ -171,6 +127,7 @@ export function RequestRow(props: {
   readonly thinkingActive?: boolean
   readonly hasFinalText?: boolean
   readonly toolLoopWarning?: ToolLoopWarning | undefined
+  readonly busy?: boolean
 }) {
   const {
     id,
@@ -183,6 +140,7 @@ export function RequestRow(props: {
     thinkingActive = false,
     hasFinalText = false,
     toolLoopWarning,
+    busy = false,
   } = props
   const [mountedAt] = useState(() => Date.now())
   const [nowMs, setNowMs] = useState(() => Date.now())
@@ -197,10 +155,16 @@ export function RequestRow(props: {
     return () => clearInterval(timer)
   }, [active])
 
-  const errorCode = live && !activeStatus(live.status) ? live.errorCode : (stored?.errorCode ?? live?.errorCode)
+  const terminalLive = live && !activeStatus(live.status) ? live : undefined
+  const errorCode = terminalLive ? terminalLive.errorCode : (stored?.errorCode ?? live?.errorCode)
+  const errorDetail = terminalLive?.errorDetail ?? stored?.errorDetail ?? live?.errorDetail
+  const stopReason = terminalLive?.stopReason ?? stored?.stopReason ?? live?.stopReason
   const feedback = requestFeedback(state, errorCode, records, props.disconnected)
-  const diagnostic = state === 'stopped' || state === 'completed' ? undefined : failureFeedback(errorCode).code
   const pending = active && live?.pendingApproval?.state === 'pending' ? live.pendingApproval : undefined
+  const failed = state === 'failed' || state === 'interrupted'
+  const paused = state === 'paused'
+  const originalText = props.original?.role === 'user' ? props.original.content : ''
+  const errorKey = `${state}|${errorCode ?? ''}|${stored?.historyStart ?? ''}`
   let earliestActivity: number | undefined
   let latestActivity: number | undefined
 
@@ -233,68 +197,85 @@ export function RequestRow(props: {
 
   const number = String(props.number)
   return (
-    <details
-      open={open}
-      className="request-record"
-      data-request-id={id}
-      data-status={state}
-      data-open={open ? 'true' : 'false'}
-      data-tool-errors={String(feedback.toolErrors)}
-      data-public-research={String(stored?.publicResearch === true)}
-      title={stored?.publicResearch ? requestText.publicResearch : ''}
-    >
-      <summary aria-expanded={open} onClick={() => setUserOpen(!open)}>
-        <span className="request-rev" role="img" aria-label={requestText.number(number)}>
-          {number}
-        </span>
-        <span className="request-state" role="status">
-          {headerLabel}
-        </span>
-        <span className="activity-count">{requestText.activities(records.length)}</span>
-        {warningText && (
-          <span
-            role="alert"
-            data-notice="TOOL_LOOP_WARNING"
-            className="col-span-full flex items-center gap-1.5 rounded-sm bg-muted px-2 py-1 text-xs text-foreground"
-          >
-            <TriangleAlert size={14} strokeWidth={1.75} aria-hidden className="shrink-0 text-destructive" />
-            <span>{warningText}</span>
+    <>
+      <details
+        open={open}
+        className="request-record"
+        data-request-id={id}
+        data-status={state}
+        data-open={open ? 'true' : 'false'}
+        data-tool-errors={String(feedback.toolErrors)}
+        data-public-research={String(stored?.publicResearch === true)}
+        title={stored?.publicResearch ? requestText.publicResearch : ''}
+      >
+        <summary aria-expanded={open} onClick={() => setUserOpen(!open)}>
+          <span className="request-rev" role="img" aria-label={requestText.number(number)}>
+            {number}
           </span>
+          <span className="request-state" role="status">
+            {headerLabel}
+          </span>
+          <span className="activity-count">{requestText.activities(records.length)}</span>
+          {warningText && (
+            <span
+              role="alert"
+              data-notice="TOOL_LOOP_WARNING"
+              className="col-span-full flex items-center gap-1.5 rounded-sm bg-muted px-2 py-1 text-xs text-foreground"
+            >
+              <TriangleAlert size={14} strokeWidth={1.75} aria-hidden className="shrink-0 text-destructive" />
+              <span>{warningText}</span>
+            </span>
+          )}
+        </summary>
+        <p className="request-feedback">
+          {(state === 'failed' || state === 'interrupted') && (
+            <TriangleAlert size={14} strokeWidth={1.75} aria-hidden className="mr-1.5 inline align-text-bottom" />
+          )}
+          {feedback.detail}
+        </p>
+        {pending ? (
+          <ApprovalCard key={pending.approvalId} pending={pending} actions={actions} />
+        ) : (
+          <section className="step-approval" aria-label={requestText.approvalLabel} hidden />
         )}
-      </summary>
-      <p className="request-feedback">
-        {(state === 'failed' || state === 'interrupted') && (
-          <TriangleAlert size={14} strokeWidth={1.75} aria-hidden className="mr-1.5 inline align-text-bottom" />
-        )}
-        {feedback.detail}
-      </p>
-      {pending ? (
-        <ApprovalCard key={pending.approvalId} pending={pending} actions={actions} />
-      ) : (
-        <section className="step-approval" aria-label={requestText.approvalLabel} hidden />
-      )}
-      <RetryActions
-        key={`${state}|${errorCode ?? ''}|${stored?.historyStart ?? ''}`}
-        state={state}
-        errorCode={errorCode}
-        original={props.original}
-        actions={actions}
-      />
-      <p className="request-model" hidden={!stored}>
-        {stored ? requestText.model(stored.selection.provider, stored.selection.model) : ''}
-      </p>
-      <details className="request-diagnostic" hidden={!diagnostic}>
-        <summary>{requestText.diagnostic}</summary>
-        <p>{diagnostic ? requestText.errorCode(diagnostic) : ''}</p>
+        <p className="request-model" hidden={!stored}>
+          {stored ? requestText.model(stored.selection.provider, stored.selection.model) : ''}
+        </p>
+        <p hidden={hasExecution}>{requestText.noActivity}</p>
+        <div className="activity-list" hidden={!hasExecution}>
+          {showThinking && <ThinkingBlock text={thinkingText} streaming={thinkingActive} elapsedMs={elapsedMs ?? 0} />}
+          {records.map(entry => (
+            <ToolRow key={entry.id} activity={entry} nowMs={nowMs} />
+          ))}
+        </div>
       </details>
-      <p hidden={hasExecution}>{requestText.noActivity}</p>
-      <div className="activity-list" hidden={!hasExecution}>
-        {showThinking && <ThinkingBlock text={thinkingText} streaming={thinkingActive} elapsedMs={elapsedMs ?? 0} />}
-        {records.map(entry => (
-          <ToolRow key={entry.id} activity={entry} nowMs={nowMs} />
-        ))}
-      </div>
-    </details>
+      {failed && (
+        <RunErrorCard
+          key={`error:${errorKey}`}
+          requestId={id}
+          errorCode={errorCode}
+          errorDetail={errorDetail}
+          interrupted={state === 'interrupted'}
+          busy={busy}
+          onRetryNow={() => actions.retryNow?.(id)}
+          onOpenSettings={() => actions.settings()}
+          onEditPrompt={() => {
+            if (!originalText) return
+            if (actions.editPrompt) actions.editPrompt(originalText)
+            else actions.retry(originalText)
+          }}
+        />
+      )}
+      {paused && (
+        <RunPausedCard
+          requestId={id}
+          stopReason={stopReason}
+          busy={busy}
+          onContinue={requestId => actions.continueRequest?.(requestId)}
+          onOpenSettings={() => actions.settings()}
+        />
+      )}
+    </>
   )
 }
 

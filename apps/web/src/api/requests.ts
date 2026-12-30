@@ -1,5 +1,5 @@
 import { decodeApprovalView, decodeRequestSnapshot, requestEvent } from '@deckagent/host-contracts'
-import type { AgentRequest, RequestEvent, RequestStatus } from '@deckagent/host-contracts'
+import type { AgentRequest, RequestEvent, RequestSnapshot, RequestStatus } from '@deckagent/host-contracts'
 import { ApiClientError, apiFetch, apiJson, readApiError, readSseFrames } from './client.ts'
 
 /** Whether a request still holds the one active slot of its chat. */
@@ -24,6 +24,13 @@ export function readRequest(requestId: string) {
 /** Stops a request. The Host saves the stop at once (NFR-011). */
 export function stopRequest(requestId: string) {
   return apiJson(`/api/requests/${encodeURIComponent(requestId)}/stop`, decodeRequestSnapshot, { method: 'POST' })
+}
+
+/** Continues a paused request for the next bounded step window. */
+export function continueRequest(requestId: string): Promise<RequestSnapshot> {
+  return apiJson(`/api/requests/${encodeURIComponent(requestId)}/continue`, decodeRequestSnapshot, {
+    method: 'POST',
+  })
 }
 
 /** Saves the decision for one step that waits for approval. */

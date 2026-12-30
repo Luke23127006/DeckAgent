@@ -24,6 +24,7 @@ import { useWorkspaces } from '../hooks/use-workspaces.ts'
 import { BackgroundControl } from './background-control.tsx'
 import { conversationText, deckText, researchText, shortcutsText, workspacePageText } from '../text.ts'
 import { AttachmentDraft, AttachmentPicker, AttachmentPreviewDialog } from './attachment-draft.tsx'
+import { ContextMeter } from './context-meter.tsx'
 import { ConversationMessages } from './conversation-messages.tsx'
 import { ComposerMenu } from './composer-menu.tsx'
 import { DeckWorkflow, ModeChip } from './deck-workflow.tsx'
@@ -32,6 +33,7 @@ import { ModelPicker } from './model-picker.tsx'
 import { OutlineDock } from './outline-card.tsx'
 import type { OutlineActions } from './outline-card.tsx'
 import { PublishedDeck } from './published-deck.tsx'
+import { ReconnectBanner } from './reconnect-banner.tsx'
 import { ResearchDialog } from './research-controls.tsx'
 import type { ResearchDialogHandle } from './research-controls.tsx'
 import { SampleDeck } from './sample-deck.tsx'
@@ -628,10 +630,18 @@ export function ChatScreen(props: { readonly initialSessionId?: string; readonly
         >
           {status?.text ?? ''}
         </p>
+        <ReconnectBanner
+          status={conversation.streamStatus}
+          attempt={conversation.streamAttempt}
+          maxAttempts={conversation.streamMaxAttempts}
+          providerRetry={conversation.providerRetry}
+          onReconnect={() => conversation.reconnectStream()}
+        />
         {onPage && workspace && <WorkspaceTitle workspace={workspace} />}
         <ConversationMessages
           records={conversation}
           hidden={!welcomeHidden}
+          busy={working}
           preview={item => conversation.run(conversation.previewAttachment(item))}
           outlineActions={outlineActions}
           actions={{
@@ -639,11 +649,24 @@ export function ChatScreen(props: { readonly initialSessionId?: string; readonly
             settings: () => conversation.run(conversation.openSettings()),
             draft: () => conversation.text,
             approve: (requestId, approvalId, decision) => conversation.approve(requestId, approvalId, decision),
+            retryNow: requestId => conversation.run(conversation.retryNow(requestId)),
+            continueRequest: requestId => conversation.run(conversation.continuePausedRequest(requestId)),
           }}
         />
         <div className={cn('composer-dock', onPage && 'order-2 max-h-none!')}>
           <OutlineDock proposal={conversation.currentProposal()} actions={outlineActions} />
           {!onPage && interviewCard}
+          {!onPage && (
+            <div className="flex justify-end px-3 pb-1.5">
+              <ContextMeter
+                usage={conversation.usage}
+                hasHistory={conversation.historyPresent}
+                busy={working}
+                compacting={conversation.isCompacting()}
+                onCompact={() => conversation.run(conversation.compactConversation())}
+              />
+            </div>
+          )}
           <Composer
             conversation={conversation}
             deck={deck}
