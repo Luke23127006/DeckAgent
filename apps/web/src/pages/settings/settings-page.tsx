@@ -2,6 +2,7 @@ import type { ProviderSettings } from '@deckagent/host-contracts'
 import { ChevronRight, Plus, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router'
+import { ConfirmDialogProvider, useConfirmDialog } from '../../contexts/confirm-dialog-context.tsx'
 import { useSettings, settingsError } from '../../hooks/use-settings.ts'
 import { useSettingsNavigation } from '../../hooks/use-settings-navigation.ts'
 import { settingsText as text, errorText } from '../../text.ts'
@@ -41,7 +42,16 @@ function firstItem(state: unknown, providers: readonly ProviderSettings[]): stri
  * providers, the providers to add and the key of public sources; the form of the selected item is at the right.
  */
 export function SettingsDialog() {
+  return (
+    <ConfirmDialogProvider>
+      <SettingsDialogContent />
+    </ConfirmDialogProvider>
+  )
+}
+
+function SettingsDialogContent() {
   const settings = useSettings()
+  const { confirm } = useConfirmDialog()
   const navigate = useNavigate()
   const location = useLocation()
   const dialog = useRef<HTMLDialogElement>(null)
@@ -69,19 +79,26 @@ export function SettingsDialog() {
     else navigate({ pathname: settingsBackground(location.state), hash: location.hash }, { replace: true })
   }, [closing, location, navigate])
 
-  function canLeave() {
-    return !busy && (!dirty || window.confirm(text.discard))
+  async function canLeave() {
+    if (busy) return false
+    if (!dirty) return true
+    return confirm({
+      title: text.discardTitle,
+      description: text.discardDescription,
+      confirmLabel: text.discardConfirm,
+      destructive: true,
+    })
   }
-  function leave() {
-    if (canLeave()) setClosing(true)
+  async function leave() {
+    if (await canLeave()) setClosing(true)
   }
   if (closing) return null
 
   const data = settings.data
   const selected = chosen ?? (data ? firstItem(location.state, data.providers) : startItem)
-  function choose(id: string) {
+  async function choose(id: string) {
     if (id === selected) return
-    if (canLeave()) {
+    if (await canLeave()) {
       setChosen(id)
       setDirty(false)
       setNotice('')
@@ -104,7 +121,7 @@ export function SettingsDialog() {
         </button>
       </div>
     )
-  else if (selected === startItem) body = <Start settings={data} onChoose={choose} />
+  else if (selected === startItem) body = <Start settings={data} onChoose={id => void choose(id)} />
   else body = layout(data, selected)
 
   function layout(settings: Settings, selected: string) {
@@ -137,7 +154,7 @@ export function SettingsDialog() {
                 key={provider.id}
                 aria-pressed={selected === provider.id}
                 disabled={busy}
-                onClick={() => choose(provider.id)}
+                onClick={() => void choose(provider.id)}
               >
                 <KeyMark state={key.state} />
                 {provider.displayName}
@@ -157,7 +174,7 @@ export function SettingsDialog() {
             data-settings-item={researchItem}
             aria-pressed={selected === researchItem}
             disabled={busy}
-            onClick={() => choose(researchItem)}
+            onClick={() => void choose(researchItem)}
           >
             <KeyMark state={settings.research?.configured ? 'ok' : 'none'} />
             {text.tavily}
@@ -211,7 +228,7 @@ export function SettingsDialog() {
         data-add=""
         aria-pressed={pressed}
         disabled={busy}
-        onClick={() => choose(`new:${id}`)}
+        onClick={() => void choose(`new:${id}`)}
       >
         <Plus size={16} strokeWidth={1.5} aria-hidden />
         {label}
@@ -227,13 +244,19 @@ export function SettingsDialog() {
       data-size={data && selected === startItem ? 'narrow' : undefined}
       onCancel={event => {
         event.preventDefault()
-        leave()
+        void leave()
       }}
       onClose={() => setClosing(true)}
     >
       <header className="settings-header">
         <h2 id="settings-title">{text.title}</h2>
-        <button type="button" className="settings-close" aria-label={text.back} title={text.back} onClick={leave}>
+        <button
+          type="button"
+          className="settings-close"
+          aria-label={text.back}
+          title={text.back}
+          onClick={() => void leave()}
+        >
           <X size={16} strokeWidth={1.5} aria-hidden />
         </button>
       </header>

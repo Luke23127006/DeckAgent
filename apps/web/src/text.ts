@@ -8,6 +8,58 @@ export const appText = {
   missingChat: 'This chat does not exist. The main screen is open now.',
 } as const
 
+/** Shared text of the global shell dialogs, toasts, connection banner and notifications. */
+export const shellText = {
+  confirm: {
+    cancel: 'Cancel',
+    defaultConfirm: 'Confirm',
+  },
+  toast: {
+    dismiss: 'Dismiss',
+    viewport: 'Notifications',
+  },
+  connection: {
+    reconnecting: (attempt: number) =>
+      attempt > 0 ? `Reconnecting to DeckAgent (attempt ${attempt})…` : 'Reconnecting to DeckAgent…',
+    reconnect: 'Reconnect',
+    authTitle: 'This connection is no longer valid',
+    authDetail: 'Open the browser again from the running Host to continue.',
+  },
+  notifications: {
+    appTitle: 'DeckAgent',
+    workingTitle: 'Working… · DeckAgent',
+    approvalTitle: 'Needs approval · DeckAgent',
+    approvalHeading: 'Needs approval',
+    approvalBody: (chat: string) => `“${chat}” is waiting for your permission.`,
+    finishedHeading: 'Request finished',
+    finishedBody: (chat: string) => `“${chat}” is done.`,
+    untitledChat: 'Untitled chat',
+  },
+  palette: {
+    label: 'Command palette',
+    placeholder: 'Search chats, workspaces and commands…',
+    empty: 'No results.',
+    searching: 'Searching…',
+    commandsHeading: 'Commands',
+    workspacesHeading: 'Workspaces',
+    chatsHeading: 'Chats',
+    matchesHeading: 'Chat matches',
+    close: 'Close',
+    commands: {
+      newChat: 'New chat',
+      openSettings: 'Open Settings',
+      keyboardShortcuts: 'Keyboard shortcuts',
+      toggleTheme: 'Toggle theme',
+      exportDiagnostics: 'Export diagnostics',
+    },
+    workspaceSwitch: (name: string) => `Switch to ${name}`,
+    chatOpen: (title: string) => `Open ${title}`,
+    diagnosticsExported: 'The diagnostics file was prepared.',
+    diagnosticsFailed: 'The diagnostics file was not prepared.',
+    settingsRequired: 'Open Settings to change this option.',
+  },
+} as const
+
 /** One label for each client error code. A raw Host message never becomes UI copy. */
 export const errorText: Readonly<Record<ClientErrorCode, string>> = {
   APPROVAL_CONFLICT: 'This step already has a decision',
@@ -64,6 +116,8 @@ export const errorText: Readonly<Record<ClientErrorCode, string>> = {
   OUTLINE_STALE: 'The Outline changed',
   OUTLINE_UNAVAILABLE: 'The Outline did not load',
   PARSING_LIMIT_EXCEEDED: 'The file is larger than the safe read limit',
+  PICKER_BUSY: 'A folder picker is already open',
+  PICKER_UNAVAILABLE: 'This computer does not provide a folder picker',
   PREFERENCES_STALE: 'The display settings changed',
   PROTOCOL_IMMUTABLE: 'You cannot change the protocol of a saved provider',
   PROVIDER_AUTH: 'The model provider refused the key or the model',
@@ -85,6 +139,8 @@ export const errorText: Readonly<Record<ClientErrorCode, string>> = {
   PROVIDER_TIMEOUT: 'The model provider took too long to answer',
   PROVIDER_UNSUPPORTED: 'This provider configuration is not supported',
   PROVIDERS_STALE: 'The provider list changed',
+  QUEUE_FULL: 'The queue for this chat is full',
+  QUEUED_REQUEST_NOT_FOUND: 'This queued message was not found',
   REQUEST_CLOSED: 'The request is closed',
   REQUEST_EMPTY: 'There is nothing to send',
   REQUEST_FAILED: 'The request did not complete',
@@ -104,6 +160,7 @@ export const errorText: Readonly<Record<ClientErrorCode, string>> = {
   RESEARCH_NOT_SAVED: 'The research key was not saved',
   RESEARCH_QUOTA_EXHAUSTED: 'No free quota is left',
   RESEARCH_UNAVAILABLE: 'Research is not available',
+  REVEAL_UNAVAILABLE: 'DeckAgent cannot open the folder in Explorer',
   RUNTIME_CONFIG_UNSAFE: 'OpenCode does not run with a safe configuration',
   RUNTIME_FAILED: 'The request did not complete',
   RUNTIME_INCOMPLETE: 'The model did not complete its answer',
@@ -121,6 +178,9 @@ export const errorText: Readonly<Record<ClientErrorCode, string>> = {
   UPLOAD_CANCELLED: 'The file upload stopped',
   WORKSPACES_STALE: 'The workspace list changed',
   WORKSPACE_DEFAULT: 'You cannot remove the default workspace',
+  WORKSPACE_FILE_FORBIDDEN: 'The file cannot be opened for security reasons',
+  WORKSPACE_FILE_NOT_FOUND: 'The file is not in the workspace',
+  WORKSPACE_FILE_UNREADABLE: 'The file cannot be read',
   WORKSPACE_FOLDER_IN_USE: 'Another workspace uses this folder',
   WORKSPACE_FOLDER_INVALID: 'The workspace path is not valid',
   WORKSPACE_FOLDER_REFUSED: 'No permission to read the workspace folder',
@@ -130,6 +190,7 @@ export const errorText: Readonly<Record<ClientErrorCode, string>> = {
   WORKSPACE_NAME_TOO_LONG: 'The workspace name is too long',
   WORKSPACE_NOT_FOUND: 'The workspace was not found',
   WORKSPACE_REQUEST_ACTIVE: 'The workspace has a running request',
+  WORKSPACE_TARGET_INVALID: 'The target workspace is not valid',
 }
 
 export function formatClientError(code: ClientErrorCode): string {
@@ -243,7 +304,13 @@ export const settingsText = {
   noKey: 'No key',
   noKeyStore: 'This computer has no protected key store. You can use providers that do not need a key.',
   discard: 'Discard the unsaved changes?',
+  discardTitle: 'Discard the unsaved changes?',
+  discardDescription: 'The changes in the settings are not saved yet.',
+  discardConfirm: 'Discard changes',
   confirmRemove: 'Delete this provider? DeckAgent keeps the chat history.',
+  confirmRemoveTitle: 'Delete this provider?',
+  confirmRemoveDescription: 'DeckAgent keeps the chat history.',
+  confirmRemoveLabel: 'Delete provider',
   light: 'Light',
   dark: 'Dark',
   system: 'System',
@@ -916,31 +983,47 @@ export const shortcutsText = {
   open: 'Keyboard shortcuts',
   title: 'Keyboard shortcuts',
   close: 'Close',
-  shortcuts: [
-    { keys: ['Enter'], separator: '+', keyName: 'Enter', action: 'Send the request', place: 'Composer' },
-    {
-      keys: ['Shift', 'Enter'],
-      separator: '+',
-      keyName: 'Shift plus Enter',
-      action: 'Start a new line',
-      place: 'Composer',
+  registry: {
+    commandPalette: {
+      keyName: 'Control or Command plus K',
+      action: 'Open the command palette',
+      place: 'Anywhere',
     },
-    { keys: ['R'], separator: '+', keyName: 'R', action: 'Go to the first slide', place: 'Deck panel' },
-    {
-      keys: ['←', '→'],
-      separator: '/',
+    newChat: { keyName: 'Control or Command plus N', action: 'New chat', place: 'Anywhere' },
+    toggleSidebar: {
+      keyName: 'Control or Command plus B',
+      action: 'Toggle the chat list',
+      place: 'Chat screen',
+    },
+    openSettings: {
+      keyName: 'Control or Command plus comma',
+      action: 'Open Settings',
+      place: 'Anywhere',
+    },
+    keyboardShortcuts: {
+      keyName: 'Question mark',
+      action: 'Open keyboard shortcuts',
+      place: 'Anywhere when not typing',
+    },
+    escape: {
+      keyName: 'Escape',
+      action: 'Close a dialog, or stop the active request',
+      place: 'Dialogs and chat',
+    },
+    saveDeck: {
+      keyName: 'Control or Command plus S',
+      action: 'Save the deck edit',
+      place: 'Deck editor',
+    },
+    send: { keyName: 'Enter', action: 'Send the request', place: 'Composer' },
+    newLine: { keyName: 'Shift plus Enter', action: 'Start a new line', place: 'Composer' },
+    firstSlide: { keyName: 'R', action: 'Go to the first slide', place: 'Deck panel' },
+    slides: {
       keyName: 'Left arrow or Right arrow',
       action: 'Go to the previous slide or the next slide',
       place: 'Deck panel and present mode',
     },
-    {
-      keys: ['Esc'],
-      separator: '+',
-      keyName: 'Escape',
-      action: 'Close a dialog or leave present mode',
-      place: 'Dialogs and present mode',
-    },
-  ],
+  },
 } as const
 
 function compactCount(value: number): string {
@@ -1057,6 +1140,9 @@ export const attachmentText = {
 } as const
 
 export const researchText = {
+  removeTitle: 'Remove the research configuration?',
+  removeDescription: 'DeckAgent stops sending public source queries with the saved Tavily key.',
+  removeConfirmLabel: 'Remove configuration',
   choice: 'Public sources',
   choiceTitle:
     'DeckAgent sends the search query to Tavily. The query can contain data from documents. Maximum 3 searches for each request, free plan only.',

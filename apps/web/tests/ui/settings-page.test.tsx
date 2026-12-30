@@ -273,14 +273,10 @@ it('loads a catalog, adds a model, and deletes the selected provider with the re
     within(screen.getByRole('list', { name: 'Model IDs of this provider' })).getByRole('listitem'),
   ).toHaveTextContent('catalog-model')
   expect(screen.queryByRole('button', { name: 'catalog-model' })).toBeNull()
-  const original = window.confirm
-  window.confirm = () => true
-  try {
-    await user.click(screen.getByRole('button', { name: 'Delete configuration' }))
-    await waitFor(() => expect(deleted).toEqual({ expectedVersion: 3 }))
-  } finally {
-    window.confirm = original
-  }
+  await user.click(screen.getByRole('button', { name: 'Delete configuration' }))
+  const confirmDialog = await screen.findByRole('dialog', { name: 'Delete this provider?' })
+  await user.click(within(confirmDialog).getByRole('button', { name: 'Delete provider' }))
+  await waitFor(() => expect(deleted).toEqual({ expectedVersion: 3 }))
 })
 
 it('keeps a rejected credential and shows the error under the key field', async () => {
@@ -574,40 +570,33 @@ it('keeps the draft guard when the selected provider is clicked again, and on Es
   mount()
   const user = userEvent.setup()
   await user.type(await startCustom(user), 'river')
-  const original = window.confirm
-  let confirmations = 0
-  window.confirm = () => {
-    confirmations += 1
-    return false
-  }
-  try {
-    await user.click(screen.getByRole('button', { name: 'Custom model API' }))
-    expect(confirmations).toBe(0)
-    await user.click(screen.getByRole('button', { name: 'Back to chat' }))
-    expect(confirmations).toBe(1)
-    const cancel = new Event('cancel', { cancelable: true })
-    fireEvent(dialog(), cancel)
-    expect(confirmations).toBe(2)
-    expect(cancel.defaultPrevented).toBe(true)
-    expect(dialog()).toBeInTheDocument()
-    expect(screen.getByLabelText('Provider ID')).toHaveValue('river')
-  } finally {
-    window.confirm = original
-  }
+  const nativeConfirm = vi.spyOn(window, 'confirm')
+  await user.click(screen.getByRole('button', { name: 'Custom model API' }))
+  expect(screen.queryByRole('dialog', { name: 'Discard the unsaved changes?' })).toBeNull()
+  await user.click(screen.getByRole('button', { name: 'Back to chat' }))
+  const first = await screen.findByRole('dialog', { name: 'Discard the unsaved changes?' })
+  await user.click(within(first).getByRole('button', { name: 'Cancel' }))
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Discard the unsaved changes?' })).toBeNull())
+  const cancel = new Event('cancel', { cancelable: true })
+  fireEvent(dialog(), cancel)
+  expect(cancel.defaultPrevented).toBe(true)
+  const second = await screen.findByRole('dialog', { name: 'Discard the unsaved changes?' })
+  await user.click(within(second).getByRole('button', { name: 'Cancel' }))
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Discard the unsaved changes?' })).toBeNull())
+  expect(dialog()).toBeInTheDocument()
+  expect(screen.getByLabelText('Provider ID')).toHaveValue('river')
+  expect(nativeConfirm).not.toHaveBeenCalled()
 })
 
 it('closes on Escape without a question when nothing changed', async () => {
   server.use(http.get(`${origin}/api/settings`, () => HttpResponse.json({ ...settings, providers: [river] })))
-  const confirm = vi.spyOn(window, 'confirm')
-  try {
-    mount()
-    await screen.findByRole('heading', { name: 'River' })
-    fireEvent(dialog(), new Event('cancel', { cancelable: true }))
-    await waitFor(() => expect(dialog()).toBeNull())
-    expect(confirm).not.toHaveBeenCalled()
-  } finally {
-    confirm.mockRestore()
-  }
+  const nativeConfirm = vi.spyOn(window, 'confirm')
+  mount()
+  await screen.findByRole('heading', { name: 'River' })
+  fireEvent(dialog(), new Event('cancel', { cancelable: true }))
+  await waitFor(() => expect(dialog()).toBeNull())
+  expect(screen.queryByRole('dialog', { name: 'Discard the unsaved changes?' })).toBeNull()
+  expect(nativeConfirm).not.toHaveBeenCalled()
 })
 
 it('keeps the screen behind the dialog only when it is the home screen or a chat', () => {
@@ -677,20 +666,18 @@ it('uses the key of the environment, and removes the configuration after a confi
       return HttpResponse.json({ removed: true })
     }),
   )
-  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
-  try {
-    mount({ section: 'research' })
-    const user = userEvent.setup()
-    expect(screen.queryByRole('button', { name: 'Remove the research configuration' })).toBeNull()
-    await user.click(await screen.findByRole('button', { name: 'Check the key from .env' }))
-    await waitFor(() => expect(screen.getByRole('button', { name: /^Tavily/ })).toHaveTextContent('Key from .env'))
-    await user.click(screen.getByRole('button', { name: 'Remove the research configuration' }))
-    expect(confirm).toHaveBeenCalledTimes(1)
-    await waitFor(() => expect(screen.getByRole('button', { name: /^Tavily/ })).toHaveTextContent('Not set up'))
-    expect(bodies).toEqual([{ useEnvironment: true, expectedVersion: 2 }, { expectedVersion: 2 }])
-  } finally {
-    confirm.mockRestore()
-  }
+  const nativeConfirm = vi.spyOn(window, 'confirm')
+  mount({ section: 'research' })
+  const user = userEvent.setup()
+  expect(screen.queryByRole('button', { name: 'Remove the research configuration' })).toBeNull()
+  await user.click(await screen.findByRole('button', { name: 'Check the key from .env' }))
+  await waitFor(() => expect(screen.getByRole('button', { name: /^Tavily/ })).toHaveTextContent('Key from .env'))
+  await user.click(screen.getByRole('button', { name: 'Remove the research configuration' }))
+  const confirmDialog = await screen.findByRole('dialog', { name: 'Remove the research configuration?' })
+  await user.click(within(confirmDialog).getByRole('button', { name: 'Remove configuration' }))
+  await waitFor(() => expect(screen.getByRole('button', { name: /^Tavily/ })).toHaveTextContent('Not set up'))
+  expect(bodies).toEqual([{ useEnvironment: true, expectedVersion: 2 }, { expectedVersion: 2 }])
+  expect(nativeConfirm).not.toHaveBeenCalled()
 })
 
 it('says that the settings changed in a different place, reads them again and never sends the key again', async () => {

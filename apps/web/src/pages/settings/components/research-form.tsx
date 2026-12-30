@@ -1,5 +1,6 @@
 import type { WebSettings } from '@deckagent/host-contracts'
 import { useEffect, useLayoutEffect, useState } from 'react'
+import { useConfirmDialog } from '../../../contexts/confirm-dialog-context.tsx'
 import { researchErrorCode, useResearchActions } from '../../../hooks/use-research.ts'
 import { researchText } from '../../../text.ts'
 import { KeyMark } from './provider-form.tsx'
@@ -31,6 +32,7 @@ export function ResearchForm({
   const [busy, setBusy] = useState(false)
   const [status, setStatus] = useState('')
   const [failed, setFailed] = useState(false)
+  const { confirm } = useConfirmDialog()
   const actions = useResearchActions()
   const configured = research?.configured === true
 
@@ -64,6 +66,20 @@ export function ResearchForm({
     } finally {
       setBusy(false)
     }
+  }
+
+  async function removeResearch() {
+    const ok = await confirm({
+      title: researchText.removeTitle,
+      description: researchText.removeDescription,
+      confirmLabel: researchText.removeConfirmLabel,
+      destructive: true,
+    })
+    if (!ok) return
+    await perform(async () => {
+      await actions.remove(baseline)
+      return researchText.removed
+    })
   }
 
   return (
@@ -111,17 +127,7 @@ export function ResearchForm({
         </div>
         <footer className="settings-footer">
           {configured && (
-            <button
-              type="button"
-              className="settings-button settings-danger"
-              onClick={() => {
-                if (window.confirm(researchText.remove))
-                  void perform(async () => {
-                    await actions.remove(baseline)
-                    return researchText.removed
-                  })
-              }}
-            >
+            <button type="button" className="settings-button settings-danger" onClick={() => void removeResearch()}>
               {researchText.remove}
             </button>
           )}

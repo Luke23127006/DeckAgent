@@ -117,7 +117,7 @@ async function openShortcuts() {
   const settings = await screen.findByRole('button', { name: 'Settings' }, { timeout: 5000 })
   await user.click(settings)
   const menu = screen.getByRole('menu', { name: 'Settings and tools' })
-  await user.click(within(menu).getByRole('button', { name: 'Keyboard shortcuts' }))
+  await user.click(within(menu).getByRole('menuitem', { name: 'Keyboard shortcuts' }))
   const dialog = await screen.findByRole('dialog', { name: 'Keyboard shortcuts' })
   return { user, settings, menu, dialog }
 }
@@ -131,11 +131,17 @@ it('opens the keyboard shortcuts from the Settings menu with each key and what i
     .getAllByRole('term')
     .map(term => [term.textContent, term.nextElementSibling?.textContent])
   expect(rows).toEqual([
+    ['Control or Command plus KCtrl+K', 'Open the command paletteAnywhere'],
+    ['Control or Command plus NCtrl+N', 'New chatAnywhere'],
+    ['Control or Command plus BCtrl+B', 'Toggle the chat listChat screen'],
+    ['Control or Command plus commaCtrl+,', 'Open SettingsAnywhere'],
+    ['Question mark?', 'Open keyboard shortcutsAnywhere when not typing'],
+    ['EscapeEsc', 'Close a dialog, or stop the active requestDialogs and chat'],
+    ['Control or Command plus SCtrl+S', 'Save the deck editDeck editor'],
     ['EnterEnter', 'Send the requestComposer'],
     ['Shift plus EnterShift+Enter', 'Start a new lineComposer'],
     ['RR', 'Go to the first slideDeck panel'],
     ['Left arrow or Right arrow←/→', 'Go to the previous slide or the next slideDeck panel and present mode'],
-    ['EscapeEsc', 'Close a dialog or leave present modeDialogs and present mode'],
   ])
 })
 
@@ -150,7 +156,7 @@ it('closes with the Close button and with the close mark, and the focus goes bac
   expect(settings).toHaveFocus()
 
   await user.click(settings)
-  await user.click(screen.getByRole('button', { name: 'Keyboard shortcuts' }))
+  await user.click(screen.getByRole('menuitem', { name: 'Keyboard shortcuts' }))
   await waitFor(() => expect(dialog).toHaveAttribute('open'))
   await user.click(mark)
   await waitFor(() => expect(dialog).not.toHaveAttribute('open'))

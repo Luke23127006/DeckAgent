@@ -1,11 +1,12 @@
 import {
   decodeChat,
   decodeChatList,
+  decodeChatSearchResponse,
   decodeHistory,
   decodeStoredActivities,
   decodeStoredRequests,
 } from '@deckagent/host-contracts'
-import type { ModelSelection } from '@deckagent/host-contracts'
+import type { ChatSearchResponse, ModelSelection } from '@deckagent/host-contracts'
 import { apiJson } from './client.ts'
 
 /** Keys of the chat list. Each key starts with `chats`, so a `chats` notice invalidates all of them. */
@@ -33,9 +34,25 @@ function decodeCompactChatReply(value: unknown): CompactChatReply {
   return { compacted: true, requestId: value.requestId }
 }
 
+export interface ChatSearchBody {
+  readonly words: string
+  readonly workspaceId?: string
+  readonly includeArchived?: boolean
+}
+
 /** Reads every saved chat from GET /api/sessions. */
 export function listChats(signal?: AbortSignal) {
   return apiJson('/api/sessions', decodeChatList, { signal: signal ?? null })
+}
+
+/** Searches chat titles and message text through POST /api/sessions/search. */
+export function searchChats(body: ChatSearchBody, signal?: AbortSignal): Promise<ChatSearchResponse> {
+  return apiJson('/api/sessions/search', decodeChatSearchResponse, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+    signal: signal ?? null,
+  })
 }
 
 /**
