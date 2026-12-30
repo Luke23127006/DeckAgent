@@ -13,8 +13,8 @@ import {
   AttachmentError,
   AttachmentFileStore,
   AttachmentService,
-  MemoryDraftStore,
   SqliteAttachmentStore,
+  SqliteDraftStore,
   createAttachmentRoutes,
   mapAttachmentError,
 } from './modules/attachments/index.ts'
@@ -294,7 +294,7 @@ async function createRuntimeLayer(
   storage: StorageLayer,
   commonsImages: CommonsImages,
   attachments: AttachmentFileStore,
-  drafts: MemoryDraftStore,
+  drafts: SqliteDraftStore,
   credentials: CredentialStore,
   changeFeed: ChangeFeed,
 ): Promise<RuntimeLayer> {
@@ -387,7 +387,7 @@ async function createRuntimeLayer(
   }
 }
 
-function chatMarks(decks: DeckStore, drafts: MemoryDraftStore): ChatMarks {
+function chatMarks(decks: DeckStore, drafts: SqliteDraftStore): ChatMarks {
   return {
     hasSlides: id => decks.snapshot(id).slides.some(slide => slide.revision > 0),
     hasDraft: id => drafts.hasDraft(id),
@@ -582,7 +582,6 @@ export async function startLocalWeb(options: LocalWebOptions = {}) {
   const commonsImages = new CommonsImages(new AttachmentParser(), options.imageAccess?.fetch)
   const renderer = artifactRenderer(join(layout.files, 'runtime', 'artifact-check'))
   const changeFeed = createChangeFeed()
-  const drafts = new MemoryDraftStore((key, version) => changeFeed.publish({ topic: 'draft', key, version }))
   let opened: StorageLayer | undefined
   let runtime: RuntimeLayer | undefined
   let attachments: AttachmentFileStore | undefined
@@ -604,6 +603,9 @@ export async function startLocalWeb(options: LocalWebOptions = {}) {
   try {
     opened = await openStorageLayer(layout, options, renderer, commonsImages, () => runtime?.inputs, changeFeed)
     const storage = opened
+    const drafts = new SqliteDraftStore(storage.sessions.db, (key, version) =>
+      changeFeed.publish({ topic: 'draft', key, version }),
+    )
     const credentials = options.credentials ?? defaultCredentialStore(layout.root)
     attachments = await AttachmentFileStore.open(layout.files, storage.sessions.attachments, drafts)
     runtime = await createRuntimeLayer(

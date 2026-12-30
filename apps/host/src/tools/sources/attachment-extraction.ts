@@ -17,13 +17,89 @@ interface Budget {
 const media: Readonly<Record<string, string>> = {
   '.txt': 'text/plain',
   '.md': 'text/markdown',
+  '.csv': 'text/csv',
+  '.tsv': 'text/tab-separated-values',
+  '.json': 'application/json',
+  '.yaml': 'application/yaml',
+  '.yml': 'application/yaml',
+  '.html': 'text/html',
+  '.htm': 'text/html',
+  '.xml': 'application/xml',
+  '.sql': 'application/sql',
+  '.ts': 'text/x-typescript',
+  '.tsx': 'text/x-typescript',
+  '.js': 'text/javascript',
+  '.jsx': 'text/javascript',
+  '.mjs': 'text/javascript',
+  '.cjs': 'text/javascript',
+  '.py': 'text/x-python',
+  '.go': 'text/x-go',
+  '.rs': 'text/x-rust',
+  '.java': 'text/x-java',
+  '.cs': 'text/x-csharp',
+  '.cpp': 'text/x-c++',
+  '.c': 'text/x-c',
+  '.h': 'text/x-c',
+  '.sh': 'text/x-shellscript',
+  '.ps1': 'text/x-powershell',
+  '.css': 'text/css',
+  '.toml': 'application/toml',
+  '.ini': 'text/plain',
   '.pdf': 'application/pdf',
   '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
   '.pptx': 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
   '.png': 'image/png',
   '.jpg': 'image/jpeg',
   '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.gif': 'image/gif',
+  '.avif': 'image/avif',
+  '.svg': 'image/svg+xml',
   '.zip': 'application/zip',
+}
+
+const textExtensions = new Set([
+  '.txt',
+  '.md',
+  '.csv',
+  '.tsv',
+  '.json',
+  '.yaml',
+  '.yml',
+  '.html',
+  '.htm',
+  '.xml',
+  '.sql',
+  '.ts',
+  '.tsx',
+  '.js',
+  '.jsx',
+  '.mjs',
+  '.cjs',
+  '.py',
+  '.go',
+  '.rs',
+  '.java',
+  '.cs',
+  '.cpp',
+  '.c',
+  '.h',
+  '.sh',
+  '.ps1',
+  '.css',
+  '.toml',
+  '.ini',
+])
+
+const imageFormats: Readonly<Record<string, string>> = {
+  '.png': 'png',
+  '.jpg': 'jpeg',
+  '.jpeg': 'jpeg',
+  '.webp': 'webp',
+  '.gif': 'gif',
+  '.avif': 'heif',
+  '.svg': 'svg',
 }
 
 function fail(code = 'ATTACHMENT_UNREADABLE'): never {
@@ -117,6 +193,136 @@ function attributes(node: Record<string, unknown>): Record<string, unknown> {
   return record(node[':@']) ? node[':@'] : {}
 }
 
+function textAttribute(node: Record<string, unknown>, name: string): string | undefined {
+  const value = attributes(node)[name]
+  return typeof value === 'string' ? value : undefined
+}
+
+function columnNumber(value: string | undefined): number | undefined {
+  if (value === undefined) return undefined
+  const match = /^\$?([A-Z]+)\$?\d+$/i.exec(value)
+  if (!match) return undefined
+  const letters = match[1]
+  if (!letters) return undefined
+  let column = 0
+  for (const letter of letters.toUpperCase()) column = column * 26 + letter.charCodeAt(0) - 64
+  return column
+}
+
+function cleanCell(value: string): string {
+  return value.replace(/\t/g, ' ').replace(/\r?\n/g, ' ')
+}
+
+function cellText(
+  cell: Record<string, unknown>,
+  attrs: Record<string, unknown>,
+  sharedStrings: readonly string[],
+): string {
+  const type = typeof attrs['@_t'] === 'string' ? attrs['@_t'] : undefined
+  if (type === 's') {
+    const raw = runText(cell['c'], 'v').trim()
+    if (!/^\d{1,9}$/.test(raw)) fail()
+    const value = sharedStrings[Number(raw)]
+    if (value === undefined) fail()
+    return cleanCell(value)
+  }
+  if (type === 'inlineStr') return cleanCell(runText(cell, 't'))
+  if (type === 'b') {
+    const raw = runText(cell['c'], 'v').trim()
+    if (raw === '1') return 'TRUE'
+    if (raw === '0') return 'FALSE'
+    return cleanCell(raw)
+  }
+  return cleanCell(runText(cell['c'], 'v'))
+}
+
+function extractXlsx(files: Map<string, Buffer>, budget: Budget, entry?: string): void {
+  const parts = new Map<string, Buffer>()
+  for (const [name, content] of files) parts.set(name.toLowerCase(), content)
+  const part = (path: string) => parts.get(path.toLowerCase())
+  const types = xml(part('[Content_Types].xml'))
+  if (
+    !nodes(types, 'Override').some(
+      node =>
+        attributes(node)['@_ContentType'] ===
+        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml',
+    )
+  )
+    fail()
+
+  const workbook = xml(part('xl/workbook.xml'))
+  if (!nodes(workbook, 'workbook').length) fail()
+  const allSheets = nodes(workbook, 'sheet')
+  if (!allSheets.length) fail()
+  let sheets = allSheets
+  if (sheets.length > limits.xlsx.sheets) {
+    omission(budget, 'SHEET_LIMIT', entry)
+    sheets = sheets.slice(0, limits.xlsx.sheets)
+  }
+
+  const relations = nodes(xml(part('xl/_rels/workbook.xml.rels')), 'Relationship')
+  const sharedBytes = part('xl/sharedStrings.xml')
+  let sharedStrings: string[] = []
+  if (sharedBytes) {
+    const shared = xml(sharedBytes)
+    if (!nodes(shared, 'sst').length) fail()
+    sharedStrings = nodes(shared, 'si').map(node => runText(node['si'], 't'))
+  }
+
+  for (const [index, sheet] of sheets.entries()) {
+    const name = cleanCell(textAttribute(sheet, '@_name') ?? `Sheet${index + 1}`).trim() || `Sheet${index + 1}`
+    const id = textAttribute(sheet, '@_r:id')
+    const relation = relations.find(node => textAttribute(node, '@_Id') === id)
+    if (!relation) fail()
+    const target = textAttribute(relation, '@_Target')
+    if (
+      textAttribute(relation, '@_TargetMode') === 'External' ||
+      target === undefined ||
+      !textAttribute(relation, '@_Type')?.endsWith('/worksheet') ||
+      /^[\\/]/.test(target) ||
+      target.includes('\\')
+    )
+      fail()
+    const sheetPath = posix.normalize(posix.join('xl', target))
+    if (!sheetPath.startsWith('xl/worksheets/') || !sheetPath.endsWith('.xml')) fail()
+
+    const tree = xml(part(sheetPath))
+    if (!nodes(tree, 'worksheet').length) fail()
+    const sheetData = nodes(tree, 'sheetData')[0]
+    const allRows = sheetData ? nodes(sheetData, 'row') : []
+    const rowLimited = allRows.length > limits.xlsx.rows
+    const rows = rowLimited ? allRows.slice(0, limits.xlsx.rows) : allRows
+    let colLimited = false
+    const lines: string[] = []
+
+    for (const row of rows) {
+      const values: string[] = []
+      let nextColumn = 1
+      for (const cell of nodes(row, 'c')) {
+        const attrs = attributes(cell)
+        const column = columnNumber(typeof attrs['@_r'] === 'string' ? attrs['@_r'] : undefined) ?? nextColumn
+        nextColumn = column + 1
+        if (column > limits.xlsx.cols) {
+          colLimited = true
+          continue
+        }
+        while (values.length < column - 1) values.push('')
+        values[column - 1] = cellText(cell, attrs, sharedStrings)
+      }
+      while (values.length && values[values.length - 1] === '') values.pop()
+      lines.push(values.join('\t'))
+    }
+
+    if (rowLimited) omission(budget, 'ROW_LIMIT', sheetPath)
+    if (colLimited) omission(budget, 'COL_LIMIT', sheetPath)
+    textPart(budget, `[Sheet: ${name}]\n${lines.join('\n')}`, {
+      kind: 'lines',
+      part: sheetPath,
+      ...(entry === undefined ? {} : { entry }),
+    })
+  }
+}
+
 /** No file is extracted onto disk. Actual decoded bytes share one budget across all containers. */
 async function container(bytes: Uint8Array, budget: Budget): Promise<Map<string, Buffer>> {
   const reader = new ZipReader(new Uint8ArrayReader(bytes), {
@@ -169,7 +375,7 @@ async function extract(name: string, bytes: Uint8Array, budget: Budget, entry?: 
   const extension = extname(name).toLowerCase()
   const location = entry === undefined ? {} : { entry }
 
-  if (extension === '.txt' || extension === '.md') {
+  if (textExtensions.has(extension)) {
     let text: string
     try {
       text = new TextDecoder('utf-8', { fatal: true }).decode(bytes)
@@ -244,6 +450,14 @@ async function extract(name: string, bytes: Uint8Array, budget: Budget, entry?: 
     return
   }
 
+  if (extension === '.xlsx') {
+    const files = await container(bytes, budget)
+    extractXlsx(files, budget, entry)
+    budget.capabilities.add('xlsx-sheet-tables')
+    omission(budget, 'DOCUMENT_FEATURES_NOT_EXTRACTED', entry)
+    return
+  }
+
   if (extension === '.docx' || extension === '.pptx') {
     const files = await container(bytes, budget)
     const types = xml(files.get('[Content_Types].xml'))
@@ -285,7 +499,35 @@ async function extract(name: string, bytes: Uint8Array, budget: Budget, entry?: 
         const text = nodes(slideTree, 'a:p')
           .map(node => runText(node['a:p'], 'a:t'))
           .join('\n')
-        textPart(budget, text, { kind: 'slide', slide: index + 1, part, ...location })
+        const relsPath = posix.join(posix.dirname(part), '_rels', `${posix.basename(part)}.rels`)
+        const relsBytes = [...files].find(([name]) => name.toLowerCase() === relsPath.toLowerCase())?.[1]
+        let notes = ''
+        if (relsBytes) {
+          const noteRelation = nodes(xml(relsBytes), 'Relationship').find(node =>
+            textAttribute(node, '@_Type')?.endsWith('/notesSlide'),
+          )
+          if (noteRelation) {
+            const target = textAttribute(noteRelation, '@_Target')
+            if (
+              textAttribute(noteRelation, '@_TargetMode') === 'External' ||
+              target === undefined ||
+              /^[\\/]/.test(target) ||
+              target.includes('\\')
+            )
+              fail()
+            const notesPart = posix.normalize(posix.join(posix.dirname(part), target))
+            if (!notesPart.startsWith('ppt/notesSlides/') || !notesPart.endsWith('.xml')) fail()
+            const notesBytes = [...files].find(([name]) => name.toLowerCase() === notesPart.toLowerCase())?.[1]
+            if (!notesBytes) fail()
+            const notesTree = xml(notesBytes)
+            if (!nodes(notesTree, 'p:notes').length) fail()
+            notes = nodes(notesTree, 'a:p')
+              .map(node => runText(node['a:p'], 'a:t'))
+              .join('\n')
+          }
+        }
+        const content = notes.trim() ? `${text}\n[Speaker Notes]\n${notes}` : text
+        textPart(budget, content, { kind: 'slide', slide: index + 1, part, ...location })
       }
       budget.capabilities.add('pptx-text-tables')
     }
@@ -293,18 +535,58 @@ async function extract(name: string, bytes: Uint8Array, budget: Budget, entry?: 
     return
   }
 
-  if (extension === '.png' || extension === '.jpg' || extension === '.jpeg') {
-    const expectedPng = extension === '.png'
-    const signature = Buffer.from(bytes.subarray(0, expectedPng ? 8 : 3))
-    if (!signature.equals(expectedPng ? Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]) : Buffer.from([255, 216, 255])))
-      fail()
+  const expectedFormat = imageFormats[extension]
+  if (expectedFormat) {
+    const signature = Buffer.from(bytes)
+    if (extension === '.png' && !signature.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))) fail()
+    if (extension === '.jpg' || extension === '.jpeg') {
+      if (!signature.subarray(0, 3).equals(Buffer.from([255, 216, 255]))) fail()
+    }
+    if (extension === '.webp') {
+      if (
+        signature.length < 12 ||
+        signature.subarray(0, 4).toString('latin1') !== 'RIFF' ||
+        signature.subarray(8, 12).toString('latin1') !== 'WEBP'
+      )
+        fail()
+    }
+    if (extension === '.gif') {
+      const header = signature.subarray(0, 6).toString('latin1')
+      if (header !== 'GIF87a' && header !== 'GIF89a') fail()
+    }
+    if (extension === '.avif') {
+      const brands = signature.subarray(8, 32).toString('latin1')
+      if (
+        signature.length < 12 ||
+        signature.subarray(4, 8).toString('latin1') !== 'ftyp' ||
+        (!brands.includes('avif') && !brands.includes('avis'))
+      )
+        fail()
+    }
+    if (extension === '.svg') {
+      let svgText: string
+      try {
+        svgText = new TextDecoder('utf-8', { fatal: true }).decode(bytes)
+      } catch {
+        fail()
+      }
+      if (
+        /<\s*script\b/i.test(svgText) ||
+        /<\s*foreignObject\b/i.test(svgText) ||
+        /<!DOCTYPE|<!ENTITY/i.test(svgText) ||
+        /(?:^|[\s<])(?:xlink:)?href\s*=\s*["']?\s*https?:/i.test(svgText)
+      )
+        fail()
+    }
+
     const { default: sharp } = await import('sharp')
     const image = sharp(bytes, { failOn: 'warning', limitInputPixels: limits.pixels })
     const metadata = await image.metadata().catch((error: unknown) => {
       if (error instanceof Error && /pixel limit/i.test(error.message)) fail('PARSING_LIMIT_EXCEEDED')
       throw error
     })
-    if (metadata.format !== (expectedPng ? 'png' : 'jpeg')) fail()
+    const allowed = extension === '.avif' ? ['heif', 'avif'] : [expectedFormat]
+    if (!allowed.includes(String(metadata.format))) fail()
     const encode = (side: number) =>
       image
         .clone()

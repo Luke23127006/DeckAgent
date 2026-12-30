@@ -8,7 +8,7 @@ export interface AttachmentUploadTarget {
   upload(input: {
     readonly sessionId: string
     readonly name: string
-    readonly expectedRevision: number
+    readonly expectedRevision?: number
     readonly bytes: AsyncIterable<Uint8Array>
     readonly signal: AbortSignal
     readonly complete?: Promise<void>
@@ -66,7 +66,7 @@ export async function receiveAttachment<T>(
       file.on('error', () => {
         if (!work) invalid()
       })
-      if (field !== 'file' || revision === undefined || work || !info.filename || abort.signal.aborted) {
+      if (field !== 'file' || work || !info.filename || abort.signal.aborted) {
         file.resume()
         invalid()
         return
@@ -81,7 +81,7 @@ export async function receiveAttachment<T>(
       work = attachments.upload({
         sessionId,
         name: info.filename,
-        expectedRevision: revision,
+        ...(revision === undefined ? {} : { expectedRevision: revision }),
         bytes,
         signal: abort.signal,
         complete,

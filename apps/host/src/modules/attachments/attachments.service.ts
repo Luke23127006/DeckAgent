@@ -2,7 +2,7 @@ import type { DeckAttachments } from '../deck/index.ts'
 import type { SqliteAttachmentStore } from './attachments.store.ts'
 import { AttachmentError, attachmentErrorCode } from './attachments.errors.ts'
 import type { AttachmentView, ChatDraft, DraftSaveBody } from '@deckagent/host-contracts'
-import type { MemoryDraftStore } from './draft.store.ts'
+import type { DraftSnapshot, DraftStore } from './draft.store.ts'
 import type { AttachmentRecordView, AttachmentFileStore, ParsedAttachmentData } from './attachment-files.store.ts'
 
 export interface AttachmentChats {
@@ -28,10 +28,22 @@ export interface AttachmentLimits {
 export interface AttachmentUploadInput {
   readonly sessionId: string
   readonly name: string
-  readonly expectedRevision: number
+  readonly expectedRevision?: number
   readonly bytes: AsyncIterable<Uint8Array>
   readonly signal: AbortSignal
   readonly complete?: Promise<void>
+}
+
+/** Read-only prepared content for hybrid inline context injection. */
+export interface PreparedAttachmentForInline {
+  readonly attachmentId: string
+  readonly name: string
+  readonly mediaType: string
+  readonly parserVersion: string
+  readonly capabilities: readonly string[]
+  readonly completeness: 'complete' | 'partial'
+  readonly omitted: readonly { readonly code: string; readonly entry?: string }[]
+  readonly parts: ParsedAttachmentData['parts']
 }
 
 export interface AttachmentPreview {
@@ -83,13 +95,20 @@ function safeError(error: unknown): never {
 export class AttachmentService implements DeckAttachments {
   readonly maxBytes: number
   readonly maxFiles: number
-  private readonly preparing = new Map<string, { readonly abort: AbortController; readonly work: Promise<void> }>()
+
+  private readonly preparing = new Map<
+    string,
+    { readonly sessionId: string; readonly abort: AbortController; readonly work: Promise<void> }
+  >()
+
+  private readonly locks = new Map<string, Promise<void>>()
+  private readonly removedSessions = new Set<string>()
   private closed = false
 
   constructor(
     private readonly store: AttachmentChats,
     private readonly attachments: SqliteAttachmentStore,
-    private readonly drafts: MemoryDraftStore,
+    private readonly drafts: DraftStore,
     private readonly files: AttachmentFileStore,
     private readonly parser: AttachmentParserPort,
     private readonly limits: AttachmentLimits,
@@ -99,8 +118,26 @@ export class AttachmentService implements DeckAttachments {
   }
 
   private async chat(id: string): Promise<void> {
-    if (!(await this.store.getInfo(id))) throw new AttachmentError('SESSION_NOT_FOUND')
+    if (!(await this.store.getInfo(id)) || this.removedSessions.has(id)) throw new AttachmentError('SESSION_NOT_FOUND')
     if (this.closed) throw new AttachmentError('HOST_CLOSED')
+  }
+
+  /** Serializes only the quick reservation step of uploads; streaming and parsing run without the lock. */
+  private async withChatLock<T>(chatId: string, task: () => T | Promise<T>): Promise<T> {
+    const previous = this.locks.get(chatId) ?? Promise.resolve()
+    let release = () => {}
+    const current = new Promise<void>(resolve => {
+      release = resolve
+    })
+    const tail = previous.then(() => current)
+    this.locks.set(chatId, tail)
+    await previous
+    try {
+      return await task()
+    } finally {
+      release()
+      if (this.locks.get(chatId) === tail) this.locks.delete(chatId)
+    }
   }
 
   async draft(id: string): Promise<ChatDraft> {
@@ -146,6 +183,31 @@ export class AttachmentService implements DeckAttachments {
     }
   }
 
+  /** Reads saved preparation output for hybrid inline context injection without exposing storage paths. */
+  async readPreparedForInline(
+    sessionId: string,
+    attachmentId: string,
+    signal?: AbortSignal,
+  ): Promise<PreparedAttachmentForInline> {
+    await this.chat(sessionId)
+    try {
+      const item = this.attachments.get(sessionId, attachmentId)
+      const parsed = await this.files.prepared(sessionId, attachmentId, signal ?? new AbortController().signal)
+      return {
+        attachmentId,
+        name: item.name,
+        mediaType: parsed.mediaType,
+        parserVersion: parsed.parserVersion,
+        capabilities: parsed.capabilities,
+        completeness: parsed.completeness,
+        omitted: parsed.omitted,
+        parts: parsed.parts,
+      }
+    } catch (error) {
+      safeError(error)
+    }
+  }
+
   private snapshot(id: string): ChatDraft {
     const draft = this.drafts.snapshot(id)
     return {
@@ -172,6 +234,8 @@ export class AttachmentService implements DeckAttachments {
     for (const item of removed) await this.cancel(item)
 
     const markedRegions = input.markedRegions ?? current.markedRegions
+    const contextRefs = input.contextRefs ?? current.contextRefs
+    const publicResearch = input.publicResearch ?? current.publicResearch
     try {
       this.drafts.save(
         id,
@@ -179,6 +243,8 @@ export class AttachmentService implements DeckAttachments {
           text: input.text,
           attachmentIds: selected,
           ...(markedRegions === undefined ? {} : { markedRegions }),
+          ...(contextRefs === undefined ? {} : { contextRefs }),
+          ...(publicResearch === undefined ? {} : { publicResearch }),
         },
         current.revision,
       )
@@ -193,11 +259,35 @@ export class AttachmentService implements DeckAttachments {
     input: AttachmentUploadInput,
   ): Promise<{ readonly attachment: AttachmentView; readonly draft: ChatDraft }> {
     await this.chat(input.sessionId)
-    if (this.drafts.snapshot(input.sessionId).attachmentIds.length >= this.limits.files)
-      throw new AttachmentError('ATTACHMENT_COUNT_EXCEEDED')
+    let reserved: { readonly item: AttachmentRecordView; readonly draft: ChatDraft } | undefined
     let received: AttachmentRecordView | undefined
     try {
-      const item = await this.files.receive({ ...input, maxBytes: this.maxBytes })
+      reserved = await this.withChatLock(input.sessionId, () => {
+        if (this.closed) throw new AttachmentError('HOST_CLOSED')
+        if (this.removedSessions.has(input.sessionId)) throw new AttachmentError('SESSION_NOT_FOUND')
+        if (this.drafts.snapshot(input.sessionId).attachmentIds.length >= this.limits.files)
+          throw new AttachmentError('ATTACHMENT_COUNT_EXCEEDED')
+        const item = this.files.reserve({
+          sessionId: input.sessionId,
+          name: input.name,
+          ...(input.expectedRevision === undefined ? {} : { expectedRevision: input.expectedRevision }),
+          bytes: input.bytes,
+          maxBytes: this.maxBytes,
+          signal: input.signal,
+        })
+        return { item, draft: this.snapshot(input.sessionId) }
+      })
+      const item = await this.files.receiveReserved(
+        {
+          sessionId: input.sessionId,
+          name: input.name,
+          ...(input.expectedRevision === undefined ? {} : { expectedRevision: input.expectedRevision }),
+          bytes: input.bytes,
+          maxBytes: this.maxBytes,
+          signal: input.signal,
+        },
+        reserved.item,
+      )
       received = item
       await input.complete
       input.signal.throwIfAborted()
@@ -205,9 +295,12 @@ export class AttachmentService implements DeckAttachments {
         throw new AttachmentError('ATTACHMENT_CONFLICT')
       const abort = new AbortController()
       const work = this.prepare(input.sessionId, item.attachmentId, abort.signal)
-      this.preparing.set(item.attachmentId, { abort, work })
-      void work.finally(() => this.preparing.delete(item.attachmentId))
-      return { attachment: attachmentView(item), draft: this.snapshot(input.sessionId) }
+      const job = { sessionId: input.sessionId, abort, work }
+      this.preparing.set(item.attachmentId, job)
+      void work.finally(() => {
+        if (this.preparing.get(item.attachmentId) === job) this.preparing.delete(item.attachmentId)
+      })
+      return { attachment: attachmentView(item), draft: reserved.draft }
     } catch (error) {
       if (received) {
         try {
@@ -281,6 +374,22 @@ export class AttachmentService implements DeckAttachments {
     }
   }
 
+  /** Per-chat bulk cleanup for Task 02 chat deletion before the SQL rows are removed. */
+  async deleteChat(sessionId: string): Promise<void> {
+    this.removedSessions.add(sessionId)
+    await this.withChatLock(sessionId, async () => {
+      const jobs = [...this.preparing.entries()].filter(([, job]) => job.sessionId === sessionId)
+      for (const [, job] of jobs) job.abort.abort()
+      await Promise.allSettled(jobs.map(([, job]) => job.work))
+
+      await this.files.cancelSession(sessionId)
+      const ids = new Set<string>(this.attachments.allIds(sessionId))
+      for (const id of this.drafts.snapshot(sessionId).attachmentIds) ids.add(id)
+      this.drafts.delete(sessionId)
+      await this.files.eraseAttachments([...ids])
+    })
+  }
+
   async preview(id: string, attachmentId: string, signal: AbortSignal): Promise<AttachmentPreview> {
     await this.chat(id)
     try {
@@ -335,7 +444,7 @@ export class AttachmentService implements DeckAttachments {
 
   private admitRetry<TInput extends DraftAdmitInput, TResult>(
     input: TInput,
-    draft: ReturnType<MemoryDraftStore['snapshot']>,
+    draft: DraftSnapshot,
     draftText: string,
     admit: (input: TInput) => TResult,
   ): TResult {
