@@ -610,10 +610,14 @@ test('OpenCodeAgentRuntime caches debug config, busts on reasoning change, commi
   paused.commit()
   assert.equal(customBindings.binding('chat:chat-1').nativeSessionId, 'ses_paused_1')
 
-  assert.deepEqual(await custom.availability(), { available: true })
-  assert.deepEqual(await custom.availability(), { available: true })
+  const expectedAvailability = {
+    available: true,
+    detail: { executablePath: process.execPath, version: 'fake-1.0.0' },
+  }
+  assert.deepEqual(await custom.availability(), expectedAvailability)
+  assert.deepEqual(await custom.availability(), expectedAvailability)
   assert.equal((await logEntries(customLog)).filter(entry => entry.command === 'version').length, 1)
-  assert.deepEqual(await custom.rescan(), { available: true })
+  assert.deepEqual(await custom.rescan(), expectedAvailability)
   assert.equal((await logEntries(customLog)).filter(entry => entry.command === 'version').length, 2)
 })
 
@@ -672,9 +676,16 @@ test('OpenCodeAgentRuntime.rescan locates the CLI when the executable was absent
     launcherArgs: [fakeCli, log],
     locateExecutable: () => located,
   })
-  assert.deepEqual(await runtime.availability(), { available: false, code: 'RUNTIME_UNAVAILABLE' })
+  const unavailable = await runtime.availability()
+  assert.equal(unavailable.available, false)
+  assert.equal(unavailable.code, 'RUNTIME_UNAVAILABLE')
+  assert.ok(unavailable.detail.searchedLocations.length > 0)
+  assert.equal(typeof unavailable.detail.fixHint, 'string')
   located = process.execPath
-  assert.deepEqual(await runtime.rescan(), { available: true })
+  assert.deepEqual(await runtime.rescan(), {
+    available: true,
+    detail: { executablePath: process.execPath, version: 'fake-1.0.0' },
+  })
   assert.equal((await runtime.availability()).available, true)
 })
 

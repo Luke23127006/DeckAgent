@@ -609,7 +609,7 @@ test('createSourceToolsContribution returns only the tools of the granted kinds'
   const workspace = await contribute({ publicResearch: false, sourceKinds: ['workspace-files'] })
   assert.deepEqual(
     workspace.tools.schemas.map(item => item.name),
-    ['list_sources', 'read_source', 'read_external'],
+    ['list_sources', 'read_source', 'find_sources', 'search_sources', 'read_external'],
   )
 })
 

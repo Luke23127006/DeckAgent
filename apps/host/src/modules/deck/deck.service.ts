@@ -25,6 +25,21 @@ import type { WebImageResearch } from './images/index.ts'
 import type { DeckAttachments, DeckChats, DeckRuns, DeckRunStarter } from './ports.ts'
 import type { ArtifactRenderer, RenderCheckResult } from './rendering/index.ts'
 
+export interface SlideContextSummary {
+  readonly title: string
+  readonly summary: string
+}
+
+function slideNodeSummary(node: NonNullable<SlideContent['document']>['nodes'][number]): string {
+  if (node.kind === 'subtitle' || node.kind === 'lead' || node.kind === 'text' || node.kind === 'source-note')
+    return node.text
+  if (node.kind === 'bullets') return node.items.join('\n')
+  if (node.kind === 'columns') return node.columns.flatMap(column => column.bullets).join('\n')
+  if (node.kind === 'metrics') return node.items.map(item => `${item.value} ${item.label}`).join('\n')
+  if (node.kind === 'image') return node.caption ?? ''
+  return ''
+}
+
 export interface DeckServiceDependencies {
   readonly decks: DeckStore
   readonly chats: DeckChats
@@ -190,6 +205,17 @@ export class DeckService {
 
   subscribe(sessionId: string, listener: (change: DeckChange) => void): () => void {
     return this.decks.subscribe(sessionId, listener)
+  }
+
+  /** Reads the latest title and structured text of one slide for an `@slide` context reference. */
+  readSlideSummaryForContext(sessionId: string, slideId: string): SlideContextSummary | undefined {
+    const slide = this.decks.snapshot(sessionId).slides.find(item => item.slideId === slideId)
+    if (!slide) return undefined
+    if (slide.revision < 1) return { title: slide.title, summary: '' }
+    const document = this.decks.content(sessionId, slideId, slide.revision).document
+    if (!document) return { title: slide.title, summary: '' }
+    const lines = document.nodes.map(slideNodeSummary).filter(text => text.length > 0)
+    return { title: document.title || slide.title, summary: lines.join('\n') }
   }
 
   /** Removes the deck of a deleted chat and clears cached render regions for it. */

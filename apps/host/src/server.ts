@@ -763,6 +763,11 @@ function createHostOptions(
         return undefined
       }
     },
+    readAttachment: (sessionId, attachmentId, signal) =>
+      runtime.inputs.readPreparedForInline(sessionId, attachmentId, signal),
+    previewWorkspaceFile: (workspaceId, path, signal) => workspaceFiles.preview(workspaceId, path, signal),
+    listWorkspaceFolder: (workspaceId, path, signal) => workspaceFiles.list(workspaceId, path, signal),
+    readSlideSummary: (sessionId, slideId) => deck.readSlideSummaryForContext(sessionId, slideId),
   })
 
   const diagnostics = runtime.diagnostics

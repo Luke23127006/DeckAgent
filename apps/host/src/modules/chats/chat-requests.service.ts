@@ -20,6 +20,10 @@ import { RunFailure, summarizedNotice } from '../../runs/ports.ts'
 import { ChatError } from './chats.errors.ts'
 import { toChatRequest, type ChatHistoryMessage } from './chats.service.ts'
 import { createMarkedRegionsContribution, type SlideNodeTextResolver } from './chats.run-contribution.ts'
+import {
+  createContextInjectionContribution,
+  type ContextInjectionReaders,
+} from './context-injection.run-contribution.ts'
 
 export interface ChatRunOperations {
   start(plan: RunPlan, options?: RunStartOptions): Promise<RunSnapshot>
@@ -51,11 +55,16 @@ export interface DeckRunPlanner {
   ): Promise<{ readonly plan: RunPlan; readonly options?: RunStartOptions }>
 }
 
-export interface ChatRequestDependencies {
+export interface ChatRequestDependencies extends ContextInjectionReaders {
   readonly chats: {
-    getInfo(
-      id: string,
-    ): Promise<{ readonly selection?: ModelSelection; readonly removedSelection?: ModelSelection } | undefined>
+    getInfo(id: string): Promise<
+      | {
+          readonly selection?: ModelSelection
+          readonly removedSelection?: ModelSelection
+          readonly workspaceId?: string
+        }
+      | undefined
+    >
     read(id: string): Promise<readonly ChatHistoryMessage[]>
   }
   readonly providers: {
@@ -199,15 +208,16 @@ export class ChatRequestService {
               contributions: [],
             },
           }
-    const plan: RunPlan = request.markedRegions?.length
-      ? {
-          ...prepared.plan,
-          contributions: [
-            ...prepared.plan.contributions,
-            createMarkedRegionsContribution(request.markedRegions, this.deps.readSlideNodeText),
-          ],
-        }
-      : prepared.plan
+    const plan: RunPlan = {
+      ...prepared.plan,
+      contributions: [
+        ...prepared.plan.contributions,
+        ...(request.markedRegions?.length
+          ? [createMarkedRegionsContribution(request.markedRegions, this.deps.readSlideNodeText)]
+          : []),
+        this.createHybridContextContribution(request),
+      ],
+    }
     await this.deps.preflightResearch(plan.grants.publicResearch)
     try {
       return toChatRequest(
@@ -523,16 +533,32 @@ export class ChatRequestService {
               contributions: [],
             },
           }
-    const plan: RunPlan = request.markedRegions?.length
-      ? {
-          ...prepared.plan,
-          contributions: [
-            ...prepared.plan.contributions,
-            createMarkedRegionsContribution(request.markedRegions, this.deps.readSlideNodeText),
-          ],
-        }
-      : prepared.plan
+    const plan: RunPlan = {
+      ...prepared.plan,
+      contributions: [
+        ...prepared.plan.contributions,
+        ...(request.markedRegions?.length
+          ? [createMarkedRegionsContribution(request.markedRegions, this.deps.readSlideNodeText)]
+          : []),
+        this.createHybridContextContribution(request),
+      ],
+    }
     await this.deps.preflightResearch(plan.grants.publicResearch)
     return { plan, ...(prepared.options ? { options: prepared.options } : {}) }
+  }
+
+  private createHybridContextContribution(request: AgentRequest) {
+    return createContextInjectionContribution({
+      ...(request.attachmentIds === undefined ? {} : { attachmentIds: request.attachmentIds }),
+      ...(request.contextRefs === undefined ? {} : { contextRefs: request.contextRefs }),
+      resolveWorkspaceId: async sessionId => {
+        if (this.deps.resolveWorkspaceId) return this.deps.resolveWorkspaceId(sessionId)
+        return (await this.deps.chats.getInfo(sessionId))?.workspaceId
+      },
+      ...(this.deps.readAttachment === undefined ? {} : { readAttachment: this.deps.readAttachment }),
+      ...(this.deps.previewWorkspaceFile === undefined ? {} : { previewWorkspaceFile: this.deps.previewWorkspaceFile }),
+      ...(this.deps.listWorkspaceFolder === undefined ? {} : { listWorkspaceFolder: this.deps.listWorkspaceFolder }),
+      ...(this.deps.readSlideSummary === undefined ? {} : { readSlideSummary: this.deps.readSlideSummary }),
+    })
   }
 }
