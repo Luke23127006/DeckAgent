@@ -35,16 +35,22 @@ export function ContextMeter(props: ContextMeterProps) {
     typeof inputTokens === 'number' && Number.isFinite(inputTokens) ? inputTokens : undefined,
     typeof outputTokens === 'number' && Number.isFinite(outputTokens) ? outputTokens : undefined,
   )
+  const usageTitle = hasUsage && usage ? contextMeterText.usageTitle(usage) : undefined
 
   return (
     <div
       className="inline-flex flex-wrap items-center gap-2 rounded-full border border-border bg-card px-2.5 py-1 text-xs text-muted-foreground shadow-lift"
       role="group"
       aria-label={contextMeterText.label}
+      title={usageTitle}
       data-slot="context-meter"
     >
       <Gauge size={14} strokeWidth={1.75} aria-hidden className="shrink-0" />
-      {tokenSummary && <span className="tabular-nums text-foreground">{tokenSummary}</span>}
+      {tokenSummary && (
+        <span className="tabular-nums text-foreground" title={usageTitle}>
+          {tokenSummary}
+        </span>
+      )}
       {percent !== undefined && (
         <span className={cn('tabular-nums', warning && 'font-medium text-destructive')}>
           {contextMeterText.percent(percent)}

@@ -47,6 +47,8 @@ export interface DraftAdmitInput {
   readonly draftRevision?: number
   /** The text that the user typed, when the request text also holds selected answers. The draft check uses it. */
   readonly draftText?: string
+  /** The failed or interrupted request whose ready attachments this request reuses. */
+  readonly retryOfRequestId?: string
 }
 
 function attachmentView(item: AttachmentRecordView): AttachmentView {
@@ -306,6 +308,10 @@ export class AttachmentService implements DeckAttachments {
   admitDraft<TInput extends DraftAdmitInput, TResult>(input: TInput, admit: (input: TInput) => TResult): TResult {
     const draft = this.drafts.snapshot(input.sessionId)
     const draftText = input.draftText ?? input.input
+    if (input.retryOfRequestId !== undefined) {
+      return this.admitRetry(input, draft, draftText, admit)
+    }
+
     if (input.draftRevision !== undefined && (input.draftRevision !== draft.revision || draftText !== draft.text))
       throw new AttachmentError('DRAFT_CONFLICT')
     if (draft.attachmentIds.length > this.limits.files) throw new AttachmentError('ATTACHMENT_COUNT_EXCEEDED')
@@ -321,6 +327,28 @@ export class AttachmentService implements DeckAttachments {
       throw new AttachmentError('DRAFT_CONFLICT')
     if (ids.length && input.draftRevision === undefined) throw new AttachmentError('DRAFT_CONFLICT')
     if (!input.input.trim() && !ids.length) throw new AttachmentError('REQUEST_EMPTY')
+
+    const admitted = admit(input)
+    if (input.draftRevision !== undefined) this.drafts.clear(input.sessionId, input.draftRevision)
+    return admitted
+  }
+
+  private admitRetry<TInput extends DraftAdmitInput, TResult>(
+    input: TInput,
+    draft: ReturnType<MemoryDraftStore['snapshot']>,
+    draftText: string,
+    admit: (input: TInput) => TResult,
+  ): TResult {
+    if (input.draftRevision !== undefined && (input.draftRevision !== draft.revision || draftText !== draft.text))
+      throw new AttachmentError('DRAFT_CONFLICT')
+    const ids = input.attachmentIds ?? []
+    if (ids.length > this.limits.files) throw new AttachmentError('ATTACHMENT_COUNT_EXCEEDED')
+    if (!input.input.trim() && !ids.length) throw new AttachmentError('REQUEST_EMPTY')
+    try {
+      this.attachments.validateRetryInTx(input.sessionId, input.retryOfRequestId ?? '', ids)
+    } catch (error) {
+      safeError(error)
+    }
 
     const admitted = admit(input)
     if (input.draftRevision !== undefined) this.drafts.clear(input.sessionId, input.draftRevision)

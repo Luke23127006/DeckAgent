@@ -24,10 +24,17 @@ const removeProviderBodySchema = z.strictObject({
 const providerIdSchema = z.string().regex(/^[\w.-]{1,100}$/)
 const modelIdSchema = z.string().regex(/^[\x21-\x7e]{1,200}$/)
 
+const keyEdges = /^[\s\u200B-\u200D\uFEFF]+|[\s\u200B-\u200D\uFEFF]+$/g
+
 const keySchema = z
   .string()
-  .max(4096)
-  .refine(value => value === '' || /^[\x21-\x7e]+$/.test(value))
+  .transform(value => value.replace(keyEdges, ''))
+  .pipe(
+    z
+      .string()
+      .max(4096)
+      .refine(value => value === '' || /^[\x21-\x7e]+$/.test(value)),
+  )
 
 function isProviderBaseUrl(value: string): boolean {
   let url: URL
@@ -99,8 +106,10 @@ const modelDescriptorSchema = z.object({
   capabilities: modelCapabilitiesSchema.optional(),
 })
 
+export const maxProviderCatalogModels = 5_000
+
 const providerCatalogResponseSchema = z.object({
-  models: z.array(modelDescriptorSchema).max(1000),
+  models: z.array(modelDescriptorSchema).max(maxProviderCatalogModels),
 })
 
 function invalidBody(): never {

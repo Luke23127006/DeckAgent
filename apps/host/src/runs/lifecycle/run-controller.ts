@@ -164,6 +164,28 @@ function commitResult(result: RunResult): void {
   if (typeof commit === 'function') commit()
 }
 
+function addUsage(left: RunUsage, right: RunUsage): RunUsage {
+  const inputTokens =
+    left.inputTokens === undefined && right.inputTokens === undefined
+      ? undefined
+      : (left.inputTokens ?? 0) + (right.inputTokens ?? 0)
+  const outputTokens =
+    left.outputTokens === undefined && right.outputTokens === undefined
+      ? undefined
+      : (left.outputTokens ?? 0) + (right.outputTokens ?? 0)
+  return {
+    modelCalls: left.modelCalls + right.modelCalls,
+    ...(inputTokens === undefined ? {} : { inputTokens }),
+    ...(outputTokens === undefined ? {} : { outputTokens }),
+  }
+}
+
+function withUsage(result: RunResult, usage: RunUsage): RunResult {
+  if (result.status === 'completed') return { ...result, usage }
+  if (result.status === 'paused') return { ...result, usage }
+  return { ...result, usage }
+}
+
 function providerSecrets(provider: ProviderRunSettings | undefined): readonly (string | undefined)[] {
   return [provider?.key, provider?.auth?.kind === 'api-key' ? provider.auth.key : undefined]
 }
@@ -229,6 +251,7 @@ export class RunController {
         ...(options?.draftRevision === undefined ? {} : { draftRevision: options.draftRevision }),
         ...(options?.draftText === undefined ? {} : { draftText: options.draftText }),
         ...(options?.markedRegions === undefined ? {} : { markedRegions: options.markedRegions }),
+        ...(options?.retryOfRequestId === undefined ? {} : { retryOfRequestId: options.retryOfRequestId }),
       }
       let admitted: RunRecord
       try {
@@ -491,20 +514,26 @@ export class RunController {
   ): Promise<RunResult> {
     const maxRetries = this.options.maxRetries ?? 2
     let attempt = 0
+    let priorUsage: RunUsage = { modelCalls: 0 }
     for (;;) {
-      const result = await runtime.run(input, sink)
-      if (execution.ended || execution.abort.signal.aborted || execution.budgetExceededReason) return result
-      if (result.status !== 'failed') return result
+      const attemptSink: RunSink = {
+        emit: event => sink.emit(event),
+        usage: total => sink.usage(addUsage(priorUsage, total)),
+      }
+      const result = await runtime.run(input, attemptSink)
+      const accumulated = withUsage(result, addUsage(priorUsage, result.usage))
+      if (execution.ended || execution.abort.signal.aborted || execution.budgetExceededReason) return accumulated
+      if (accumulated.status !== 'failed') return accumulated
 
       const decision = decideSafeRetry({
-        error: result.error,
+        error: accumulated.error,
         attempt,
         maxRetries,
         hadUserVisibleOutput: execution.hadUserVisibleOutput,
         hadToolCall: execution.hadToolCall,
         hadApproval: execution.hadApproval,
       })
-      if (!decision.retry) return result
+      if (!decision.retry) return accumulated
 
       const delayMs = this.options.retryDelayMs ?? decision.delayMs
       try {
@@ -514,12 +543,13 @@ export class RunController {
           detail: { attempt: attempt + 1, maxRetries, delayMs },
         })
       } catch {
-        return result
+        return accumulated
       }
 
       const completed = await abortableDelay(delayMs, execution.abort.signal)
       if (!completed || execution.ended || execution.abort.signal.aborted || execution.budgetExceededReason)
-        return result
+        return accumulated
+      priorUsage = accumulated.usage
       attempt += 1
     }
   }

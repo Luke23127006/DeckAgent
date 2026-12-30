@@ -163,6 +163,7 @@ export {
   decodeProviderSaveBody,
   decodeProviderTestBody,
   decodeProviderTestResponse,
+  maxProviderCatalogModels,
 } from './provider-validation.ts'
 
 export {

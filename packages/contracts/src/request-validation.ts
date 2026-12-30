@@ -231,6 +231,7 @@ const agentRequestSchema = z.strictObject({
   deck: deckRequestSchema.optional(),
   continueDeck: z.literal(true).optional(),
   markedRegions: z.array(markedRegionSchema).min(1).max(20).optional(),
+  retryOfRequestId: entityId.optional(),
 })
 
 const approvalDecisionBodySchema = z.strictObject({
@@ -441,6 +442,7 @@ export function decodeAgentRequest(value: unknown, maxAttachments: number): Agen
           ),
         }
       : {}),
+    ...(data.retryOfRequestId !== undefined ? { retryOfRequestId: data.retryOfRequestId } : {}),
   }
 }
 

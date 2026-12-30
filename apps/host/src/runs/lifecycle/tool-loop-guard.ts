@@ -14,7 +14,14 @@ export interface ToolLoopDecision {
 }
 
 export interface ToolLoopGuard {
-  record(name: string, args: unknown, isError: boolean): ToolLoopDecision
+  record(name: string, args: unknown, isError: boolean, readOnly?: boolean): ToolLoopDecision
+}
+
+const readOnlyPrefixes = ['list_', 'read_', 'get_', 'search_', 'find_', 'inspect_', 'check_']
+
+/** A read-only tool cannot change state, so its success does not prove that the failing work recovered. */
+export function isReadOnlyToolName(name: string): boolean {
+  return readOnlyPrefixes.some(prefix => name.startsWith(prefix))
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -66,10 +73,10 @@ export function createToolLoopGuard(options?: ToolLoopGuardOptions): ToolLoopGua
   let consecutiveErrors = 0
 
   return {
-    record(name, args, isError) {
+    record(name, args, isError, readOnly = isReadOnlyToolName(name)) {
       const key = failureKey(name, args)
       if (!isError) {
-        consecutiveErrors = 0
+        if (!readOnly) consecutiveErrors = 0
         repeatCounts.delete(key)
         return { action: 'ok', count: 0 }
       }

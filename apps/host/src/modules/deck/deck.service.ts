@@ -136,6 +136,24 @@ export class DeckService {
     }
   }
 
+  async prepareGenerationContinuation(
+    sessionId: string,
+    requestId: string,
+    selected: ModelSelection,
+  ): Promise<{ readonly plan: RunPlan; readonly options?: RunStartOptions } | undefined> {
+    const generation = this.decks.generation(sessionId)
+    if (!generation || (generation.activeRequestId ?? generation.receipt.requestId) !== requestId) return undefined
+    if (generation.state !== 'incomplete') throw new DeckWorkflowError('GENERATION_INCOMPLETE')
+    const prepared = await createGenerationRunPlan(this.generationDeps, {
+      request: { sessionId, input: 'Continue from where you paused.', continueDeck: true },
+      selection: selected,
+      intentId: generation.receipt.intentId,
+      requestId: `req-${randomUUID()}`,
+      continuation: true,
+    })
+    return { plan: prepared.plan, ...(prepared.runtime ? { options: { runtime: prepared.runtime } } : {}) }
+  }
+
   snapshot(sessionId: string): DeckSnapshot {
     return this.decks.snapshot(sessionId)
   }

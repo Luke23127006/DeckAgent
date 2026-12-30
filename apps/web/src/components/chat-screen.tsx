@@ -248,7 +248,7 @@ function Composer(props: {
   const form = useRef<HTMLFormElement>(null)
   const current = conversation.current
   const settings = conversation.settings
-  const blocked = sendBlocked(current, settings)
+  const blocked = sendBlocked(current, settings, conversation.selectedModel)
   const draft = conversation.draft()
   const activeId = conversation.activeRequestId
   const disabled = conversation.submitDisabled()
@@ -460,7 +460,8 @@ export function ChatScreen(props: { readonly initialSessionId?: string; readonly
         { state: { background: place.current.pathname, ...(section ? { section } : {}) } },
       ),
     missingChat: () => props.onMissingChat?.(),
-    navigateToChat: sessionId => navigate(`/chats/${encodeURIComponent(sessionId)}`, { replace: true }),
+    navigateToChat: sessionId =>
+      navigate({ pathname: `/chats/${encodeURIComponent(sessionId)}`, hash: place.current.hash }, { replace: true }),
   })
   const deck = useDeckScreens(conversation.deck)
 

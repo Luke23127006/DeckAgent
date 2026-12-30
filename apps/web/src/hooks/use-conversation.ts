@@ -109,20 +109,39 @@ function errorCode(error: unknown): string {
 }
 
 /** Why Send is not offered for the open chat (FR-046, UC-003 A17); `undefined` when it is. The draft is always kept. */
-export function sendBlocked(chat: WebSession | undefined, settings: WebSettings): string | undefined {
+export function sendBlocked(
+  chat: WebSession | undefined,
+  settings: WebSettings,
+  selection?: ModelSelection,
+): string | undefined {
   if (!settings.runtime.available) {
     const feedback = failureFeedback(settings.runtime.reason)
     return `${feedback.label}. ${feedback.detail}`
   }
 
-  if (!chat || chat.selectable) return undefined
+  if (chat) {
+    if (chat.selectable) return undefined
+    if (!settings.providers.length) return conversationText.noProviders
+    if (!settings.providers.some(provider => provider.models.length)) return conversationText.noModels
+    const removed = chat.removedSelection ?? chat.selection
+
+    if (removed) return conversationText.removedModel(removed.model)
+
+    return conversationText.noModel
+  }
+
   if (!settings.providers.length) return conversationText.noProviders
   if (!settings.providers.some(provider => provider.models.length)) return conversationText.noModels
-  const removed = chat.removedSelection ?? chat.selection
+  const usable = (provider: WebSettings['providers'][number]) =>
+    provider.models.length > 0 && !(provider.hasKey && !provider.keyAvailable)
 
-  if (removed) return conversationText.removedModel(removed.model)
+  if (selection) {
+    const provider = settings.providers.find(item => item.id === selection.provider)
+    if (!provider || !usable(provider) || !provider.models.includes(selection.model)) return conversationText.noModel
+    return undefined
+  }
 
-  return conversationText.noModel
+  return settings.providers.some(usable) ? undefined : conversationText.noModel
 }
 
 /**
@@ -479,8 +498,9 @@ export class Conversation<D extends ConversationDeck = ConversationDeck> {
   submitDisabled(): boolean {
     const current = this.current
     const draft = this.draft()
+    const selection = this.isUnsent() ? this.draftModelSelection : undefined
     return (
-      !!sendBlocked(current, this.settings) ||
+      !!sendBlocked(current, this.settings, selection) ||
       (!current && !this.isUnsent()) ||
       this.creating ||
       this.reconnecting ||
@@ -972,7 +992,7 @@ export class Conversation<D extends ConversationDeck = ConversationDeck> {
   }
 
   private async submitFromUnsent(text: string, skip: boolean, continueDeck: boolean): Promise<void> {
-    if (this.creating || sendBlocked(undefined, this.settings)) return
+    if (this.creating || sendBlocked(undefined, this.settings, this.draftModelSelection)) return
     const answers = !skip && !continueDeck && this.deck.hasAnswers()
     if (!text.trim() && !answers) return
     if ([...text].length > requestLimit) {
@@ -1139,6 +1159,7 @@ export class Conversation<D extends ConversationDeck = ConversationDeck> {
         sessionId: id,
         input: original.content,
         ...(attachmentIds.length > 0 ? { attachmentIds } : {}),
+        retryOfRequestId: stored.requestId,
         ...(stored.publicResearch === true ? { publicResearch: true } : {}),
         ...(original.markedRegions?.length ? { markedRegions: original.markedRegions } : {}),
       })

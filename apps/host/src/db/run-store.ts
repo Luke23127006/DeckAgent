@@ -56,6 +56,7 @@ export interface RunAdmitInput {
   /** The text that the user typed, when the request text also holds selected answers. The draft check uses it. */
   readonly draftText?: string
   readonly markedRegions?: readonly MarkedSlideRegion[]
+  readonly retryOfRequestId?: string
 }
 
 export interface RunStoreHooks {
@@ -298,7 +299,8 @@ export class SqliteRunStore implements RunStore {
     if (request.status !== 'active' && request.status !== 'waiting_approval') return undefined
 
     const written: RequestEvent[] = [...this.approvals.cancelPending(requestId, at)]
-    const settled: ActivityStatus = status === 'completed' ? 'completed' : status === 'stopped' ? 'stopped' : 'failed'
+    const settled: ActivityStatus =
+      status === 'completed' ? 'completed' : status === 'stopped' || status === 'paused' ? 'stopped' : 'failed'
     const running = new Map<string, Extract<RequestEventBody, { kind: 'activity' }>>()
 
     for (const event of this.events(requestId)) {

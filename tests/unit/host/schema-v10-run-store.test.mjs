@@ -277,6 +277,13 @@ test('finish paused saves stop metadata and usage and releases the active slot f
     assert.equal(written.at(-1).status, 'paused')
     assert.equal(written.at(-1).stopReason, 'step-limit')
     assert.equal(written.at(-1).errorCode, undefined)
+    const settledActivity = written.find(event => event.kind === 'activity')
+    assert.ok(settledActivity)
+    assert.equal(
+      settledActivity.status,
+      'stopped',
+      'A paused run settles its running activities as stopped, not failed',
+    )
 
     const saved = store.get('req-1')
     assert.equal(saved.status, 'paused')

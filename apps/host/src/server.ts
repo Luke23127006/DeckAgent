@@ -137,7 +137,10 @@ function openChatStorage(path: string, options?: ChatStoreOptions) {
   const runs = new SqliteRunStore(db, {
     beforeAdmit: input => {
       chats.requireSessionInTx(input.owner.id)
-      const ready = attachments.validateReadyInTx(input.owner.id, input.attachmentIds ?? [])
+      const ready =
+        input.retryOfRequestId !== undefined
+          ? attachments.validateRetryInTx(input.owner.id, input.retryOfRequestId, input.attachmentIds ?? [])
+          : attachments.validateReadyInTx(input.owner.id, input.attachmentIds ?? [])
       return chats.admitUserMessageInTx(input.owner.id, input.input, ready, input.markedRegions ?? [])
     },
     afterAdmit: (input, messageSequence) => {
@@ -318,15 +321,17 @@ async function createRuntimeLayer(
     onProvidersChanged: version => changeFeed.publish({ topic: 'providers', key: 'host', version }),
   })
   await providers.load(options.connections, initial)
-  const openCode = new OpenCodeAgentRuntime(
-    await findExecutable(
+  const locateExecutable = () =>
+    findExecutable(
       options.openCode?.executable ?? (process.env.DECKAGENT_OPENCODE?.trim() || undefined),
       process.env,
       options.openCode?.resourceDir ?? fileURLToPath(new URL('../resources/opencode/', import.meta.url)),
-    ),
+    )
+  const openCode = new OpenCodeAgentRuntime(
+    await locateExecutable(),
     join(layout.files, 'runtime', 'opencode'),
     sessions.runs,
-    options.openCode,
+    { ...options.openCode, locateExecutable },
   )
   await openCode.availability()
   const runtimes = createRuntimeRegistry(openCode.name, [openCode])
@@ -509,6 +514,8 @@ function createHostOptions(
       await runtime.research.prepare(selected)
     },
     deckPlanner: { prepare: (request, selected) => deck.prepareRun(request, selected) },
+    continueGeneration: (sessionId, requestId, selected) =>
+      deck.prepareGenerationContinuation(sessionId, requestId, selected),
     readSlideNodeText: query => {
       try {
         const slide = decks.snapshot(query.sessionId).slides.find(item => item.slideId === query.slideId)

@@ -3,13 +3,14 @@ import type {
   HistoryMessage,
   RequestSnapshot,
   RequestStatus,
+  RunStopReason,
   StoredActivity,
   StoredRequest,
 } from '@deckagent/host-contracts'
 import { useEffect, useState } from 'react'
 import { TriangleAlert } from 'lucide-react'
 import type { ToolLoopWarning } from '../hooks/use-request-stream.ts'
-import { failureFeedback, formatDuration, requestText } from '../text.ts'
+import { failureFeedback, formatDuration, requestText, runPausedText } from '../text.ts'
 import { MessageContent } from './message-content.tsx'
 import { RunErrorCard, RunPausedCard } from './run-error-card.tsx'
 import { ThinkingBlock } from './thinking-block.tsx'
@@ -26,6 +27,7 @@ export function requestFeedback(
   errorCode: string | undefined,
   records: readonly StoredActivity[],
   disconnected: boolean,
+  stopReason?: RunStopReason,
 ): { readonly label: string; readonly detail: string; readonly toolErrors: boolean } {
   const toolErrors = records.some(entry => entry.type === 'tool' && entry.status === 'failed')
 
@@ -52,6 +54,14 @@ export function requestFeedback(
       toolErrors,
     }
   if (state === 'stopped') return { label: requestText.stopped, detail: requestText.stoppedDetail, toolErrors }
+  if (state === 'paused') {
+    const budget = stopReason === 'budget-exceeded'
+    return {
+      label: budget ? runPausedText.budgetTitle : runPausedText.stepLimitTitle,
+      detail: budget ? runPausedText.budgetDetail : runPausedText.stepLimitDetail,
+      toolErrors,
+    }
+  }
 
   const failure = failureFeedback(errorCode)
   return {
@@ -159,7 +169,7 @@ export function RequestRow(props: {
   const errorCode = terminalLive ? terminalLive.errorCode : (stored?.errorCode ?? live?.errorCode)
   const errorDetail = terminalLive?.errorDetail ?? stored?.errorDetail ?? live?.errorDetail
   const stopReason = terminalLive?.stopReason ?? stored?.stopReason ?? live?.stopReason
-  const feedback = requestFeedback(state, errorCode, records, props.disconnected)
+  const feedback = requestFeedback(state, errorCode, records, props.disconnected, stopReason)
   const pending = active && live?.pendingApproval?.state === 'pending' ? live.pendingApproval : undefined
   const failed = state === 'failed' || state === 'interrupted'
   const paused = state === 'paused'

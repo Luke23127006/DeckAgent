@@ -12,7 +12,7 @@ import { setupServer } from 'msw/node'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { queryKeyPrefixesForNotice } from '../../src/api/changes.ts'
 import { ApiClientError, apiJson, configureApiClient, readTokenFromHash } from '../../src/api/client.ts'
-import { errorText, formatClientError } from '../../src/text.ts'
+import { errorText, failureFeedback, formatClientError } from '../../src/text.ts'
 
 const server = setupServer()
 
@@ -73,5 +73,28 @@ describe('api/client, api/changes and text', () => {
     ])
     expect(formatClientError('AUTH_REQUIRED')).toBe(errorText.AUTH_REQUIRED)
     for (const text of Object.values(errorText)) expect(text.length).toBeGreaterThan(0)
+  })
+
+  it('maps the new Host and runtime error codes without the generic fallback', async () => {
+    configureApiClient({ origin: 'http://127.0.0.1:4321', token: 'secret-token' })
+    const codes = [
+      'REQUEST_NOT_PAUSED',
+      'MODEL_NOT_SELECTED',
+      'REQUEST_NOT_COMPLETED',
+      'PROVIDER_QUOTA',
+      'PROVIDER_NETWORK',
+      'PROVIDER_BAD_REQUEST',
+      'TOOL_LOOP_HALTED',
+    ]
+    for (const code of codes) {
+      server.use(
+        http.get(`http://127.0.0.1:4321/api/${code}`, () => HttpResponse.json({ error: { code } }, { status: 409 })),
+      )
+      await expect(apiJson(`/api/${code}`, v => v)).rejects.toMatchObject({ code })
+      const feedback = failureFeedback(code)
+      expect(feedback.code).toBe(code)
+      expect(feedback.detail.length).toBeGreaterThan(0)
+      expect(errorText[code as keyof typeof errorText].length).toBeGreaterThan(0)
+    }
   })
 })

@@ -59,6 +59,8 @@ export interface OpenCodeAgentRuntimeOptions {
   readonly version?: string
   readonly timeoutMs?: number
   readonly launcherArgs?: readonly string[]
+  /** Finds the CLI again on rescan when the executable was absent or changed at startup. */
+  readonly locateExecutable?: () => string | undefined | Promise<string | undefined>
 }
 
 const runtimeUnavailable: RunError = { category: 'runtime-unavailable', code: 'RUNTIME_UNAVAILABLE' }
@@ -103,7 +105,7 @@ export class OpenCodeAgentRuntime implements AgentRuntime {
   }
 
   constructor(
-    private readonly executable: string | undefined,
+    private executable: string | undefined,
     private readonly runtimeRoot: string,
     private readonly bindings: OwnerBindingStore,
     private readonly options: OpenCodeAgentRuntimeOptions = {},
@@ -121,6 +123,7 @@ export class OpenCodeAgentRuntime implements AgentRuntime {
   }
 
   async rescan(): Promise<RuntimeAvailability> {
+    if (this.options.locateExecutable) this.executable = await this.options.locateExecutable()
     this.versionCheck = undefined
     return this.availability()
   }
@@ -167,12 +170,7 @@ export class OpenCodeAgentRuntime implements AgentRuntime {
       attempt = await this.attempt(executable, input, sink, folders, fresh(), undefined)
     }
 
-    if (attempt.runResult.status === 'failed') return attempt.runResult
-
-    const nativeSessionId = attempt.nativeSessionId
-    if (!nativeSessionId) return failed(runtimeIncomplete, attempt.runResult.usage).runResult
-
-    const commit = () =>
+    const bindSession = (nativeSessionId: string) => () =>
       this.bindings.bind({
         ownerKey,
         nativeSessionId,
@@ -184,6 +182,16 @@ export class OpenCodeAgentRuntime implements AgentRuntime {
         context,
         lastRequestId: input.requestId,
       })
+
+    if (attempt.runResult.status === 'failed') {
+      const nativeSessionId = attempt.nativeSessionId
+      return nativeSessionId ? { ...attempt.runResult, commit: bindSession(nativeSessionId) } : attempt.runResult
+    }
+
+    const nativeSessionId = attempt.nativeSessionId
+    if (!nativeSessionId) return failed(runtimeIncomplete, attempt.runResult.usage).runResult
+
+    const commit = bindSession(nativeSessionId)
 
     if (attempt.runResult.status === 'paused') {
       return {

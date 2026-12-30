@@ -157,7 +157,10 @@ class StreamTracking implements StreamTracker {
         noWork: work,
       }
     }
-    if (runAborted) return failed(stopped)
+    if (runAborted) {
+      const result = failed(stopped)
+      return this.nativeSessionId ? { ...result, nativeSessionId: this.nativeSessionId } : result
+    }
     if (timedOut) return failed(timedOutError)
     if (result.startFailed) return failed(runtimeUnavailable, true)
     if (this.protocolError || result.malformed) return failed(runtimeProtocol)
@@ -302,11 +305,11 @@ class StreamTracking implements StreamTracker {
     }
     // An error while summarizing: the summary could not be written and the request does not finish.
     if (this.summary !== 'none') {
-      this.failure ??= isContextOverflow(event) ? summaryLimit : classifyProviderError(event)
+      this.failure ??= isContextOverflow(event) ? summaryLimit : classifyProviderError(event, this.secrets)
       this.endSummary('failed')
       return
     }
-    this.failure ??= classifyProviderError(event)
+    this.failure ??= classifyProviderError(event, this.secrets)
   }
 }
 

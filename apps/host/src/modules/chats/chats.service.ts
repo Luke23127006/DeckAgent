@@ -131,6 +131,7 @@ export class ChatService implements WorkspaceChats, AttachmentChats, ResearchCha
     if (resolved && !this.models.selectable(resolved)) throw new ChatError('MODEL_NOT_SELECTABLE')
     try {
       const created = await this.store.create(this.registry.selectedId(), resolved)
+      if (chosen !== undefined) this.models.rememberSelection(chosen)
       return await this.chat(created.sessionId)
     } catch (error) {
       translateChatStoreError(error)

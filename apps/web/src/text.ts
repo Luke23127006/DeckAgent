@@ -1,4 +1,4 @@
-import type { ProviderTestKind, ReasoningEffort } from '@deckagent/host-contracts'
+import type { ProviderTestKind, ReasoningEffort, RunUsageView } from '@deckagent/host-contracts'
 import type { ClientErrorCode } from './api/client.ts'
 
 /** Shell copy of the React app. Every user-visible string of new React code lives here. */
@@ -57,6 +57,7 @@ export const errorText: Readonly<Record<ClientErrorCode, string>> = {
   INVALID_REQUEST: 'The request is not valid',
   INVALID_RESPONSE: 'The data from the Host cannot be read',
   MODEL_NOT_SELECTABLE: 'This model is no longer available',
+  MODEL_NOT_SELECTED: 'This chat has no selected model',
   NEW_ENDPOINT_REQUIRES_KEY: 'A new endpoint needs a key',
   NO_SELECTABLE_MODEL: 'The chat has no model to run',
   OUTLINE_REPAIR_LIMIT: 'A valid Outline was not prepared',
@@ -66,6 +67,7 @@ export const errorText: Readonly<Record<ClientErrorCode, string>> = {
   PREFERENCES_STALE: 'The display settings changed',
   PROTOCOL_IMMUTABLE: 'You cannot change the protocol of a saved provider',
   PROVIDER_AUTH: 'The model provider refused the key or the model',
+  PROVIDER_BAD_REQUEST: 'The model provider refused the request',
   PROVIDER_BUSY: 'The provider is busy',
   PROVIDER_CHECK_FAILED: 'The provider check failed',
   PROVIDER_HTTP: 'The model provider sent an error',
@@ -75,8 +77,10 @@ export const errorText: Readonly<Record<ClientErrorCode, string>> = {
   PROVIDER_KEY_UNAVAILABLE: 'The saved key cannot be used',
   PROVIDER_MODEL_UNAVAILABLE: 'The provider did not find the model',
   PROVIDER_NAME_EXISTS: 'This provider name is already in use',
+  PROVIDER_NETWORK: 'The provider connection failed',
   PROVIDER_NO_ANSWER: 'The provider did not answer',
   PROVIDER_NOT_FOUND: 'The provider was not found',
+  PROVIDER_QUOTA: 'The provider account quota is used',
   PROVIDER_RATE_LIMIT: 'The provider usage limit is reached',
   PROVIDER_TIMEOUT: 'The model provider took too long to answer',
   PROVIDER_UNSUPPORTED: 'This provider configuration is not supported',
@@ -84,7 +88,9 @@ export const errorText: Readonly<Record<ClientErrorCode, string>> = {
   REQUEST_CLOSED: 'The request is closed',
   REQUEST_EMPTY: 'There is nothing to send',
   REQUEST_FAILED: 'The request did not complete',
+  REQUEST_NOT_COMPLETED: 'The request did not complete',
   REQUEST_NOT_FOUND: 'The request was not found',
+  REQUEST_NOT_PAUSED: 'This request is not paused',
   REQUEST_NOT_SAVED: 'The work of the request was not saved',
   REQUEST_TEXT_TOO_LONG: 'The request is too long',
   REQUEST_TIMEOUT: 'The request ran for too long',
@@ -111,6 +117,7 @@ export const errorText: Readonly<Record<ClientErrorCode, string>> = {
   SLIDE_CORRECTION_LIMIT: 'The slide has no corrections left in this request',
   SOURCE_CHANGED: 'The source changed',
   SOURCE_UNAVAILABLE: 'The source cannot be read',
+  TOOL_LOOP_HALTED: 'DeckAgent stopped a repeated tool loop',
   UPLOAD_CANCELLED: 'The file upload stopped',
   WORKSPACES_STALE: 'The workspace list changed',
   WORKSPACE_DEFAULT: 'You cannot remove the default workspace',
@@ -596,6 +603,33 @@ export const requestFailureText: Readonly<Record<string, readonly [string, strin
     'Check the connection and the configuration in Model settings, then send again. DeckAgent does not try again automatically.',
     true,
   ],
+  PROVIDER_NETWORK: [
+    'The provider connection failed',
+    'Check the connection and the Base URL in Model settings, then try again.',
+    true,
+  ],
+  PROVIDER_BAD_REQUEST: [
+    'The model provider refused the request',
+    'Check the model settings and the request, then try again. DeckAgent does not try again automatically.',
+    true,
+  ],
+  TOOL_LOOP_HALTED: [
+    'DeckAgent stopped a repeated tool loop',
+    'Check the last tool steps and the model response, then send a new request.',
+  ],
+  REQUEST_NOT_PAUSED: [
+    'This request is not paused',
+    'Read the request status again. Only a paused request can continue.',
+  ],
+  REQUEST_NOT_COMPLETED: [
+    'The request did not complete',
+    'Check the saved part and the connection, then try again. DeckAgent keeps the saved work.',
+  ],
+  MODEL_NOT_SELECTED: [
+    'This chat has no selected model',
+    'Select a model in this chat, then send the request again. DeckAgent keeps the draft.',
+    true,
+  ],
   PROVIDER_TIMEOUT: [
     'The model provider took too long to answer',
     'Check the connection, then send a new request when you are ready.',
@@ -937,6 +971,18 @@ export const contextMeterText = {
     if (input !== undefined) parts.push(`${formatTokenCount(input)} in`)
     if (output !== undefined) parts.push(`${formatTokenCount(output)} out`)
     return parts.join(' · ')
+  },
+  usageTitle: (usage: RunUsageView) => {
+    const tokenPhrase = (value: number, kind: 'input' | 'output') => {
+      const rounded = Math.max(0, Math.round(value))
+      const formatted = rounded.toLocaleString('en-US')
+      return `${formatted} ${kind} ${rounded === 1 ? 'token' : 'tokens'}`
+    }
+    return [
+      counted(usage.modelCalls, 'model call', 'model calls'),
+      ...(usage.inputTokens === undefined ? [] : [tokenPhrase(usage.inputTokens, 'input')]),
+      ...(usage.outputTokens === undefined ? [] : [tokenPhrase(usage.outputTokens, 'output')]),
+    ].join(' · ')
   },
   percent: (value: number) => `${value}%`,
   nearLimit: 'Near limit',

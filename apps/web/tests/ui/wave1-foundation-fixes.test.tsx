@@ -260,6 +260,32 @@ it('creates no chat when HomePage mounts or workspaces are clicked without sendi
   expect(sessionPosts).toBe(0)
 })
 
+it('blocks Send and creates no chat when no provider is configured on the unsent page', async () => {
+  let sessionPosts = 0
+  server.use(
+    http.get(`${origin}/api/settings`, () => HttpResponse.json({ ...settings, providers: [] })),
+    http.get(`${origin}/api/workspaces`, () => HttpResponse.json(workspaceList())),
+    http.get(`${origin}/api/sessions`, () => HttpResponse.json([])),
+    http.post(`${origin}/api/sessions`, () => {
+      sessionPosts += 1
+      return HttpResponse.json(chat('unexpected-chat'))
+    }),
+  )
+  const user = userEvent.setup()
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <MemoryRouter initialEntries={['/']}>
+        <AppRoutes />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  )
+  await screen.findByRole('heading', { level: 1, name: 'Default' })
+  const textarea = screen.getByLabelText('Request text')
+  await user.type(textarea, 'Build Q4 deck')
+  expect(screen.getByRole('button', { name: 'Send request' })).toBeDisabled()
+  expect(sessionPosts).toBe(0)
+})
+
 it('creates one chat with the chosen model and reasoning effort on the first send, navigates to it, and clears the composer', async () => {
   const events: string[] = []
   const createdChats: WebSession[] = []

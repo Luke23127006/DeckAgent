@@ -531,6 +531,44 @@ test('POST /api/providers/test and /api/providers/catalog resolve a saved provid
   assert.equal(catalog.data.models[0].capabilities.contextWindow, 200_000)
 })
 
+test('inline provider test and catalog trim whitespace and zero-width characters from the draft key', async t => {
+  const seen = []
+  const server = await startServer((req, res) => {
+    seen.push({ method: req.method, url: req.url, authorization: req.headers.authorization })
+    if (req.method === 'GET' && req.url === '/v1/models') {
+      res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ data: [{ id: 'model-a' }] }))
+      return
+    }
+    if (req.method === 'POST' && req.url === '/v1/chat/completions') {
+      res.writeHead(200, { 'content-type': 'application/json' }).end('{"choices":[]}')
+      return
+    }
+    res.writeHead(404).end('{}')
+  })
+  t.after(() => server.close())
+  const { call } = await startApp(t)
+  const tested = await call('providers/test', 'POST', {
+    protocol: 'chat-completions',
+    baseUrl: `${server.origin}/v1`,
+    key: '  sk-test-123\u200B ',
+    model: 'model-a',
+  })
+  assert.equal(tested.status, 200, JSON.stringify(tested.data))
+  assert.equal(tested.data.ok, true)
+  const catalog = await call('providers/catalog', 'POST', {
+    protocol: 'chat-completions',
+    baseUrl: `${server.origin}/v1`,
+    key: '\uFEFF sk-test-123\u200D ',
+  })
+  assert.equal(catalog.status, 200, JSON.stringify(catalog.data))
+  assert.deepEqual(
+    catalog.data.models.map(model => model.id),
+    ['model-a'],
+  )
+  assert.equal(seen.length, 2)
+  for (const request of seen) assert.equal(request.authorization, 'Bearer sk-test-123')
+})
+
 test('ProviderService.save removes a newly stored credential when the store write fails', async () => {
   const credentials = new MemoryCredentials()
   const service = new ProviderService(fakeStore({ failPut: true }), credentials, { check: async () => {} })

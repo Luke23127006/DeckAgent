@@ -401,6 +401,30 @@ it('fetches a draft catalog with the typed credentials and filters it by ID or l
   expect(screen.getByRole('button', { name: 'Get model catalog' })).toBeEnabled()
 })
 
+it('trims pasted whitespace and zero-width characters from a draft key before a connection test', async () => {
+  let body: unknown
+  server.use(
+    http.post(`${origin}/api/providers/test`, async ({ request }) => {
+      body = await request.json()
+      return HttpResponse.json({ ok: true, kind: 'ok', latencyMs: 20 })
+    }),
+  )
+  mount()
+  const user = userEvent.setup()
+  await user.type(await startCustom(user), 'river')
+  await user.type(screen.getByLabelText('Display name'), 'River')
+  await user.type(screen.getByLabelText('Base URL'), 'https://example.com/v1')
+  await user.type(screen.getByLabelText('API key'), '  sk-test-123\u200B ')
+  await user.click(screen.getByRole('button', { name: 'Test connection' }))
+  await waitFor(() =>
+    expect(body).toEqual({
+      protocol: 'chat-completions',
+      baseUrl: 'https://example.com/v1',
+      key: 'sk-test-123',
+    }),
+  )
+})
+
 it('tests a draft connection with its credentials and first model, then shows success and failure', async () => {
   const bodies: unknown[] = []
   let result: unknown = { ok: true, kind: 'ok', latencyMs: 142 }

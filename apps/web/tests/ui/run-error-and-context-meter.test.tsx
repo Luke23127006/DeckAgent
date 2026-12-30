@@ -259,8 +259,34 @@ describe('RunPausedCard', () => {
     expect(screen.getAllByText('Paused at the run safety budget').length).toBeGreaterThan(0)
     expect(screen.getAllByRole('button', { name: 'Continue' }).length).toBeGreaterThan(0)
     expect(screen.getAllByRole('button', { name: 'Open model settings' }).length).toBeGreaterThan(0)
+    const row = document.querySelector('details[data-status="paused"]')
+    expect(row?.querySelector('.request-state')).toHaveTextContent('Paused at the run safety budget')
+    expect(row?.querySelector('.request-feedback')).toHaveTextContent('DeckAgent stopped at the run safety budget.')
     await user.click(screen.getAllByRole('button', { name: 'Continue' })[0])
     expect(onContinue).toHaveBeenCalledWith('req-1')
+  })
+
+  it('shows step-limit paused copy in the request row without failure copy', () => {
+    render(
+      <RequestRow
+        id="req-step"
+        number={1}
+        state="paused"
+        live={snapshot({ requestId: 'req-step', status: 'paused', stopReason: 'step-limit' })}
+        stored={storedRequest({ requestId: 'req-step', status: 'paused', stopReason: 'step-limit' })}
+        records={[]}
+        disconnected={false}
+        original={{ role: 'user', content: 'Make a deck' }}
+        newest={false}
+        actions={baseActions}
+      />,
+    )
+    const row = document.querySelector('details[data-status="paused"]')
+    expect(row?.querySelector('.request-state')).toHaveTextContent('Paused after reaching the step limit')
+    expect(row?.querySelector('.request-feedback')).toHaveTextContent(
+      'DeckAgent stopped at the step limit to keep this run bounded.',
+    )
+    expect(screen.queryByText(/Not complete -/)).toBeNull()
   })
 })
 
@@ -536,7 +562,10 @@ describe('ContextMeter', () => {
     )
     expect(screen.getByText(/83%/)).toHaveClass('text-destructive')
     expect(screen.getByText('83% · Near limit')).toBeInTheDocument()
-    expect(screen.getByText('165K in · 2.4K out')).toBeInTheDocument()
+    expect(screen.getByText('165K in · 2.4K out')).toHaveAttribute(
+      'title',
+      '4 model calls · 165,000 input tokens · 2,400 output tokens',
+    )
     const compact = screen.getByRole('button', { name: 'Compact conversation' })
     expect(compact).toBeEnabled()
     await user.click(compact)
@@ -778,6 +807,7 @@ describe('Conversation actions', () => {
       sessionId: 'chat-1',
       input: 'Retry this turn',
       attachmentIds: ['att-ready'],
+      retryOfRequestId: 'req-1',
       publicResearch: true,
     })
     expect(conversation.activeRequestId).toBe('req-2')

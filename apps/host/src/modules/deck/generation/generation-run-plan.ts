@@ -81,7 +81,7 @@ export async function createGenerationRunPlan(
   let finished = false
   const finish = (status: TerminalStatus) => {
     if (finished) return
-    deps.decks.finishGeneration(sessionId, intentId, requestId, status === 'paused' ? 'failed' : status)
+    deps.decks.finishGeneration(sessionId, intentId, requestId, status === 'paused' ? 'stopped' : status)
     finished = true
   }
   const plan: RunPlan = {
@@ -183,6 +183,7 @@ export async function createGenerationRunPlan(
     ],
     async finalize(result, ctx) {
       try {
+        if (result.status === 'paused') return result
         finish(ctx.signal.aborted ? 'stopped' : result.status)
         if (result.status === 'completed' && deps.decks.generation(sessionId)?.state !== 'generated')
           return failure(result, 'GENERATION_INCOMPLETE')

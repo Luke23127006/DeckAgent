@@ -24,6 +24,8 @@ export interface AgentRequest {
   readonly attachmentIds?: readonly string[]
   readonly draftRevision?: number
   readonly markedRegions?: readonly MarkedSlideRegion[]
+  /** The failed or interrupted request whose ready attachments this request reuses. */
+  readonly retryOfRequestId?: string
 }
 
 /** The interview topics that the user can answer by a selection. Sources, images and format use their own choices. */

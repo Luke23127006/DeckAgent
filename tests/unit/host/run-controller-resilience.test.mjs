@@ -13,7 +13,11 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { startHost } from '../../../apps/host/lib/types/http/start-host.js'
 import { createChatRequestRoutes, mapChatError } from '../../../apps/host/lib/types/modules/chats/index.js'
-import { ChatRequestService, createConversationContribution } from '../../../apps/host/lib/types/modules/chats/index.js'
+import {
+  ChatRequestService,
+  ChatService,
+  createConversationContribution,
+} from '../../../apps/host/lib/types/modules/chats/index.js'
 import {
   mapSettingsError,
   createSettingsRoutes,
@@ -370,6 +374,28 @@ test('tool loop guard warns and halts repeated and consecutive failures and rese
   })
 })
 
+test('tool loop guard does not reset consecutive errors on a successful read-only tool', () => {
+  const guard = createToolLoopGuard()
+  for (let index = 1; index <= 4; index += 1) {
+    assert.equal(guard.record('record_slide_content', { index }, true).action, 'ok')
+    assert.deepEqual(guard.record('read_source', { path: `file-${index}.txt` }, false), { action: 'ok', count: 0 })
+  }
+  assert.deepEqual(guard.record('record_slide_content', { index: 5 }, true), {
+    action: 'warn',
+    reason: 'consecutive-errors',
+    count: 5,
+  })
+  for (let index = 6; index <= 9; index += 1) {
+    assert.equal(guard.record('record_slide_content', { index }, true).action, 'ok')
+    assert.deepEqual(guard.record('read_source', { path: `file-${index}.txt` }, false), { action: 'ok', count: 0 })
+  }
+  assert.deepEqual(guard.record('record_slide_content', { index: 10 }, true), {
+    action: 'halt',
+    reason: 'consecutive-errors',
+    count: 10,
+  })
+})
+
 test('redactToolText replaces literal provider keys, bearer tokens, known key shapes and auth headers', () => {
   const text =
     'key sk-secret-value-123456 token sk-ant-abcdefghijklmnop AIzaabcdefghijklmnopqrstuvwxyz Bearer abcdefghijkl authorization: Bearer hidden-value x-api-key: header-secret'
@@ -596,6 +622,81 @@ test('RunController budget pause commits a runtime result that provides commit',
   assert.equal(controller.get(snapshot.requestId).stopReason, 'budget-exceeded')
   assert.equal(committedStatus, 'paused')
   assert.equal(store.activeFor(owner), undefined)
+})
+
+test('RunController accumulates usage across retry attempts and enforces the budget on the cumulative total', async t => {
+  const store = createMemoryRunStore()
+  let attempts = 0
+  const runtime = runtimeWith(async (_input, sink) => {
+    attempts += 1
+    if (attempts === 1) {
+      sink.usage({ modelCalls: 2, inputTokens: 100, outputTokens: 40 })
+      return {
+        status: 'failed',
+        usage: { modelCalls: 2, inputTokens: 100, outputTokens: 40 },
+        error: { category: 'provider-rate-limit', code: 'PROVIDER_RATE_LIMIT', retryable: true },
+      }
+    }
+    sink.usage({ modelCalls: 1, inputTokens: 60, outputTokens: 20 })
+    return { status: 'completed', usage: { modelCalls: 1, inputTokens: 60, outputTokens: 20 } }
+  })
+  const controller = new RunController({ store, runtime, providers, retryDelayMs: 0 })
+  t.after(() => controller.close())
+
+  const snapshot = await controller.start(plan(owner))
+  await waitFor(() => controller.get(snapshot.requestId).status === 'completed')
+
+  assert.equal(runtime.calls.length, 2)
+  assert.deepEqual(controller.get(snapshot.requestId).usage, {
+    modelCalls: 3,
+    inputTokens: 160,
+    outputTokens: 60,
+  })
+  const usageEvents = store.events(snapshot.requestId).filter(event => event.kind === 'usage')
+  assert.deepEqual(usageEvents.at(-1).usage, {
+    modelCalls: 3,
+    inputTokens: 160,
+    outputTokens: 60,
+    contextWindow: 200000,
+  })
+})
+
+test('RunController budget triggers across cumulative retry usage and pauses the run', async t => {
+  const store = createMemoryRunStore()
+  let attempts = 0
+  const runtime = runtimeWith(async (input, sink) => {
+    attempts += 1
+    if (attempts === 1) {
+      sink.usage({ modelCalls: 2 })
+      return {
+        status: 'failed',
+        usage: { modelCalls: 2 },
+        error: { category: 'provider-rate-limit', code: 'PROVIDER_RATE_LIMIT', retryable: true },
+      }
+    }
+    sink.usage({ modelCalls: 2 })
+    return input.signal.aborted
+      ? { status: 'failed', usage: { modelCalls: 2 }, error: { category: 'stopped', code: 'STOPPED' } }
+      : { status: 'completed', usage: { modelCalls: 2 } }
+  })
+  const controller = new RunController({
+    store,
+    runtime,
+    providers,
+    retryDelayMs: 0,
+    budget: { modelCalls: 3 },
+  })
+  t.after(() => controller.close())
+
+  const snapshot = await controller.start(plan(owner))
+  await waitFor(() => controller.get(snapshot.requestId).status === 'paused')
+
+  assert.equal(runtime.calls.length, 2)
+  const saved = controller.get(snapshot.requestId)
+  assert.equal(saved.stopReason, 'budget-exceeded')
+  assert.equal(saved.usage.modelCalls, 4)
+  const usageEvents = store.events(snapshot.requestId).filter(event => event.kind === 'usage')
+  assert.equal(usageEvents.at(-1).usage.modelCalls, 4)
 })
 
 test('RunController stops during retry backoff without calling the runtime again', async t => {
@@ -928,7 +1029,7 @@ test('POST /api/sessions/:sessionId/compact summarizes an idle chat and rejects 
       .some(event => event.kind === 'notice' && event.code === 'CONVERSATION_SUMMARIZED'),
   )
   assert.match(runtimeInputs.at(-1).instructions.join('\n'), /summar/i)
-  assert.equal(runtimeInputs.at(-1).stepLimit, 1)
+  assert.equal(runtimeInputs.at(-1).stepLimit, 'none')
 
   holdBusy = true
   const busy = await controller.start(plan({ kind: 'chat', id: 'chat-busy' }))
@@ -970,6 +1071,154 @@ test('compact validates chat existence, history and model selection', async t =>
   assert.equal(corrupt.status, 409)
   assert.equal(corrupt.body.error.code, 'CHAT_UNREADABLE')
   assert.equal(store.admitCalls.length, 0)
+})
+
+test('POST /api/sessions/:sessionId/compact rejects a paused or stopped compact run instead of returning compacted', async t => {
+  const store = createMemoryRunStore()
+  let mode = 'paused'
+  const runtime = runtimeWith(async input => {
+    if (mode === 'paused') return { status: 'paused', reason: 'budget-exceeded', usage: { modelCalls: 1 } }
+    await new Promise(resolve => {
+      if (input.signal.aborted) {
+        resolve()
+        return
+      }
+      input.signal.addEventListener('abort', resolve, { once: true })
+    })
+    return { status: 'failed', usage: { modelCalls: 1 }, error: { category: 'stopped', code: 'STOPPED' } }
+  })
+  const controller = new RunController({ store, runtime, providers })
+  t.after(() => controller.close())
+  const chats = memoryChats({
+    'chat-paused': {
+      info: { selection },
+      messages: [
+        { role: 'user', content: 'Hello' },
+        { role: 'assistant', content: 'Hi' },
+      ],
+    },
+    'chat-stopped': {
+      info: { selection },
+      messages: [
+        { role: 'user', content: 'Hello' },
+        { role: 'assistant', content: 'Hi' },
+      ],
+    },
+  })
+  const { service } = createRequestService({ chats, controller })
+  const host = await startLoopback(t, [context => createChatRequestRoutes(service, 5, context.streams)])
+
+  const paused = await host.request('POST', '/api/sessions/chat-paused/compact')
+  assert.equal(paused.status, 409)
+  assert.equal(paused.body.error.code, 'REQUEST_NOT_COMPLETED')
+
+  mode = 'stopped'
+  const pending = host.request('POST', '/api/sessions/chat-stopped/compact')
+  await waitFor(() => store.activeFor({ kind: 'chat', id: 'chat-stopped' }) !== undefined)
+  controller.stop(store.activeFor({ kind: 'chat', id: 'chat-stopped' }))
+  const stopped = await pending
+  assert.equal(stopped.status, 409)
+  assert.equal(stopped.body.error.code, 'REQUEST_NOT_COMPLETED')
+})
+
+test('POST /api/requests/:requestId/continue delegates a paused generation request to its continuation plan', async t => {
+  const store = createMemoryRunStore()
+  let pausedFirst = true
+  const runtime = runtimeWith(async () => {
+    if (pausedFirst) {
+      pausedFirst = false
+      return { status: 'paused', reason: 'step-limit', usage: { modelCalls: 1 } }
+    }
+    return { status: 'completed', usage: { modelCalls: 1 } }
+  })
+  const controller = new RunController({ store, runtime, providers })
+  t.after(() => controller.close())
+  const chats = memoryChats({ 'chat-1': { info: { selection } } })
+  const seen = []
+  const { service } = createRequestService({
+    chats,
+    controller,
+    extra: {
+      continueGeneration: async (sessionId, requestId, selected) => {
+        seen.push({ sessionId, requestId, selected })
+        return {
+          plan: {
+            owner: { kind: 'chat', id: sessionId },
+            input: 'Continue the generation.',
+            selection: selected,
+            grants: { publicResearch: false, sourceKinds: [] },
+            stepLimit: 'none',
+            contributions: [],
+          },
+        }
+      },
+    },
+  })
+  const host = await startLoopback(t, [context => createChatRequestRoutes(service, 5, context.streams)])
+
+  const paused = await controller.start(plan(owner))
+  await waitFor(() => controller.get(paused.requestId).status === 'paused')
+  const continued = await host.request('POST', `/api/requests/${paused.requestId}/continue`)
+  assert.equal(continued.status, 202, JSON.stringify(continued.body))
+  assert.deepEqual(seen, [{ sessionId: 'chat-1', requestId: paused.requestId, selected: selection }])
+  await waitFor(() => controller.get(continued.body.requestId).status === 'completed')
+  assert.equal(store.admitCalls.at(-1).input, 'Continue the generation.')
+  assert.equal(runtime.calls.at(-1).stepLimit, 'none')
+})
+
+test('ChatService.create remembers an explicit selection for a later chat without a selection', async () => {
+  let lastSelection
+  let counter = 0
+  const sessions = new Map()
+  const store = {
+    async getInfo(id) {
+      return sessions.get(id)
+    },
+    async read() {
+      return []
+    },
+    async chats() {
+      return [...sessions.values()].map(entry => ({ ...entry, messageCount: 0, title: '', readable: true }))
+    },
+    async list() {
+      return []
+    },
+    async create(workspaceId, selection) {
+      counter += 1
+      const sessionId = `chat-${counter}`
+      sessions.set(sessionId, {
+        sessionId,
+        createdAt: '2026-01-01T00:00:00.000Z',
+        updatedAt: '2026-01-01T00:00:00.000Z',
+        workspaceId,
+        ...(selection ? { selection } : {}),
+      })
+      return { sessionId }
+    },
+    async select() {},
+    async search() {
+      return []
+    },
+    async moveToDefault() {},
+  }
+  const service = new ChatService(
+    store,
+    { activeFor: () => undefined, activities: () => [], list: () => [] },
+    { selectedId: () => 'default' },
+    {
+      lastSelection: () => lastSelection,
+      selectable: value => !!value && value.provider === 'fixture',
+      rememberSelection: value => {
+        lastSelection = value
+      },
+    },
+    { hasSlides: () => false, hasDraft: () => false },
+  )
+  const model = { provider: 'fixture', model: 'model-b' }
+  const first = await service.create(model)
+  assert.deepEqual(first.selection, model)
+  const second = await service.create()
+  assert.deepEqual(second.selection, model)
 })
 
 test('POST /api/settings/runtime/check calls rescan and returns updated runtime availability', async t => {

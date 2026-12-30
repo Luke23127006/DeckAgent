@@ -182,45 +182,63 @@ const quotaSignal = /quota|credit|insufficient_quota|billing/i
 const networkSignal = /ECONNRESET|ETIMEDOUT|ENOTFOUND|ECONNREFUSED|EPIPE|fetch failed|network/i
 const retryableStatuses = new Set([500, 502, 503, 504, 529])
 
+function redactedErrorType(name: string | undefined, secrets: readonly (string | undefined)[]): string | undefined {
+  if (name === undefined) return undefined
+  if (secrets.some(secret => typeof secret === 'string' && secret.length > 0 && name === secret)) return '[REDACTED]'
+  const redacted = redactSecrets(name, secrets)
+  return redacted.length > 0 ? redacted : undefined
+}
+
 function providerError(
   event: Extract<OpenCodeEvent, { type: 'error' }>,
   category: RunError['category'],
   code: string,
   retryable: boolean,
+  secrets: readonly (string | undefined)[] = [],
 ): RunError {
+  const errorType = redactedErrorType(event.name, secrets)
   return {
     category,
     code,
     retryable,
     detail: {
       ...(event.statusCode !== undefined ? { httpStatus: event.statusCode } : {}),
-      ...(event.name !== undefined ? { errorType: event.name } : {}),
+      ...(errorType !== undefined ? { errorType } : {}),
       retryable,
     },
   }
 }
 
-export function classifyProviderError(event: Extract<OpenCodeEvent, { type: 'error' }>): RunError {
+export function classifyProviderError(
+  event: Extract<OpenCodeEvent, { type: 'error' }>,
+  secrets: readonly (string | undefined)[] = [],
+): RunError {
   const name = event.name ?? ''
   const hint = event.messageHint ?? ''
   if (event.statusCode === 401 || event.statusCode === 403 || name === 'ProviderAuthError')
-    return providerError(event, 'provider-auth', 'PROVIDER_AUTH', false)
+    return providerError(event, 'provider-auth', 'PROVIDER_AUTH', false, secrets)
   if (event.statusCode === 402 || quotaSignal.test(hint) || quotaSignal.test(name))
-    return providerError(event, 'provider-quota', 'PROVIDER_QUOTA', false)
-  if (event.statusCode === 429) return providerError(event, 'provider-rate-limit', 'PROVIDER_RATE_LIMIT', true)
-  if (name && /context|overflow/i.test(name)) return providerError(event, 'context-limit', 'CONTEXT_LIMIT', false)
-  if (event.imageUnsupported) return providerError(event, 'input-unsupported', 'IMAGE_INPUT_UNAVAILABLE', false)
-  if (event.statusCode === 404) return providerError(event, 'provider-model', 'PROVIDER_MODEL_UNAVAILABLE', false)
-  if (event.statusCode === 400) return providerError(event, 'provider-other', 'PROVIDER_BAD_REQUEST', false)
+    return providerError(event, 'provider-quota', 'PROVIDER_QUOTA', false, secrets)
+  if (event.statusCode === 429) return providerError(event, 'provider-rate-limit', 'PROVIDER_RATE_LIMIT', true, secrets)
+  if (name && /context|overflow/i.test(name))
+    return providerError(event, 'context-limit', 'CONTEXT_LIMIT', false, secrets)
+  if (event.imageUnsupported)
+    return providerError(event, 'input-unsupported', 'IMAGE_INPUT_UNAVAILABLE', false, secrets)
+  if (event.statusCode === 404)
+    return providerError(event, 'provider-model', 'PROVIDER_MODEL_UNAVAILABLE', false, secrets)
+  if (event.statusCode === 400) return providerError(event, 'provider-other', 'PROVIDER_BAD_REQUEST', false, secrets)
   if (event.statusCode !== undefined && retryableStatuses.has(event.statusCode))
-    return providerError(event, 'provider-other', 'PROVIDER_HTTP', true)
+    return providerError(event, 'provider-other', 'PROVIDER_HTTP', true, secrets)
   if (networkSignal.test(hint) || networkSignal.test(name))
-    return providerError(event, 'provider-network', 'PROVIDER_NETWORK', true)
-  if (event.statusCode !== undefined) return providerError(event, 'provider-other', 'PROVIDER_HTTP', false)
-  return providerError(event, 'provider-other', 'RUNTIME_FAILED', false)
+    return providerError(event, 'provider-network', 'PROVIDER_NETWORK', true, secrets)
+  if (event.statusCode !== undefined) return providerError(event, 'provider-other', 'PROVIDER_HTTP', false, secrets)
+  return providerError(event, 'provider-other', 'RUNTIME_FAILED', false, secrets)
 }
 
 /** A product error code from runtime evidence. Provider messages are never copied (they can echo keys). */
-export function errorCode(event: Extract<OpenCodeEvent, { type: 'error' }>): string {
-  return classifyProviderError(event).code
+export function errorCode(
+  event: Extract<OpenCodeEvent, { type: 'error' }>,
+  secrets: readonly (string | undefined)[] = [],
+): string {
+  return classifyProviderError(event, secrets).code
 }

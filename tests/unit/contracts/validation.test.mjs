@@ -52,6 +52,7 @@ import {
   decodeWorkspaceRemoveBody,
   decodeWorkspaceRenameBody,
   decodeWorkspaceSelectBody,
+  maxProviderCatalogModels,
   providerProtocols,
   reasoningEfforts,
   requestEvent,
@@ -112,6 +113,23 @@ test('decodeAgentRequest accepts valid chat, deck, and publicResearch payloads',
   )
   assert.equal(deck.deck?.action, 'collect')
   assert.equal(deck.deck?.imageProviderChoice, 'tavily')
+})
+
+test('decodeAgentRequest accepts an explicit retry of a failed request with attachments', () => {
+  const retry = decodeAgentRequest(
+    { sessionId, input: 'Retry this turn', attachmentIds: [attachmentOne], retryOfRequestId: 'req-1' },
+    4,
+  )
+  assert.deepEqual(retry, {
+    sessionId,
+    input: 'Retry this turn',
+    attachmentIds: [attachmentOne],
+    retryOfRequestId: 'req-1',
+  })
+  assert.throws(
+    () => decodeAgentRequest({ sessionId, input: 'Retry', retryOfRequestId: 'bad request' }, 4),
+    error => error instanceof RequestValidationError && error.code === 'INVALID_REQUEST',
+  )
 })
 
 test('decodeAgentRequest rejects empty, oversized, and malformed payloads with RequestValidationError', () => {
@@ -1027,6 +1045,22 @@ test('provider test and catalog decoders accept saved and inline requests and re
       model: 'gpt-4o',
     },
   )
+  assert.equal(
+    decodeProviderTestBody({
+      protocol: 'chat-completions',
+      baseUrl: 'https://api.example.com/v1',
+      key: '  sk-test-123\u200B ',
+    }).key,
+    'sk-test-123',
+  )
+  assert.equal(
+    decodeProviderCatalogBody({
+      protocol: 'chat-completions',
+      baseUrl: 'https://api.example.com/v1',
+      key: '\uFEFF sk-catalog-123\u200D ',
+    }).key,
+    'sk-catalog-123',
+  )
   assert.deepEqual(decodeProviderCatalogBody({ providerId: 'openai' }), { providerId: 'openai' })
   assert.deepEqual(decodeProviderCatalogBody({ protocol: 'gemini', baseUrl: 'https://example.com' }), {
     protocol: 'gemini',
@@ -1063,6 +1097,11 @@ test('provider test and catalog decoders accept saved and inline requests and re
   assert.deepEqual(decodeProviderCatalogResponse({ models: [descriptor, { id: 'small' }] }), {
     models: [descriptor, { id: 'small' }],
   })
+  assert.equal(maxProviderCatalogModels, 5000)
+  const large = Array.from({ length: 1500 }, (_, index) => ({ id: `model-${index}` }))
+  assert.equal(decodeProviderCatalogResponse({ models: large }).models.length, 1500)
+  const tooMany = Array.from({ length: 5001 }, (_, index) => ({ id: `model-${index}` }))
+  assert.throws(() => decodeProviderCatalogResponse({ models: tooMany }), { message: 'INVALID_RESPONSE' })
 
   const invalid = error => error instanceof RequestValidationError && error.code === 'INVALID_REQUEST'
   for (const bad of [

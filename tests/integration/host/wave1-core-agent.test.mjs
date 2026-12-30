@@ -14,7 +14,7 @@ import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
-import { MemoryCredentials, finished, runs, startApp } from '../../fixtures/host/host-helpers.mjs'
+import { MemoryCredentials, finished, runs, startApp, waitFor } from '../../fixtures/host/host-helpers.mjs'
 
 const KEY = 'sk-wave1-test-key-1234567890'
 
@@ -134,6 +134,40 @@ if (has('wave1-step-limit')) {
   process.exit(0)
 }
 
+if (has('wave1-budget')) {
+  for (let index = 0; index < 2; index++) {
+    messageID = 'msg_budget_' + (index + 1)
+    event('step_start', { id: 'prt_start_' + index, type: 'step-start' })
+    event('step_finish', {
+      id: 'prt_finish_' + index,
+      type: 'step-finish',
+      reason: 'stop',
+      tokens: { input: 10, output: 5 },
+    })
+  }
+  await new Promise(resolve => setTimeout(resolve, 10000))
+  process.exit(0)
+}
+
+if (has('wave1-retry-attachment')) {
+  const dataHome = process.env.XDG_DATA_HOME || '.'
+  mkdirSync(dataHome, { recursive: true })
+  const stateFile = join(dataHome, 'wave1-retry-attachment.json')
+  const attempts = existsSync(stateFile) ? JSON.parse(readFileSync(stateFile, 'utf8')).attempts : 0
+  writeFileSync(stateFile, JSON.stringify({ attempts: attempts + 1 }))
+  if (attempts === 0) {
+    out({
+      type: 'error',
+      timestamp: Date.now(),
+      sessionID,
+      error: { name: 'APIError', data: { message: 'invalid request', statusCode: 400 } },
+    })
+    process.exit(1)
+  }
+  emitFinal('Attachment retry succeeded', 10, 5)
+  process.exit(0)
+}
+
 emitFinal('Echo for wave1', 10, 5)
 process.exit(0)
 `
@@ -186,82 +220,78 @@ async function configureProvider(f, selection = {}) {
   return chat.data.sessionId
 }
 
-test(
-  'reasoning frames emit thinking, text and usage events while requests keep reasoningEffort and final usage',
-  { timeout: 60000 },
-  async t => {
-    const f = await startWave(t)
-    const sessionId = await configureProvider(f, { reasoningEffort: 'high' })
-    const accepted = await f.client.send({ sessionId, input: 'Explain [wave1-reasoning]' })
-    assert.equal(accepted.status, 'active')
-    const events = await finished(f.client, accepted.requestId)
+test('reasoning frames emit thinking, text and usage events while requests keep reasoningEffort and final usage', {
+  timeout: 60000,
+}, async t => {
+  const f = await startWave(t)
+  const sessionId = await configureProvider(f, { reasoningEffort: 'high' })
+  const accepted = await f.client.send({ sessionId, input: 'Explain [wave1-reasoning]' })
+  assert.equal(accepted.status, 'active')
+  const events = await finished(f.client, accepted.requestId)
 
-    assert.deepEqual(
-      events.filter(event => event.kind === 'thinking').map(event => event.text),
-      ['Reasoning step one'],
-    )
-    assert.deepEqual(
-      events.filter(event => event.kind === 'text').map(event => event.text),
-      ['Answer with reasoning'],
-    )
-    const usage = events.filter(event => event.kind === 'usage')
-    assert.equal(usage.length, 1)
-    assert.equal(usage[0].usage.modelCalls, 1)
-    assert.equal(usage[0].usage.inputTokens, 12)
-    assert.equal(usage[0].usage.outputTokens, 7)
-    assert.deepEqual([events.at(-1).kind, events.at(-1).status], ['status', 'completed'])
+  assert.deepEqual(
+    events.filter(event => event.kind === 'thinking').map(event => event.text),
+    ['Reasoning step one'],
+  )
+  assert.deepEqual(
+    events.filter(event => event.kind === 'text').map(event => event.text),
+    ['Answer with reasoning'],
+  )
+  const usage = events.filter(event => event.kind === 'usage')
+  assert.equal(usage.length, 1)
+  assert.equal(usage[0].usage.modelCalls, 1)
+  assert.equal(usage[0].usage.inputTokens, 12)
+  assert.equal(usage[0].usage.outputTokens, 7)
+  assert.deepEqual([events.at(-1).kind, events.at(-1).status], ['status', 'completed'])
 
-    const requests = (await f.call(`sessions/${sessionId}/requests`)).data
-    assert.equal(requests.length, 1)
-    assert.deepEqual(requests[0].selection, {
-      provider: 'fixture',
-      model: 'model-a',
-      reasoningEffort: 'high',
-    })
-    assert.equal(requests[0].status, 'completed')
-    assert.deepEqual(requests[0].usage, { modelCalls: 1, inputTokens: 12, outputTokens: 7 })
-  },
-)
+  const requests = (await f.call(`sessions/${sessionId}/requests`)).data
+  assert.equal(requests.length, 1)
+  assert.deepEqual(requests[0].selection, {
+    provider: 'fixture',
+    model: 'model-a',
+    reasoningEffort: 'high',
+  })
+  assert.equal(requests[0].status, 'completed')
+  assert.deepEqual(requests[0].usage, { modelCalls: 1, inputTokens: 12, outputTokens: 7 })
+})
 
-test(
-  'Host tool call previews expose timestamps and replace the provider API key with [REDACTED]',
-  { timeout: 60000 },
-  async t => {
-    const f = await startWave(t)
-    const project = join(f.dir, 'project')
-    mkdirSync(project)
-    writeFileSync(join(project, 'notes.txt'), `Project notes with key ${KEY}`)
-    const added = await f.call('workspaces', 'POST', { folder: project, expectedVersion: 0 })
-    assert.equal(added.status, 200, JSON.stringify(added.data))
-    const sessionId = await configureProvider(f)
+test('Host tool call previews expose timestamps and replace the provider API key with [REDACTED]', {
+  timeout: 60000,
+}, async t => {
+  const f = await startWave(t)
+  const project = join(f.dir, 'project')
+  mkdirSync(project)
+  writeFileSync(join(project, 'notes.txt'), `Project notes with key ${KEY}`)
+  const added = await f.call('workspaces', 'POST', { folder: project, expectedVersion: 0 })
+  assert.equal(added.status, 200, JSON.stringify(added.data))
+  const sessionId = await configureProvider(f)
 
-    const accepted = await f.client.send({ sessionId, input: 'Read the notes [wave1-tool-secret]' })
-    const events = await finished(f.client, accepted.requestId)
-    assert.equal(events.at(-1).status, 'completed')
-    const completed = events
-      .filter(event => event.kind === 'activity' && event.type === 'tool' && event.status === 'completed')
-      .at(-1)
-    assert.ok(completed)
-    assert.equal(completed.summary, 'notes.txt')
-    assert.equal(completed.inputPreview, '{"path":"notes.txt"}')
-    assert.ok(completed.startedAt)
-    assert.ok(completed.endedAt)
-    assert.ok(Date.parse(completed.endedAt) >= Date.parse(completed.startedAt))
-    assert.match(completed.outputPreview, /\[REDACTED\]/)
-    assert.equal(completed.outputPreview.includes(KEY), false)
+  const accepted = await f.client.send({ sessionId, input: 'Read the notes [wave1-tool-secret]' })
+  const events = await finished(f.client, accepted.requestId)
+  assert.equal(events.at(-1).status, 'completed')
+  const completed = events
+    .filter(event => event.kind === 'activity' && event.type === 'tool' && event.status === 'completed')
+    .at(-1)
+  assert.ok(completed)
+  assert.equal(completed.summary, 'notes.txt')
+  assert.equal(completed.inputPreview, '{"path":"notes.txt"}')
+  assert.ok(completed.startedAt)
+  assert.ok(completed.endedAt)
+  assert.ok(Date.parse(completed.endedAt) >= Date.parse(completed.startedAt))
+  assert.match(completed.outputPreview, /\[REDACTED\]/)
+  assert.equal(completed.outputPreview.includes(KEY), false)
 
-    const activities = (await f.call(`sessions/${sessionId}/activities`)).data
-    const stored = activities.find(activity => activity.id === completed.id)
-    assert.ok(stored)
-    assert.equal(stored.type, 'tool')
-    assert.equal(stored.summary, 'notes.txt')
-    assert.equal(stored.inputPreview, '{"path":"notes.txt"}')
-    assert.ok(stored.startedAt)
-    assert.ok(stored.endedAt)
-    assert.match(stored.outputPreview, /\[REDACTED\]/)
-    assert.equal(JSON.stringify(activities).includes(KEY), false)
-  },
-)
+  const activities = (await f.call(`sessions/${sessionId}/activities`)).data
+  const stored = activities.find(activity => activity.id === completed.id)
+  assert.ok(stored)
+  assert.equal(stored.type, 'tool')
+  assert.equal(stored.summary, 'notes.txt')
+  assert.equal(stored.inputPreview, '{"path":"notes.txt"}')
+  assert.ok(stored.startedAt)
+  assert.ok(stored.endedAt)
+  assert.match(stored.outputPreview, /\[REDACTED\]/)
+  assert.equal(JSON.stringify(activities).includes(KEY), false)
+})
 
 test('a transient 429 before any user-visible output emits PROVIDER_RETRYING and completes on attempt 2', {
   timeout: 60000,
@@ -314,6 +344,92 @@ test('step limit pauses with step-limit and continue resumes the bound native se
   assert.match(entries[1].prompt, /Continue from where you paused/)
 })
 
+test('budget-exceeded pause keeps the native session and continue resumes it', {
+  timeout: 60000,
+}, async t => {
+  const f = await startWave(t, { options: { providerAccess, budget: { modelCalls: 1 } } })
+  const sessionId = await configureProvider(f)
+  const first = await f.client.send({ sessionId, input: 'Long task [wave1-budget]' })
+  const firstEvents = await finished(f.client, first.requestId)
+  assert.deepEqual(
+    [firstEvents.at(-1).kind, firstEvents.at(-1).status, firstEvents.at(-1).stopReason],
+    ['status', 'paused', 'budget-exceeded'],
+  )
+  const paused = await f.call(`requests/${first.requestId}`)
+  assert.equal(paused.status, 200, JSON.stringify(paused.data))
+  assert.deepEqual([paused.data.status, paused.data.stopReason], ['paused', 'budget-exceeded'])
+
+  const continued = await f.call(`requests/${first.requestId}/continue`, 'POST')
+  assert.equal(continued.status, 202, JSON.stringify(continued.data))
+  assert.notEqual(continued.data.requestId, first.requestId)
+  const continuedEvents = await finished(f.client, continued.data.requestId)
+  assert.deepEqual([continuedEvents.at(-1).kind, continuedEvents.at(-1).status], ['status', 'completed'])
+
+  const entries = runs(f.log)
+  assert.equal(entries.length, 2)
+  assert.equal(entries[0].resume, null)
+  assert.ok(entries[0].sessionID.startsWith('ses_'))
+  assert.equal(entries[1].resume, entries[0].sessionID)
+})
+
+test('retrying a failed turn reuses its ready attachment without touching the draft', {
+  timeout: 60000,
+}, async t => {
+  const f = await startWave(t)
+  const sessionId = await configureProvider(f)
+  const draft = (await f.call(`sessions/${sessionId}/draft`)).data
+  const form = new FormData()
+  form.append('expectedRevision', String(draft.revision))
+  form.append('file', new Blob(['retry attachment evidence']), 'retry.txt')
+  const uploadResponse = await fetch(`${f.app.origin}/api/sessions/${sessionId}/attachments`, {
+    method: 'POST',
+    headers: { authorization: `Bearer ${f.app.token}` },
+    body: form,
+  })
+  assert.equal(uploadResponse.status, 202)
+  const uploaded = await uploadResponse.json()
+  const attachmentId = uploaded.attachment.attachmentId
+  await waitFor(async () => (await f.call(`sessions/${sessionId}/attachments/${attachmentId}`)).data.state === 'ready')
+  let currentDraft = (await f.call(`sessions/${sessionId}/draft`)).data
+  currentDraft = (
+    await f.call(`sessions/${sessionId}/draft`, 'PUT', {
+      text: 'Retry attachment [wave1-retry-attachment]',
+      expectedRevision: currentDraft.revision,
+    })
+  ).data
+  assert.deepEqual(currentDraft.attachmentIds, [attachmentId])
+
+  const failed = await f.call('requests', 'POST', {
+    sessionId,
+    input: 'Retry attachment [wave1-retry-attachment]',
+    attachmentIds: [attachmentId],
+    draftRevision: currentDraft.revision,
+  })
+  assert.equal(failed.status, 202, JSON.stringify(failed.data))
+  const failedEvents = await finished(f.client, failed.data.requestId)
+  assert.equal(failedEvents.at(-1).kind, 'status')
+  assert.equal(failedEvents.at(-1).status, 'failed')
+  assert.equal(failedEvents.at(-1).errorCode, 'PROVIDER_BAD_REQUEST')
+  assert.deepEqual((await f.call(`sessions/${sessionId}/draft`)).data.attachmentIds, [])
+
+  const retried = await f.call('requests', 'POST', {
+    sessionId,
+    input: 'Retry attachment [wave1-retry-attachment]',
+    attachmentIds: [attachmentId],
+    retryOfRequestId: failed.data.requestId,
+  })
+  assert.equal(retried.status, 202, JSON.stringify(retried.data))
+  const retryEvents = await finished(f.client, retried.data.requestId)
+  assert.deepEqual([retryEvents.at(-1).kind, retryEvents.at(-1).status], ['status', 'completed'])
+  assert.deepEqual((await f.call(`sessions/${sessionId}/draft`)).data.attachmentIds, [])
+  const history = await f.client.history(sessionId)
+  const userMessages = history.filter(
+    message => message.role === 'user' && message.content.includes('Retry attachment'),
+  )
+  assert.equal(userMessages.length, 2)
+  assert.equal(userMessages[1].attachments?.[0]?.attachmentId, attachmentId)
+})
+
 test('draft provider test and catalog use the local endpoint without saving the provider or key', {
   timeout: 60000,
 }, async t => {
@@ -346,9 +462,9 @@ test('draft provider test and catalog use the local endpoint without saving the 
         body += chunk
       })
       req.on('end', () => {
-        res.writeHead(200, { 'content-type': 'application/json' }).end(
-          JSON.stringify({ id: 'response', choices: [{ message: { content: 'OK' } }], body }),
-        )
+        res
+          .writeHead(200, { 'content-type': 'application/json' })
+          .end(JSON.stringify({ id: 'response', choices: [{ message: { content: 'OK' } }], body }))
       })
       return
     }

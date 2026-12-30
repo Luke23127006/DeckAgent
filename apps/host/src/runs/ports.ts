@@ -63,6 +63,8 @@ export interface RunStartOptions {
   /** The text that the user typed, when the request text also holds selected answers. The draft check uses it. */
   readonly draftText?: string
   readonly markedRegions?: readonly MarkedSlideRegion[]
+  /** The failed request whose ready attachments the new request reuses. */
+  readonly retryOfRequestId?: string
   readonly onAdmitted?: () => void
   readonly runtime?: AgentRuntime
 }
@@ -235,7 +237,7 @@ export interface RunError {
 export type RunResult =
   | { readonly status: 'completed'; readonly usage: RunUsage; commit?(): void }
   | { readonly status: 'paused'; readonly reason: RunStopReason; readonly usage: RunUsage; commit?(): void }
-  | { readonly status: 'failed'; readonly usage: RunUsage; readonly error: RunError }
+  | { readonly status: 'failed'; readonly usage: RunUsage; readonly error: RunError; commit?(): void }
 
 export type RuntimeAvailability =
   | { readonly available: true }
@@ -330,6 +332,7 @@ export interface RunStore {
     readonly draftRevision?: number
     readonly draftText?: string
     readonly markedRegions?: readonly MarkedSlideRegion[]
+    readonly retryOfRequestId?: string
   }): RunRecord
   append(requestId: string, event: RunEvent): RequestEvent
   finish(

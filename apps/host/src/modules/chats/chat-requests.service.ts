@@ -44,6 +44,12 @@ export interface ChatRequestDependencies {
   }
   readonly runs: ChatRunOperations
   readonly deckPlanner: DeckRunPlanner
+  /** Returns the generation continuation plan when the paused request belongs to an incomplete generation. */
+  continueGeneration?(
+    sessionId: string,
+    requestId: string,
+    selection: ModelSelection,
+  ): Promise<{ readonly plan: RunPlan; readonly options?: RunStartOptions } | undefined>
   readonly readSlideNodeText?: SlideNodeTextResolver
   preflightResearch(selected: boolean): Promise<void>
 }
@@ -153,6 +159,7 @@ export class ChatRequestService {
           ...(request.attachmentIds === undefined ? {} : { attachmentIds: request.attachmentIds }),
           ...(request.draftRevision === undefined ? {} : { draftRevision: request.draftRevision, draftText }),
           ...(request.markedRegions === undefined ? {} : { markedRegions: request.markedRegions }),
+          ...(request.retryOfRequestId === undefined ? {} : { retryOfRequestId: request.retryOfRequestId }),
         }),
       )
     } catch (error) {
@@ -166,7 +173,8 @@ export class ChatRequestService {
     if (request.status !== 'paused') throw new ChatError('REQUEST_NOT_PAUSED')
     const sessionId = request.owner.id
     const selection = await this.continueSelection(sessionId, request, requestId)
-    const plan: RunPlan = {
+    const continuation = await this.deps.continueGeneration?.(sessionId, requestId, selection)
+    const plan: RunPlan = continuation?.plan ?? {
       owner: { kind: 'chat', id: sessionId },
       input: 'Continue from where you paused.',
       selection,
@@ -179,7 +187,7 @@ export class ChatRequestService {
     }
     await this.deps.preflightResearch(plan.grants.publicResearch)
     try {
-      return toChatRequest(await this.deps.runs.start(plan))
+      return toChatRequest(await this.deps.runs.start(plan, continuation?.options))
     } catch (error) {
       if (error instanceof RunFailure && error.code === 'RUN_OWNER_BUSY') throw new ChatError('SESSION_BUSY')
       throw error
@@ -209,7 +217,7 @@ export class ChatRequestService {
       input: 'Summarize the conversation concisely so it can continue.',
       selection,
       grants: { publicResearch: false, sourceKinds: [] },
-      stepLimit: 1,
+      stepLimit: 'none',
       contributions: [
         {
           name: 'conversation-compact',
@@ -233,7 +241,10 @@ export class ChatRequestService {
     }
     if (this.deps.runs.wait) {
       const settled = await this.deps.runs.wait(admitted.requestId)
-      if (settled.status === 'failed') throw new RunFailure(settled.errorCode ?? 'RUNTIME_FAILED')
+      if (settled.status !== 'completed') {
+        if (settled.status === 'failed') throw new RunFailure(settled.errorCode ?? 'RUNTIME_FAILED')
+        throw new ChatError('REQUEST_NOT_COMPLETED')
+      }
     }
     return { compacted: true, requestId: admitted.requestId }
   }

@@ -43,6 +43,13 @@ const keyErrors = new Set([
   'PROVIDER_KEY_UNAVAILABLE',
 ])
 
+const keyEdges = /^[\s\u200B-\u200D\uFEFF]+|[\s\u200B-\u200D\uFEFF]+$/g
+
+/** Removes pasted whitespace and zero-width characters around an API key. */
+function sanitizeKey(value: string): string {
+  return value.replace(keyEdges, '')
+}
+
 /** The model IDs without blanks and without repeats, in the order of entry. */
 function uniqueModels(models: readonly string[]): string[] {
   return [...new Set(models.map(model => model.trim()).filter(Boolean))]
@@ -151,13 +158,14 @@ export function ProviderForm({
 
   function loadCatalog() {
     if (busy || !hasUrl) return
+    const inlineKey = sanitizeKey(key)
     const request: ProviderCatalogRequest =
       saved && !dirty
         ? { providerId: saved.id }
         : {
             protocol,
             baseUrl: url.trim(),
-            ...(key.trim() ? { key: key.trim() } : {}),
+            ...(inlineKey ? { key: inlineKey } : {}),
           }
     setFailure(null)
     setTestResult(null)
@@ -169,13 +177,14 @@ export function ProviderForm({
   function testConnection() {
     if (busy || !hasUrl) return
     const firstModel = uniqueModels([...models, typed])[0]
+    const inlineKey = sanitizeKey(key)
     const request: ProviderTestRequest =
       saved && !dirty
         ? { providerId: saved.id, ...(firstModel ? { model: firstModel } : {}) }
         : {
             protocol,
             baseUrl: url.trim(),
-            ...(key.trim() ? { key: key.trim() } : {}),
+            ...(inlineKey ? { key: inlineKey } : {}),
             ...(firstModel ? { model: firstModel } : {}),
           }
     setFailure(null)
@@ -255,7 +264,7 @@ export function ProviderForm({
         event.preventDefault()
         if (busy) return
 
-        const credential = key
+        const credential = sanitizeKey(key)
         const list = uniqueModels([...models, typed])
         setModels(list)
         setTyped('')

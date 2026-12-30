@@ -5,6 +5,7 @@ import type {
   ProviderTestKind,
   ProviderTestResponse,
 } from '@deckagent/host-contracts'
+import { maxProviderCatalogModels } from '@deckagent/host-contracts'
 import { resolveModelCapabilities } from './model-capabilities.ts'
 
 export type { ProviderRunSettings } from '../../runs/ports.ts'
@@ -44,7 +45,6 @@ const certificateCodes = new Set([
 ])
 
 const catalogBodyLimit = 8 * 1024 * 1024
-const maxModelIds = 5_000
 const errorBodyLimit = 16 * 1024
 const detailLimit = 240
 const testTimeoutMs = 20_000
@@ -248,7 +248,7 @@ export async function listModelDescriptors(
           ...(label !== undefined ? { label } : {}),
           capabilities: resolveModelCapabilities(endpoint.protocol, id, discoveredCapabilities(entry)),
         })
-        if (descriptors.size > maxModelIds) throw new ProviderCheckError('PROVIDER_PROTOCOL')
+        if (descriptors.size > maxProviderCatalogModels) throw new ProviderCheckError('PROVIDER_PROTOCOL')
       }
       const next = gemini ? data.nextPageToken : anthropic && data.has_more === true ? data.last_id : undefined
       if (next === undefined || next === '') return [...descriptors.values()]

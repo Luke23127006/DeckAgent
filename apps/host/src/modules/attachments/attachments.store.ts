@@ -201,6 +201,39 @@ export class SqliteAttachmentStore {
     })
   }
 
+  /** Retry admission reuses the ready attachments of the failed or interrupted request of this chat. */
+  validateRetryInTx(
+    sessionId: string,
+    requestId: string,
+    attachmentIds: readonly string[],
+  ): readonly AttachmentRecord[] {
+    return this.access.run(() => {
+      if (new Set(attachmentIds).size !== attachmentIds.length)
+        throw new DatabaseError('INVALID_REQUEST', 'Attachment IDs must be unique')
+      const request = this.db.prepare('SELECT owner_kind, owner_id, status FROM requests WHERE id = ?').get(requestId)
+      if (
+        !request ||
+        String(request.owner_kind) !== 'chat' ||
+        String(request.owner_id) !== sessionId ||
+        (String(request.status) !== 'failed' && String(request.status) !== 'interrupted')
+      )
+        throw new DatabaseError('DRAFT_CONFLICT', 'Only a failed request of this chat can be retried')
+      const linked = this.db
+        .prepare('SELECT id FROM attachments WHERE session_id = ? AND request_id = ? ORDER BY rowid')
+        .all(sessionId, requestId)
+        .map(row => String(row.id))
+      if (linked.length !== attachmentIds.length || attachmentIds.some(id => !linked.includes(id)))
+        throw new DatabaseError('DRAFT_CONFLICT', 'Retry attachments must match the failed request')
+      return attachmentIds.map(id => {
+        const item = this.get(sessionId, id)
+        if (item.state === 'rejected')
+          throw new DatabaseError('ATTACHMENT_REJECTED', 'Remove the rejected attachment before sending')
+        if (item.state !== 'ready') throw new DatabaseError('ATTACHMENT_NOT_READY', 'Wait for attachment preparation')
+        return item
+      })
+    })
+  }
+
   linkToRequestInTx(requestId: string, messageSequence: number | undefined, attachmentIds: readonly string[]): void {
     for (const id of attachmentIds)
       this.db

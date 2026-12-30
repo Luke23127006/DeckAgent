@@ -322,6 +322,48 @@ test('StreamTracker classify returns a paused step-limit result and keeps the na
   assert.equal(attempt.noWork, false)
 })
 
+test('StreamTracker classify keeps the native session when an abort ends the run', () => {
+  const tracker = createStreamTracker({ emit: async () => {} }, () => {})
+  tracker.onLine({ type: 'step_start', sessionID: 'ses_budget', part: { messageID: 'msg_1' } })
+  const attempt = tracker.classify(
+    { startFailed: false, code: null, malformed: false, killed: true, stdout: '', stderr: '' },
+    true,
+    false,
+    false,
+  )
+  assert.equal(attempt.runResult.status, 'failed')
+  assert.deepEqual(attempt.runResult.error, { category: 'stopped', code: 'STOPPED' })
+  assert.equal(attempt.nativeSessionId, 'ses_budget')
+})
+
+test('classifyProviderError redacts the error type when it matches the active provider key', () => {
+  const activeApiKey = 'activeApiKeySecret123'
+  const event = parseEvent({
+    type: 'error',
+    error: { name: activeApiKey, data: { statusCode: 400, message: 'bad request' } },
+  })
+  const classified = classifyProviderError(event, [activeApiKey])
+  assert.equal(classified.code, 'PROVIDER_BAD_REQUEST')
+  assert.equal(classified.detail.errorType, '[REDACTED]')
+  assert.equal(JSON.stringify(classified).includes(activeApiKey), false)
+
+  const tracker = createStreamTracker({ emit: async () => {} }, () => {}, undefined, undefined, [activeApiKey])
+  tracker.onLine({
+    type: 'error',
+    sessionID: 'ses_secret',
+    error: { name: activeApiKey, data: { statusCode: 400, message: 'bad request' } },
+  })
+  const attempt = tracker.classify(
+    { startFailed: false, code: 0, malformed: false, killed: false, stdout: '', stderr: '' },
+    false,
+    false,
+    false,
+  )
+  assert.equal(attempt.runResult.status, 'failed')
+  assert.equal(attempt.runResult.error.detail.errorType, '[REDACTED]')
+  assert.equal(JSON.stringify(attempt.runResult).includes(activeApiKey), false)
+})
+
 test('classifyProviderError classifies quota, rate limit, HTTP status and network errors with details', () => {
   const cases = [
     {
@@ -618,6 +660,22 @@ test('OpenCodeAgentRuntime audit cache ignores the ephemeral loopback MCP port',
   const second = await runtime.run(runInput({ requestId: 'mcp-2', tools }), sink)
   assert.equal(second.status, 'completed')
   assert.equal((await logEntries(log)).filter(entry => entry.command === 'debug-config').length, 1)
+})
+
+test('OpenCodeAgentRuntime.rescan locates the CLI when the executable was absent at startup', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'deckagent-open-code-locate-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  const log = join(dir, 'fixture.log')
+  let located
+  const runtime = new OpenCodeAgentRuntime(undefined, join(dir, 'runtime'), memoryBindings(), {
+    version: 'fake-1.0.0',
+    launcherArgs: [fakeCli, log],
+    locateExecutable: () => located,
+  })
+  assert.deepEqual(await runtime.availability(), { available: false, code: 'RUNTIME_UNAVAILABLE' })
+  located = process.execPath
+  assert.deepEqual(await runtime.rescan(), { available: true })
+  assert.equal((await runtime.availability()).available, true)
 })
 
 test('process failure attaches a redacted stderrTail without leaking the API key or MCP bearer token', async t => {
