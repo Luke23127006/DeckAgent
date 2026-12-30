@@ -157,6 +157,49 @@ export class SqliteAttachmentStore {
     )
   }
 
+  /** Unsent records whose draft is missing or older than the TTL cutoff. */
+  unsentOlderThan(cutoffIso: string): readonly { readonly sessionId: string; readonly attachmentId: string }[] {
+    if (typeof cutoffIso !== 'string' || !cutoffIso)
+      throw new DatabaseError('INVALID_REQUEST', 'A cutoff timestamp is required')
+    return this.access.run(() =>
+      this.db
+        .prepare(
+          `SELECT a.session_id, a.id
+           FROM attachments a
+           LEFT JOIN drafts d ON d.session_id = a.session_id
+           WHERE a.request_id IS NULL AND (d.updated_at IS NULL OR d.updated_at < ?)
+           ORDER BY a.rowid`,
+        )
+        .all(cutoffIso)
+        .map(row => ({ sessionId: String(row.session_id), attachmentId: String(row.id) })),
+    )
+  }
+
+  deleteUnsentByIds(ids: readonly string[]): void {
+    if (!Array.isArray(ids) || ids.some(id => typeof id !== 'string'))
+      throw new DatabaseError('INVALID_REQUEST', 'Invalid attachment identifiers')
+    this.access.transaction(() => {
+      const find = this.db.prepare('SELECT request_id FROM attachments WHERE id = ?')
+      const removeSources = this.db.prepare('DELETE FROM sources WHERE attachment_id = ?')
+      const removeAttachment = this.db.prepare('DELETE FROM attachments WHERE id = ? AND request_id IS NULL')
+      for (const id of ids) {
+        const row = find.get(id)
+        if (!row || row.request_id !== null) continue
+        removeSources.run(id)
+        removeAttachment.run(id)
+      }
+    })
+  }
+
+  allIds(sessionId: string): readonly string[] {
+    return this.access.run(() =>
+      this.db
+        .prepare('SELECT id FROM attachments WHERE session_id = ? ORDER BY rowid')
+        .all(sessionId)
+        .map(row => String(row.id)),
+    )
+  }
+
   retainedIds(): readonly string[] {
     return this.access.run(() =>
       this.db

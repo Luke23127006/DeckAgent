@@ -6,15 +6,16 @@ export const attachmentLimits = Object.freeze({
   entries: 200,
   pages: 200,
   pixels: 16_000_000,
-  imageSide: 1600,
+  imageSide: 2048,
   // Base64 tool output must fit the pinned CLI's bounded JSON event stream.
-  imageBytes: 256 * 1024,
+  imageBytes: 1_048_576,
   textBytes: 2 * 1024 * 1024,
+  xlsx: Object.freeze({ sheets: 20, rows: 2_000, cols: 50 }),
   preparationMs: 30_000,
 })
 
 /** Versioned with the extraction behavior; historical results never acquire new capabilities implicitly. */
-export const attachmentParserVersion = 'b03-parser-v1'
+export const attachmentParserVersion = 'w2-parser-v2'
 
 export interface AttachmentLocation {
   readonly kind: 'lines' | 'page' | 'slide' | 'image'

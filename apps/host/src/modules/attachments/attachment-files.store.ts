@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto'
 import { constants } from 'node:fs'
 import { link, lstat, mkdir, open, readdir, realpath, unlink } from 'node:fs/promises'
 import { join } from 'node:path'
-import type { MemoryDraftStore } from './draft.store.ts'
+import type { DraftStore } from './draft.store.ts'
 
 /** One saved attachment as the attachment log returns it. */
 export interface AttachmentRecordView {
@@ -41,6 +41,8 @@ export interface AttachmentLogPort {
   reject(sessionId: string, attachmentId: string, code: string): AttachmentRecordView
   removeUnsent(sessionId: string, attachmentId: string): void
   unsent(): readonly { readonly sessionId: string; readonly attachmentId: string }[]
+  unsentOlderThan(cutoffIso: string): readonly { readonly sessionId: string; readonly attachmentId: string }[]
+  deleteUnsentByIds(ids: readonly string[]): void
   retainedIds(): readonly string[]
 }
 
@@ -78,11 +80,18 @@ export interface ParsedAttachmentData {
 export interface AttachmentUpload {
   readonly sessionId: string
   readonly name: string
-  readonly expectedRevision: number
+  readonly expectedRevision?: number
   readonly bytes: AsyncIterable<Uint8Array>
   /** Required technical bound supplied by admission; no product default is invented here. */
   readonly maxBytes: number
   readonly signal: AbortSignal
+}
+
+interface UploadSlot {
+  readonly sessionId: string
+  readonly abort: AbortController
+  readonly done: Promise<void>
+  readonly settle: () => void
 }
 
 const fileId = /^att-[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/
@@ -180,16 +189,16 @@ function rejectionCode(error: unknown) {
 
 /** Managed bytes only. File preparation and HTTP admission belong to their later owners. */
 export class AttachmentFileStore {
-  private readonly uploads = new Map<string, { readonly abort: AbortController; readonly done: Promise<void> }>()
+  private readonly uploads = new Map<string, UploadSlot>()
 
   private constructor(
     private readonly root: string,
     private readonly log: AttachmentLogPort,
-    private readonly drafts: MemoryDraftStore,
+    private readonly drafts: DraftStore,
   ) {}
 
-  /** Call once at Host startup, before any request or upload. Unsent drafts do not survive Host restart. */
-  static async open(filesRoot: string, log: AttachmentLogPort, drafts: MemoryDraftStore): Promise<AttachmentFileStore> {
+  /** Call once at Host startup, before any request or upload. Unsent drafts expire after seven days. */
+  static async open(filesRoot: string, log: AttachmentLogPort, drafts: DraftStore): Promise<AttachmentFileStore> {
     try {
       await mkdir(filesRoot, { recursive: true })
       const parent = await realpath(filesRoot)
@@ -209,41 +218,45 @@ export class AttachmentFileStore {
     }
   }
 
-  async receive(input: AttachmentUpload): Promise<AttachmentRecordView> {
+  /** Quick DB/draft registration step, safe to run under a per-chat serialization lock. */
+  reserve(input: AttachmentUpload): AttachmentRecordView {
     input.signal.throwIfAborted()
     if (!Number.isSafeInteger(input.maxBytes) || input.maxBytes < 0)
       throw new AttachmentError('INVALID_REQUEST', 'A finite attachment byte limit is required')
 
     const draft = this.drafts.snapshot(input.sessionId)
-    if (draft.revision !== input.expectedRevision)
+    if (input.expectedRevision !== undefined && draft.revision !== input.expectedRevision)
       throw new AttachmentError('DRAFT_CONFLICT', 'Reload the draft before adding a file')
 
     const item = this.log.create(input.sessionId, input.name)
-
     try {
-      this.drafts.save(
-        input.sessionId,
-        {
-          text: draft.text,
-          attachmentIds: [...draft.attachmentIds, item.attachmentId],
-          ...(draft.markedRegions === undefined ? {} : { markedRegions: draft.markedRegions }),
-        },
-        draft.revision,
-      )
+      this.drafts.appendAttachment(input.sessionId, item.attachmentId, draft.revision)
     } catch (error) {
       this.log.removeUnsent(input.sessionId, item.attachmentId)
       throw error
     }
 
     const abort = new AbortController()
-    const signal = AbortSignal.any([input.signal, abort.signal])
     let settle = () => {}
     const done = new Promise<void>(resolve => {
       settle = resolve
     })
-    this.uploads.set(item.attachmentId, { abort, done })
+    this.uploads.set(item.attachmentId, { sessionId: input.sessionId, abort, done, settle })
+    return item
+  }
+
+  async receive(input: AttachmentUpload): Promise<AttachmentRecordView> {
+    const item = this.reserve(input)
+    return this.receiveReserved(input, item)
+  }
+
+  async receiveReserved(input: AttachmentUpload, item: AttachmentRecordView): Promise<AttachmentRecordView> {
+    const upload = this.uploads.get(item.attachmentId)
+    if (!upload) throw new AttachmentError('ATTACHMENT_CONFLICT', 'The upload reservation is no longer active')
+    const signal = AbortSignal.any([input.signal, upload.abort.signal])
 
     try {
+      signal.throwIfAborted()
       await this.checkRoot()
       const stage = this.path(item.attachmentId, 'part')
       const iterator = input.bytes[Symbol.asyncIterator]()
@@ -283,12 +296,18 @@ export class AttachmentFileStore {
       // Keep a visible rejection in the current draft. Recovery retries any failed file cleanup.
       await this.erase(item.attachmentId).catch(() => {})
       const code = signal.aborted ? 'UPLOAD_CANCELLED' : (rejectionCode(error) ?? 'ATTACHMENT_NOT_SAVED')
-      this.log.reject(input.sessionId, item.attachmentId, code)
-      this.drafts.touch(input.sessionId)
+      try {
+        if (this.log.get(input.sessionId, item.attachmentId).state === 'preparing') {
+          this.log.reject(input.sessionId, item.attachmentId, code)
+          this.drafts.touch(input.sessionId)
+        }
+      } catch {
+        /* An explicit removal or chat cleanup may already have deleted the unsent record. */
+      }
       throw new AttachmentError(code, 'The attachment was not saved. Remove it from the draft and try again')
     } finally {
       this.uploads.delete(item.attachmentId)
-      settle()
+      upload.settle()
     }
   }
 
@@ -440,17 +459,7 @@ export class AttachmentFileStore {
 
     // Remove the database reference first. A failed unlink leaves only a recoverable orphan.
     this.log.removeUnsent(sessionId, attachmentId)
-
-    this.drafts.save(
-      sessionId,
-      {
-        text: draft.text,
-        attachmentIds: draft.attachmentIds.filter(id => id !== attachmentId),
-        ...(draft.markedRegions === undefined ? {} : { markedRegions: draft.markedRegions }),
-      },
-      draft.revision,
-    )
-
+    this.drafts.removeAttachment(sessionId, attachmentId, draft.revision)
     await this.erase(attachmentId)
   }
 
@@ -460,6 +469,19 @@ export class AttachmentFileStore {
       throw new AttachmentError('ATTACHMENT_CONFLICT', 'Remove draft membership first')
     this.log.removeUnsent(sessionId, attachmentId)
     await this.erase(attachmentId)
+  }
+
+  /** Cancels every in-flight upload of a chat and waits until each stream stops touching disk. */
+  async cancelSession(sessionId: string): Promise<void> {
+    const matching = [...this.uploads.entries()].filter(([, upload]) => upload.sessionId === sessionId)
+    for (const [, upload] of matching) upload.abort.abort()
+    await Promise.all(matching.map(([, upload]) => upload.done))
+  }
+
+  /** Erases every managed file of the given attachments; safe for ids whose files are already gone. */
+  async eraseAttachments(ids: readonly string[]): Promise<void> {
+    await this.checkRoot()
+    for (const id of ids) await this.erase(id)
   }
 
   private path(id: string, extension: Extension): string {
@@ -485,17 +507,35 @@ export class AttachmentFileStore {
     }
   }
 
-  private async recover(): Promise<void> {
+  async recover(nowIso?: string): Promise<void> {
+    const now = nowIso === undefined ? Date.now() : Date.parse(nowIso)
+    if (!Number.isFinite(now))
+      throw new AttachmentError('INVALID_REQUEST', 'Recovery time must be a valid ISO timestamp')
+    const cutoffIso = new Date(now - 7 * 86_400_000).toISOString()
+
     await this.checkRoot()
+    const expired = this.log.unsentOlderThan(cutoffIso)
+    for (const item of expired) await this.erase(item.attachmentId)
+    this.log.deleteUnsentByIds(expired.map(item => item.attachmentId))
+    this.drafts.pruneExpired(cutoffIso)
+
     for (const item of this.log.unsent()) {
-      await this.erase(item.attachmentId)
-      this.log.removeUnsent(item.sessionId, item.attachmentId)
+      const record = this.log.get(item.sessionId, item.attachmentId)
+      if (record.state === 'preparing') this.log.reject(item.sessionId, item.attachmentId, 'HOST_RESTARTED')
     }
-    const retained = new Set(this.log.retainedIds())
+
+    const retained = new Set<string>(this.log.retainedIds())
+    for (const item of this.log.unsent()) retained.add(item.attachmentId)
     for (const name of await readdir(this.root)) {
       const match = /^(att-[a-f0-9-]{36})\.(part|bin|parsed|parsed-part)$/.exec(name)
       const id = match?.[1]
-      if (match && id && fileId.test(id) && (!retained.has(id) || match[2] === 'part' || match[2] === 'parsed-part')) {
+      const extension = match?.[2]
+      if (
+        id &&
+        extension &&
+        fileId.test(id) &&
+        (extension === 'part' || extension === 'parsed-part' || !retained.has(id))
+      ) {
         await this.checkRoot()
         await unlink(join(this.root, name))
       }
