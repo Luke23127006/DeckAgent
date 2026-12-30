@@ -2,13 +2,17 @@ import { HttpError, json, param, params, readJson, route } from '../../http/rout
 import {
   RequestValidationError,
   decodeWorkspaceAddBody,
+  decodeWorkspaceDeleteBody,
+  decodeWorkspaceFileListBody,
+  decodeWorkspaceFilePreviewBody,
+  decodeWorkspaceFileSearchBody,
   decodeWorkspaceRelinkBody,
-  decodeWorkspaceRemoveBody,
   decodeWorkspaceRenameBody,
   decodeWorkspaceSelectBody,
 } from '@deckagent/host-contracts'
 import { Router } from 'express'
 import type { WorkspaceService } from './workspaces.service.ts'
+import type { WorkspaceFileService } from './workspace-files.service.ts'
 
 function parseBody<T>(decode: (value: unknown) => T, value: unknown): T {
   try {
@@ -19,7 +23,7 @@ function parseBody<T>(decode: (value: unknown) => T, value: unknown): T {
   }
 }
 
-export function createWorkspaceRoutes(workspaces: WorkspaceService): Router {
+export function createWorkspaceRoutes(workspaces: WorkspaceService, files: WorkspaceFileService): Router {
   const router = Router({ caseSensitive: true, strict: true })
   router.get(
     '/api/workspaces',
@@ -33,6 +37,13 @@ export function createWorkspaceRoutes(workspaces: WorkspaceService): Router {
     route(async (req, res) => {
       const body = parseBody(decodeWorkspaceAddBody, await readJson(req))
       json(res, 200, await workspaces.add(body.folder, body.expectedVersion))
+    }),
+  )
+
+  router.post(
+    '/api/workspaces/pick-folder',
+    route(async (_req, res) => {
+      json(res, 200, await workspaces.pickFolder())
     }),
   )
 
@@ -59,8 +70,17 @@ export function createWorkspaceRoutes(workspaces: WorkspaceService): Router {
     '/api/workspaces/:workspaceId',
     notSelected,
     route(async (req, res) => {
-      const body = parseBody(decodeWorkspaceRemoveBody, await readJson(req))
-      json(res, 200, await workspaces.remove(param(req, 'workspaceId'), body.expectedVersion))
+      const body = parseBody(decodeWorkspaceDeleteBody, await readJson(req))
+      json(
+        res,
+        200,
+        await workspaces.remove(
+          param(req, 'workspaceId'),
+          body.expectedVersion,
+          body.chatAction,
+          body.targetWorkspaceId,
+        ),
+      )
     }),
   )
 
@@ -70,6 +90,41 @@ export function createWorkspaceRoutes(workspaces: WorkspaceService): Router {
     route(async (req, res) => {
       const body = parseBody(decodeWorkspaceRelinkBody, await readJson(req))
       json(res, 200, await workspaces.relink(param(req, 'workspaceId'), body.folder, body.expectedVersion))
+    }),
+  )
+
+  router.post(
+    '/api/workspaces/:workspaceId/reveal',
+    notSelected,
+    route(async (req, res) => {
+      json(res, 200, await workspaces.revealFolder(param(req, 'workspaceId')))
+    }),
+  )
+
+  router.post(
+    '/api/workspaces/:workspaceId/files/list',
+    notSelected,
+    route(async (req, res) => {
+      const body = parseBody(decodeWorkspaceFileListBody, await readJson(req))
+      json(res, 200, await files.list(param(req, 'workspaceId'), body.path))
+    }),
+  )
+
+  router.post(
+    '/api/workspaces/:workspaceId/files/search',
+    notSelected,
+    route(async (req, res) => {
+      const body = parseBody(decodeWorkspaceFileSearchBody, await readJson(req))
+      json(res, 200, await files.search(param(req, 'workspaceId'), body.query, body.limit))
+    }),
+  )
+
+  router.post(
+    '/api/workspaces/:workspaceId/files/preview',
+    notSelected,
+    route(async (req, res) => {
+      const body = parseBody(decodeWorkspaceFilePreviewBody, await readJson(req))
+      json(res, 200, await files.preview(param(req, 'workspaceId'), body.path))
     }),
   )
 

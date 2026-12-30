@@ -94,15 +94,19 @@ export class FolderPolicy {
    * the read check opens the folder handle and closes it at once.
    */
   async inspect(value: unknown): Promise<FolderIdentity> {
-    if (value === undefined || value === null || (typeof value === 'string' && !value.trim()))
+    if (value === undefined || value === null)
       throw new WorkspaceError('WORKSPACE_FOLDER_REQUIRED', 'No folder was chosen')
-    if (typeof value !== 'string' || value.length > pathLimit || value.includes('\0') || !this.paths.isAbsolute(value))
+    if (typeof value !== 'string')
+      throw new WorkspaceError('WORKSPACE_FOLDER_INVALID', 'The folder must be given as a full path')
+    const cleaned = this.cleanPath(value)
+    if (cleaned === undefined) throw new WorkspaceError('WORKSPACE_FOLDER_REQUIRED', 'No folder was chosen')
+    if (cleaned.length > pathLimit || cleaned.includes('\0') || !this.paths.isAbsolute(cleaned))
       throw new WorkspaceError('WORKSPACE_FOLDER_INVALID', 'The folder must be given as a full path')
 
     let canonical: string
 
     try {
-      canonical = await realpath(this.paths.resolve(value))
+      canonical = await realpath(this.paths.resolve(cleaned))
     } catch {
       throw new WorkspaceError('WORKSPACE_FOLDER_UNREADABLE', 'The folder cannot be read')
     }
@@ -111,6 +115,17 @@ export class FolderPolicy {
     if (refused) throw new WorkspaceError('WORKSPACE_FOLDER_REFUSED', 'The folder cannot be a project folder', refused)
 
     return this.identity(canonical)
+  }
+
+  private cleanPath(value: string): string | undefined {
+    let cleaned = value.trim()
+    if (cleaned.length >= 2 && cleaned[0] === cleaned[cleaned.length - 1] && (cleaned[0] === '"' || cleaned[0] === "'"))
+      cleaned = cleaned.slice(1, -1).trim()
+    if (!cleaned) return undefined
+    if (cleaned === '~') return this.options.home
+    if (cleaned.startsWith('~/') || cleaned.startsWith('~\\'))
+      cleaned = this.paths.join(this.options.home, cleaned.slice(2))
+    return cleaned
   }
 
   /** Identity of the folder at a stored canonical place, without the refusal rules. */

@@ -69,9 +69,13 @@ import {
 } from './modules/settings/index.ts'
 import {
   SqliteWorkspaceStore,
+  WorkspaceFileService,
   WorkspaceService,
+  createWindowsFolderPicker,
   createWorkspaceRoutes,
   mapWorkspaceError,
+  type WorkspaceChats,
+  type WorkspaceFileReads,
 } from './modules/workspaces/index.ts'
 import {
   RunController,
@@ -93,6 +97,7 @@ import {
   AttachmentParser,
   attachmentLimits,
   createSourceToolsContribution,
+  createWorkspaceFileAccess,
   mapSourceToolFailure,
   prepareSourceTools,
 } from './tools/index.ts'
@@ -424,6 +429,32 @@ function readSlideNodeText(document: SlideDocument, nodeId: string, subPath: str
   return undefined
 }
 
+interface ChatWorkspaceMover {
+  moveToWorkspace(fromWorkspaceId: string, toWorkspaceId: string): Promise<void> | void
+}
+
+interface ChatWorkspaceDeleter {
+  deleteWorkspaceChats(workspaceId: string): Promise<void> | void
+}
+
+function isChatWorkspaceMover(value: unknown): value is ChatWorkspaceMover {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    'moveToWorkspace' in value &&
+    typeof value.moveToWorkspace === 'function'
+  )
+}
+
+function isChatWorkspaceDeleter(value: unknown): value is ChatWorkspaceDeleter {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    'deleteWorkspaceChats' in value &&
+    typeof value.deleteWorkspaceChats === 'function'
+  )
+}
+
 function createHostOptions(
   layout: StorageLayout,
   options: LocalWebOptions,
@@ -439,6 +470,7 @@ function createHostOptions(
   const chats = runtime.chats
   const agentRuntime = runtime.runtimes.get()
   if (!agentRuntime) throw new Error('Runtime registry has no default runtime')
+  const sourceParser = new AttachmentParser()
   const sourceOptions = {
     chats,
     attachmentRecords: sessions.attachments,
@@ -447,7 +479,56 @@ function createHostOptions(
     dataRoot: layout.root,
     home: options.home ?? homedir(),
     attachments,
+    parser: sourceParser,
   }
+  const workspaceChatIds = async (workspaceId: string) =>
+    (await sessions.chats.list()).filter(chat => chat.workspaceId === workspaceId).map(chat => chat.sessionId)
+  const unbindWorkspaceChats = (sessionIds: readonly string[]) => {
+    for (const sessionId of sessionIds) sessions.runs.unbind(`chat:${sessionId}`)
+  }
+  const moveWorkspaceChatsToDefault = async (workspaceId: string) => {
+    const sessionIds = await workspaceChatIds(workspaceId)
+    await chats.moveToDefault(workspaceId)
+    unbindWorkspaceChats(sessionIds)
+  }
+  const workspaceChats: WorkspaceChats = {
+    activeRequestSessionId: async workspaceId => {
+      for (const chat of await sessions.chats.list()) {
+        if (chat.workspaceId !== workspaceId) continue
+        if (sessions.runs.activeFor({ kind: 'chat', id: chat.sessionId })) return chat.sessionId
+      }
+      return undefined
+    },
+    moveToDefault: moveWorkspaceChatsToDefault,
+    moveToWorkspace: async (fromWorkspaceId, toWorkspaceId) => {
+      const sessionIds = await workspaceChatIds(fromWorkspaceId)
+      if (isChatWorkspaceMover(chats)) await chats.moveToWorkspace(fromWorkspaceId, toWorkspaceId)
+      else await chats.moveToDefault(fromWorkspaceId)
+      unbindWorkspaceChats(sessionIds)
+    },
+    deleteWorkspaceChats: async workspaceId => {
+      const sessionIds = await workspaceChatIds(workspaceId)
+      if (isChatWorkspaceDeleter(chats)) await chats.deleteWorkspaceChats(workspaceId)
+      else await chats.moveToDefault(workspaceId)
+      unbindWorkspaceChats(sessionIds)
+    },
+  }
+  const workspaceFileReads: WorkspaceFileReads = {
+    readByAgent: async workspaceId => {
+      const labels = new Set<string>()
+      for (const chat of await sessions.chats.list()) {
+        if (chat.workspaceId !== workspaceId) continue
+        for (const item of sessions.runs.sourceCatalogue(chat.sessionId)) {
+          if (item.kind === 'project-file') labels.add(item.label.replaceAll('\\', '/'))
+        }
+      }
+      return [...labels]
+    },
+  }
+  const workspaceService = new WorkspaceService(registry, workspaceChats, {
+    picker: createWindowsFolderPicker(),
+  })
+  const workspaceFiles = new WorkspaceFileService(registry, createWorkspaceFileAccess(sourceParser), workspaceFileReads)
   const sourceToolsContribution = {
     name: 'source-tools',
     async contribute(context: PreparationContext) {
@@ -542,10 +623,10 @@ function createHostOptions(
     failureMessage: deckFailureMessage,
     assets,
     spaFallback: true,
-    onClose: () => runs.close(),
+    onClose: () => closeResources([() => workspaceService.close(), () => runs.close(), () => sourceParser.close()]),
     ...(options.port === undefined ? {} : { port: options.port }),
     routes: [
-      createWorkspaceRoutes(new WorkspaceService(registry, chats)),
+      createWorkspaceRoutes(workspaceService, workspaceFiles),
       createChatRoutes(chats),
       createProviderRoutes(runtime.providers),
       createAttachmentRoutes(runtime.inputs),
