@@ -1,4 +1,5 @@
 import type { RunError } from '../../runs/ports.ts'
+import { redactSecrets } from './redact.ts'
 
 /**
  * The structured events of `opencode run --format json` that DeckAgent reads. Every other field, and any event of
@@ -8,6 +9,13 @@ export type OpenCodeEvent =
   | { readonly type: 'step_start'; readonly sessionId?: string; readonly messageId?: string }
   | {
       readonly type: 'text'
+      readonly sessionId?: string
+      readonly messageId?: string
+      readonly partId: string
+      readonly text: string
+    }
+  | {
+      readonly type: 'thinking'
       readonly sessionId?: string
       readonly messageId?: string
       readonly partId: string
@@ -33,6 +41,7 @@ export type OpenCodeEvent =
       readonly name?: string
       readonly statusCode?: number
       readonly imageUnsupported?: true
+      readonly messageHint?: string
     }
   | { readonly type: 'other'; readonly sessionId?: string }
 
@@ -56,6 +65,37 @@ function tokenCount(tokens: unknown, field: 'input' | 'output'): number | undefi
 
 const nativeId = /^[\w.-]{1,200}$/
 
+const signalPatterns: readonly RegExp[] = [
+  /insufficient_quota/gi,
+  /quota/gi,
+  /credit/gi,
+  /billing/gi,
+  /ECONNRESET/gi,
+  /ETIMEDOUT/gi,
+  /ENOTFOUND/gi,
+  /ECONNREFUSED/gi,
+  /EPIPE/gi,
+  /fetch failed/gi,
+  /network/gi,
+]
+
+/** Keeps only short classification signal tokens, never provider message text or credentials. */
+function classificationHint(explanation: string): string {
+  const redacted = redactSecrets(explanation, [])
+  const found: string[] = []
+  const seen = new Set<string>()
+  for (const pattern of signalPatterns) {
+    pattern.lastIndex = 0
+    for (const match of redacted.matchAll(pattern)) {
+      const key = match[0].toLowerCase()
+      if (seen.has(key)) continue
+      seen.add(key)
+      found.push(match[0])
+    }
+  }
+  return found.join(' ').slice(0, 200)
+}
+
 /** `undefined` for a value that is not an event object at all; the adapter treats it as a protocol failure. */
 export function parseEvent(value: unknown): OpenCodeEvent | undefined {
   if (!record(value) || typeof value.type !== 'string') return undefined
@@ -66,6 +106,16 @@ export function parseEvent(value: unknown): OpenCodeEvent | undefined {
   // Parts carry the native message they belong to: assistant steps have a step_start, user parts never do.
   const message =
     part && typeof part.messageID === 'string' && nativeId.test(part.messageID) ? { messageId: part.messageID } : {}
+  const partType = part && typeof part.type === 'string' ? part.type : undefined
+
+  if (value.type === 'reasoning' || partType === 'reasoning' || partType === 'thinking') {
+    if (!part) return { type: 'other', ...base }
+    const text =
+      typeof part.text === 'string' ? part.text : typeof part.reasoning === 'string' ? part.reasoning : undefined
+    if (text === undefined) return { type: 'other', ...base }
+    const partId = typeof part.id === 'string' && nativeId.test(part.id) ? part.id : 'thinking'
+    return { type: 'thinking', ...base, ...message, partId, text }
+  }
 
   switch (value.type) {
     case 'step_start':
@@ -105,14 +155,18 @@ export function parseEvent(value: unknown): OpenCodeEvent | undefined {
       const error = record(value.error) ? value.error : undefined
       const data = error && record(error.data) ? error.data : undefined
       const status = data?.statusCode
-      const explanation = [data?.message, data?.responseBody].filter(item => typeof item === 'string').join(' ')
+      const explanation = [data?.message, data?.responseBody, error?.message]
+        .filter(item => typeof item === 'string')
+        .join(' ')
       const imageUnsupported =
         /image|vision|multimodal/i.test(explanation) &&
         /not support|unsupported|cannot (?:read|process)|only supports? text/i.test(explanation)
+      const messageHint = classificationHint(explanation)
       return {
         type: 'error',
         ...base,
         ...(imageUnsupported ? { imageUnsupported: true as const } : {}),
+        ...(messageHint ? { messageHint } : {}),
         ...(error && typeof error.name === 'string' && /^\w{1,64}$/.test(error.name) ? { name: error.name } : {}),
         ...(typeof status === 'number' && Number.isInteger(status) && status >= 100 && status <= 599
           ? { statusCode: status }
@@ -124,22 +178,46 @@ export function parseEvent(value: unknown): OpenCodeEvent | undefined {
   }
 }
 
-const providerAuth: RunError = { category: 'provider-auth', code: 'PROVIDER_AUTH' }
-const providerRateLimit: RunError = { category: 'provider-rate-limit', code: 'PROVIDER_RATE_LIMIT' }
-const providerModel: RunError = { category: 'provider-model', code: 'PROVIDER_MODEL_UNAVAILABLE' }
-const providerOther: RunError = { category: 'provider-other', code: 'PROVIDER_HTTP' }
-const runtimeProviderFailed: RunError = { category: 'provider-other', code: 'RUNTIME_FAILED' }
-const contextLimit: RunError = { category: 'context-limit', code: 'CONTEXT_LIMIT' }
-const inputUnsupported: RunError = { category: 'input-unsupported', code: 'IMAGE_INPUT_UNAVAILABLE' }
+const quotaSignal = /quota|credit|insufficient_quota|billing/i
+const networkSignal = /ECONNRESET|ETIMEDOUT|ENOTFOUND|ECONNREFUSED|EPIPE|fetch failed|network/i
+const retryableStatuses = new Set([500, 502, 503, 504, 529])
+
+function providerError(
+  event: Extract<OpenCodeEvent, { type: 'error' }>,
+  category: RunError['category'],
+  code: string,
+  retryable: boolean,
+): RunError {
+  return {
+    category,
+    code,
+    retryable,
+    detail: {
+      ...(event.statusCode !== undefined ? { httpStatus: event.statusCode } : {}),
+      ...(event.name !== undefined ? { errorType: event.name } : {}),
+      retryable,
+    },
+  }
+}
 
 export function classifyProviderError(event: Extract<OpenCodeEvent, { type: 'error' }>): RunError {
-  if (event.statusCode === 401 || event.statusCode === 403 || event.name === 'ProviderAuthError') return providerAuth
-  if (event.statusCode === 429) return providerRateLimit
-  if (event.name && /context|overflow/i.test(event.name)) return contextLimit
-  if (event.imageUnsupported) return inputUnsupported
-  if (event.statusCode === 404) return providerModel
-  if (event.statusCode !== undefined) return providerOther
-  return runtimeProviderFailed
+  const name = event.name ?? ''
+  const hint = event.messageHint ?? ''
+  if (event.statusCode === 401 || event.statusCode === 403 || name === 'ProviderAuthError')
+    return providerError(event, 'provider-auth', 'PROVIDER_AUTH', false)
+  if (event.statusCode === 402 || quotaSignal.test(hint) || quotaSignal.test(name))
+    return providerError(event, 'provider-quota', 'PROVIDER_QUOTA', false)
+  if (event.statusCode === 429) return providerError(event, 'provider-rate-limit', 'PROVIDER_RATE_LIMIT', true)
+  if (name && /context|overflow/i.test(name)) return providerError(event, 'context-limit', 'CONTEXT_LIMIT', false)
+  if (event.imageUnsupported) return providerError(event, 'input-unsupported', 'IMAGE_INPUT_UNAVAILABLE', false)
+  if (event.statusCode === 404) return providerError(event, 'provider-model', 'PROVIDER_MODEL_UNAVAILABLE', false)
+  if (event.statusCode === 400) return providerError(event, 'provider-other', 'PROVIDER_BAD_REQUEST', false)
+  if (event.statusCode !== undefined && retryableStatuses.has(event.statusCode))
+    return providerError(event, 'provider-other', 'PROVIDER_HTTP', true)
+  if (networkSignal.test(hint) || networkSignal.test(name))
+    return providerError(event, 'provider-network', 'PROVIDER_NETWORK', true)
+  if (event.statusCode !== undefined) return providerError(event, 'provider-other', 'PROVIDER_HTTP', false)
+  return providerError(event, 'provider-other', 'RUNTIME_FAILED', false)
 }
 
 /** A product error code from runtime evidence. Provider messages are never copied (they can echo keys). */

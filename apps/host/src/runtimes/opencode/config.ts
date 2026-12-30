@@ -54,10 +54,8 @@ export function runtimeConfiguration(
     enabled_providers: ['deckagent'],
     model: selector,
     small_model: selector,
-    // FR-079: OpenCode summarizes when the provider reports a context overflow (`limit.context` 0 turns its own
-    // token estimate off). No recent turn is kept verbatim, so the summary covers the whole conversation before the
-    // current request and DeckAgent can show exactly where it starts.
-    compaction: { auto: true, prune: false, tail_turns: 0 },
+    // OpenCode summarizes near the model's context limit; the last two turns stay verbatim after a summary.
+    compaction: { auto: true, prune: false, tail_turns: 2 },
     provider: providerConfiguration(settings),
     agent: {
       deckagent: {

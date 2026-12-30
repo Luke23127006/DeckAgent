@@ -112,9 +112,9 @@ test('run configuration: one provider, every native tool denied, the key only as
   assert.deepEqual(config.plugin, [])
   assert.equal(config.mcp, undefined)
   assert.deepEqual(config.enabled_providers, ['deckagent'])
-  // FR-079: summary on provider-reported overflow; the whole earlier conversation is summarized (exact boundary).
-  assert.deepEqual(config.compaction, { auto: true, prune: false, tail_turns: 0 })
-  assert.equal(config.provider.deckagent.models.selected.limit.context, 0)
+  // OpenCode summarizes near the model limit; the last two turns stay verbatim.
+  assert.deepEqual(config.compaction, { auto: true, prune: false, tail_turns: 2 })
+  assert.deepEqual(config.provider.deckagent.models.selected.limit, { context: 128_000, output: 16_384 })
   assert.equal(config.provider.deckagent.npm, '@ai-sdk/openai-compatible')
   assert.equal(config.provider.deckagent.options.baseURL, 'http://127.0.0.1:9/v1')
   const text = encodeConfiguration(config)
@@ -349,38 +349,56 @@ test('provider errors map to the RunError category table', () => {
   assert.deepEqual(classifyProviderError({ type: 'error', statusCode: 401 }), {
     category: 'provider-auth',
     code: 'PROVIDER_AUTH',
+    retryable: false,
+    detail: { httpStatus: 401, retryable: false },
   })
   assert.deepEqual(classifyProviderError({ type: 'error', statusCode: 403 }), {
     category: 'provider-auth',
     code: 'PROVIDER_AUTH',
+    retryable: false,
+    detail: { httpStatus: 403, retryable: false },
   })
   assert.deepEqual(classifyProviderError({ type: 'error', name: 'ProviderAuthError' }), {
     category: 'provider-auth',
     code: 'PROVIDER_AUTH',
+    retryable: false,
+    detail: { errorType: 'ProviderAuthError', retryable: false },
   })
   assert.deepEqual(classifyProviderError({ type: 'error', statusCode: 429 }), {
     category: 'provider-rate-limit',
     code: 'PROVIDER_RATE_LIMIT',
+    retryable: true,
+    detail: { httpStatus: 429, retryable: true },
   })
   assert.deepEqual(classifyProviderError({ type: 'error', statusCode: 404 }), {
     category: 'provider-model',
     code: 'PROVIDER_MODEL_UNAVAILABLE',
+    retryable: false,
+    detail: { httpStatus: 404, retryable: false },
   })
   assert.deepEqual(classifyProviderError({ type: 'error', statusCode: 500 }), {
     category: 'provider-other',
     code: 'PROVIDER_HTTP',
+    retryable: true,
+    detail: { httpStatus: 500, retryable: true },
   })
   assert.deepEqual(classifyProviderError({ type: 'error' }), {
     category: 'provider-other',
     code: 'RUNTIME_FAILED',
+    retryable: false,
+    detail: { retryable: false },
   })
   assert.deepEqual(classifyProviderError({ type: 'error', name: 'ContextOverflowError' }), {
     category: 'context-limit',
     code: 'CONTEXT_LIMIT',
+    retryable: false,
+    detail: { errorType: 'ContextOverflowError', retryable: false },
   })
   assert.deepEqual(classifyProviderError({ type: 'error', imageUnsupported: true }), {
     category: 'input-unsupported',
     code: 'IMAGE_INPUT_UNAVAILABLE',
+    retryable: false,
+    detail: { retryable: false },
   })
   assert.equal(errorCode({ type: 'error', statusCode: 429 }), 'PROVIDER_RATE_LIMIT')
 })
@@ -548,7 +566,7 @@ test('agent runtime streams a run, reports usage and binds the owner', async t =
       join(root, 'chats', createHash('sha256').update('chat:chat-1').digest('hex').slice(0, 32), 'work'),
     ),
   )
-  assert.match(binding.context, /[a-f0-9]{64}$/)
+  assert.match(binding.context, /[a-f0-9]{64}\|default$/)
 
   const resumed = await runtime.run(runInput({ requestId: 'request-2', resources: request('follow up') }), sink)
   assert.equal(resumed.status, 'completed')
@@ -604,7 +622,12 @@ test('agent runtime returns a categorized failure for each runtime and provider 
       name: 'rejected key',
       input: { resources: request('fail [auth]') },
       usage: { modelCalls: 1 },
-      error: { category: 'provider-auth', code: 'PROVIDER_AUTH' },
+      error: {
+        category: 'provider-auth',
+        code: 'PROVIDER_AUTH',
+        retryable: false,
+        detail: { httpStatus: 401, errorType: 'APIError', retryable: false },
+      },
     },
     {
       name: 'context overflow during the summary',

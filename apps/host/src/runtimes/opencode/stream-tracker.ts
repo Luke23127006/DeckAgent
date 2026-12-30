@@ -3,6 +3,7 @@ import { summarizedNotice } from '../../runs/ports.ts'
 import { classifyProviderError, isContextOverflow, parseEvent } from './events.ts'
 import type { OpenCodeEvent } from './events.ts'
 import type { ProcessResult } from './process.ts'
+import { boundStderrTail } from './redact.ts'
 
 export interface AttemptResult {
   readonly nativeSessionId?: string
@@ -102,12 +103,15 @@ class StreamTracking implements StreamTracker {
   private writes: Promise<void> = Promise.resolve()
   private readonly assistantMessages = new Set<string>()
   private readonly texts = new Map<string, string>()
+  private readonly thinkings = new Map<string, string>()
   private readonly tools = new Map<string, string>()
 
   constructor(
     private readonly sink: RunStream,
     private readonly abortLocal: () => void,
     private readonly onUsage?: (usage: RunUsage) => void,
+    private readonly stepLimit?: number | 'none',
+    private readonly secrets: readonly (string | undefined)[] = [],
   ) {}
 
   onLine(value: unknown): void {
@@ -128,6 +132,7 @@ class StreamTracking implements StreamTracker {
       this.finishStep(event)
       this.onUsage?.(this.usage())
     } else if (event.type === 'text') this.saveText(event)
+    else if (event.type === 'thinking') this.saveThinking(event)
     else if (event.type === 'tool') this.recordTool(event)
     else if (event.type === 'error') this.failEvent(event)
   }
@@ -144,10 +149,14 @@ class StreamTracking implements StreamTracker {
   classify(result: ProcessResult, runAborted: boolean, timedOut: boolean, localAborted: boolean): ClassifiedAttempt {
     // Work was done when a step ran or the native session already took part in a summary: never retried elsewhere.
     const noWork = this.steps === 0 && this.overflows === 0
-    const failed = (error: RunError, work = noWork): ClassifiedAttempt => ({
-      runResult: { status: 'failed', usage: this.usage(), error },
-      noWork: work,
-    })
+    const stderrTail = boundStderrTail(result.stderr, this.secrets)
+    const failed = (error: RunError, work = noWork): ClassifiedAttempt => {
+      const failedError: RunError = stderrTail ? { ...error, detail: { ...error.detail, stderrTail } } : error
+      return {
+        runResult: { status: 'failed', usage: this.usage(), error: failedError },
+        noWork: work,
+      }
+    }
     if (runAborted) return failed(stopped)
     if (timedOut) return failed(timedOutError)
     if (result.startFailed) return failed(runtimeUnavailable, true)
@@ -156,6 +165,20 @@ class StreamTracking implements StreamTracker {
     if (this.failure) return failed(this.failure)
     // OpenCode 1.19.5 exits 1 after any reported error, including an overflow it then summarized and recovered from.
     if (result.code !== 0 && !(result.code === 1 && this.summaries > 0)) return failed(runtimeFailed)
+    // A numeric step limit that ended on a tool call is a continuation point, not an incomplete failure.
+    if (
+      result.code === 0 &&
+      this.finishReason === 'tool-calls' &&
+      this.nativeSessionId &&
+      typeof this.stepLimit === 'number' &&
+      this.modelSteps >= this.stepLimit
+    ) {
+      return {
+        runResult: { status: 'paused', reason: 'step-limit', usage: this.usage() },
+        nativeSessionId: this.nativeSessionId,
+        noWork: false,
+      }
+    }
     // Exit 0 alone is not completion: the last step must have finished with a final answer, in a known native session.
     if (!this.steps || !this.finishReason || this.finishReason === 'tool-calls' || !this.nativeSessionId)
       return failed(runtimeIncomplete)
@@ -247,6 +270,15 @@ class StreamTracking implements StreamTracker {
     this.emit({ kind: 'text', part: event.partId, text: event.text })
   }
 
+  private saveThinking(event: Extract<OpenCodeEvent, { type: 'thinking' }>): void {
+    if (this.summary !== 'none') return
+    // A reasoning part of a user message is not assistant thinking.
+    if (event.messageId && !this.assistantMessages.has(event.messageId)) return
+    if (this.thinkings.get(event.partId) === event.text) return
+    this.thinkings.set(event.partId, event.text)
+    this.emit({ kind: 'thinking', part: event.partId, text: event.text })
+  }
+
   private recordTool(event: Extract<OpenCodeEvent, { type: 'tool' }>): void {
     // Native tools are denied in this build: a denied call is a failed activity, not a failed request (FR-070).
     if (this.tools.get(event.callId) === event.status) return
@@ -278,10 +310,27 @@ class StreamTracking implements StreamTracker {
   }
 }
 
+export interface StreamTrackerOptions {
+  readonly stepLimit?: number | 'none'
+  readonly secrets?: readonly (string | undefined)[]
+}
+
 export function createStreamTracker(
   sink: RunStream,
   abortLocal: () => void,
-  onUsage?: (usage: RunUsage) => void,
+  onUsage?: ((usage: RunUsage) => void) | StreamTrackerOptions,
+  limits?: number | 'none' | StreamTrackerOptions,
+  secrets?: readonly (string | undefined)[],
 ): StreamTracker {
-  return new StreamTracking(sink, abortLocal, onUsage)
+  const callback = typeof onUsage === 'function' ? onUsage : undefined
+  const options: StreamTrackerOptions =
+    typeof onUsage === 'function' || onUsage === undefined
+      ? typeof limits === 'object' && limits !== null
+        ? limits
+        : {
+            ...(limits === undefined ? {} : { stepLimit: limits }),
+            ...(secrets === undefined ? {} : { secrets }),
+          }
+      : onUsage
+  return new StreamTracking(sink, abortLocal, callback, options.stepLimit, options.secrets)
 }

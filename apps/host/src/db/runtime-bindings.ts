@@ -31,8 +31,14 @@ export function readRuntimeBinding(db: DatabaseSync, ownerKey: string): RuntimeB
 
 export function saveRuntimeBinding(db: DatabaseSync, binding: RuntimeBinding): void {
   const request = requireRequest(db, binding.lastRequestId)
-  if (runOwnerKey(request.owner) !== binding.ownerKey || request.status !== 'completed')
-    throw new DatabaseError('SESSION_CONFLICT', 'A native session binds only to a completed request of the same owner')
+  if (
+    runOwnerKey(request.owner) !== binding.ownerKey ||
+    (request.status !== 'completed' && request.status !== 'paused')
+  )
+    throw new DatabaseError(
+      'SESSION_CONFLICT',
+      'A native session binds only to a completed or paused request of the same owner',
+    )
   if (!/^[\w.-]{1,200}$/.test(binding.nativeSessionId))
     throw new DatabaseError('SESSION_CONFIG', 'Invalid native session ID')
   db.prepare(`INSERT INTO runtime_bindings (owner_key, native_session_id, provider, model, runtime_id, reasoning_effort, context, last_request_id, updated_at)

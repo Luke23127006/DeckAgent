@@ -11,6 +11,8 @@ export interface ProcessResult {
   readonly killed: boolean
   /** Collected stdout, only when `collect` is set. Never logged or persisted. */
   readonly stdout: string
+  /** The last bounded bytes of stderr, before secret redaction. Never logged or persisted. */
+  readonly stderr: string
 }
 
 export interface ProcessOptions {
@@ -27,6 +29,7 @@ export interface ProcessOptions {
 
 const maxLine = 2 * 1024 * 1024
 const maxOutput = 16 * 1024 * 1024
+const maxStderrBytes = 16 * 1024
 
 /** Ends the process and every child it started. Windows: taskkill /T; elsewhere the process group. */
 function killTree(pid: number): Promise<void> {
@@ -128,8 +131,8 @@ function createLineReader(options: ProcessOptions, onMalformed: () => void): Lin
 }
 
 /**
- * Runs the CLI directly, never through a shell, so no argument is interpreted. stderr is drained and dropped:
- * provider errors there can hold credentials. Resolves once the process ended, or soon after it was killed.
+ * Runs the CLI directly, never through a shell, so no argument is interpreted. stderr is kept as a bounded memory
+ * tail; the caller redacts credentials before exposing it. Resolves once the process ended, or soon after it was killed.
  */
 export function runProcess(
   executable: string,
@@ -138,7 +141,7 @@ export function runProcess(
 ): Promise<ProcessResult> {
   return new Promise(resolve => {
     if (options.signal.aborted) {
-      resolve({ startFailed: false, code: null, malformed: false, killed: true, stdout: '' })
+      resolve({ startFailed: false, code: null, malformed: false, killed: true, stdout: '', stderr: '' })
       return
     }
 
@@ -147,7 +150,7 @@ export function runProcess(
     try {
       child = spawnCliProcess(executable, args, options)
     } catch {
-      resolve({ startFailed: true, code: null, malformed: false, killed: false, stdout: '' })
+      resolve({ startFailed: true, code: null, malformed: false, killed: false, stdout: '', stderr: '' })
       return
     }
 
@@ -157,11 +160,37 @@ export function runProcess(
     let killed = false
     let settled = false
     let killing: Promise<void> | undefined
-    const finish = (result: Omit<ProcessResult, 'stdout'>) => {
+    const stderrChunks: Buffer[] = []
+    let stderrBytes = 0
+    const pushStderr = (chunk: Buffer) => {
+      if (chunk.length === 0) return
+      if (chunk.length >= maxStderrBytes) {
+        stderrChunks.length = 0
+        stderrChunks.push(Buffer.from(chunk.subarray(chunk.length - maxStderrBytes)))
+        stderrBytes = maxStderrBytes
+        return
+      }
+      stderrChunks.push(Buffer.from(chunk))
+      stderrBytes += chunk.length
+      while (stderrBytes > maxStderrBytes) {
+        const first = stderrChunks[0]
+        if (!first) break
+        const excess = stderrBytes - maxStderrBytes
+        if (first.length <= excess) {
+          stderrChunks.shift()
+          stderrBytes -= first.length
+        } else {
+          stderrChunks[0] = first.subarray(excess)
+          stderrBytes -= excess
+        }
+      }
+    }
+    const stderrText = () => (stderrBytes > 0 ? Buffer.concat(stderrChunks).toString('utf8') : '')
+    const finish = (result: Omit<ProcessResult, 'stdout' | 'stderr'>) => {
       if (settled) return
       settled = true
       options.signal.removeEventListener('abort', abort)
-      resolve({ ...result, stdout: options.collect ? collected : '' })
+      resolve({ ...result, stdout: options.collect ? collected : '', stderr: stderrText() })
     }
     const stop = () => {
       if (child.pid === undefined || killing) return
@@ -192,7 +221,8 @@ export function runProcess(
       reader.push(data)
     })
 
-    stderr.resume()
+    stderr.on('data', (chunk: Buffer) => pushStderr(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)))
+    stderr.on('error', () => {})
     stdin.on('error', () => {})
     child.on('error', () => finish({ startFailed: true, code: null, malformed, killed }))
 

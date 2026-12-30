@@ -155,6 +155,9 @@ export interface RunTools {
   call(name: string, args: unknown): Promise<ToolResult>
 }
 
+/** How a run authenticates to its provider. Wave 3 adds other credential kinds to this union. */
+export type ProviderAuth = { readonly kind: 'api-key'; readonly key?: string }
+
 /** The provider settings a run is admitted with, frozen at admission (FR-042). Host-only: it holds the key. */
 export interface ProviderRunSettings {
   readonly provider: string
@@ -162,6 +165,7 @@ export interface ProviderRunSettings {
   readonly baseUrl: string
   readonly model: string
   readonly key?: string
+  readonly auth?: ProviderAuth
   readonly reasoningEffort?: ReasoningEffort
   readonly capabilities?: {
     readonly contextWindow: number
@@ -221,10 +225,13 @@ export type RunErrorCategory =
 export interface RunError {
   readonly category: RunErrorCategory
   readonly code: string
+  readonly retryable?: boolean
+  readonly detail?: RunErrorDetail
 }
 
 export type RunResult =
   | { readonly status: 'completed'; readonly usage: RunUsage; commit?(): void }
+  | { readonly status: 'paused'; readonly reason: RunStopReason; readonly usage: RunUsage; commit?(): void }
   | { readonly status: 'failed'; readonly usage: RunUsage; readonly error: RunError }
 
 export type RuntimeAvailability =
@@ -239,6 +246,25 @@ export interface AgentRuntime {
   readonly name: string
   availability(): Promise<RuntimeAvailability>
   run(input: RunInput, sink: RunSink): Promise<RunResult>
+  rescan?(): Promise<RuntimeAvailability>
+  steer?(requestId: string, text: string): Promise<boolean>
+}
+
+export interface RuntimeRegistry {
+  readonly defaultId: string
+  get(runtimeId?: string): AgentRuntime | undefined
+  list(): readonly AgentRuntime[]
+}
+
+export function createRuntimeRegistry(defaultId: string, runtimes: readonly AgentRuntime[]): RuntimeRegistry {
+  const byId = new Map(runtimes.map(runtime => [runtime.name, runtime] as const))
+  return {
+    defaultId,
+    get(runtimeId) {
+      return byId.get(runtimeId ?? defaultId)
+    },
+    list: () => [...runtimes],
+  }
 }
 
 export interface RunBudgetLimits {

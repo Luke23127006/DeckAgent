@@ -9,6 +9,7 @@ import type {
   RunBudgetLimits,
   RunContribution,
   RunEvent,
+  RunFinishMeta,
   RunInput,
   RunLifecycleContext,
   RunOwner,
@@ -311,11 +312,18 @@ export class RunController {
     }
 
     if (!execution.ended) {
-      const saved =
-        result.status === 'completed'
-          ? this.end(execution, 'completed')
-          : this.end(execution, 'failed', result.error.code)
-      if (saved && result.status === 'completed') {
+      let saved: boolean
+      if (result.status === 'completed') saved = this.end(execution, 'completed')
+      else if (result.status === 'paused')
+        saved = this.end(execution, 'paused', undefined, { stopReason: result.reason })
+      else
+        saved = this.end(
+          execution,
+          'failed',
+          result.error.code,
+          result.error.detail === undefined ? undefined : { errorDetail: result.error.detail },
+        )
+      if (saved && result.status !== 'failed') {
         try {
           result.commit?.()
         } catch {
@@ -345,7 +353,7 @@ export class RunController {
   }
 
   /** Saves the terminal status once, then publishes it. Returns false when the run had already ended. */
-  private end(execution: Execution, status: TerminalStatus, errorCode?: string): boolean {
+  private end(execution: Execution, status: TerminalStatus, errorCode?: string, meta?: RunFinishMeta): boolean {
     execution.ended = true
     const waiting = execution.waiting
     delete execution.waiting
@@ -364,7 +372,7 @@ export class RunController {
     }
 
     try {
-      written = this.options.store.finish(execution.requestId, status, errorCode)
+      written = this.options.store.finish(execution.requestId, status, errorCode, meta)
     } catch {
       written = undefined
     }

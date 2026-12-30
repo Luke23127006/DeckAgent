@@ -73,7 +73,7 @@ import {
   createWorkspaceRoutes,
   mapWorkspaceError,
 } from './modules/workspaces/index.ts'
-import { RunController, type PreparationContext } from './runs/index.ts'
+import { RunController, createRuntimeRegistry, type PreparationContext, type RuntimeRegistry } from './runs/index.ts'
 import { OpenCodeAgentRuntime, findExecutable, type OpenCodeOptions } from './runtimes/opencode/index.ts'
 import {
   StorageError,
@@ -156,7 +156,7 @@ interface StorageLayer {
 interface RuntimeLayer {
   readonly chats: ChatService
   readonly providers: ProviderService
-  readonly runtime: OpenCodeAgentRuntime
+  readonly runtimes: RuntimeRegistry
   readonly research: ResearchService
   readonly images: WebImageResearch
   readonly inputs: AttachmentService
@@ -321,6 +321,12 @@ async function createRuntimeLayer(
     options.openCode,
   )
   await openCode.availability()
+  const runtimes = createRuntimeRegistry(openCode.name, [openCode])
+  const defaultRuntime = () => {
+    const runtime = runtimes.get()
+    if (!runtime) throw new Error('Runtime registry has no default runtime')
+    return runtime
+  }
   let research: ResearchService | undefined
   const settings = new SettingsService(settingsStore, {
     providers,
@@ -328,7 +334,7 @@ async function createRuntimeLayer(
       if (!research) throw new Error('Research service not initialized')
       return research.settings()
     },
-    runtimeAvailability: () => openCode.availability(),
+    runtimeAvailability: () => defaultRuntime().availability(),
   })
   const chats = new ChatService(sessions.chats, sessions.runs, registry, settings, chatMarks(decks, drafts))
 
@@ -351,7 +357,7 @@ async function createRuntimeLayer(
   return {
     chats,
     providers,
-    runtime: openCode,
+    runtimes,
     research,
     images,
     inputs: new AttachmentService(
@@ -417,6 +423,8 @@ function createHostOptions(
   if (!contractSync) throw new Error('Contract sync failed')
   const { sessions, decks, registry } = storage
   const chats = runtime.chats
+  const agentRuntime = runtime.runtimes.get()
+  if (!agentRuntime) throw new Error('Runtime registry has no default runtime')
   const sourceOptions = {
     chats,
     attachmentRecords: sessions.attachments,
@@ -437,7 +445,7 @@ function createHostOptions(
   const runs = new RunController({
     store: sessions.runs,
     admit: (input, persist) => runtime.inputs.admitDraft({ ...input, sessionId: input.owner.id }, persist),
-    runtime: runtime.runtime,
+    runtime: agentRuntime,
     providers: {
       resolve: async selected => {
         if (
@@ -474,7 +482,7 @@ function createHostOptions(
       if (!requests) throw new DeckWorkflowError('CONFIRMATION_UNAVAILABLE')
       return requests.readSelection(sessionId)
     },
-    runtimeAvailability: () => runtime.runtime.availability(),
+    runtimeAvailability: () => agentRuntime.availability(),
     preflightResearch: async publicResearch => {
       await runtime.research.prepare(publicResearch)
     },

@@ -300,6 +300,7 @@ export class ProviderService {
       baseUrl: saved.baseUrl,
       model: selection.model,
       ...(key ? { key } : {}),
+      auth: { kind: 'api-key', ...(key ? { key } : {}) },
       ...(selection.reasoningEffort !== undefined ? { reasoningEffort: selection.reasoningEffort } : {}),
       capabilities: resolveModelCapabilities(saved.protocol, selection.model),
     }

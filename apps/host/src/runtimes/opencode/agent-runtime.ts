@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import { mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
+import type { ModelSelection } from '@deckagent/host-contracts'
 import type {
   AgentRuntime,
   RunError,
@@ -23,7 +24,7 @@ import {
 import { seedConversationPrompt } from './history.ts'
 import { openToolBridge } from './mcp-bridge.ts'
 import { runProcess } from './process.ts'
-import { UnsupportedProviderError, selector } from './provider.ts'
+import { UnsupportedProviderError, providerKey, selector } from './provider.ts'
 import { createAttemptTimer, createStreamTracker, type ClassifiedAttempt } from './stream-tracker.ts'
 
 export interface OpenCodeOptions {
@@ -42,7 +43,7 @@ export interface OpenCodeOptions {
 export interface OwnerRuntimeBinding {
   readonly ownerKey: string
   readonly nativeSessionId: string
-  readonly selection: { readonly provider: string; readonly model: string }
+  readonly selection: ModelSelection
   readonly context: string
   readonly lastRequestId: string
 }
@@ -76,9 +77,26 @@ function failed(error: RunError, usage: RunUsage = noUsage, noWork = true): Clas
   }
 }
 
+function normalizedLoopbackUrl(value: string): string {
+  try {
+    const url = new URL(value)
+    if (
+      url.hostname === '127.0.0.1' ||
+      url.hostname === 'localhost' ||
+      url.hostname === '::1' ||
+      url.hostname === '[::1]'
+    )
+      url.port = ''
+    return url.toString()
+  } catch {
+    return value
+  }
+}
+
 export class OpenCodeAgentRuntime implements AgentRuntime {
   readonly name = 'opencode'
   private versionCheck: Promise<boolean> | undefined
+  private readonly auditedConfigurations = new Set<string>()
 
   private get launcher(): readonly string[] {
     return this.options.launcherArgs ?? []
@@ -102,6 +120,11 @@ export class OpenCodeAgentRuntime implements AgentRuntime {
     return { available: true }
   }
 
+  async rescan(): Promise<RuntimeAvailability> {
+    this.versionCheck = undefined
+    return this.availability()
+  }
+
   async run(input: RunInput, sink: RunSink): Promise<RunResult> {
     const executable = this.executable
     if (!executable) return failed(runtimeUnavailable).runResult
@@ -109,13 +132,15 @@ export class OpenCodeAgentRuntime implements AgentRuntime {
     const ownerKey = runOwnerKey(input.owner)
     const folders = await this.folders(ownerKey)
     const instructions = input.instructions.join('\n\n')
-    const context = `${folders.work}|${toolBoundary}|${input.tools?.context ?? 'no-source-capability'}|${createHash('sha256').update(instructions).digest('hex')}`
+    const reasoningEffort = input.provider.reasoningEffort ?? 'default'
+    const context = `${folders.work}|${toolBoundary}|${input.tools?.context ?? 'no-source-capability'}|${createHash('sha256').update(instructions).digest('hex')}|${reasoningEffort}`
     const binding = this.bindings.binding(ownerKey)
     const resumable =
       !!binding &&
       binding.lastRequestId === this.bindings.lastCompletedRequestId(ownerKey, input.requestId) &&
       binding.selection.provider === input.provider.provider &&
       binding.selection.model === input.provider.model &&
+      (binding.selection.reasoningEffort ?? 'default') === reasoningEffort &&
       binding.context === context
 
     if (binding && !resumable) {
@@ -142,27 +167,39 @@ export class OpenCodeAgentRuntime implements AgentRuntime {
       attempt = await this.attempt(executable, input, sink, folders, fresh(), undefined)
     }
 
-    if (attempt.runResult.status !== 'completed') return attempt.runResult
+    if (attempt.runResult.status === 'failed') return attempt.runResult
 
     const nativeSessionId = attempt.nativeSessionId
     if (!nativeSessionId) return failed(runtimeIncomplete, attempt.runResult.usage).runResult
 
-    return {
-      status: 'completed',
-      usage: attempt.runResult.usage,
-      commit: () =>
-        this.bindings.bind({
-          ownerKey,
-          nativeSessionId,
-          selection: { provider: input.provider.provider, model: input.provider.model },
-          context,
-          lastRequestId: input.requestId,
-        }),
+    const commit = () =>
+      this.bindings.bind({
+        ownerKey,
+        nativeSessionId,
+        selection: {
+          provider: input.provider.provider,
+          model: input.provider.model,
+          ...(input.provider.reasoningEffort === undefined ? {} : { reasoningEffort: input.provider.reasoningEffort }),
+        },
+        context,
+        lastRequestId: input.requestId,
+      })
+
+    if (attempt.runResult.status === 'paused') {
+      return {
+        status: 'paused',
+        reason: attempt.runResult.reason,
+        usage: attempt.runResult.usage,
+        commit,
+      }
     }
+
+    return { status: 'completed', usage: attempt.runResult.usage, commit }
   }
 
   private checkVersion(executable: string): Promise<boolean> {
-    this.versionCheck ??= (async () => {
+    if (this.versionCheck) return this.versionCheck
+    const check = (async () => {
       const folder = join(this.runtimeRoot, 'shared', 'home')
       await mkdir(folder, { recursive: true })
       const result = await runProcess(executable, [...this.launcher, '--version'], {
@@ -179,10 +216,11 @@ export class OpenCodeAgentRuntime implements AgentRuntime {
       })
       return result.code === 0 && result.stdout.trim() === (this.options.version ?? pinnedVersion)
     })().catch(() => false)
-    void this.versionCheck.then(ok => {
-      if (!ok) this.versionCheck = undefined
+    this.versionCheck = check
+    void check.then(ok => {
+      if (!ok && this.versionCheck === check) this.versionCheck = undefined
     })
-    return this.versionCheck
+    return check
   }
 
   private async folders(ownerKey: string): Promise<RuntimeFolders> {
@@ -223,12 +261,15 @@ export class OpenCodeAgentRuntime implements AgentRuntime {
       return failed(error instanceof UnsupportedProviderError ? providerUnsupported : runtimeFailed, noUsage, false)
     }
 
-    const env = isolatedEnvironment(folders, encodeConfiguration(config), input.provider.key, bridge?.token)
+    const apiKey = providerKey(input.provider)
+    const env = isolatedEnvironment(folders, encodeConfiguration(config), apiKey, bridge?.token)
     const timer = createAttemptTimer(this.options.timeoutMs ?? 600_000, input)
     const tracker = createStreamTracker(
       sink,
       () => timer.local.abort(),
       usage => sink.usage(usage),
+      input.stepLimit,
+      [apiKey, bridge?.token],
     )
 
     try {
@@ -267,6 +308,26 @@ export class OpenCodeAgentRuntime implements AgentRuntime {
     }
   }
 
+  private auditKey(executable: string, config: ReturnType<typeof runtimeConfiguration>): string {
+    const mcp = config.mcp
+    const normalized = mcp
+      ? {
+          ...config,
+          mcp: {
+            ...mcp,
+            deckagent: {
+              ...mcp.deckagent,
+              url: normalizedLoopbackUrl(mcp.deckagent.url),
+            },
+          },
+        }
+      : config
+    const version = this.options.version ?? pinnedVersion
+    return createHash('sha256')
+      .update(`${executable}\0${version}\0${JSON.stringify(normalized)}`)
+      .digest('hex')
+  }
+
   private async auditConfiguration(
     executable: string,
     folders: RuntimeFolders,
@@ -275,6 +336,10 @@ export class OpenCodeAgentRuntime implements AgentRuntime {
     config: ReturnType<typeof runtimeConfiguration>,
     expired: () => boolean,
   ): Promise<ClassifiedAttempt | undefined> {
+    if (signal.aborted) return failed(expired() ? timeout : stopped)
+    const key = this.auditKey(executable, config)
+    if (this.auditedConfigurations.has(key)) return undefined
+
     const audit = await runProcess(executable, [...this.launcher, 'debug', 'config', '--pure'], {
       cwd: folders.work,
       env,
@@ -294,6 +359,7 @@ export class OpenCodeAgentRuntime implements AgentRuntime {
     }
 
     if (audit.code !== 0 || !safeConfiguration(resolved, config)) return failed(configurationUnsafe)
+    this.auditedConfigurations.add(key)
 
     return undefined
   }

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import type { ProviderProtocol } from '@deckagent/host-contracts'
+import type { ProviderProtocol, ReasoningEffort } from '@deckagent/host-contracts'
 import type { ProviderRunSettings } from '../../runs/ports.ts'
 
 /** Only SDK packages bundled with the pinned CLI. A user-given ID never becomes a package or native provider name. */
@@ -27,14 +27,66 @@ export class UnsupportedProviderError extends Error {
   }
 }
 
+type ActiveReasoningEffort = Exclude<ReasoningEffort, 'default' | 'off'>
+
+const anthropicBudgets: Readonly<Record<ActiveReasoningEffort, number>> = {
+  minimal: 2048,
+  low: 4096,
+  medium: 10240,
+  high: 24576,
+  xhigh: 32768,
+}
+
+const geminiBudgets: Readonly<Record<ActiveReasoningEffort, number>> = {
+  minimal: 1024,
+  low: 4096,
+  medium: 10240,
+  high: 24576,
+  xhigh: 32768,
+}
+
+const reasoningOptionsByProtocol: Readonly<
+  Record<ProviderProtocol, (effort: ActiveReasoningEffort) => Readonly<Record<string, unknown>>>
+> = {
+  'anthropic-messages': effort => ({ thinking: { type: 'enabled', budgetTokens: anthropicBudgets[effort] } }),
+  responses: effort => ({ store: false, reasoningEffort: effort }),
+  'chat-completions': effort => ({ reasoningEffort: effort }),
+  gemini: effort => ({ thinkingConfig: { thinkingBudget: geminiBudgets[effort] } }),
+}
+
+const defaultContextWindow = 128_000
+const defaultMaxOutputTokens = 16_384
+
+function positive(value: number | undefined, fallback: number): number {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : fallback
+}
+
+function activeReasoningEffort(effort: ReasoningEffort | undefined): ActiveReasoningEffort | undefined {
+  return effort !== undefined && effort !== 'default' && effort !== 'off' ? effort : undefined
+}
+
+/** The provider key of one run, from the discriminated auth seam or the legacy direct field. */
+export function providerKey(settings: ProviderRunSettings): string | undefined {
+  return settings.auth?.kind === 'api-key' ? settings.auth.key : settings.key
+}
+
 /**
  * Maps the frozen settings of one request to an OpenCode provider block. An unsupported combination is refused,
  * never replaced by another provider or model.
  */
 export function providerConfiguration(settings: ProviderRunSettings) {
   if (!Object.hasOwn(packages, settings.protocol) || !settings.model.trim()) throw new UnsupportedProviderError()
+  const key = providerKey(settings)
   // Without a key the SDKs of these protocols refuse to send; a custom API without a key uses Chat Completions.
-  if (!settings.key && settings.protocol !== 'chat-completions') throw new UnsupportedProviderError()
+  if (!key && settings.protocol !== 'chat-completions') throw new UnsupportedProviderError()
+
+  const contextWindow = positive(settings.capabilities?.contextWindow, defaultContextWindow)
+  const maxOutputTokens = positive(settings.capabilities?.maxOutputTokens, defaultMaxOutputTokens)
+  const reasoningEnabled = (settings.capabilities?.supportsReasoning ?? false) && settings.reasoningEffort !== 'off'
+  const effort = activeReasoningEffort(settings.reasoningEffort)
+  const supportsVision = settings.capabilities?.supportsVision ?? true
+  const options = reasoningEnabled && effort ? reasoningOptionsByProtocol[settings.protocol](effort) : {}
+
   return {
     deckagent: {
       npm: packages[settings.protocol],
@@ -43,7 +95,7 @@ export function providerConfiguration(settings: ProviderRunSettings) {
       whitelist: ['selected'],
       options: {
         baseURL: settings.baseUrl.replace(/\/+$/, ''),
-        ...(settings.key ? { apiKey: keyPlaceholder } : {}),
+        ...(key ? { apiKey: keyPlaceholder } : {}),
         timeout: 300000,
         setCacheKey: false,
       },
@@ -52,13 +104,14 @@ export function providerConfiguration(settings: ProviderRunSettings) {
           id: settings.model,
           name: settings.model,
           tool_call: true,
-          // Permit image transport from Host MCP tools. This does not verify the remote model's vision capability;
-          // the selected provider may refuse the input, and no model or source is substituted.
-          modalities: { input: ['text', 'image'], output: ['text'] },
-          temperature: false,
-          reasoning: false,
-          limit: { context: 0, output: settings.protocol === 'anthropic-messages' ? 4096 : 32000 },
-          options: settings.protocol === 'responses' ? { store: false } : {},
+          modalities: { input: supportsVision ? ['text', 'image'] : ['text'], output: ['text'] },
+          temperature: !reasoningEnabled,
+          reasoning: reasoningEnabled,
+          limit: { context: contextWindow, output: maxOutputTokens },
+          options: {
+            ...(settings.protocol === 'responses' ? { store: false } : {}),
+            ...options,
+          },
         },
       },
     },
