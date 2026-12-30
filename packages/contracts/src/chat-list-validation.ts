@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import type { WebSession, WorkspaceList } from './management.ts'
+import { titleSources, type WebSession, type WorkspaceList } from './management.ts'
 import { reasoningEfforts } from './requests.ts'
 import { nonNegativeInt } from './validation-primitives.ts'
 
@@ -32,6 +32,11 @@ const chatSchema = z.object({
   readable: z.boolean(),
   activeRequestId: z.string().optional(),
   title: z.string().optional(),
+  titleSource: z.enum(titleSources).optional(),
+  pinnedAt: z.string().nullable().optional(),
+  archivedAt: z.string().nullable().optional(),
+  activeRequestStatus: z.enum(['active', 'waiting_approval']).optional(),
+  queuedCount: nonNegativeInt.optional(),
   hasSlides: z.boolean().optional(),
   hasDraft: z.boolean().optional(),
   selection: selectionSchema.optional(),
@@ -50,6 +55,15 @@ const workspaceListSchema = z.object({
       folderStatus: z.enum(['none', 'available', 'unreadable', 'different-folder']),
     }),
   ),
+  recentFolders: z
+    .array(
+      z.object({
+        folder: z.string(),
+        name: z.string(),
+        lastUsedAt: z.string().refine(value => Number.isFinite(Date.parse(value))),
+      }),
+    )
+    .optional(),
 })
 
 function decode<T>(schema: z.ZodType<T>, value: unknown): T {
@@ -68,6 +82,11 @@ function toChat(chat: z.infer<typeof chatSchema>): WebSession {
     workspaceId: chat.workspaceId,
     readable: chat.readable,
     ...(chat.title === undefined ? {} : { title: chat.title }),
+    ...(chat.titleSource === undefined ? {} : { titleSource: chat.titleSource }),
+    ...(chat.pinnedAt === undefined ? {} : { pinnedAt: chat.pinnedAt }),
+    ...(chat.archivedAt === undefined ? {} : { archivedAt: chat.archivedAt }),
+    ...(chat.activeRequestStatus === undefined ? {} : { activeRequestStatus: chat.activeRequestStatus }),
+    ...(chat.queuedCount === undefined ? {} : { queuedCount: chat.queuedCount }),
     ...(chat.hasSlides === undefined ? {} : { hasSlides: chat.hasSlides }),
     ...(chat.hasDraft === true ? { hasDraft: true } : {}),
     ...(chat.selection ? { selection: buildSelection(chat.selection) } : {}),
@@ -88,5 +107,19 @@ export function decodeChatList(value: unknown): readonly WebSession[] {
 
 /** Decodes the workspace list that each workspace read and write returns. */
 export function decodeWorkspaceList(value: unknown): WorkspaceList {
-  return decode(workspaceListSchema, value)
+  const data = decode(workspaceListSchema, value)
+  return {
+    selectedId: data.selectedId,
+    version: data.version,
+    workspaces: data.workspaces,
+    ...(data.recentFolders === undefined
+      ? {}
+      : {
+          recentFolders: data.recentFolders.map(folder => ({
+            folder: folder.folder,
+            name: folder.name,
+            lastUsedAt: folder.lastUsedAt,
+          })),
+        }),
+  }
 }

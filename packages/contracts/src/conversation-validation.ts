@@ -10,8 +10,10 @@ import {
   type StoredRequest,
 } from './requests.ts'
 import {
+  buildContextRefs,
   buildErrorDetail,
   buildUsageView,
+  contextRefsSchema,
   decodeApprovalView,
   decodeAttachment,
   markedRegionSchema,
@@ -20,7 +22,18 @@ import {
 } from './request-validation.ts'
 import { entityId, errorCode, nonNegativeInt } from './validation-primitives.ts'
 
-const requestStatus = z.enum(['active', 'waiting_approval', 'paused', 'completed', 'failed', 'stopped', 'interrupted'])
+const snapshotStatus = z.enum(['active', 'waiting_approval', 'paused', 'completed', 'failed', 'stopped', 'interrupted'])
+
+const storedStatus = z.enum([
+  'queued',
+  'active',
+  'waiting_approval',
+  'paused',
+  'completed',
+  'failed',
+  'stopped',
+  'interrupted',
+])
 
 const selectionSchema = z.object({
   runtimeId: z
@@ -37,7 +50,7 @@ const markedRegionsSchema = z.array(markedRegionSchema).max(20)
 const snapshotSchema = z.object({
   requestId: entityId,
   sessionId: entityId,
-  status: requestStatus,
+  status: snapshotStatus,
   text: z.string(),
   sequence: nonNegativeInt,
   errorCode: errorCode.optional(),
@@ -67,7 +80,7 @@ const requestsSchema = z.array(
   z.object({
     requestId: z.string(),
     sessionId: z.string(),
-    status: requestStatus,
+    status: storedStatus,
     selection: selectionSchema,
     historyStart: z.number().int().refine(Number.isSafeInteger),
     startedAt: z.string(),
@@ -106,6 +119,8 @@ const draftSchema = z.object({
   attachmentIds: z.array(z.string()).optional(),
   attachments: z.array(z.unknown()).optional(),
   markedRegions: markedRegionsSchema.optional(),
+  contextRefs: contextRefsSchema.optional(),
+  publicResearch: z.boolean().optional(),
 })
 
 const researchSourcesSchema = z.array(
@@ -246,8 +261,10 @@ export function decodeChatDraft(value: unknown, sessionId: string): ChatDraft {
     data.markedRegions === undefined || data.markedRegions.length === 0
       ? {}
       : { markedRegions: buildMarkedRegions(data.markedRegions) }
+  const contextRefs = data.contextRefs === undefined ? {} : { contextRefs: buildContextRefs(data.contextRefs) }
+  const publicResearch = data.publicResearch === undefined ? {} : { publicResearch: data.publicResearch }
   if (data.revision === undefined && data.attachmentIds === undefined && data.attachments === undefined)
-    return { sessionId, text: data.text, ...markedRegions }
+    return { sessionId, text: data.text, ...markedRegions, ...contextRefs, ...publicResearch }
   if (data.revision === undefined || !data.attachmentIds || !data.attachments) throw new Error('INVALID_RESPONSE')
 
   const attachments = data.attachments.map(decodeAttachment)
@@ -266,6 +283,8 @@ export function decodeChatDraft(value: unknown, sessionId: string): ChatDraft {
     attachmentIds: ids,
     attachments,
     ...markedRegions,
+    ...contextRefs,
+    ...publicResearch,
   }
 }
 

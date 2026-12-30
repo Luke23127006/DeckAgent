@@ -5,8 +5,11 @@ import {
   type AnswerTopic,
   type ApprovalView,
   type AttachmentView,
+  type ContextRef,
   type DeckRequest,
   type InterviewAnswer,
+  type QueueListResponse,
+  type QueuedRequestView,
   type RequestEvent,
   type RunErrorDetail,
   type RunUsageView,
@@ -141,7 +144,7 @@ const requestEventSchema = z.discriminatedUnion('kind', [
   z.object({
     ...requestEventBase,
     kind: z.literal('status'),
-    status: z.enum(['active', 'waiting_approval', 'paused', 'completed', 'failed', 'stopped', 'interrupted']),
+    status: z.enum(['queued', 'active', 'waiting_approval', 'paused', 'completed', 'failed', 'stopped', 'interrupted']),
     errorCode: errorCode.optional(),
     stopReason: z.enum(runStopReasons).optional(),
     errorDetail: runErrorDetailSchema.optional(),
@@ -222,6 +225,77 @@ export const markedRegionSchema = z.strictObject({
   label: nonEmptyText.max(200),
 })
 
+const contextRefPathSchema = z
+  .string()
+  .max(1024)
+  .refine(s => s.trim().length > 0 && s.isWellFormed() && !s.includes('\0'))
+
+const contextRefLabelSchema = nonEmptyText.max(200)
+
+export const contextRefSchema = z.discriminatedUnion('kind', [
+  z.strictObject({
+    kind: z.literal('workspace-file'),
+    path: contextRefPathSchema,
+    label: contextRefLabelSchema.optional(),
+  }),
+  z.strictObject({
+    kind: z.literal('workspace-folder'),
+    path: contextRefPathSchema,
+    label: contextRefLabelSchema.optional(),
+  }),
+  z.strictObject({
+    kind: z.literal('attachment'),
+    attachmentId,
+    label: contextRefLabelSchema.optional(),
+  }),
+  z.strictObject({
+    kind: z.literal('slide'),
+    slideId: entityId,
+    label: contextRefLabelSchema.optional(),
+  }),
+])
+
+export const contextRefsSchema = z.array(contextRefSchema).max(20)
+
+type ParsedContextRef = z.infer<typeof contextRefSchema>
+
+function contextRefKey(ref: ContextRef): string {
+  if (ref.kind === 'workspace-file' || ref.kind === 'workspace-folder') return `${ref.kind}:${ref.path}`
+  if (ref.kind === 'attachment') return `attachment:${ref.attachmentId}`
+  return `slide:${ref.slideId}`
+}
+
+function buildContextRef(ref: ParsedContextRef): ContextRef {
+  const label = ref.label === undefined ? {} : { label: ref.label }
+  if (ref.kind === 'workspace-file' || ref.kind === 'workspace-folder')
+    return { kind: ref.kind, path: ref.path, ...label }
+  if (ref.kind === 'attachment') return { kind: 'attachment', attachmentId: ref.attachmentId, ...label }
+  return { kind: 'slide', slideId: ref.slideId, ...label }
+}
+
+/** Builds the deduplicated ContextRef list that is kept on a request or a draft. */
+export function buildContextRefs(refs: readonly ParsedContextRef[]): readonly ContextRef[] {
+  const seen = new Set<string>()
+  const result: ContextRef[] = []
+  for (const item of refs) {
+    const value = buildContextRef(item)
+    const key = contextRefKey(value)
+    if (seen.has(key)) continue
+    seen.add(key)
+    result.push(value)
+  }
+  return result
+}
+
+function buildMarkedRegions(regions: z.infer<typeof markedRegionSchema>[]): MarkedSlideRegion[] {
+  return regions.map(region => ({
+    slideId: region.slideId,
+    nodeId: region.nodeId,
+    label: region.label,
+    ...(region.subPath === undefined ? {} : { subPath: region.subPath }),
+  }))
+}
+
 const agentRequestSchema = z.strictObject({
   sessionId: entityId,
   input: z.string(),
@@ -231,7 +305,39 @@ const agentRequestSchema = z.strictObject({
   deck: deckRequestSchema.optional(),
   continueDeck: z.literal(true).optional(),
   markedRegions: z.array(markedRegionSchema).min(1).max(20).optional(),
+  contextRefs: contextRefsSchema.optional(),
   retryOfRequestId: entityId.optional(),
+})
+
+const queuedRequestViewSchema = z.object({
+  requestId: entityId,
+  sessionId: entityId,
+  input: z.string(),
+  queueOrder: z.number().int().refine(Number.isSafeInteger),
+  createdAt: z.string(),
+  attachmentIds: z
+    .array(attachmentId)
+    .refine(items => new Set(items).size === items.length)
+    .optional(),
+  markedRegions: z.array(markedRegionSchema).max(20).optional(),
+  contextRefs: contextRefsSchema.optional(),
+  publicResearch: z.boolean().optional(),
+})
+
+const queueListResponseSchema = z.object({
+  sessionId: entityId,
+  items: z.array(queuedRequestViewSchema),
+})
+
+const queueUpdateBodySchema = z.strictObject({
+  input: z
+    .string()
+    .max(requestTextLimit)
+    .refine(s => s.trim().length > 0 && s.isWellFormed()),
+})
+
+const queueReorderBodySchema = z.strictObject({
+  requestIds: z.array(entityId).refine(ids => new Set(ids).size === ids.length),
 })
 
 const approvalDecisionBodySchema = z.strictObject({
@@ -430,18 +536,8 @@ export function decodeAgentRequest(value: unknown, maxAttachments: number): Agen
     ...(data.publicResearch !== undefined ? { publicResearch: data.publicResearch } : {}),
     ...(ids !== undefined ? { attachmentIds: ids } : {}),
     ...(data.draftRevision !== undefined ? { draftRevision: data.draftRevision } : {}),
-    ...(data.markedRegions !== undefined
-      ? {
-          markedRegions: data.markedRegions.map(
-            (region): MarkedSlideRegion => ({
-              slideId: region.slideId,
-              nodeId: region.nodeId,
-              label: region.label,
-              ...(region.subPath !== undefined ? { subPath: region.subPath } : {}),
-            }),
-          ),
-        }
-      : {}),
+    ...(data.markedRegions !== undefined ? { markedRegions: buildMarkedRegions(data.markedRegions) } : {}),
+    ...(data.contextRefs !== undefined ? { contextRefs: buildContextRefs(data.contextRefs) } : {}),
     ...(data.retryOfRequestId !== undefined ? { retryOfRequestId: data.retryOfRequestId } : {}),
   }
 }
@@ -452,4 +548,38 @@ export function decodeApprovalDecisionBody(value: unknown): { readonly decision:
     throw new RequestValidationError('INVALID_REQUEST', 'Request payload is invalid')
   }
   return parsed.data
+}
+
+export function decodeQueueUpdateBody(value: unknown): { readonly input: string } {
+  const parsed = queueUpdateBodySchema.safeParse(value)
+  if (!parsed.success) throw new RequestValidationError('INVALID_REQUEST', 'Queue update payload is invalid')
+  return { input: parsed.data.input }
+}
+
+export function decodeQueueReorderBody(value: unknown): { readonly requestIds: readonly string[] } {
+  const parsed = queueReorderBodySchema.safeParse(value)
+  if (!parsed.success) throw new RequestValidationError('INVALID_REQUEST', 'Queue reorder payload is invalid')
+  return { requestIds: parsed.data.requestIds }
+}
+
+export function decodeQueueListResponse(value: unknown): QueueListResponse {
+  const parsed = queueListResponseSchema.safeParse(value)
+  if (!parsed.success) return invalidResponse()
+  const { sessionId, items } = parsed.data
+  return {
+    sessionId,
+    items: items.map(
+      (item): QueuedRequestView => ({
+        requestId: item.requestId,
+        sessionId: item.sessionId,
+        input: item.input,
+        queueOrder: item.queueOrder,
+        createdAt: item.createdAt,
+        ...(item.attachmentIds === undefined ? {} : { attachmentIds: item.attachmentIds }),
+        ...(item.markedRegions === undefined ? {} : { markedRegions: buildMarkedRegions(item.markedRegions) }),
+        ...(item.contextRefs === undefined ? {} : { contextRefs: buildContextRefs(item.contextRefs) }),
+        ...(item.publicResearch === undefined ? {} : { publicResearch: item.publicResearch }),
+      }),
+    ),
+  }
 }

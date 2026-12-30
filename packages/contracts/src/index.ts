@@ -58,9 +58,17 @@ export {
 } from './direct-edit-validation.ts'
 
 export type {
+  ActiveRequestStatus,
   BackgroundId,
+  ChatDeleteResult,
+  ChatDraft,
+  ChatPatchBody,
+  ChatSearchMatch,
+  ChatSearchResponse,
   ModelCapabilities,
   ModelDescriptor,
+  NotificationPreferences,
+  PickFolderResponse,
   ProviderCatalogRequest,
   ProviderCatalogResponse,
   ProviderProtocol,
@@ -69,16 +77,37 @@ export type {
   ProviderTestKind,
   ProviderTestRequest,
   ProviderTestResponse,
+  RecentFolderView,
+  RuntimeDiagnosticDetail,
+  SendKeyMode,
+  SystemInfoResponse,
+  TitleSource,
   WebPreferences,
   WebSession,
   WebSettings,
+  WorkspaceDeleteBody,
+  WorkspaceDeleteChatAction,
+  WorkspaceFileEntry,
+  WorkspaceFileListBody,
+  WorkspaceFileListResponse,
+  WorkspaceFilePreviewBody,
+  WorkspaceFilePreviewResponse,
+  WorkspaceFileSearchBody,
+  WorkspaceFileSearchResponse,
   WorkspaceFolderStatus,
   WorkspaceList,
   WorkspaceView,
-  ChatDraft,
 } from './management.ts'
 
-export { backgroundIds, providerProtocols, providerTestKinds } from './management.ts'
+export {
+  backgroundIds,
+  providerProtocols,
+  providerTestKinds,
+  sendKeyModes,
+  titleSources,
+  workspaceDeleteChatActions,
+} from './management.ts'
+
 export { decodeSettings, decodePreferences, decodeCatalog, decodeSettingsSaved } from './settings-validation.ts'
 export { decodeChat, decodeChatList, decodeWorkspaceList } from './chat-list-validation.ts'
 
@@ -101,10 +130,15 @@ export type {
   ApprovalView,
   AttachmentView,
   ConfirmationResult,
+  ContextRef,
   DeckRequest,
   HistoryMessage,
   InterviewAnswer,
   ModelSelection,
+  QueueListResponse,
+  QueueReorderBody,
+  QueueUpdateBody,
+  QueuedRequestView,
   ReasoningEffort,
   RequestEvent,
   RequestEventBody,
@@ -127,18 +161,40 @@ export {
   decodeApprovalDecisionBody,
   decodeApprovalView,
   decodeAttachment,
+  decodeQueueListResponse,
+  decodeQueueReorderBody,
+  decodeQueueUpdateBody,
   requestEvent,
   RequestValidationError,
   type RequestValidationCode,
 } from './request-validation.ts'
 
-export { decodeChatCreateBody, decodeChatSearchBody, decodeModelSelection } from './chat-validation.ts'
+export {
+  decodeChatCreateBody,
+  decodeChatDeleteResult,
+  decodeChatPatchBody,
+  decodeChatSearchBody,
+  decodeChatSearchResponse,
+  decodeModelSelection,
+} from './chat-validation.ts'
 
 export {
   decodeAttachmentRemoveBody,
+  decodeAttachmentUploadExpectedRevision,
   decodeDraftSaveBody,
   type DraftSaveBody,
 } from './attachment-validation.ts'
+
+export { decodeSystemInfoResponse } from './diagnostics-validation.ts'
+
+export {
+  decodeWorkspaceFileListBody,
+  decodeWorkspaceFileListResponse,
+  decodeWorkspaceFilePreviewBody,
+  decodeWorkspaceFilePreviewResponse,
+  decodeWorkspaceFileSearchBody,
+  decodeWorkspaceFileSearchResponse,
+} from './workspace-files-validation.ts'
 
 export { decodeBriefView } from './brief-validation.ts'
 export { decodeBoundProposal } from './outline-validation.ts'
@@ -167,7 +223,9 @@ export {
 } from './provider-validation.ts'
 
 export {
+  decodePickFolderResponse,
   decodeWorkspaceAddBody,
+  decodeWorkspaceDeleteBody,
   decodeWorkspaceRelinkBody,
   decodeWorkspaceRemoveBody,
   decodeWorkspaceRenameBody,
@@ -176,8 +234,10 @@ export {
 
 export {
   decodePreferencesSaveBody,
+  decodePreferencesWriteBody,
   decodeResearchSaveBody,
   decodeResearchRemoveBody,
   type ResearchSaveBody,
   type PreferencesSaveBody,
+  type PreferencesWriteBody,
 } from './preferences-validation.ts'

@@ -151,7 +151,7 @@ test('a v9 database migrates to schema v10 with its rows intact, and a fresh dat
   const store = new SqliteRunStore(database)
   try {
     const version = Number(database.db.prepare('PRAGMA user_version').get().user_version)
-    assert.equal(version, 10)
+    assert.equal(version, 11)
     assert.equal(Number(database.db.prepare('PRAGMA application_id').get().application_id), 0x44414754)
     assert.equal(database.db.prepare('PRAGMA quick_check').get().quick_check, 'ok')
     assert.equal(database.db.prepare('PRAGMA foreign_key_check').get(), undefined)
@@ -235,7 +235,7 @@ test('a v9 database migrates to schema v10 with its rows intact, and a fresh dat
 
   const reopened = new ChatDatabase(upgradedPath)
   try {
-    assert.equal(Number(reopened.db.prepare('PRAGMA user_version').get().user_version), 10)
+    assert.equal(Number(reopened.db.prepare('PRAGMA user_version').get().user_version), 11)
   } finally {
     reopened.close()
   }

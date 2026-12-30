@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { workspaceDeleteChatActions, type PickFolderResponse, type WorkspaceDeleteBody } from './management.ts'
 import { RequestValidationError } from './request-validation.ts'
 import { nonNegativeInt } from './validation-primitives.ts'
 
@@ -25,6 +26,34 @@ const relinkWorkspaceBodySchema = z.strictObject({
 const removeWorkspaceBodySchema = z.strictObject({
   expectedVersion: nonNegativeInt,
 })
+
+const workspaceIdSchema = z.string().regex(/^[\w-]{1,100}$/)
+
+const workspaceDeleteBodySchema = z
+  .strictObject({
+    expectedVersion: nonNegativeInt,
+    chatAction: z.enum(workspaceDeleteChatActions).optional(),
+    targetWorkspaceId: workspaceIdSchema.optional(),
+  })
+  .superRefine((body, context) => {
+    if (body.chatAction === 'move-workspace') {
+      if (body.targetWorkspaceId === undefined)
+        context.addIssue({ code: 'custom', message: 'targetWorkspaceId is required for move-workspace' })
+    } else if (body.targetWorkspaceId !== undefined) {
+      context.addIssue({ code: 'custom', message: 'targetWorkspaceId is only allowed for move-workspace' })
+    }
+  })
+
+const pickFolderResponseSchema = z.discriminatedUnion('cancelled', [
+  z.strictObject({ cancelled: z.literal(true) }),
+  z.strictObject({
+    cancelled: z.literal(false),
+    folder: z
+      .string()
+      .max(4096)
+      .refine(value => value.trim().length > 0 && value.isWellFormed()),
+  }),
+])
 
 function invalidBody(): never {
   throw new RequestValidationError('INVALID_REQUEST', 'Request payload is invalid')
@@ -67,4 +96,21 @@ export function decodeWorkspaceRemoveBody(value: unknown): { readonly expectedVe
   const parsed = removeWorkspaceBodySchema.safeParse(value)
   if (!parsed.success) invalidBody()
   return parsed.data
+}
+
+export function decodeWorkspaceDeleteBody(value: unknown): WorkspaceDeleteBody {
+  const parsed = workspaceDeleteBodySchema.safeParse(value)
+  if (!parsed.success) invalidBody()
+  const { expectedVersion, chatAction, targetWorkspaceId } = parsed.data
+  return {
+    expectedVersion,
+    ...(chatAction === undefined ? {} : { chatAction }),
+    ...(targetWorkspaceId === undefined ? {} : { targetWorkspaceId }),
+  }
+}
+
+export function decodePickFolderResponse(value: unknown): PickFolderResponse {
+  const parsed = pickFolderResponseSchema.safeParse(value)
+  if (!parsed.success) throw new Error('INVALID_RESPONSE')
+  return parsed.data.cancelled ? { cancelled: true } : { cancelled: false, folder: parsed.data.folder }
 }

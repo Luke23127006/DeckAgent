@@ -13,6 +13,12 @@ export interface ModelSelection {
   readonly reasoningEffort?: ReasoningEffort
 }
 
+export type ContextRef =
+  | { readonly kind: 'workspace-file'; readonly path: string; readonly label?: string }
+  | { readonly kind: 'workspace-folder'; readonly path: string; readonly label?: string }
+  | { readonly kind: 'attachment'; readonly attachmentId: string; readonly label?: string }
+  | { readonly kind: 'slide'; readonly slideId: string; readonly label?: string }
+
 /** A generic chat request (B02). Generation entries arrive with their own builds. */
 export interface AgentRequest {
   /** Explicit user request to finish an existing incomplete deck, without another confirmation. */
@@ -24,6 +30,7 @@ export interface AgentRequest {
   readonly attachmentIds?: readonly string[]
   readonly draftRevision?: number
   readonly markedRegions?: readonly MarkedSlideRegion[]
+  readonly contextRefs?: readonly ContextRef[]
   /** The failed or interrupted request whose ready attachments this request reuses. */
   readonly retryOfRequestId?: string
 }
@@ -88,8 +95,12 @@ export interface ApprovalView {
   readonly state: 'pending' | 'allowed' | 'refused' | 'cancelled'
 }
 
-/** Request lifecycle decided by the Host (ADR-0004). `active` and `waiting_approval` hold the chat's one active slot. */
+/**
+ * Request lifecycle decided by the Host (ADR-0004). `active` and `waiting_approval` hold the chat's one active slot;
+ * `queued` waits outside that slot.
+ */
 export type RequestStatus =
+  | 'queued'
   | 'active'
   | 'waiting_approval'
   | 'paused'
@@ -100,6 +111,31 @@ export type RequestStatus =
 
 export type ActivityStatus = 'running' | 'completed' | 'failed' | 'stopped'
 export type TerminalStatus = 'paused' | 'completed' | 'failed' | 'stopped' | 'interrupted'
+
+export interface QueuedRequestView {
+  readonly requestId: string
+  readonly sessionId: string
+  readonly input: string
+  readonly queueOrder: number
+  readonly createdAt: string
+  readonly attachmentIds?: readonly string[]
+  readonly markedRegions?: readonly MarkedSlideRegion[]
+  readonly contextRefs?: readonly ContextRef[]
+  readonly publicResearch?: boolean
+}
+
+export interface QueueListResponse {
+  readonly sessionId: string
+  readonly items: readonly QueuedRequestView[]
+}
+
+export interface QueueUpdateBody {
+  readonly input: string
+}
+
+export interface QueueReorderBody {
+  readonly requestIds: readonly string[]
+}
 
 export const runStopReasons = ['step-limit', 'budget-exceeded'] as const
 

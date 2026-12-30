@@ -3,7 +3,7 @@ import { defaultWorkspaceId } from './workspace.types.ts'
 import { WorkspaceError } from './workspaces.errors.ts'
 
 const applicationId = 0x44415753 // DAWS; distinguishes this file from another application's SQLite database.
-const schemaVersion = 2
+const schemaVersion = 3
 
 const changeVersionsTable = `
   CREATE TABLE change_versions (
@@ -13,6 +13,15 @@ const changeVersionsTable = `
     PRIMARY KEY (topic, key)
   ) STRICT;
   INSERT INTO change_versions (topic, key, version) VALUES ('workspaces', 'host', 0);
+`
+
+const recentFoldersTable = `
+  CREATE TABLE recent_folders (
+    folder_key TEXT PRIMARY KEY,
+    folder TEXT NOT NULL,
+    name TEXT NOT NULL,
+    last_used_at TEXT NOT NULL
+  ) STRICT;
 `
 
 export function migrateWorkspacesDatabase(db: DatabaseSync, defaultName: string): void {
@@ -36,6 +45,7 @@ export function migrateWorkspacesDatabase(db: DatabaseSync, defaultName: string)
         CREATE INDEX workspace_identity ON workspaces(dev, ino) WHERE removed_at IS NULL;
         CREATE TABLE registry_state (key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT;
         ${changeVersionsTable}
+        ${recentFoldersTable}
         PRAGMA application_id = ${applicationId};
         PRAGMA user_version = ${schemaVersion};
       `)
@@ -48,6 +58,12 @@ export function migrateWorkspacesDatabase(db: DatabaseSync, defaultName: string)
     } else if (version === 1 && owner === applicationId) {
       db.exec(`
         ${changeVersionsTable}
+        ${recentFoldersTable}
+        PRAGMA user_version = ${schemaVersion};
+      `)
+    } else if (version === 2 && owner === applicationId) {
+      db.exec(`
+        ${recentFoldersTable}
         PRAGMA user_version = ${schemaVersion};
       `)
     } else if (version !== schemaVersion || owner !== applicationId) {
@@ -63,6 +79,7 @@ export function migrateWorkspacesDatabase(db: DatabaseSync, defaultName: string)
     ).all()
     db.prepare('SELECT key, value FROM registry_state LIMIT 0').all()
     db.prepare('SELECT topic, key, version FROM change_versions LIMIT 0').all()
+    db.prepare('SELECT folder_key, folder, name, last_used_at FROM recent_folders LIMIT 0').all()
     if (
       !db
         .prepare('SELECT id FROM workspaces WHERE id = ? AND is_default = 1 AND removed_at IS NULL')

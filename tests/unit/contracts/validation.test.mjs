@@ -3,7 +3,7 @@
  * Environment: compiled @deckagent/host-contracts lib/index.js in Node.js with zero external I/O.
  * Fault check: removing a schema constraint or cross-field guard lets invalid payloads pass without throwing the expected error code or message.
  * Run: node --test tests/unit/contracts/validation.test.mjs or `pnpm test:unit`.
- * Expected values source: packages/contracts/src/request-validation.ts, brief-validation.ts, outline-validation.ts, generation-validation.ts, chat-list-validation.ts, deck-validation.ts.
+ * Expected values source: packages/contracts/src/request-validation.ts, brief-validation.ts, outline-validation.ts, generation-validation.ts, chat-list-validation.ts, deck-validation.ts, chat-validation.ts, workspace-validation.ts, workspace-files-validation.ts, diagnostics-validation.ts, preferences-validation.ts, attachment-validation.ts.
  */
 import assert from 'node:assert/strict'
 import test from 'node:test'
@@ -18,10 +18,28 @@ import {
   decodeBoundProposal,
   decodeBriefView,
   decodeChangeNotice,
+  decodeAttachmentUploadExpectedRevision,
   decodeChatCreateBody,
+  decodeChatDeleteResult,
   decodeChatDraft,
   decodeChatList,
+  decodeChatPatchBody,
+  decodeChatSearchResponse,
   decodeHistory,
+  decodePickFolderResponse,
+  decodePreferences,
+  decodePreferencesWriteBody,
+  decodeQueueListResponse,
+  decodeQueueReorderBody,
+  decodeQueueUpdateBody,
+  decodeSystemInfoResponse,
+  decodeWorkspaceDeleteBody,
+  decodeWorkspaceFileListBody,
+  decodeWorkspaceFileListResponse,
+  decodeWorkspaceFilePreviewBody,
+  decodeWorkspaceFilePreviewResponse,
+  decodeWorkspaceFileSearchBody,
+  decodeWorkspaceFileSearchResponse,
   decodeRequestSnapshot,
   decodeResearchSources,
   decodeSettings,
@@ -1263,5 +1281,529 @@ test('decodeBriefView rejects cross-Chat, malformed or inconsistent projections'
     { ...valid, current: { ...valid.current, design: { ...valid.current.design, theme: {} } } },
   ]) {
     assert.throws(() => decodeBriefView(invalid, 'chat'), /INVALID_RESPONSE/)
+  }
+})
+
+test('decodeChatPatchBody accepts one or more valid fields and trims titles up to 100 characters', () => {
+  assert.deepEqual(decodeChatPatchBody({ title: '  Plan  ' }), { title: 'Plan' })
+  assert.deepEqual(decodeChatPatchBody({ title: 'x'.repeat(100) }), { title: 'x'.repeat(100) })
+  assert.deepEqual(decodeChatPatchBody({ pinned: true }), { pinned: true })
+  assert.deepEqual(decodeChatPatchBody({ archived: false }), { archived: false })
+  assert.deepEqual(decodeChatPatchBody({ workspaceId: 'workspace-1' }), { workspaceId: 'workspace-1' })
+  assert.deepEqual(decodeChatPatchBody({ title: 'Plan', pinned: false, archived: true, workspaceId: 'default' }), {
+    title: 'Plan',
+    pinned: false,
+    archived: true,
+    workspaceId: 'default',
+  })
+  const invalid = error => error instanceof RequestValidationError && error.code === 'INVALID_REQUEST'
+  for (const bad of [
+    undefined,
+    null,
+    {},
+    { title: '' },
+    { title: '   ' },
+    { title: 'x'.repeat(101) },
+    { title: 1 },
+    { pinned: 'yes' },
+    { archived: 1 },
+    { workspaceId: '' },
+    { workspaceId: 'bad space' },
+    { title: 'Plan', extra: true },
+  ]) {
+    assert.throws(() => decodeChatPatchBody(bad), invalid)
+  }
+})
+
+test('decodeChatDeleteResult and decodeChatSearchResponse validate wire replies', () => {
+  assert.deepEqual(decodeChatDeleteResult({ deleted: true, sessionId: 'chat-1' }), {
+    deleted: true,
+    sessionId: 'chat-1',
+  })
+  const response = {
+    matches: [
+      {
+        sessionId: 'chat-1',
+        title: 'Revenue plan',
+        workspaceId: 'default',
+        updatedAt: '2026-12-01T00:00:00.000Z',
+        snippets: [{ messageSequence: 2, text: 'Quarterly revenue grew' }, { text: 'Revenue summary' }],
+      },
+    ],
+    total: 1,
+  }
+  assert.deepEqual(decodeChatSearchResponse(response), response)
+  for (const bad of [
+    undefined,
+    {},
+    { deleted: false, sessionId: 'chat-1' },
+    { deleted: true },
+    { deleted: true, sessionId: 'chat-1', extra: 1 },
+  ]) {
+    assert.throws(() => decodeChatDeleteResult(bad), { message: 'INVALID_RESPONSE' })
+  }
+  for (const bad of [
+    undefined,
+    {},
+    { matches: 'none', total: 0 },
+    { matches: [], total: -1 },
+    { matches: [{ ...response.matches[0], snippets: [{ messageSequence: -1, text: 'x' }] }], total: 1 },
+    { matches: [{ ...response.matches[0], snippets: [{ text: 7 }] }], total: 1 },
+    { matches: [{ ...response.matches[0], title: 1 }], total: 1 },
+  ]) {
+    assert.throws(() => decodeChatSearchResponse(bad), { message: 'INVALID_RESPONSE' })
+  }
+})
+
+test('decodeChatSearchBody accepts workspace and archived filters and rejects unknown fields', () => {
+  assert.deepEqual(decodeChatSearchBody({ words: 'revenue', workspaceId: 'default', includeArchived: true }), {
+    words: 'revenue',
+    workspaceId: 'default',
+    includeArchived: true,
+  })
+  const invalid = error => error instanceof RequestValidationError && error.code === 'INVALID_REQUEST'
+  for (const bad of [
+    { words: 'ok', workspaceId: 'bad space' },
+    { words: 'ok', includeArchived: 'yes' },
+    { words: 'ok', extra: true },
+    { words: 'x'.repeat(501) },
+  ]) {
+    assert.throws(() => decodeChatSearchBody(bad), invalid)
+  }
+})
+
+test('decodeChatList keeps Wave 2 chat metadata and rejects invalid enum and count values', () => {
+  const chat = {
+    sessionId: 's1',
+    createdAt: '2026-11-01T00:00:00.000Z',
+    updatedAt: '2026-11-02T00:00:00.000Z',
+    messageCount: 2,
+    selectable: true,
+    workspaceId: 'default',
+    readable: true,
+    title: 'Plan',
+    titleSource: 'auto',
+    pinnedAt: null,
+    archivedAt: '2026-11-03T00:00:00.000Z',
+    activeRequestStatus: 'waiting_approval',
+    queuedCount: 3,
+  }
+  assert.deepEqual(decodeChatList([chat]), [chat])
+  for (const bad of [
+    [{ ...chat, titleSource: 'user' }],
+    [{ ...chat, activeRequestStatus: 'queued' }],
+    [{ ...chat, queuedCount: -1 }],
+    [{ ...chat, pinnedAt: 1 }],
+    [{ ...chat, archivedAt: false }],
+  ]) {
+    assert.throws(() => decodeChatList(bad), { message: 'INVALID_RESPONSE' })
+  }
+})
+
+test('decodeAgentRequest and decodeDraftSaveBody keep all contextRef kinds and publicResearch', () => {
+  const contextRefs = [
+    { kind: 'workspace-file', path: 'src/index.ts', label: 'index.ts' },
+    { kind: 'workspace-folder', path: 'src' },
+    { kind: 'attachment', attachmentId: attachmentOne, label: 'notes.md' },
+    { kind: 'slide', slideId: 'slide-1', label: 'Intro' },
+  ]
+  const request = decodeAgentRequest({ sessionId, input: 'Use context', contextRefs, publicResearch: true }, 4)
+  assert.deepEqual(request.contextRefs, contextRefs)
+  assert.equal(request.publicResearch, true)
+
+  const draft = decodeDraftSaveBody({ text: 'Draft', expectedRevision: 2, contextRefs, publicResearch: true })
+  assert.deepEqual(draft, {
+    text: 'Draft',
+    expectedRevision: 2,
+    contextRefs,
+    publicResearch: true,
+  })
+
+  const deduplicated = decodeDraftSaveBody({
+    text: '',
+    expectedRevision: 0,
+    contextRefs: [contextRefs[0], contextRefs[0], contextRefs[1]],
+  })
+  assert.deepEqual(deduplicated.contextRefs, [contextRefs[0], contextRefs[1]])
+
+  const decodedDraft = decodeChatDraft(
+    {
+      sessionId: 's1',
+      text: 'Draft',
+      revision: 1,
+      attachmentIds: [],
+      attachments: [],
+      contextRefs,
+      publicResearch: true,
+    },
+    's1',
+  )
+  assert.deepEqual(decodedDraft.contextRefs, contextRefs)
+  assert.equal(decodedDraft.publicResearch, true)
+
+  const invalid = error => error instanceof RequestValidationError && error.code === 'INVALID_REQUEST'
+  const many = Array.from({ length: 21 }, (_, index) => ({ kind: 'workspace-file', path: `file-${index}.txt` }))
+  for (const badRefs of [
+    many,
+    [{ kind: 'unknown', path: 'x' }],
+    [{ kind: 'attachment', attachmentId: 'bad id' }],
+    [{ kind: 'slide', slideId: 'bad slide' }],
+    [{ kind: 'workspace-file', path: '   ' }],
+    [{ kind: 'workspace-file', path: 'x', extra: true }],
+  ]) {
+    assert.throws(() => decodeAgentRequest({ sessionId, input: 'Use context', contextRefs: badRefs }, 4), invalid)
+    assert.throws(() => decodeDraftSaveBody({ text: 'Draft', expectedRevision: 0, contextRefs: badRefs }), invalid)
+  }
+  assert.throws(() => decodeDraftSaveBody({ text: 'Draft', expectedRevision: 0, publicResearch: 'yes' }), invalid)
+})
+
+test('decodeAttachmentUploadExpectedRevision accepts an optional non-negative revision', () => {
+  assert.equal(decodeAttachmentUploadExpectedRevision(undefined), undefined)
+  assert.equal(decodeAttachmentUploadExpectedRevision(0), 0)
+  assert.equal(decodeAttachmentUploadExpectedRevision(12), 12)
+  assert.equal(decodeAttachmentUploadExpectedRevision('12'), 12)
+  const invalid = error => error instanceof RequestValidationError && error.code === 'INVALID_REQUEST'
+  for (const bad of [null, -1, 1.5, '1.5', '-1', 'x', 1e20, true, {}]) {
+    assert.throws(() => decodeAttachmentUploadExpectedRevision(bad), invalid)
+  }
+})
+
+test('decodeQueueUpdateBody, decodeQueueReorderBody and decodeQueueListResponse validate queue wire shapes', () => {
+  assert.deepEqual(decodeQueueUpdateBody({ input: 'Edited prompt' }), { input: 'Edited prompt' })
+  assert.deepEqual(decodeQueueReorderBody({ requestIds: ['req-1', 'req-2'] }), { requestIds: ['req-1', 'req-2'] })
+  assert.deepEqual(decodeQueueReorderBody({ requestIds: [] }), { requestIds: [] })
+
+  const item = {
+    requestId: 'req-1',
+    sessionId: 'chat-1',
+    input: 'Follow up',
+    queueOrder: -2,
+    createdAt: '2026-12-01T00:00:00.000Z',
+    attachmentIds: [attachmentOne],
+    markedRegions: [{ slideId: 'slide-1', nodeId: 'node-1', label: 'Fix this' }],
+    contextRefs: [{ kind: 'workspace-file', path: 'notes.md' }],
+    publicResearch: true,
+  }
+  const list = { sessionId: 'chat-1', items: [item] }
+  assert.deepEqual(decodeQueueListResponse(list), list)
+
+  const invalid = error => error instanceof RequestValidationError && error.code === 'INVALID_REQUEST'
+  for (const bad of [
+    undefined,
+    {},
+    { input: '' },
+    { input: '   ' },
+    { input: 'x'.repeat(16001) },
+    { input: 'ok', extra: true },
+    { input: 7 },
+  ]) {
+    assert.throws(() => decodeQueueUpdateBody(bad), invalid)
+  }
+  for (const bad of [
+    undefined,
+    {},
+    { requestIds: 'req-1' },
+    { requestIds: ['req-1', 'req-1'] },
+    { requestIds: ['bad id'] },
+    { requestIds: [1] },
+    { requestIds: [], extra: true },
+  ]) {
+    assert.throws(() => decodeQueueReorderBody(bad), invalid)
+  }
+  for (const bad of [
+    undefined,
+    {},
+    { sessionId: 'chat-1', items: 'none' },
+    { sessionId: 'chat-1', items: [{ ...item, queueOrder: 1.5 }] },
+    { sessionId: 'chat-1', items: [{ ...item, requestId: 'bad id' }] },
+    { sessionId: 'chat-1', items: [{ ...item, attachmentIds: ['bad'] }] },
+    { sessionId: 'chat-1', items: [{ ...item, contextRefs: 'none' }] },
+  ]) {
+    assert.throws(() => decodeQueueListResponse(bad), { message: 'INVALID_RESPONSE' })
+  }
+})
+
+test('decodeWorkspaceDeleteBody requires targetWorkspaceId exactly for move-workspace', () => {
+  assert.deepEqual(decodeWorkspaceDeleteBody({ expectedVersion: 0 }), { expectedVersion: 0 })
+  assert.deepEqual(decodeWorkspaceDeleteBody({ expectedVersion: 1, chatAction: 'move-default' }), {
+    expectedVersion: 1,
+    chatAction: 'move-default',
+  })
+  assert.deepEqual(
+    decodeWorkspaceDeleteBody({ expectedVersion: 2, chatAction: 'move-workspace', targetWorkspaceId: 'workspace-1' }),
+    { expectedVersion: 2, chatAction: 'move-workspace', targetWorkspaceId: 'workspace-1' },
+  )
+  assert.deepEqual(decodeWorkspaceDeleteBody({ expectedVersion: 3, chatAction: 'delete-chats' }), {
+    expectedVersion: 3,
+    chatAction: 'delete-chats',
+  })
+  const invalid = error => error instanceof RequestValidationError && error.code === 'INVALID_REQUEST'
+  for (const bad of [
+    undefined,
+    {},
+    { expectedVersion: -1 },
+    { expectedVersion: 0, chatAction: 'move-workspace' },
+    { expectedVersion: 0, chatAction: 'move-default', targetWorkspaceId: 'workspace-1' },
+    { expectedVersion: 0, chatAction: 'delete-chats', targetWorkspaceId: 'workspace-1' },
+    { expectedVersion: 0, targetWorkspaceId: 'workspace-1' },
+    { expectedVersion: 0, chatAction: 'delete' },
+    { expectedVersion: 0, chatAction: 'move-workspace', targetWorkspaceId: 'bad space' },
+    { expectedVersion: 0, chatAction: 'move-default', extra: true },
+  ]) {
+    assert.throws(() => decodeWorkspaceDeleteBody(bad), invalid)
+  }
+})
+
+test('decodePickFolderResponse and decodeWorkspaceList decode recent folders', () => {
+  assert.deepEqual(decodePickFolderResponse({ cancelled: true }), { cancelled: true })
+  assert.deepEqual(decodePickFolderResponse({ cancelled: false, folder: 'C:\\Project' }), {
+    cancelled: false,
+    folder: 'C:\\Project',
+  })
+  for (const bad of [
+    undefined,
+    {},
+    { cancelled: true, folder: 'C:\\Project' },
+    { cancelled: false },
+    { cancelled: false, folder: '' },
+    { cancelled: false, folder: '   ' },
+    { cancelled: false, folder: 7 },
+    { cancelled: false, folder: 'C:\\Project', extra: true },
+  ]) {
+    assert.throws(() => decodePickFolderResponse(bad), { message: 'INVALID_RESPONSE' })
+  }
+
+  const list = {
+    selectedId: 'default',
+    version: 4,
+    workspaces: [{ id: 'default', name: 'Default', folder: null, isDefault: true, folderStatus: 'none' }],
+    recentFolders: [{ folder: 'C:\\Project', name: 'Project', lastUsedAt: '2026-12-01T00:00:00.000Z' }],
+  }
+  assert.deepEqual(decodeWorkspaceList(list), list)
+  for (const bad of [
+    { ...list, recentFolders: [{ folder: 'C:\\Project', name: 'Project', lastUsedAt: 'not-a-date' }] },
+    { ...list, recentFolders: [{ folder: 'C:\\Project', name: 'Project' }] },
+    { ...list, recentFolders: 'none' },
+  ]) {
+    assert.throws(() => decodeWorkspaceList(bad), { message: 'INVALID_RESPONSE' })
+  }
+})
+
+test('workspace file body and response decoders accept valid payloads and reject malformed shapes', () => {
+  assert.deepEqual(decodeWorkspaceFileListBody({}), {})
+  assert.deepEqual(decodeWorkspaceFileListBody({ path: 'src' }), { path: 'src' })
+  assert.deepEqual(decodeWorkspaceFileSearchBody({ query: 'revenue', limit: 200 }), { query: 'revenue', limit: 200 })
+  assert.deepEqual(decodeWorkspaceFilePreviewBody({ path: 'src/index.ts' }), { path: 'src/index.ts' })
+
+  const entry = {
+    path: 'src/index.ts',
+    name: 'index.ts',
+    kind: 'file',
+    byteSize: 128,
+    modifiedAt: '2026-12-01T00:00:00.000Z',
+    readByAgent: true,
+  }
+  const directory = { path: 'src', name: 'src', kind: 'directory' }
+  const list = { workspaceId: 'workspace-1', path: 'src', entries: [directory, entry], truncated: false }
+  assert.deepEqual(decodeWorkspaceFileListResponse(list), list)
+  const search = { workspaceId: 'workspace-1', entries: [entry], truncated: true }
+  assert.deepEqual(decodeWorkspaceFileSearchResponse(search), search)
+  const textPreview = {
+    workspaceId: 'workspace-1',
+    path: 'src/index.ts',
+    kind: 'text',
+    contentType: 'text/plain; charset=utf-8',
+    text: 'const x = 1',
+    truncated: false,
+  }
+  assert.deepEqual(decodeWorkspaceFilePreviewResponse(textPreview), textPreview)
+  const imagePreview = {
+    workspaceId: 'workspace-1',
+    path: 'chart.png',
+    kind: 'image',
+    contentType: 'image/png',
+    imageBase64: 'iVBORw0KGgo=',
+    truncated: false,
+    omitted: ['annotations'],
+  }
+  assert.deepEqual(decodeWorkspaceFilePreviewResponse(imagePreview), imagePreview)
+
+  const invalidBody = error => error instanceof RequestValidationError && error.code === 'INVALID_REQUEST'
+  for (const bad of [undefined, { path: null }, { path: 1 }, { path: 'x'.repeat(1025) }, { path: 'ok', extra: true }]) {
+    assert.throws(() => decodeWorkspaceFileListBody(bad), invalidBody)
+  }
+  for (const bad of [
+    undefined,
+    {},
+    { query: '' },
+    { query: '   ' },
+    { query: 'x'.repeat(201) },
+    { query: 'ok', limit: 0 },
+    { query: 'ok', limit: -1 },
+    { query: 'ok', limit: 1.5 },
+    { query: 'ok', extra: true },
+  ]) {
+    assert.throws(() => decodeWorkspaceFileSearchBody(bad), invalidBody)
+  }
+  for (const bad of [undefined, {}, { path: '' }, { path: '   ' }, { path: 1 }, { path: 'ok', extra: true }]) {
+    assert.throws(() => decodeWorkspaceFilePreviewBody(bad), invalidBody)
+  }
+
+  for (const bad of [
+    undefined,
+    {},
+    { ...list, workspaceId: '' },
+    { ...list, entries: 'none' },
+    { ...list, truncated: 'no' },
+    { ...list, entries: [{ ...entry, kind: 'symlink' }] },
+    { ...list, entries: [{ ...entry, byteSize: -1 }] },
+    { ...list, entries: [{ ...entry, modifiedAt: 'not-a-date' }] },
+    { ...list, entries: [{ ...entry, readByAgent: 'yes' }] },
+  ]) {
+    assert.throws(() => decodeWorkspaceFileListResponse(bad), { message: 'INVALID_RESPONSE' })
+  }
+  for (const bad of [
+    undefined,
+    {},
+    { ...search, entries: [{ ...entry, name: '' }] },
+    { ...search, workspaceId: 1 },
+    { ...search, truncated: 0 },
+  ]) {
+    assert.throws(() => decodeWorkspaceFileSearchResponse(bad), { message: 'INVALID_RESPONSE' })
+  }
+  for (const bad of [
+    undefined,
+    {},
+    { ...textPreview, text: undefined },
+    { ...textPreview, kind: 'image' },
+    { ...imagePreview, imageBase64: undefined },
+    { ...imagePreview, kind: 'text' },
+    { ...textPreview, contentType: '' },
+    { ...textPreview, truncated: 'no' },
+    { ...textPreview, omitted: 'none' },
+    { ...textPreview, omitted: [1] },
+    { ...textPreview, kind: 'binary' },
+  ]) {
+    assert.throws(() => decodeWorkspaceFilePreviewResponse(bad), { message: 'INVALID_RESPONSE' })
+  }
+})
+
+test('decodePreferencesWriteBody and decodePreferences keep extended preference fields', () => {
+  assert.deepEqual(decodePreferencesWriteBody({ sendKey: 'mod-enter', expectedVersion: 0 }), {
+    sendKey: 'mod-enter',
+    expectedVersion: 0,
+  })
+  assert.deepEqual(decodePreferencesWriteBody({ notifications: { desktop: true, sound: false }, expectedVersion: 1 }), {
+    notifications: { desktop: true, sound: false },
+    expectedVersion: 1,
+  })
+  assert.deepEqual(decodePreferencesWriteBody({ defaultModel: null, expectedVersion: 2 }), {
+    defaultModel: null,
+    expectedVersion: 2,
+  })
+  const selection = { runtimeId: 'opencode', provider: 'openai', model: 'gpt-4o', reasoningEffort: 'high' }
+  assert.deepEqual(
+    decodePreferencesWriteBody({
+      theme: 'dark',
+      background: 'koi',
+      sendKey: 'enter',
+      notifications: { desktop: false, sound: true },
+      defaultModel: selection,
+      onboardingDismissed: true,
+      expectedVersion: 3,
+    }),
+    {
+      theme: 'dark',
+      background: 'koi',
+      sendKey: 'enter',
+      notifications: { desktop: false, sound: true },
+      defaultModel: selection,
+      onboardingDismissed: true,
+      expectedVersion: 3,
+    },
+  )
+  const invalid = error => error instanceof RequestValidationError && error.code === 'INVALID_REQUEST'
+  for (const bad of [
+    undefined,
+    {},
+    { expectedVersion: 0 },
+    { sendKey: 'ctrl-enter', expectedVersion: 0 },
+    { notifications: { desktop: true }, expectedVersion: 0 },
+    { notifications: { desktop: 'yes', sound: false }, expectedVersion: 0 },
+    { defaultModel: { provider: 'bad space', model: 'm' }, expectedVersion: 0 },
+    { onboardingDismissed: 'yes', expectedVersion: 0 },
+    { sendKey: 'enter', expectedVersion: -1 },
+    { sendKey: 'enter' },
+    { sendKey: 'enter', expectedVersion: 0, extra: true },
+  ]) {
+    assert.throws(() => decodePreferencesWriteBody(bad), invalid)
+  }
+  assert.deepEqual(decodePreferencesSaveBody({ theme: 'dark', expectedVersion: 0 }), {
+    theme: 'dark',
+    expectedVersion: 0,
+  })
+
+  const preferences = {
+    theme: 'dark',
+    background: 'none',
+    version: 5,
+    sendKey: 'mod-enter',
+    notifications: { desktop: true, sound: true },
+    defaultModel: null,
+    onboardingDismissed: false,
+  }
+  assert.deepEqual(decodePreferences(preferences), preferences)
+  for (const bad of [
+    { ...preferences, sendKey: 'ctrl-enter' },
+    { ...preferences, notifications: { desktop: true } },
+    { ...preferences, defaultModel: { provider: 'p' } },
+    { ...preferences, onboardingDismissed: 1 },
+  ]) {
+    assert.throws(() => decodePreferences(bad), { message: 'INVALID_RESPONSE' })
+  }
+})
+
+test('decodeSettings keeps runtime diagnostic detail and decodeSystemInfoResponse validates system info', () => {
+  const detail = {
+    executablePath: 'C:\\tools\\opencode.exe',
+    version: '1.19.5',
+    searchedLocations: ['C:\\tools', 'C:\\bin'],
+    fixHint: 'Install OpenCode and restart the Host',
+  }
+  const settings = {
+    providers: [],
+    providersVersion: 1,
+    preferencesVersion: 2,
+    persistentKeys: true,
+    builtIns: [],
+    runtime: { available: false, reason: 'RUNTIME_MISSING', detail },
+  }
+  assert.deepEqual(decodeSettings(settings), settings)
+  for (const badDetail of [{ searchedLocations: 'C:\\tools' }, { version: 1 }, { extra: true }]) {
+    assert.throws(() => decodeSettings({ ...settings, runtime: { available: false, detail: badDetail } }), {
+      message: 'INVALID_RESPONSE',
+    })
+  }
+
+  const info = {
+    appVersion: '0.1.0',
+    nodeVersion: '24.0.0',
+    platform: 'win32',
+    dataRoot: 'C:\\Users\\Duy\\AppData\\Roaming\\DeckAgent',
+    runtime: { available: true, detail: { executablePath: 'C:\\tools\\opencode.exe', version: '1.19.5' } },
+    storageBytes: { databases: 1024, attachments: 2048, decks: 512, runtime: 4096, total: 7680 },
+  }
+  assert.deepEqual(decodeSystemInfoResponse(info), info)
+  for (const bad of [
+    undefined,
+    {},
+    { ...info, appVersion: 1 },
+    { ...info, dataRoot: '' },
+    { ...info, runtime: { available: 'yes' } },
+    { ...info, runtime: { available: true, detail: { searchedLocations: 'none' } } },
+    { ...info, storageBytes: { databases: 1, attachments: 2, decks: 3, runtime: 4 } },
+    { ...info, storageBytes: { ...info.storageBytes, total: -1 } },
+  ]) {
+    assert.throws(() => decodeSystemInfoResponse(bad), { message: 'INVALID_RESPONSE' })
   }
 })

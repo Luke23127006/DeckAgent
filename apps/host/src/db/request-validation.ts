@@ -11,6 +11,7 @@ import type {
 } from './records.ts'
 
 const requestStatuses: readonly RequestStatus[] = [
+  'queued',
   'active',
   'waiting_approval',
   'paused',

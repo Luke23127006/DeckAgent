@@ -126,8 +126,9 @@ export function requireRequest(db: DatabaseSync, requestId: string): RequestReco
 
 export function listRequests(db: DatabaseSync, owner: RunOwner): readonly RequestRecord[] {
   const records: RequestRecord[] = []
+  // Queued turns are read through the queue view, not as executed request history.
   for (const row of db
-    .prepare('SELECT id FROM requests WHERE owner_kind = ? AND owner_id = ? ORDER BY rowid')
+    .prepare("SELECT id FROM requests WHERE owner_kind = ? AND owner_id = ? AND status != 'queued' ORDER BY rowid")
     .all(owner.kind, owner.id)) {
     const record = readRequest(db, String(row.id))
     if (record) records.push(record)

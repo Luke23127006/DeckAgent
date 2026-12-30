@@ -78,9 +78,15 @@ type DeckLayoutIssue = NonNullable<DeckOutlineProposal['layoutIssues']>[number]
 
 type AssertEqual<A, B> = [A] extends [B] ? ([B] extends [A] ? true : never) : never
 
+type QueuedStatusSynced = AssertEqual<Extract<HostRequestStatus, 'queued'>, 'queued'> &
+  AssertEqual<Extract<PersistedRequestStatus, 'queued'>, 'queued'> &
+  AssertEqual<Extract<HostTerminalStatus, 'queued'>, never> &
+  AssertEqual<Extract<PersistedTerminalStatus, 'queued'>, never>
+
 type AllSynced = AssertEqual<HostModelSelection, PersistedModelSelection> &
   AssertEqual<HostReasoningEffort, PersistedReasoningEffort> &
   AssertEqual<HostRequestStatus, PersistedRequestStatus> &
+  QueuedStatusSynced &
   AssertEqual<HostActivityStatus, PersistedActivityStatus> &
   AssertEqual<HostTerminalStatus, PersistedTerminalStatus> &
   AssertEqual<HostRunStopReason, PersistedRunStopReason> &

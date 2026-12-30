@@ -1,5 +1,5 @@
 import type { MarkedSlideRegion } from '@deckagent/presentation-document'
-import type { AttachmentView, ModelSelection, ReasoningEffort } from './requests.ts'
+import type { AttachmentView, ContextRef, ModelSelection, ReasoningEffort } from './requests.ts'
 
 /** API protocols of BR-005 V-4. */
 export const providerProtocols = ['chat-completions', 'responses', 'anthropic-messages', 'gemini'] as const
@@ -72,6 +72,13 @@ export interface ProviderCatalogResponse {
   readonly models: readonly ModelDescriptor[]
 }
 
+export interface RuntimeDiagnosticDetail {
+  readonly executablePath?: string
+  readonly version?: string
+  readonly searchedLocations?: readonly string[]
+  readonly fixHint?: string
+}
+
 export interface WebSettings {
   readonly research?: {
     readonly provider: 'tavily'
@@ -87,7 +94,7 @@ export interface WebSettings {
   readonly persistentKeys: boolean
   readonly builtIns: readonly ProviderTemplate[]
   /** Whether the Agent runtime can run requests, and why not. */
-  readonly runtime: { readonly available: boolean; readonly reason?: string }
+  readonly runtime: { readonly available: boolean; readonly reason?: string; readonly detail?: RuntimeDiagnosticDetail }
 }
 
 export interface ProviderTemplate {
@@ -99,9 +106,20 @@ export interface ProviderTemplate {
   readonly needs: readonly ('key' | 'baseUrl')[]
 }
 
+export const titleSources = ['auto', 'manual'] as const
+
+export type TitleSource = (typeof titleSources)[number]
+
+export type ActiveRequestStatus = 'active' | 'waiting_approval'
+
 export interface WebSession {
   /** Derived from the first user message; absent on older Hosts. */
   readonly title?: string
+  readonly titleSource?: TitleSource
+  readonly pinnedAt?: string | null
+  readonly archivedAt?: string | null
+  readonly activeRequestStatus?: ActiveRequestStatus
+  readonly queuedCount?: number
   /** True only when at least one slide has a published revision. */
   readonly hasSlides?: boolean
   readonly sessionId: string
@@ -121,6 +139,31 @@ export interface WebSession {
   readonly hasDraft?: boolean
 }
 
+export interface ChatPatchBody {
+  readonly title?: string
+  readonly pinned?: boolean
+  readonly archived?: boolean
+  readonly workspaceId?: string
+}
+
+export interface ChatDeleteResult {
+  readonly deleted: true
+  readonly sessionId: string
+}
+
+export interface ChatSearchMatch {
+  readonly sessionId: string
+  readonly title: string
+  readonly workspaceId: string
+  readonly updatedAt: string
+  readonly snippets: readonly { readonly messageSequence?: number; readonly text: string }[]
+}
+
+export interface ChatSearchResponse {
+  readonly matches: readonly ChatSearchMatch[]
+  readonly total: number
+}
+
 export type WorkspaceFolderStatus = 'none' | 'available' | 'unreadable' | 'different-folder'
 
 /** Browser projection of a workspace. The folder path is shown to the user who chose it, on the local Host only. */
@@ -132,11 +175,76 @@ export interface WorkspaceView {
   readonly folderStatus: WorkspaceFolderStatus
 }
 
+export interface RecentFolderView {
+  readonly folder: string
+  readonly name: string
+  readonly lastUsedAt: string
+}
+
 export interface WorkspaceList {
   readonly workspaces: readonly WorkspaceView[]
   /** The workspace in use. */
   readonly selectedId: string
   readonly version: number
+  readonly recentFolders?: readonly RecentFolderView[]
+}
+
+export const workspaceDeleteChatActions = ['move-default', 'move-workspace', 'delete-chats'] as const
+
+export type WorkspaceDeleteChatAction = (typeof workspaceDeleteChatActions)[number]
+
+export interface WorkspaceDeleteBody {
+  readonly expectedVersion: number
+  readonly chatAction?: WorkspaceDeleteChatAction
+  readonly targetWorkspaceId?: string
+}
+
+export type PickFolderResponse = { readonly cancelled: true } | { readonly cancelled: false; readonly folder: string }
+
+export interface WorkspaceFileEntry {
+  readonly path: string
+  readonly name: string
+  readonly kind: 'file' | 'directory'
+  readonly byteSize?: number
+  readonly modifiedAt?: string
+  readonly readByAgent?: boolean
+}
+
+export interface WorkspaceFileListBody {
+  readonly path?: string
+}
+
+export interface WorkspaceFileListResponse {
+  readonly workspaceId: string
+  readonly path: string
+  readonly entries: readonly WorkspaceFileEntry[]
+  readonly truncated: boolean
+}
+
+export interface WorkspaceFileSearchBody {
+  readonly query: string
+  readonly limit?: number
+}
+
+export interface WorkspaceFileSearchResponse {
+  readonly workspaceId: string
+  readonly entries: readonly WorkspaceFileEntry[]
+  readonly truncated: boolean
+}
+
+export interface WorkspaceFilePreviewBody {
+  readonly path: string
+}
+
+export interface WorkspaceFilePreviewResponse {
+  readonly workspaceId: string
+  readonly path: string
+  readonly kind: 'text' | 'image'
+  readonly contentType: string
+  readonly text?: string
+  readonly imageBase64?: string
+  readonly truncated: boolean
+  readonly omitted?: readonly string[]
 }
 
 export interface ChatDraft {
@@ -146,6 +254,8 @@ export interface ChatDraft {
   readonly revision?: number
   readonly attachments?: readonly AttachmentView[]
   readonly markedRegions?: readonly MarkedSlideRegion[]
+  readonly contextRefs?: readonly ContextRef[]
+  readonly publicResearch?: boolean
 }
 
 /** Backdrops the user can choose. `none` keeps the static gradient and runs no animation. The Browser draws each one. */
@@ -153,10 +263,38 @@ export const backgroundIds = ['none', 'koi', 'rain', 'forest', 'stars', 'sakura'
 
 export type BackgroundId = (typeof backgroundIds)[number]
 
+export const sendKeyModes = ['enter', 'mod-enter'] as const
+
+export type SendKeyMode = (typeof sendKeyModes)[number]
+
+export interface NotificationPreferences {
+  readonly desktop: boolean
+  readonly sound: boolean
+}
+
 /** Interface preferences kept by the Host, so they survive a change of origin (the local port is random). */
 export interface WebPreferences {
   readonly theme: 'light' | 'dark' | 'system'
   /** The backdrop behind the glass window. */
   readonly background: BackgroundId
+  readonly sendKey?: SendKeyMode
+  readonly notifications?: NotificationPreferences
+  readonly defaultModel?: ModelSelection | null
+  readonly onboardingDismissed?: boolean
   readonly version: number
+}
+
+export interface SystemInfoResponse {
+  readonly appVersion: string
+  readonly nodeVersion: string
+  readonly platform: string
+  readonly dataRoot: string
+  readonly runtime: WebSettings['runtime']
+  readonly storageBytes: {
+    readonly databases: number
+    readonly attachments: number
+    readonly decks: number
+    readonly runtime: number
+    readonly total: number
+  }
 }

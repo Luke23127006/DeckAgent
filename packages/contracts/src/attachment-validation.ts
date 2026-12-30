@@ -1,6 +1,12 @@
 import { z } from 'zod'
 import type { MarkedSlideRegion } from '@deckagent/presentation-document'
-import { markedRegionSchema, RequestValidationError } from './request-validation.ts'
+import type { ContextRef } from './requests.ts'
+import {
+  buildContextRefs,
+  contextRefsSchema,
+  markedRegionSchema,
+  RequestValidationError,
+} from './request-validation.ts'
 import { nonNegativeInt } from './validation-primitives.ts'
 
 const draftSaveBodySchema = z.strictObject({
@@ -11,6 +17,8 @@ const draftSaveBodySchema = z.strictObject({
     .refine(items => new Set(items).size === items.length)
     .optional(),
   markedRegions: z.array(markedRegionSchema).max(20).optional(),
+  contextRefs: contextRefsSchema.optional(),
+  publicResearch: z.boolean().optional(),
 })
 
 const attachmentRemoveBodySchema = z.strictObject({
@@ -26,12 +34,14 @@ export interface DraftSaveBody {
   readonly expectedRevision: number
   readonly attachmentIds?: readonly string[]
   readonly markedRegions?: readonly MarkedSlideRegion[]
+  readonly contextRefs?: readonly ContextRef[]
+  readonly publicResearch?: boolean
 }
 
 export function decodeDraftSaveBody(value: unknown): DraftSaveBody {
   const parsed = draftSaveBodySchema.safeParse(value)
   if (!parsed.success) invalidBody()
-  const { text, expectedRevision, attachmentIds, markedRegions } = parsed.data
+  const { text, expectedRevision, attachmentIds, markedRegions, contextRefs, publicResearch } = parsed.data
   return {
     text,
     expectedRevision,
@@ -48,6 +58,8 @@ export function decodeDraftSaveBody(value: unknown): DraftSaveBody {
             }),
           ),
         }),
+    ...(contextRefs === undefined ? {} : { contextRefs: buildContextRefs(contextRefs) }),
+    ...(publicResearch === undefined ? {} : { publicResearch }),
   }
 }
 
@@ -55,4 +67,18 @@ export function decodeAttachmentRemoveBody(value: unknown): { readonly expectedR
   const parsed = attachmentRemoveBodySchema.safeParse(value)
   if (!parsed.success) invalidBody()
   return parsed.data
+}
+
+/**
+ * Decodes the optional `expectedRevision` field of an attachment upload. The multipart form sends it as a digit
+ * string; JSON callers send a number. An absent value means the Host serializes the upload behind its per-chat lock.
+ */
+export function decodeAttachmentUploadExpectedRevision(value: unknown): number | undefined {
+  if (value === undefined) return undefined
+  if (typeof value === 'number') {
+    if (Number.isSafeInteger(value) && value >= 0) return value
+    invalidBody()
+  }
+  if (typeof value === 'string' && /^\d{1,15}$/.test(value)) return Number(value)
+  invalidBody()
 }

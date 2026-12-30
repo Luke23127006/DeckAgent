@@ -2,12 +2,16 @@ import { z } from 'zod'
 import {
   backgroundIds,
   providerProtocols,
+  sendKeyModes,
   type ModelCapabilities,
   type ModelDescriptor,
   type ProviderSettings,
+  type RuntimeDiagnosticDetail,
+  type WebPreferences,
   type WebSettings,
 } from './management.ts'
-import { reasoningEfforts } from './requests.ts'
+import { notificationPreferencesSchema, preferenceModelSelectionSchema } from './preferences-validation.ts'
+import { reasoningEfforts, type ModelSelection } from './requests.ts'
 import { nonNegativeInt, positiveInt } from './validation-primitives.ts'
 
 const capabilitiesSchema = z.object({
@@ -37,6 +41,19 @@ const providerSchema = z.object({
   builtIn: z.boolean(),
 })
 
+const runtimeDetailSchema = z.strictObject({
+  executablePath: z.string().min(1).max(4096).optional(),
+  version: z.string().min(1).max(200).optional(),
+  searchedLocations: z.array(z.string().min(1).max(4096)).optional(),
+  fixHint: z.string().min(1).max(1000).optional(),
+})
+
+const runtimeSchema = z.object({
+  available: z.boolean(),
+  reason: z.string().optional(),
+  detail: runtimeDetailSchema.optional(),
+})
+
 const settingsSchema = z.object({
   providers: z.array(providerSchema),
   providersVersion: nonNegativeInt,
@@ -51,7 +68,7 @@ const settingsSchema = z.object({
       needs: z.array(z.enum(['key', 'baseUrl'])),
     }),
   ),
-  runtime: z.object({ available: z.boolean(), reason: z.string().optional() }),
+  runtime: runtimeSchema,
   research: z
     .object({
       provider: z.literal('tavily'),
@@ -65,6 +82,10 @@ const settingsSchema = z.object({
 const preferencesSchema = z.object({
   theme: z.enum(['light', 'dark', 'system']),
   background: z.enum(backgroundIds),
+  sendKey: z.enum(sendKeyModes).optional(),
+  notifications: notificationPreferencesSchema.optional(),
+  defaultModel: z.union([z.null(), preferenceModelSelectionSchema]).optional(),
+  onboardingDismissed: z.boolean().optional(),
   version: nonNegativeInt,
 })
 
@@ -107,6 +128,25 @@ function buildProvider(data: z.infer<typeof providerSchema>): ProviderSettings {
   }
 }
 
+function buildRuntimeDetail(data: z.infer<typeof runtimeDetailSchema>): RuntimeDiagnosticDetail {
+  return {
+    ...(data.executablePath === undefined ? {} : { executablePath: data.executablePath }),
+    ...(data.version === undefined ? {} : { version: data.version }),
+    ...(data.searchedLocations === undefined ? {} : { searchedLocations: data.searchedLocations }),
+    ...(data.fixHint === undefined ? {} : { fixHint: data.fixHint }),
+  }
+}
+
+function buildModelSelection(data: z.infer<typeof preferenceModelSelectionSchema>): ModelSelection {
+  const { runtimeId, provider, model, reasoningEffort } = data
+  return {
+    ...(runtimeId === undefined ? {} : { runtimeId }),
+    provider,
+    model,
+    ...(reasoningEffort === undefined ? {} : { reasoningEffort }),
+  }
+}
+
 export function decodeSettings(value: unknown): WebSettings {
   const data = decode(settingsSchema, value)
   return {
@@ -119,12 +159,26 @@ export function decodeSettings(value: unknown): WebSettings {
     runtime: {
       available: data.runtime.available,
       ...(data.runtime.reason === undefined ? {} : { reason: data.runtime.reason }),
+      ...(data.runtime.detail === undefined ? {} : { detail: buildRuntimeDetail(data.runtime.detail) }),
     },
   }
 }
 
-export function decodePreferences(value: unknown) {
-  return decode(preferencesSchema, value)
+export function decodePreferences(value: unknown): WebPreferences {
+  const data = decode(preferencesSchema, value)
+  return {
+    theme: data.theme,
+    background: data.background,
+    version: data.version,
+    ...(data.sendKey === undefined ? {} : { sendKey: data.sendKey }),
+    ...(data.notifications === undefined
+      ? {}
+      : { notifications: { desktop: data.notifications.desktop, sound: data.notifications.sound } }),
+    ...(data.defaultModel === undefined
+      ? {}
+      : { defaultModel: data.defaultModel === null ? null : buildModelSelection(data.defaultModel) }),
+    ...(data.onboardingDismissed === undefined ? {} : { onboardingDismissed: data.onboardingDismissed }),
+  }
 }
 
 export function decodeCatalog(value: unknown) {

@@ -87,8 +87,12 @@ export interface SessionInfo {
   readonly workspaceId: string
 }
 
-/** Request lifecycle owned by the Host (ADR-0004). `active` and `waiting_approval` hold the chat's one active slot. */
+/**
+ * Request lifecycle owned by the Host (ADR-0004). `active` and `waiting_approval` hold the chat's one active slot;
+ * `queued` waits outside that slot.
+ */
 export type RequestStatus =
+  | 'queued'
   | 'active'
   | 'waiting_approval'
   | 'paused'
