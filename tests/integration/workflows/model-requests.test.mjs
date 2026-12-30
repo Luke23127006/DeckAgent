@@ -231,7 +231,7 @@ test('generic requests through the OpenCode CLI: admission, events, native resum
           ? `${event.id}:${event.status}`
           : event.kind,
     ),
-    ['status:active', 'model-1:running', 'text', 'model-1:completed', 'status:completed'],
+    ['status:active', 'model-1:running', 'usage', 'text', 'model-1:completed', 'status:completed'],
     'The repeated text frame is saved once',
   )
   assert.deepEqual(await client.history(chat.sessionId), [
@@ -326,6 +326,8 @@ test('FR-079: a conversation that outgrows the context is summarized by the runt
   assert.deepEqual(shape(longEvents), [
     'status:active',
     'model-1:running',
+    'usage',
+    'usage',
     'model-1:failed',
     'summary-1:running',
     'summary-1:completed',

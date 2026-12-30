@@ -42,8 +42,8 @@ function streamRequestEvents(
   const write = (event: RequestEvent) => {
     if (ended || event.sequence <= last || res.destroyed || res.writableEnded) return
     last = event.sequence
-    const ready = res.write(`id: ${event.sequence}\nevent: request\ndata: ${JSON.stringify(event)}\n\n`)
-    if ((event.kind === 'status' && !activeStatuses.has(event.status)) || !ready) {
+    res.write(`id: ${event.sequence}\nevent: request\ndata: ${JSON.stringify(event)}\n\n`)
+    if (event.kind === 'status' && !activeStatuses.has(event.status)) {
       ended = true
       res.end()
     }

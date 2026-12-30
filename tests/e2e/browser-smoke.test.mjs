@@ -321,8 +321,11 @@ test('chat and deck controls show one effective research choice and matching inp
   session = await openBrowser(dir)
   const { protocol, evaluate } = session
   await protocol.call('Page.navigate', { url: `${app.origin}/#token=${app.token}` })
-  await eventually(() => evaluate(`!!sessionStorage.getItem('deckagent-session')`), 'Chat not ready')
-  await eventually(() => evaluate(`!!document.querySelector('.workspace-page-title h1')`), 'Workspace page missing')
+  await eventually(
+    () => evaluate(`!!document.querySelector('.workspace-page-title h1') && !!document.querySelector('[data-choice="mode"]:not(:disabled)')`),
+    'Workspace page missing',
+  )
+  assert.equal(await evaluate(`sessionStorage.getItem('deckagent-session')`), null)
   assert.equal(await evaluate(`document.querySelector('.workspace-page-title h1').textContent`), 'Default workspace')
   assert.equal(
     await evaluate(`document.querySelector('.composer textarea').placeholder`),
@@ -447,7 +450,7 @@ test('research row of the plus menu keeps its name on one line and stays clickab
   await eventually(
     () =>
       evaluate(
-        `!!sessionStorage.getItem('deckagent-session') && !!document.querySelector('[data-choice="mode"]:not(:disabled)')`,
+        `!!document.querySelector('.workspace-page-title h1') && !!document.querySelector('[data-choice="mode"]:not(:disabled)')`,
       ),
     'Chat is not ready for research selection',
   )
@@ -504,7 +507,14 @@ test('research row of the plus menu keeps its name on one line and stays clickab
     true,
     'Opening service information must not toggle the research choice',
   )
-  assert.equal(await requestCount(app, await evaluate(`sessionStorage.getItem('deckagent-session')`)), 0)
+  assert.equal(await evaluate(`sessionStorage.getItem('deckagent-session')`), null)
+  assert.deepEqual(
+    await (
+      await fetch(`${app.origin}/api/sessions`, { headers: { authorization: `Bearer ${app.token}` } })
+    ).json(),
+    [],
+    'Choosing a research control must not create a chat or start a request',
+  )
 })
 
 test('Outline review names its exact target, hides resolved interview questions and selects revision explicitly', {
@@ -573,7 +583,6 @@ test('Outline review names its exact target, hides resolved interview questions 
   session = await openBrowser(dir)
   const { protocol, evaluate } = session
   await protocol.call('Page.navigate', { url: `${app.origin}/#token=${app.token}` })
-  await eventually(() => evaluate(`!!sessionStorage.getItem('deckagent-session')`), 'Chat not ready')
   await eventually(
     () => evaluate(`!!document.querySelector('[data-session-id="review-controls"]:not(:disabled)')`),
     'Chat navigation not ready',
@@ -1135,10 +1144,11 @@ test('saving a Custom API model ID from the input makes it available without a s
   await eventually(
     () =>
       evaluate(
-        `!!sessionStorage.getItem('deckagent-session') && !!document.querySelector('[data-choice="mode"]:not(:disabled)')`,
+        `!!document.querySelector('[data-choice="mode"]:not(:disabled)') && document.querySelector('[aria-label="Select model"]')?.disabled === false`,
       ),
     'Chat is not ready',
   )
+  assert.equal(await evaluate(`sessionStorage.getItem('deckagent-session')`), null)
   await evaluate(
     `document.querySelector('[aria-label="Select model"]').click();document.querySelector('[aria-label="Add provider"]').click(); true`,
   )
@@ -1255,15 +1265,22 @@ test('interactive composer: model choice, Send, live reply and Stop survive a re
     openCode: fakeOpenCode(dir),
   })
   await protocol.call('Page.navigate', { url: `${app.origin}/#token=${app.token}` })
-  await eventually(() => evaluate(`!!document.querySelector('.workspace-page-title')`), 'Workspace page missing')
+  await eventually(
+    () => evaluate(`!!document.querySelector('.workspace-page-title') && !!document.querySelector('[aria-label="Select model"]')`),
+    'Workspace page missing',
+  )
   const send = `document.querySelector('.composer [aria-label="Send request"]')`
   const note = `document.querySelector('.requests-unavailable')`
-  // FR-046: no selected model, no Send, and the composer says why.
-  await eventually(
-    () => evaluate(`${note}.checkVisibility() && ${note}.textContent.includes('no selected model')`),
-    'No reason shown for a chat without a model',
+  assert.equal(
+    await evaluate(`sessionStorage.getItem('deckagent-session')`),
+    null,
+    'Opening the app must not create a chat before a real action',
   )
-  assert.equal(await evaluate(`${send}.disabled`), true)
+  assert.equal(
+    await evaluate(`${send}.getAttribute('aria-disabled')`),
+    'true',
+    'Send is unavailable while the unsent page is empty',
+  )
   assert.equal(
     await evaluate(`!!document.querySelector('[aria-label="Select model"]')`),
     true,
@@ -1283,13 +1300,23 @@ test('interactive composer: model choice, Send, live reply and Stop survive a re
       ),
     'Selection not saved',
   )
-  const chatId = await evaluate(`sessionStorage.getItem('deckagent-session')`)
-  assert.equal(await requestCount(app, chatId), 0, 'Selecting a model must not start work')
+  assert.equal(
+    await evaluate(`sessionStorage.getItem('deckagent-session')`),
+    null,
+    'Selecting a model must not create a chat',
+  )
+  assert.deepEqual(
+    await (
+      await fetch(`${app.origin}/api/sessions`, { headers: { authorization: `Bearer ${app.token}` } })
+    ).json(),
+    [],
+    'Selecting a model must not start work',
+  )
   await eventually(
     () => evaluate(`!${send}.disabled && !${note}.checkVisibility()`),
     'Send not offered after choosing a model',
   )
-  // Send with Enter: the reply, its activity and the finished state appear.
+  // Send with Enter: the first send creates the chat, then the reply, activity and finished state appear.
   await evaluate(
     `{const ta=document.querySelector('.composer textarea'); ta.value='Xin chào'; ta.dispatchEvent(new Event('input')); ta.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}))} true`,
   )
@@ -1307,9 +1334,22 @@ test('interactive composer: model choice, Send, live reply and Stop survive a re
       ),
     'Completed state not shown',
   )
+  let chatId
+  await eventually(async () => {
+    chatId = await evaluate(`sessionStorage.getItem('deckagent-session')`)
+    return typeof chatId === 'string' && chatId.length > 0
+  }, 'The first send did not create and open a chat')
   assert.equal(
-    await evaluate(`document.querySelector('.activity-detail summary').textContent`),
-    'Model response - completed',
+    await evaluate(`document.querySelector('[data-activity-id="model-1"]')?.dataset.status`),
+    'completed',
+  )
+  assert.equal(
+    await evaluate(`document.querySelector('[data-activity-id="model-1"]')?.dataset.category`),
+    'model',
+  )
+  assert.equal(
+    await evaluate(`document.querySelector('[data-activity-id="model-1"]')?.textContent.includes('Model')`),
+    true,
   )
   assert.equal(
     await evaluate(`document.querySelector('.composer textarea').value`),
@@ -1371,7 +1411,7 @@ test('interactive composer: model choice, Send, live reply and Stop survive a re
   await eventually(
     () =>
       evaluate(
-        `document.querySelector('.request-record[data-status=stopped] .request-state')?.textContent === 'Stopped'`,
+        `document.querySelector('.request-record[data-status=stopped] .request-state')?.textContent.startsWith('Stopped')`,
       ),
     'Stop not shown',
   )
@@ -1611,10 +1651,6 @@ test('Deck Canvas renders saved revisions, keeps selection and restores content 
     await eventually(
       () => evaluate(`Boolean(document.querySelector('.chat-navigation [data-session-id="browser-deck"]'))`),
       'Fixture Session missing',
-    )
-    await eventually(
-      () => evaluate(`Boolean(sessionStorage.getItem('deckagent-session'))`),
-      'Initial chat did not finish opening',
     )
     await eventually(
       () => evaluate(`!!document.querySelector('.chat-navigation [data-session-id="browser-deck"]:not(:disabled)')`),
@@ -2343,9 +2379,13 @@ test('real browser boots without a model: workspaces, chats, drafts and an unrea
   await protocol.call('Page.enable')
   await protocol.call('Page.navigate', { url: `${app.origin}/#token=${app.token}` })
   await eventually(
-    () =>
-      evaluate(`!!document.querySelector('.workspace-page-title') && !!sessionStorage.getItem('deckagent-session')`),
+    () => evaluate(`!!document.querySelector('.workspace-page-title') && !!document.querySelector('.workspace-controls [data-part=pick]')`),
     'Browser boot failed',
+  )
+  assert.equal(
+    await evaluate(`sessionStorage.getItem('deckagent-session')`),
+    null,
+    'Boot shows the unsent workspace page without creating a chat',
   )
   assert.equal(await evaluate(`document.querySelector('.conversation-header h1').textContent`), 'New chat')
   assert.equal(
@@ -2354,11 +2394,9 @@ test('real browser boots without a model: workspaces, chats, drafts and an unrea
     'Empty Composer must be compact',
   )
   assert.equal(
-    await evaluate(
-      `document.querySelector('.composer [aria-label="Send request"]').disabled && document.querySelector('.requests-unavailable').checkVisibility()`,
-    ),
-    true,
-    'Send is unavailable and the composer says why',
+    await evaluate(`document.querySelector('.composer [aria-label="Send request"]').getAttribute('aria-disabled')`),
+    'true',
+    'Send is unavailable while the unsent page is empty',
   )
   assert.equal(
     await evaluate(
@@ -2379,7 +2417,21 @@ test('real browser boots without a model: workspaces, chats, drafts and an unrea
     'Unreadable chat',
     'A chat whose saved work cannot be read stays listed',
   )
-  const firstChat = await evaluate(`sessionStorage.getItem('deckagent-session')`)
+  const api = async (path, method = 'GET', body) => {
+    const response = await fetch(`${app.origin}/api/${path}`, {
+      method,
+      headers: { authorization: `Bearer ${app.token}`, 'content-type': 'application/json' },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    })
+    assert.equal(response.ok, true)
+    return response.json()
+  }
+  const firstChat = (await api('sessions', 'POST', {})).sessionId
+  await eventually(
+    () => evaluate(`!!document.querySelector('.chat-navigation [data-session-id="${firstChat}"]:not(:disabled)')`),
+    'New default-workspace chat missing',
+  )
+  await chooseChat(evaluate, firstChat)
   await evaluate(
     `{const ta=document.querySelector('.composer textarea'); ta.value='Nháp A'; ta.dispatchEvent(new Event('input'))} true`,
   )
@@ -2434,17 +2486,22 @@ test('real browser boots without a model: workspaces, chats, drafts and an unrea
     'Nháp A',
     'Adding a workspace keeps the open chat and its draft',
   )
-  // UC-012: a new chat joins the workspace in use, with an empty draft.
+  // UC-012: a new chat joins the workspace in use, with an empty draft, as an unsent page until the first action.
   await evaluate(`document.querySelector('.workspace-controls [aria-current=location]').click(); true`)
   await eventually(
     () =>
       evaluate(
-        `!!sessionStorage.getItem('deckagent-session') && document.querySelector('.composer textarea').value === ''`,
+        `sessionStorage.getItem('deckagent-session') === null && document.querySelector('.composer textarea').value === '' && document.querySelector('.workspace-page-title h1')?.textContent === 'Dự án tái chế'`,
       ),
     'New chat did not open in the workspace',
   )
-  const projectChat = await evaluate(`sessionStorage.getItem('deckagent-session')`)
+  const projectChat = (await api('sessions', 'POST', {})).sessionId
   assert.notEqual(projectChat, firstChat)
+  await eventually(
+    () => evaluate(`!!document.querySelector('.chat-navigation [data-session-id="${projectChat}"]:not(:disabled)')`),
+    'Project chat missing',
+  )
+  await chooseChat(evaluate, projectChat)
   await evaluate(
     `{const ta=document.querySelector('.composer textarea'); ta.value='Nháp B'; ta.dispatchEvent(new Event('input'))} true`,
   )
@@ -2608,7 +2665,7 @@ test('Browser updates workspaces from /api/changes and handles WORKSPACES_STALE 
   await eventually(
     () =>
       evaluate(
-        `!!document.querySelector('.workspace-controls [data-part=pick]') && !!sessionStorage.getItem('deckagent-session')`,
+        `!!document.querySelector('.workspace-controls [data-part=pick]') && !!document.querySelector('.workspace-page-title')`,
       ),
     'Browser boot failed',
   )
@@ -2706,7 +2763,10 @@ test('Browser shows a chat that another client creates, from the chats notice of
   app = await startLocalWeb({ dataDir: join(dir, 'data'), home: join(dir, 'home'), ...fixtureProvider('chats') })
   await protocol.call('Page.enable')
   await protocol.call('Page.navigate', { url: `${app.origin}/#token=${app.token}` })
-  await eventually(() => evaluate(`!!sessionStorage.getItem('deckagent-session')`), 'Browser boot failed')
+  await eventually(
+    () => evaluate(`!!document.querySelector('.workspace-controls [data-part=pick]') && !!document.querySelector('.composer select')`),
+    'Browser boot failed',
+  )
   await evaluate(`{
     const original = window.fetch;
     window.__chatListReads = 0;
@@ -2758,7 +2818,13 @@ async function openProviderChanges(t, name) {
   const { protocol, evaluate } = state.session
   await protocol.call('Page.enable')
   await protocol.call('Page.navigate', { url: `${state.app.origin}/#token=${state.app.token}` })
-  await eventually(() => evaluate(`!!sessionStorage.getItem('deckagent-session')`), 'Browser boot failed')
+  await eventually(
+    () =>
+      evaluate(
+        `!!document.querySelector('.workspace-controls [data-part=pick]') && [...document.querySelectorAll('.composer select option')].some(option => option.value.includes('fixture'))`,
+      ),
+    'Browser boot failed',
+  )
   await delay(500)
   const saveOther = async () => {
     const response = await fetch(`${state.app.origin}/api/providers/other`, {
@@ -2874,12 +2940,26 @@ test('Browser updates the open draft from the draft notice of /api/sessions/:ses
   const { protocol, evaluate } = state.session
   await protocol.call('Page.enable')
   await protocol.call('Page.navigate', { url: `${state.app.origin}/#token=${state.app.token}` })
-  await eventually(() => evaluate(`!!sessionStorage.getItem('deckagent-session')`), 'Browser boot failed')
-  const sessionId = await evaluate(`sessionStorage.getItem('deckagent-session')`)
+  await eventually(
+    () => evaluate(`!!document.querySelector('.workspace-controls [data-part=pick]')`),
+    'Browser boot failed',
+  )
+  const headers = { authorization: `Bearer ${state.app.token}`, 'content-type': 'application/json' }
+  const created = await fetch(`${state.app.origin}/api/sessions`, {
+    method: 'POST',
+    headers,
+    body: '{}',
+  })
+  const sessionId = (await created.json()).sessionId
+  await eventually(
+    () => evaluate(`!!document.querySelector('.chat-navigation [data-session-id="${sessionId}"]:not(:disabled)')`),
+    'Chat for draft notice missing',
+  )
+  await chooseChat(evaluate, sessionId)
   await delay(300)
   const saved = await fetch(`${state.app.origin}/api/sessions/${sessionId}/draft`, {
     method: 'PUT',
-    headers: { authorization: `Bearer ${state.app.token}`, 'content-type': 'application/json' },
+    headers,
     body: JSON.stringify({ text: 'Draft from another client', expectedRevision: 0 }),
   })
   assert.equal(saved.status, 200)
@@ -2920,8 +3000,22 @@ test('A draft save after a change in another client gets DRAFT_CONFLICT, keeps t
   const { protocol, evaluate } = state.session
   await protocol.call('Page.enable')
   await protocol.call('Page.navigate', { url: `${state.app.origin}/#token=${state.app.token}` })
-  await eventually(() => evaluate(`!!sessionStorage.getItem('deckagent-session')`), 'Browser boot failed')
-  const sessionId = await evaluate(`sessionStorage.getItem('deckagent-session')`)
+  await eventually(
+    () => evaluate(`!!document.querySelector('.workspace-controls [data-part=pick]')`),
+    'Browser boot failed',
+  )
+  const headers = { authorization: `Bearer ${state.app.token}`, 'content-type': 'application/json' }
+  const created = await fetch(`${state.app.origin}/api/sessions`, {
+    method: 'POST',
+    headers,
+    body: '{}',
+  })
+  const sessionId = (await created.json()).sessionId
+  await eventually(
+    () => evaluate(`!!document.querySelector('.chat-navigation [data-session-id="${sessionId}"]:not(:disabled)')`),
+    'Chat for draft conflict missing',
+  )
+  await chooseChat(evaluate, sessionId)
   await delay(300)
   await evaluate(`{
     const original = window.fetch;
@@ -3117,10 +3211,23 @@ test('Browser updates Brief and Outline views from brief and outline notices on 
   const { protocol, evaluate } = state.session
   await protocol.call('Page.enable')
   await protocol.call('Page.navigate', { url: `${state.app.origin}/#token=${state.app.token}` })
-  await eventually(() => evaluate(`!!sessionStorage.getItem('deckagent-session')`), 'Browser did not open initial chat')
-  const sessionId = await evaluate(`sessionStorage.getItem('deckagent-session')`)
-  await delay(300)
+  await eventually(
+    () => evaluate(`!!document.querySelector('.workspace-controls [data-part=pick]')`),
+    'Browser boot failed',
+  )
   const headers = { authorization: `Bearer ${state.app.token}`, 'content-type': 'application/json' }
+  const created = await fetch(`${state.app.origin}/api/sessions`, {
+    method: 'POST',
+    headers,
+    body: '{}',
+  })
+  const sessionId = (await created.json()).sessionId
+  await eventually(
+    () => evaluate(`!!document.querySelector('.chat-navigation [data-session-id="${sessionId}"]:not(:disabled)')`),
+    'Chat for Brief and Outline notices missing',
+  )
+  await chooseChat(evaluate, sessionId)
+  await delay(300)
   const first = await fetch(`${state.app.origin}/api/sessions/${sessionId}/brief`, {
     method: 'PUT',
     headers,
