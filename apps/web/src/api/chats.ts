@@ -1,12 +1,13 @@
 import {
   decodeChat,
+  decodeChatDeleteResult,
   decodeChatList,
   decodeChatSearchResponse,
   decodeHistory,
   decodeStoredActivities,
   decodeStoredRequests,
 } from '@deckagent/host-contracts'
-import type { ChatSearchResponse, ModelSelection } from '@deckagent/host-contracts'
+import type { ChatPatchBody, ChatSearchResponse, ModelSelection } from '@deckagent/host-contracts'
 import { apiJson } from './client.ts'
 
 /** Keys of the chat list. Each key starts with `chats`, so a `chats` notice invalidates all of them. */
@@ -15,8 +16,12 @@ export const chatsKeys = {
   list: ['chats', 'list'] as const,
 }
 
+function chatBase(sessionId: string): string {
+  return `/api/sessions/${encodeURIComponent(sessionId)}`
+}
+
 function chatPath(sessionId: string, part: string): string {
-  return `/api/sessions/${encodeURIComponent(sessionId)}/${part}`
+  return `${chatBase(sessionId)}/${part}`
 }
 
 export interface CompactChatReply {
@@ -74,6 +79,20 @@ export function selectModel(sessionId: string, selection: ModelSelection) {
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(selection),
   })
+}
+
+/** Renames, pins, archives or moves one chat through PATCH /api/sessions/:id. */
+export function patchChat(sessionId: string, patch: ChatPatchBody) {
+  return apiJson(chatBase(sessionId), decodeChat, {
+    method: 'PATCH',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(patch),
+  })
+}
+
+/** Deletes a chat and its saved work through DELETE /api/sessions/:id. */
+export function deleteChat(sessionId: string) {
+  return apiJson(chatBase(sessionId), decodeChatDeleteResult, { method: 'DELETE' })
 }
 
 /** Reads the public history of one chat. */

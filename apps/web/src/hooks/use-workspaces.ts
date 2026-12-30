@@ -3,12 +3,18 @@ import type { WorkspaceList } from '@deckagent/host-contracts'
 import { ApiClientError } from '../api/client.ts'
 import type { ClientErrorCode } from '../api/client.ts'
 import { chatsKeys } from '../api/chats.ts'
-import { changeWorkspaces, getWorkspaces, workspacesKeys } from '../api/workspaces.ts'
+import {
+  changeWorkspaces,
+  getWorkspaces,
+  pickWorkspaceFolder,
+  revealWorkspaceFolder,
+  workspacesKeys,
+} from '../api/workspaces.ts'
 import type { WorkspaceChange } from '../api/workspaces.ts'
 
 export type { WorkspaceChange }
 
-/** The code and the safe detail of a refused workspace write. */
+/** The code and the safe detail of a refused workspace write, such as `activeSessionId` of an active request. */
 export interface WorkspaceFailure {
   readonly code: ClientErrorCode
   readonly detail: Readonly<Record<string, string | boolean>>
@@ -40,6 +46,24 @@ export function useWorkspaceChange() {
       )
         await cache.invalidateQueries({ queryKey: workspacesKeys.all })
     },
+  })
+}
+
+/** Opens the native folder picker on the Host and refreshes the recent folders after a choice. */
+export function usePickWorkspaceFolder() {
+  const cache = useQueryClient()
+  return useMutation({
+    mutationFn: pickWorkspaceFolder,
+    onSuccess: async () => {
+      await cache.invalidateQueries({ queryKey: workspacesKeys.all })
+    },
+  })
+}
+
+/** Opens a workspace folder in Windows Explorer through the Host. */
+export function useRevealWorkspaceFolder() {
+  return useMutation({
+    mutationFn: (workspaceId: string) => revealWorkspaceFolder(workspaceId),
   })
 }
 

@@ -1,14 +1,19 @@
-import type { WebSession, WorkspaceList, WorkspaceView } from '@deckagent/host-contracts'
-import { TriangleAlert, X } from 'lucide-react'
+import type { WebSession, WorkspaceDeleteChatAction, WorkspaceList, WorkspaceView } from '@deckagent/host-contracts'
+import { ChevronDown, ChevronRight, FolderSearch, TriangleAlert, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
-import { useWorkspaceChats } from '../hooks/use-chats.ts'
+import { useInRouterContext, useNavigate } from 'react-router'
+import { useToast } from '../contexts/toast-context.tsx'
+import { useChats, useWorkspaceChats } from '../hooks/use-chats.ts'
 import type { OpenChatState } from '../hooks/use-chats.ts'
 import { useNarrow } from '../hooks/use-narrow.ts'
-import { useWorkspaceChange, useWorkspaces, workspaceFailure } from '../hooks/use-workspaces.ts'
+import { usePickWorkspaceFolder, useWorkspaceChange, useWorkspaces, workspaceFailure } from '../hooks/use-workspaces.ts'
 import type { WorkspaceChange } from '../hooks/use-workspaces.ts'
-import { workspaceErrorText, workspaceText } from '../text.ts'
+import { chatStatusText, errorText, workspaceDialogText, workspaceErrorText, workspaceText } from '../text.ts'
+import { ChatRow } from './chat-list.tsx'
+import { Button } from './ui/button.tsx'
 import { cn } from './ui/cn.ts'
+import { Dialog } from './ui/dialog.tsx'
 import { WorkspaceRows } from './workspace-rows.tsx'
 import type { WorkspaceViewProps } from './workspace-rows.tsx'
 import { WorkspaceStrip } from './workspace-strip.tsx'
@@ -35,6 +40,34 @@ function folderNotice(workspace: WorkspaceView | undefined): string {
   return ''
 }
 
+function OpenActiveChatButton(props: { readonly activeSessionId: string; readonly onBefore: () => void }) {
+  const inRouter = useInRouterContext()
+  return inRouter ? (
+    <OpenActiveChatRouted activeSessionId={props.activeSessionId} onBefore={props.onBefore} />
+  ) : (
+    <Button type="button" variant="link" size="compact" onClick={props.onBefore}>
+      {workspaceDialogText.openActiveChat}
+    </Button>
+  )
+}
+
+function OpenActiveChatRouted(props: { readonly activeSessionId: string; readonly onBefore: () => void }) {
+  const navigate = useNavigate()
+  return (
+    <Button
+      type="button"
+      variant="link"
+      size="compact"
+      onClick={() => {
+        props.onBefore()
+        navigate(`/chats/${encodeURIComponent(props.activeSessionId)}`)
+      }}
+    >
+      {workspaceDialogText.openActiveChat}
+    </Button>
+  )
+}
+
 /**
  * The workspaces with their chats, and the changes of the workspaces (UC-013, UC-006, UC-012). Folder paths go only
  * to the authenticated local Host; the Browser never reads a folder or a file. A press on the name of a workspace opens
@@ -44,8 +77,10 @@ function folderNotice(workspace: WorkspaceView | undefined): string {
 export function WorkspaceControls(props: { readonly busy: boolean; readonly chats: ChatNavigation }) {
   const workspaces = useWorkspaces()
   const change = useWorkspaceChange()
+  const pickFolder = usePickWorkspaceFolder()
+  const chats = useChats()
   const narrow = useNarrow()
-  const dialogRef = useRef<HTMLDialogElement>(null)
+  const toast = useToast()
   const fieldRef = useRef<HTMLInputElement>(null)
   const cancelRef = useRef<HTMLButtonElement>(null)
   const [dialog, setDialog] = useState<{
@@ -56,6 +91,9 @@ export function WorkspaceControls(props: { readonly busy: boolean; readonly chat
     readonly name: string
   }>()
   const [errorPlace, setErrorPlace] = useState<'controls' | 'dialog'>('controls')
+  const [deleteAction, setDeleteAction] = useState<WorkspaceDeleteChatAction>('move-default')
+  const [deleteTargetId, setDeleteTargetId] = useState('')
+  const [archivedOpen, setArchivedOpen] = useState(false)
   const list = workspaces.data ?? emptyList
   const selected = selectedWorkspace(list)
   const locked = props.busy || change.isPending
@@ -67,8 +105,25 @@ export function WorkspaceControls(props: { readonly busy: boolean; readonly chat
   const removedId = dialog?.mode.kind === 'remove' ? dialog.mode.id : ''
   const movingChats = useWorkspaceChats(removedId, props.chats.open)?.length ?? 0
   const failure = change.error ? workspaceFailure(change.error) : undefined
-  const failureText = failure ? workspaceErrorText(failure.code, failure.detail) : ''
+  const activeSessionId =
+    failure?.code === 'WORKSPACE_REQUEST_ACTIVE' && typeof failure.detail.activeSessionId === 'string'
+      ? failure.detail.activeSessionId
+      : undefined
+  const failureText = failure
+    ? failure.code === 'WORKSPACE_REQUEST_ACTIVE'
+      ? workspaceDialogText.deleteActive
+      : workspaceErrorText(failure.code, failure.detail)
+    : ''
   const mode = dialog?.mode
+  const archived =
+    chats.data
+      ?.filter(chat => !!chat.archivedAt)
+      .toSorted((a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.sessionId.localeCompare(b.sessionId)) ?? []
+  const removeTargets = list.workspaces.filter(item => item.id !== removedId)
+  const targetId = removeTargets.some(item => item.id === deleteTargetId)
+    ? deleteTargetId
+    : (removeTargets[0]?.id ?? '')
+  const targetWorkspace = removeTargets.find(item => item.id === targetId)
 
   // The handlers of a chat read the list after an await, so they need the newest one.
   useEffect(() => {
@@ -77,10 +132,7 @@ export function WorkspaceControls(props: { readonly busy: boolean; readonly chat
 
   // The dialog opens after React has drawn its content for the mode, and the first field takes the focus.
   useEffect(() => {
-    const node = dialogRef.current
-    if (!dialog || !node) return
-
-    if (!node.open) node.showModal()
+    if (!dialog) return
     ;(fieldRef.current ?? cancelRef.current)?.focus()
   }, [dialog])
 
@@ -121,11 +173,33 @@ export function WorkspaceControls(props: { readonly busy: boolean; readonly chat
 
     change.reset()
     const initial = next.kind === 'rename' ? (target?.name ?? '') : next.kind === 'relink' ? (target?.folder ?? '') : ''
+    if (next.kind === 'remove' && target) {
+      setDeleteAction('move-default')
+      setDeleteTargetId(list.workspaces.find(item => item.id !== target.id)?.id ?? '')
+    }
     setDialog(previous => ({ mode: next, count: (previous?.count ?? 0) + 1, initial, name: target?.name ?? '' }))
   }
 
   function closeDialog(): void {
-    dialogRef.current?.close()
+    setDialog(undefined)
+  }
+
+  function setFolderValue(folder: string): void {
+    if (fieldRef.current) fieldRef.current.value = folder
+  }
+
+  function browseFolder(): void {
+    if (pickFolder.isPending || change.isPending) return
+
+    pickFolder.mutate(undefined, {
+      onSuccess: result => {
+        if (!result.cancelled) setFolderValue(result.folder)
+      },
+      onError: error => {
+        const refusal = workspaceFailure(error)
+        toast.push({ kind: 'error', title: errorText[refusal.code] })
+      },
+    })
   }
 
   function submitDialog(event: FormEvent<HTMLFormElement>): void {
@@ -135,7 +209,21 @@ export function WorkspaceControls(props: { readonly busy: boolean; readonly chat
     // The field is read when the form is sent, so a script that sets its value gets the same result as typing.
     const text = fieldRef.current?.value ?? ''
     const expectedVersion = list.version
-    if (mode.kind === 'remove') return send({ kind: 'remove', id: mode.id, expectedVersion }, 'dialog', closeDialog)
+    if (mode.kind === 'remove') {
+      if (deleteAction === 'move-workspace' && !targetId) return
+
+      return send(
+        {
+          kind: 'remove',
+          id: mode.id,
+          expectedVersion,
+          chatAction: deleteAction,
+          ...(deleteAction === 'move-workspace' ? { targetWorkspaceId: targetId } : {}),
+        },
+        'dialog',
+        closeDialog,
+      )
+    }
     // UC-013 A9: no folder chosen, no workspace set up.
     if (mode.kind === 'add' && !text.trim()) return closeDialog()
 
@@ -148,6 +236,7 @@ export function WorkspaceControls(props: { readonly busy: boolean; readonly chat
 
   const removing = mode?.kind === 'remove'
   const renaming = mode?.kind === 'rename'
+  const folderMode = mode?.kind === 'add' || mode?.kind === 'relink'
   const heading =
     mode?.kind === 'rename'
       ? workspaceText.renameHeading
@@ -195,11 +284,13 @@ export function WorkspaceControls(props: { readonly busy: boolean; readonly chat
         <TriangleAlert size={16} strokeWidth={1.75} aria-hidden className="mt-0.5 shrink-0 text-(--err)" />
         <div className="grid min-w-0 gap-2">
           <p className="m-0">{notice}</p>
-          <button
+          <Button
             type="button"
+            variant="default"
+            size="compact"
             data-action={adopt ? 'adopt-folder' : 'relink-from-notice'}
             disabled={locked || !selected}
-            className="min-h-7! justify-self-start rounded-lg! px-2.5! py-0! text-xs!"
+            className="justify-self-start"
             onClick={() => {
               if (!selected) return
 
@@ -212,7 +303,7 @@ export function WorkspaceControls(props: { readonly busy: boolean; readonly chat
             }}
           >
             {adopt ? workspaceText.adopt : workspaceText.relink}
-          </button>
+          </Button>
         </div>
       </div>
       <p
@@ -222,31 +313,129 @@ export function WorkspaceControls(props: { readonly busy: boolean; readonly chat
       >
         {errorPlace === 'controls' ? failureText : ''}
       </p>
-      <dialog
-        ref={dialogRef}
-        className="workspace-dialog m-auto box-border w-[min(440px,calc(100vw-32px))] rounded-lg border border-(--edge) bg-(--card) p-0 text-(--ink) shadow-(--pop) transition-[opacity,transform] duration-200 ease-(--ease-out) backdrop:bg-(--scrim) [-webkit-backdrop-filter:var(--blur)] [backdrop-filter:var(--blur)] starting:open:scale-95 starting:open:opacity-0 motion-reduce:transition-none"
-        onMouseDown={event => {
-          // A press on the dimmed page around the card closes the dialog. A press that starts in the card does not.
-          if (event.target === event.currentTarget) closeDialog()
-        }}
+      {archived.length > 0 && (
+        <section className="shrink-0 rail:hidden" aria-label={chatStatusText.archivedShow}>
+          <Button
+            type="button"
+            variant="ghost"
+            size="compact"
+            aria-expanded={archivedOpen}
+            className="w-full justify-start gap-2 px-2.5 font-normal text-(--mut)"
+            onClick={() => setArchivedOpen(open => !open)}
+          >
+            {archivedOpen ? (
+              <ChevronDown size={14} strokeWidth={1.75} aria-hidden />
+            ) : (
+              <ChevronRight size={14} strokeWidth={1.75} aria-hidden />
+            )}
+            <span>{chatStatusText.archivedHeading(archived.length)}</span>
+          </Button>
+          {archivedOpen && (
+            <div className="mt-0.5 mb-1.5 ml-[17px] grid gap-px border-l border-(--line-strong) pl-3.5">
+              {archived.map(chat => (
+                <ChatRow
+                  key={chat.sessionId}
+                  chat={chat}
+                  current={chat.sessionId === props.chats.open.currentSessionId}
+                  disabled={chatsLocked}
+                  layout="row"
+                  workspaces={list.workspaces}
+                  onOpen={item => void openChat(item)}
+                />
+              ))}
+            </div>
+          )}
+        </section>
+      )}
+      <Dialog
+        open={dialog !== undefined}
+        onClose={closeDialog}
+        className="workspace-dialog"
+        aria-labelledby="workspace-dialog-title"
       >
         <form className="grid gap-4 p-5" onSubmit={submitDialog}>
           <header className="flex items-start justify-between gap-3">
-            <h2 className="m-0 text-(length:--t-md) leading-7">{heading}</h2>
-            <button
+            <h2 id="workspace-dialog-title" className="m-0 text-base leading-7 font-semibold">
+              {heading}
+            </h2>
+            <Button
               type="button"
+              variant="close"
+              size="icon"
               aria-label={workspaceText.close}
-              className="grid size-7 shrink-0 place-items-center rounded-lg! border-transparent! bg-transparent! p-0! text-(--mut)! shadow-none! hover:text-(--ink)!"
+              title={workspaceText.close}
               onClick={closeDialog}
             >
               <X size={16} strokeWidth={1.75} aria-hidden />
-            </button>
+            </Button>
           </header>
           {removing ? (
-            <p className="m-0 text-(length:--t-sm) leading-normal">
-              {workspaceText.removeHelp}
-              {movingChats > 0 && ` ${workspaceText.removeCount(movingChats)}`}
-            </p>
+            <>
+              <p className="m-0 text-sm leading-normal">
+                {workspaceText.removeHelp}
+                {movingChats > 0 && deleteAction === 'move-default' && ` ${workspaceText.removeCount(movingChats)}`}
+              </p>
+              <fieldset className="m-0 grid gap-2 border-0 p-0">
+                <legend className="mb-1 text-xs text-(--mut)">{workspaceDialogText.deleteHeading}</legend>
+                <label className="flex items-start gap-2 text-sm">
+                  <input
+                    type="radio"
+                    name="workspace-delete-action"
+                    value="move-default"
+                    checked={deleteAction === 'move-default'}
+                    onChange={() => setDeleteAction('move-default')}
+                  />
+                  <span>{workspaceDialogText.deleteActionDefault}</span>
+                </label>
+                <label className="flex items-start gap-2 text-sm">
+                  <input
+                    type="radio"
+                    name="workspace-delete-action"
+                    value="move-workspace"
+                    checked={deleteAction === 'move-workspace'}
+                    disabled={removeTargets.length === 0}
+                    onChange={() => setDeleteAction('move-workspace')}
+                  />
+                  <span>{workspaceDialogText.deleteActionMove}</span>
+                </label>
+                {deleteAction === 'move-workspace' && removeTargets.length >= 2 && (
+                  <label className="ml-5 grid gap-1.5">
+                    <span className="text-xs text-(--mut)">{workspaceDialogText.deleteTargetLabel}</span>
+                    <select
+                      value={targetId}
+                      aria-label={workspaceDialogText.deleteTargetLabel}
+                      onChange={event => setDeleteTargetId(event.target.value)}
+                    >
+                      {removeTargets.map(item => (
+                        <option key={item.id} value={item.id}>
+                          {item.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+                <label className="flex items-start gap-2 text-sm">
+                  <input
+                    type="radio"
+                    name="workspace-delete-action"
+                    value="delete-chats"
+                    checked={deleteAction === 'delete-chats'}
+                    onChange={() => setDeleteAction('delete-chats')}
+                  />
+                  <span className="grid gap-1">
+                    <span>{workspaceDialogText.deleteActionDelete}</span>
+                    <span className="text-xs text-(--mut)">{workspaceDialogText.deleteDiskNote}</span>
+                  </span>
+                </label>
+              </fieldset>
+              {movingChats > 0 && deleteAction !== 'move-default' && (
+                <p className="m-0 text-xs leading-normal text-(--mut)">
+                  {deleteAction === 'delete-chats'
+                    ? workspaceDialogText.deleteRemoveCount(movingChats)
+                    : workspaceDialogText.deleteMoveCount(movingChats, targetWorkspace?.name ?? '')}
+                </p>
+              )}
+            </>
           ) : (
             <>
               <p className="m-0 text-xs leading-normal text-(--mut)">
@@ -267,6 +456,42 @@ export function WorkspaceControls(props: { readonly busy: boolean; readonly chat
                   className={cn('box-border w-full min-w-0', !renaming && 'font-mono! text-xs!')}
                 />
               </label>
+              {folderMode && (
+                <>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button
+                      type="button"
+                      variant="default"
+                      size="compact"
+                      disabled={change.isPending || pickFolder.isPending}
+                      onClick={browseFolder}
+                    >
+                      <FolderSearch size={14} strokeWidth={1.75} aria-hidden />
+                      {workspaceDialogText.browse}
+                    </Button>
+                  </div>
+                  {(list.recentFolders?.length ?? 0) > 0 && (
+                    <div className="grid gap-1.5">
+                      <span className="text-xs text-(--mut)">{workspaceDialogText.recentHint}</span>
+                      <div role="group" aria-label={workspaceDialogText.recentLabel} className="flex flex-wrap gap-1.5">
+                        {list.recentFolders?.map(folder => (
+                          <Button
+                            key={folder.folder}
+                            type="button"
+                            variant="chip"
+                            size="chip"
+                            data-recent-folder={folder.folder}
+                            title={folder.folder}
+                            onClick={() => setFolderValue(folder.folder)}
+                          >
+                            {folder.name}
+                          </Button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </>
+              )}
             </>
           )}
           <p
@@ -276,25 +501,21 @@ export function WorkspaceControls(props: { readonly busy: boolean; readonly chat
           >
             {errorPlace === 'dialog' ? failureText : ''}
           </p>
+          {activeSessionId && (
+            <div className="flex justify-start">
+              <OpenActiveChatButton activeSessionId={activeSessionId} onBefore={closeDialog} />
+            </div>
+          )}
           <div className="flex justify-end gap-2">
-            <button type="button" ref={cancelRef} className="min-h-8! px-3.5!" onClick={closeDialog}>
+            <Button type="button" variant="default" ref={cancelRef} onClick={closeDialog}>
               {workspaceText.cancel}
-            </button>
-            <button
-              type="submit"
-              disabled={change.isPending}
-              className={cn(
-                'min-h-8! border-transparent! px-3.5! shadow-none!',
-                removing
-                  ? 'bg-destructive! text-destructive-foreground!'
-                  : 'bg-(--accent-fill)! text-(--on-accent)! [--hover:var(--hover-p)] [--press:var(--press-p)]',
-              )}
-            >
+            </Button>
+            <Button type="submit" variant={removing ? 'destructive' : 'primary'} disabled={change.isPending}>
               {action}
-            </button>
+            </Button>
           </div>
         </form>
-      </dialog>
+      </Dialog>
     </nav>
   )
 }

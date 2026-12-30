@@ -1728,3 +1728,104 @@ export const queueText = {
   sendNowFailed: 'The queued message did not start. Check the connection and try again.',
   sendQueuedTitle: 'Send and queue this message (Enter)',
 } as const
+
+/** Sidebar FTS5 chat search. */
+export const sidebarSearchText = {
+  label: 'Search chats',
+  placeholder: 'Search chats…',
+  searching: 'Searching…',
+  empty: 'No chats match the search.',
+  results: 'Chat search results',
+  snippetLabel: 'Matching message',
+} as const
+
+/** Chat row context menu, inline rename and delete confirmation. */
+export const chatActionsText = {
+  actions: 'Chat actions',
+  actionsFor: (name: string) => `Chat actions: ${name}`,
+  rename: 'Rename',
+  renameLabel: 'Chat name',
+  pin: 'Pin',
+  unpin: 'Unpin',
+  move: 'Move to workspace',
+  moveBlocked: 'Stop the active request before moving this chat.',
+  moveEmpty: 'No other workspace is available.',
+  moveTo: (name: string) => `Move to ${name}`,
+  archive: 'Archive',
+  unarchive: 'Unarchive',
+  delete: 'Delete',
+  deleteTitle: (name: string) => `Delete chat “${name}”?`,
+  deleteDescription: 'DeckAgent deletes the chat, its deck, its files and its runtime data.',
+  deleteConfirm: 'Delete chat',
+  deleted: (name: string) => `Chat “${name}” deleted.`,
+} as const
+
+/** Status marks, the archived section and labels of chat rows. */
+export const chatStatusText = {
+  pinned: 'Pinned',
+  working: 'Working',
+  waitingApproval: 'Waiting for approval',
+  queued: (count: number) => `${count} queued`,
+  archivedHeading: (count: number) => `Archived (${count})`,
+  archivedShow: 'Show archived chats',
+  archivedHide: 'Hide archived chats',
+} as const
+
+/** Folder actions of a workspace. */
+export const workspaceMenuText = {
+  openExplorer: 'Open in Explorer',
+  openExplorerDisabled: 'The folder is not available.',
+  copyPath: 'Copy path',
+  copyPathDisabled: 'The workspace has no folder path.',
+  pathCopied: 'Path copied',
+  pathCopyFailed: 'The path was not copied',
+  openedExplorer: 'Opened in Explorer',
+} as const
+
+/** Native folder picker, recent folders and workspace delete options. */
+export const workspaceDialogText = {
+  browse: 'Browse folder…',
+  recentLabel: 'Recent folders',
+  recentHint: 'Choose a recent folder or type the path.',
+  pickerBusy: 'A folder picker is already open',
+  deleteHeading: 'What happens to the chats of this workspace?',
+  deleteActionDefault: 'Move chats to Default',
+  deleteActionMove: 'Move chats to another workspace',
+  deleteActionDelete: 'Delete chats permanently',
+  deleteTargetLabel: 'Target workspace',
+  deleteTargetEmpty: 'No other workspace is available.',
+  deleteDiskNote: 'The local folder and its files on disk are NOT deleted.',
+  deleteMoveCount: (count: number, name: string) => `${count} ${count === 1 ? 'chat moves' : 'chats move'} to ${name}.`,
+  deleteRemoveCount: (count: number) =>
+    `${count} ${count === 1 ? 'chat and its deck are' : 'chats and their decks are'} deleted. The files in the project folder stay on disk.`,
+  deleteActive: 'A chat in this workspace has an active request. Stop the request, then try again.',
+  openActiveChat: 'Open active chat',
+} as const
+
+/** Read-only workspace file tree and preview dialog. */
+export const workspaceFileText = {
+  panelLabel: 'Workspace files',
+  show: 'Browse files',
+  hide: 'Hide files',
+  filterLabel: 'Filter workspace files',
+  filterPlaceholder: 'Filter files…',
+  loading: 'Reading files…',
+  empty: 'No files to show.',
+  noMatches: 'No files match the filter.',
+  loadFailed: 'The files cannot be read.',
+  truncated: 'The folder has more entries than DeckAgent can show.',
+  agentRead: 'Agent read',
+  directoryExpand: (name: string) => `Show files in ${name}`,
+  directoryCollapse: (name: string) => `Hide files in ${name}`,
+  previewTitle: (name: string) => `Preview ${name}`,
+  readOnly: 'Read-only preview',
+  loadingPreview: 'Reading the file…',
+  previewFailed: 'The file cannot be read.',
+  copy: 'Copy',
+  copied: 'File content copied',
+  copyFailed: 'The file content was not copied',
+  previewTruncated: 'The preview is truncated.',
+  previewOmitted: (names: readonly string[]) => `Not shown: ${names.join(', ')}`,
+  imageAlt: (name: string) => `Preview of ${name}`,
+  close: 'Close',
+} as const

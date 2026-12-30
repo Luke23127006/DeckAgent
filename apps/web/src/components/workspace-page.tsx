@@ -1,12 +1,15 @@
 import type { WebSession, WorkspaceView } from '@deckagent/host-contracts'
-import { TriangleAlert } from 'lucide-react'
+import { FolderTree, TriangleAlert } from 'lucide-react'
+import { useState } from 'react'
 import { useWorkspaceChats } from '../hooks/use-chats.ts'
 import type { OpenChatState } from '../hooks/use-chats.ts'
-import { chatListText, workspacePageText } from '../text.ts'
-import { cn } from './ui/cn.ts'
+import { chatListText, workspaceFileText, workspacePageText } from '../text.ts'
 import { chatName } from './chat-list.tsx'
 import { OnboardingCard } from './onboarding-card.tsx'
+import { Button } from './ui/button.tsx'
+import { cn } from './ui/cn.ts'
 import { needsAttention, shortPath } from './workspace-rows.tsx'
+import { WorkspaceFileTree } from './workspace-file-tree.tsx'
 
 /** The side padding of the conversation column: 20 pixels, and more when the window is wider than 760 pixels. */
 const column = 'px-[max(20px,calc((100%-760px)/2))]'
@@ -51,6 +54,33 @@ export function WorkspaceTitle(props: {
       )}
       {props.onStarterPrompt && <OnboardingCard onStarterPrompt={props.onStarterPrompt} />}
     </div>
+  )
+}
+
+/** The toggle and the read-only file tree of a workspace that has an available folder. */
+export function WorkspaceFilesPanel(props: { readonly workspace: WorkspaceView }) {
+  const [open, setOpen] = useState(false)
+  const { workspace } = props
+  if (!workspace.folder || workspace.folderStatus !== 'available') return null
+
+  return (
+    <section
+      aria-label={workspaceFileText.panelLabel}
+      className="mt-1 flex min-h-0 min-w-0 shrink-0 flex-col gap-1 rail:hidden"
+    >
+      <Button
+        type="button"
+        variant="ghost"
+        size="compact"
+        aria-expanded={open}
+        className="w-full justify-start gap-2 px-2.5 font-normal text-(--mut)"
+        onClick={() => setOpen(value => !value)}
+      >
+        <FolderTree size={14} strokeWidth={1.75} aria-hidden />
+        <span>{open ? workspaceFileText.hide : workspaceFileText.show}</span>
+      </Button>
+      {open && <WorkspaceFileTree workspaceId={workspace.id} />}
+    </section>
   )
 }
 
