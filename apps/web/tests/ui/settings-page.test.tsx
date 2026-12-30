@@ -173,7 +173,7 @@ it('shows the providers to add in a narrow dialog when no provider is saved', as
   expect(dialog()).not.toHaveAttribute('data-size')
   expect(screen.getByRole('heading', { name: 'OpenAI' })).toBeVisible()
   expect(screen.getByLabelText('Base URL')).toHaveValue('https://api.openai.com/v1')
-  expect(screen.getByRole('button', { name: 'Get model catalog' })).toBeDisabled()
+  expect(screen.getByRole('button', { name: 'Get model catalog' })).toBeEnabled()
 })
 
 it('opens at the first saved provider, with its connection in a closed disclosure', async () => {
@@ -251,9 +251,13 @@ it('reads fresh settings after a stale write and never retries the write', async
 it('loads a catalog, adds a model, and deletes the selected provider with the read version', async () => {
   const provider = { ...river, models: [], hasKey: false, keyAvailable: false }
   let deleted: unknown
+  let catalogBody: unknown
   server.use(
     http.get(`${origin}/api/settings`, () => HttpResponse.json({ ...settings, providers: [provider] })),
-    http.get(`${origin}/api/providers/river/catalog`, () => HttpResponse.json(['catalog-model'])),
+    http.post(`${origin}/api/providers/catalog`, async ({ request }) => {
+      catalogBody = await request.json()
+      return HttpResponse.json({ models: [{ id: 'catalog-model' }] })
+    }),
     http.delete(`${origin}/api/providers/river`, async ({ request }) => {
       deleted = await request.json()
       return HttpResponse.json({ saved: true })
@@ -264,6 +268,7 @@ it('loads a catalog, adds a model, and deletes the selected provider with the re
   await user.click(await screen.findByRole('button', { name: /River/ }))
   await user.click(screen.getByRole('button', { name: 'Get model catalog' }))
   await user.click(await screen.findByRole('button', { name: 'catalog-model' }))
+  expect(catalogBody).toEqual({ providerId: 'river' })
   expect(
     within(screen.getByRole('list', { name: 'Model IDs of this provider' })).getByRole('listitem'),
   ).toHaveTextContent('catalog-model')
@@ -278,7 +283,7 @@ it('loads a catalog, adds a model, and deletes the selected provider with the re
   }
 })
 
-it('clears a rejected credential and shows the error under the key field', async () => {
+it('keeps a rejected credential and shows the error under the key field', async () => {
   server.use(
     http.put(`${origin}/api/providers/river`, () =>
       HttpResponse.json(
@@ -299,10 +304,246 @@ it('clears a rejected credential and shows the error under the key field', async
   const alert = await screen.findByRole('alert')
   expect(alert).toHaveTextContent('The provider refused the key. Check the key, then try again.')
   const key = screen.getByLabelText('API key')
-  expect(key).toHaveValue('')
+  expect(key).toHaveValue('private-test-key')
   expect(key).toHaveAttribute('aria-invalid', 'true')
   expect(key).toHaveAccessibleDescription(alert.textContent ?? '')
   expect(document.body).not.toHaveTextContent('private-test-key')
+})
+
+it('keeps the typed key and shows the rate-limit reason when a provider save fails', async () => {
+  let writes = 0
+  server.use(
+    http.put(`${origin}/api/providers/river`, () => {
+      writes++
+      return HttpResponse.json(
+        { error: { code: 'PROVIDER_CHECK_FAILED', detail: { reason: 'rate-limit' } } },
+        { status: 400 },
+      )
+    }),
+  )
+  mount()
+  const user = userEvent.setup()
+  await user.type(await startCustom(user), 'river')
+  await user.type(screen.getByLabelText('Display name'), 'River')
+  await user.type(screen.getByLabelText('Base URL'), 'https://example.com/v1')
+  await user.type(screen.getByLabelText('API key'), 'private-test-key')
+  await user.click(screen.getByRole('button', { name: 'Save provider' }))
+  await waitFor(() => expect(writes).toBe(1))
+  const alert = await screen.findByRole('alert')
+  expect(alert).toHaveTextContent('The provider rate limit is reached')
+  expect(alert).not.toHaveTextContent('The provider check failed')
+  expect(screen.getByLabelText('API key')).toHaveValue('private-test-key')
+})
+
+it('shows the mapped cause for certificate, protocol, and HTTP check failures', async () => {
+  const reasons = [
+    [{ reason: 'certificate' }, 'cannot verify the TLS certificate'],
+    [{ reason: 'protocol' }, 'does not match the API protocol'],
+    [{ reason: 'http-502' }, 'answered with HTTP 502'],
+  ] as const
+  for (const [detail, expected] of reasons) {
+    cleanup()
+    server.use(
+      http.put(`${origin}/api/providers/river`, () =>
+        HttpResponse.json({ error: { code: 'PROVIDER_CHECK_FAILED', detail } }, { status: 400 }),
+      ),
+    )
+    mount()
+    const user = userEvent.setup()
+    await user.type(await startCustom(user), 'river')
+    await user.type(screen.getByLabelText('Display name'), 'River')
+    await user.type(screen.getByLabelText('Base URL'), 'https://example.com/v1')
+    await user.click(screen.getByRole('button', { name: 'Save provider' }))
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent(expected)
+  }
+})
+
+it('fetches a draft catalog with the typed credentials and filters it by ID or label', async () => {
+  let body: unknown
+  server.use(
+    http.post(`${origin}/api/providers/catalog`, async ({ request }) => {
+      body = await request.json()
+      return HttpResponse.json({
+        models: [
+          { id: 'gpt-4o', label: 'GPT-4o' },
+          { id: 'anthropic-haiku', label: 'Claude Sonnet' },
+        ],
+      })
+    }),
+  )
+  mount()
+  const user = userEvent.setup()
+  await user.type(await startCustom(user), 'river')
+  await user.type(screen.getByLabelText('Display name'), 'River')
+  await user.type(screen.getByLabelText('Base URL'), 'https://example.com/v1')
+  await user.type(screen.getByLabelText('API key'), 'private-test-key')
+  await user.click(screen.getByRole('button', { name: 'Get model catalog' }))
+  await waitFor(() =>
+    expect(body).toEqual({
+      protocol: 'chat-completions',
+      baseUrl: 'https://example.com/v1',
+      key: 'private-test-key',
+    }),
+  )
+  await screen.findByRole('button', { name: /gpt-4o/ })
+  const search = screen.getByLabelText('Search models')
+  await user.type(search, 'sonnet')
+  expect(screen.queryByRole('button', { name: /gpt-4o/ })).toBeNull()
+  expect(screen.getByRole('button', { name: /anthropic-haiku/ })).toBeInTheDocument()
+  await user.clear(search)
+  await user.type(search, 'gpt-4o')
+  expect(screen.getByRole('button', { name: /gpt-4o/ })).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: /anthropic-haiku/ })).toBeNull()
+  await user.clear(search)
+  await user.type(search, 'missing-model')
+  expect(screen.getByText('No models match the search')).toBeVisible()
+  expect(screen.getByRole('button', { name: 'Get model catalog' })).toBeEnabled()
+})
+
+it('tests a draft connection with its credentials and first model, then shows success and failure', async () => {
+  const bodies: unknown[] = []
+  let result: unknown = { ok: true, kind: 'ok', latencyMs: 142 }
+  server.use(
+    http.post(`${origin}/api/providers/test`, async ({ request }) => {
+      bodies.push(await request.json())
+      return HttpResponse.json(result)
+    }),
+  )
+  mount()
+  const user = userEvent.setup()
+  await user.type(await startCustom(user), 'river')
+  await user.type(screen.getByLabelText('Display name'), 'River')
+  await user.type(screen.getByLabelText('Base URL'), 'https://example.com/v1')
+  await user.type(screen.getByLabelText('API key'), 'private-test-key')
+  await user.type(screen.getByLabelText('Model ID'), 'deepseek{Enter}')
+  const button = screen.getByRole('button', { name: 'Test connection' })
+  expect(button).toBeEnabled()
+  await user.click(button)
+  expect(await screen.findByRole('status')).toHaveTextContent('Connected (142 ms)')
+  expect(bodies[0]).toEqual({
+    protocol: 'chat-completions',
+    baseUrl: 'https://example.com/v1',
+    key: 'private-test-key',
+    model: 'deepseek',
+  })
+  result = { ok: false, kind: 'auth_failed', latencyMs: 80, detail: 'The key is invalid.' }
+  await user.click(screen.getByRole('button', { name: 'Test connection' }))
+  const alert = await screen.findByRole('alert')
+  expect(alert).toHaveTextContent('The provider refused the key or the model')
+  expect(alert).toHaveTextContent('80 ms')
+  expect(alert).toHaveTextContent('Provider detail: The key is invalid.')
+  expect(bodies[1]).toEqual({
+    protocol: 'chat-completions',
+    baseUrl: 'https://example.com/v1',
+    key: 'private-test-key',
+    model: 'deepseek',
+  })
+})
+
+it('tests a saved clean provider by ID and disables draft-only controls without a Base URL', async () => {
+  let body: unknown
+  server.use(
+    http.get(`${origin}/api/settings`, () => HttpResponse.json({ ...settings, providers: [river] })),
+    http.post(`${origin}/api/providers/test`, async ({ request }) => {
+      body = await request.json()
+      return HttpResponse.json({ ok: false, kind: 'network_error', latencyMs: 12 })
+    }),
+  )
+  mount()
+  const user = userEvent.setup()
+  await screen.findByRole('heading', { name: 'River' })
+  await user.click(screen.getByRole('button', { name: 'Test connection' }))
+  await waitFor(() => expect(body).toEqual({ providerId: 'river', model: 'old' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent('cannot reach the provider')
+})
+
+it('requires a Base URL before a draft catalog or connection test', async () => {
+  mount()
+  const user = userEvent.setup()
+  await startCustom(user)
+  expect(screen.getByRole('button', { name: 'Get model catalog' })).toBeDisabled()
+  expect(screen.getByRole('button', { name: 'Test connection' })).toBeDisabled()
+})
+
+it('sends the same key on a retry after a failed save, then clears it on success', async () => {
+  const bodies: unknown[] = []
+  let attempts = 0
+  server.use(
+    http.put(`${origin}/api/providers/river`, async ({ request }) => {
+      bodies.push(await request.json())
+      attempts++
+      if (attempts === 1)
+        return HttpResponse.json(
+          { error: { code: 'PROVIDER_CHECK_FAILED', detail: { reason: 'rate-limit' } } },
+          { status: 400 },
+        )
+      return HttpResponse.json({ saved: true })
+    }),
+  )
+  mount()
+  const user = userEvent.setup()
+  await user.type(await startCustom(user), 'river')
+  await user.type(screen.getByLabelText('Display name'), 'River')
+  await user.type(screen.getByLabelText('Base URL'), 'https://example.com/v1')
+  await user.type(screen.getByLabelText('API key'), 'private-test-key')
+  const save = screen.getByRole('button', { name: 'Save provider' })
+  await user.click(save)
+  expect(await screen.findByRole('alert')).toHaveTextContent('The provider rate limit is reached')
+  expect(screen.getByLabelText('API key')).toHaveValue('private-test-key')
+  await waitFor(() => expect(save).toBeEnabled())
+  await user.click(save)
+  await waitFor(() => expect(bodies).toHaveLength(2))
+  expect(bodies[0]).toMatchObject({ key: 'private-test-key' })
+  expect(bodies[1]).toMatchObject({ key: 'private-test-key' })
+  await waitFor(() => expect(screen.getByLabelText('API key')).toHaveValue(''))
+})
+
+it('shows a catalog failure reason and keeps the draft key and controls usable', async () => {
+  let calls = 0
+  server.use(
+    http.post(`${origin}/api/providers/catalog`, () => {
+      calls++
+      return HttpResponse.json(
+        { error: { code: 'CATALOG_UNAVAILABLE', detail: { reason: 'refused' } } },
+        { status: 400 },
+      )
+    }),
+  )
+  mount()
+  const user = userEvent.setup()
+  await user.type(await startCustom(user), 'river')
+  await user.type(screen.getByLabelText('Display name'), 'River')
+  await user.type(screen.getByLabelText('Base URL'), 'https://example.com/v1')
+  await user.type(screen.getByLabelText('API key'), 'private-test-key')
+  await user.click(screen.getByRole('button', { name: 'Get model catalog' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent('The provider refused the key')
+  expect(calls).toBe(1)
+  expect(screen.getByLabelText('API key')).toHaveValue('private-test-key')
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Get model catalog' })).toBeEnabled())
+})
+
+it('replaces a failed connection test with a successful result after a retry', async () => {
+  let calls = 0
+  server.use(
+    http.post(`${origin}/api/providers/test`, () => {
+      calls++
+      if (calls === 1) return HttpResponse.json({ error: { code: 'PROVIDER_KEY_REQUIRED' } }, { status: 400 })
+      return HttpResponse.json({ ok: true, kind: 'ok', latencyMs: 95 })
+    }),
+  )
+  mount()
+  const user = userEvent.setup()
+  await user.type(await startCustom(user), 'river')
+  await user.type(screen.getByLabelText('Display name'), 'River')
+  await user.type(screen.getByLabelText('Base URL'), 'https://example.com/v1')
+  const button = screen.getByRole('button', { name: 'Test connection' })
+  await user.click(button)
+  expect(await screen.findByRole('alert')).toHaveTextContent('The provider needs a key')
+  await waitFor(() => expect(button).toBeEnabled())
+  await user.click(button)
+  expect(await screen.findByRole('status')).toHaveTextContent('Connected (95 ms)')
+  expect(screen.queryByRole('alert')).toBeNull()
 })
 
 it('keeps the draft guard when the selected provider is clicked again, and on Escape', async () => {

@@ -1,6 +1,15 @@
+import type { ProviderCatalogRequest, ProviderTestRequest } from '@deckagent/host-contracts'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ApiClientError } from '../api/client.ts'
-import { getSettings, getCatalog, saveProvider, removeProvider, providersKeys } from '../api/providers.ts'
+import {
+  fetchDraftCatalog,
+  getCatalog,
+  getSettings,
+  providersKeys,
+  removeProvider,
+  saveProvider,
+  testProviderConnection,
+} from '../api/providers.ts'
 import type { ProviderDraft } from '../api/providers.ts'
 
 export function useSettings() {
@@ -33,6 +42,18 @@ export function useProviderCatalog() {
   return useMutation({ mutationFn: getCatalog })
 }
 
+export function useDraftProviderCatalog() {
+  return useMutation({ mutationFn: (body: ProviderCatalogRequest) => fetchDraftCatalog(body) })
+}
+
+export function useProviderConnectionTest() {
+  return useMutation({ mutationFn: (body: ProviderTestRequest) => testProviderConnection(body) })
+}
+
 export function settingsError(error: unknown) {
   return error instanceof ApiClientError ? error.code : 'HOST_REQUEST_FAILED'
+}
+
+export function settingsErrorDetail(error: unknown): Readonly<Record<string, string | boolean>> {
+  return error instanceof ApiClientError ? error.detail : {}
 }
