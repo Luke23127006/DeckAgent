@@ -3,6 +3,7 @@ import type { DeckChats } from '../deck/index.ts'
 import type { RunOwner } from '../../runs/ports.ts'
 import type {
   AttachmentView,
+  MarkedSlideRegion,
   ModelSelection,
   StoredActivity,
   StoredRequest,
@@ -228,6 +229,7 @@ function projectHistoryMessage(message: ChatHistoryMessage) {
         }
       : {}),
     ...(message.role === 'assistant' && message.interrupted ? { interrupted: true } : {}),
+    ...(message.role === 'user' && message.markedRegions?.length ? { markedRegions: message.markedRegions } : {}),
     ...(message.role === 'tool'
       ? { toolCallId: message.toolCallId, name: message.name, isError: message.isError === true }
       : {}),
@@ -242,6 +244,7 @@ export interface ChatHistoryMessage {
   readonly name?: string
   readonly isError?: boolean
   readonly attachments?: readonly AttachmentView[]
+  readonly markedRegions?: readonly MarkedSlideRegion[]
 }
 
 /** Replaces the run owner of a stored request with the chat that owns it. */

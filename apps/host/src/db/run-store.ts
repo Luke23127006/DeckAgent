@@ -1,4 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite'
+import type { MarkedSlideRegion } from '@deckagent/host-contracts'
 import type { RunFinishMeta, RunOwner, RunStore } from '../runs/ports.ts'
 import { ApprovalLog } from './approvals.ts'
 import { DatabaseError } from './records.ts'
@@ -54,6 +55,7 @@ export interface RunAdmitInput {
   readonly draftRevision?: number
   /** The text that the user typed, when the request text also holds selected answers. The draft check uses it. */
   readonly draftText?: string
+  readonly markedRegions?: readonly MarkedSlideRegion[]
 }
 
 export interface RunStoreHooks {

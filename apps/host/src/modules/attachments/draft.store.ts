@@ -1,12 +1,51 @@
+import type { MarkedSlideRegion } from '@deckagent/host-contracts'
 import { AttachmentError } from './attachments.errors.ts'
 
 export interface DraftSnapshot {
   readonly text: string
   readonly attachmentIds: readonly string[]
+  readonly markedRegions?: readonly MarkedSlideRegion[]
   readonly revision: number
 }
 
 const draftLimit = 16_000
+const markedRegionLimit = 20
+
+function normalizeMarkedRegions(
+  value: readonly MarkedSlideRegion[] | undefined,
+): readonly MarkedSlideRegion[] | undefined {
+  if (value === undefined) return undefined
+  if (!Array.isArray(value)) throw new AttachmentError('INVALID_REQUEST', 'Invalid draft marked regions')
+  const seen = new Set<string>()
+  const regions: MarkedSlideRegion[] = []
+  for (const item of value) {
+    if (
+      item === null ||
+      typeof item !== 'object' ||
+      typeof item.slideId !== 'string' ||
+      !/^[\w-]{1,100}$/.test(item.slideId) ||
+      typeof item.nodeId !== 'string' ||
+      !/^[\w-]{1,100}$/.test(item.nodeId) ||
+      typeof item.label !== 'string' ||
+      !item.label.trim() ||
+      !item.label.isWellFormed() ||
+      item.label.length > 200 ||
+      (item.subPath !== undefined && (typeof item.subPath !== 'string' || !/^[\w.-]{1,100}$/.test(item.subPath)))
+    )
+      throw new AttachmentError('INVALID_REQUEST', 'Invalid draft marked regions')
+    const key = `${item.slideId}\u0000${item.nodeId}\u0000${item.subPath ?? ''}`
+    if (seen.has(key)) continue
+    seen.add(key)
+    regions.push({
+      slideId: item.slideId,
+      nodeId: item.nodeId,
+      label: item.label,
+      ...(item.subPath === undefined ? {} : { subPath: item.subPath }),
+    })
+    if (regions.length >= markedRegionLimit) break
+  }
+  return regions.length ? regions : undefined
+}
 
 /**
  * The draft of each chat while DeckAgent runs (FR-038): every open interface reads the same draft,
@@ -20,6 +59,11 @@ export class MemoryDraftStore {
 
   get(chatId: string): string {
     return this.snapshot(chatId).text
+  }
+
+  hasDraft(chatId: string): boolean {
+    const draft = this.snapshot(chatId)
+    return draft.text.trim() !== '' || draft.attachmentIds.length > 0 || (draft.markedRegions?.length ?? 0) > 0
   }
 
   /** Notice version, apart from `revision`: background settlement changes it without breaking user edits. */
@@ -49,7 +93,11 @@ export class MemoryDraftStore {
 
   save(
     chatId: string,
-    value: { readonly text: string; readonly attachmentIds: readonly string[] },
+    value: {
+      readonly text: string
+      readonly attachmentIds: readonly string[]
+      readonly markedRegions?: readonly MarkedSlideRegion[]
+    },
     expectedRevision: number,
   ): DraftSnapshot {
     const current = this.snapshot(chatId)
@@ -63,8 +111,14 @@ export class MemoryDraftStore {
       value.attachmentIds.some(id => typeof id !== 'string' || !/^att-[a-f0-9-]{36}$/.test(id))
     )
       throw new AttachmentError('INVALID_REQUEST', 'Invalid draft attachment references')
+    const markedRegions = normalizeMarkedRegions(value.markedRegions)
 
-    const next = { text: value.text, attachmentIds: [...value.attachmentIds], revision: current.revision + 1 }
+    const next: DraftSnapshot = {
+      text: value.text,
+      attachmentIds: [...value.attachmentIds],
+      ...(markedRegions === undefined ? {} : { markedRegions }),
+      revision: current.revision + 1,
+    }
     this.drafts.set(chatId, next)
     this.touch(chatId)
 
@@ -74,7 +128,7 @@ export class MemoryDraftStore {
   /** Only the exact submitted draft may be cleared; a newer draft is left intact. */
   clear(chatId: string, expectedRevision: number): boolean {
     if (this.snapshot(chatId).revision !== expectedRevision) return false
-    this.save(chatId, { text: '', attachmentIds: [] }, expectedRevision)
+    this.save(chatId, { text: '', attachmentIds: [], markedRegions: [] }, expectedRevision)
     return true
   }
 }

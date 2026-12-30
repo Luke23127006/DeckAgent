@@ -223,7 +223,11 @@ export class AttachmentFileStore {
     try {
       this.drafts.save(
         input.sessionId,
-        { text: draft.text, attachmentIds: [...draft.attachmentIds, item.attachmentId] },
+        {
+          text: draft.text,
+          attachmentIds: [...draft.attachmentIds, item.attachmentId],
+          ...(draft.markedRegions === undefined ? {} : { markedRegions: draft.markedRegions }),
+        },
         draft.revision,
       )
     } catch (error) {
@@ -439,7 +443,11 @@ export class AttachmentFileStore {
 
     this.drafts.save(
       sessionId,
-      { text: draft.text, attachmentIds: draft.attachmentIds.filter(id => id !== attachmentId) },
+      {
+        text: draft.text,
+        attachmentIds: draft.attachmentIds.filter(id => id !== attachmentId),
+        ...(draft.markedRegions === undefined ? {} : { markedRegions: draft.markedRegions }),
+      },
       draft.revision,
     )
 

@@ -150,9 +150,13 @@ export class ManagementClient {
     return decodeDraft(await this.request(`sessions/${encodeURIComponent(id)}/draft`), id)
   }
 
-  async saveDraftState(id, text, expectedRevision) {
+  async saveDraftState(id, text, expectedRevision, markedRegions) {
     return decodeDraft(
-      await this.request(`sessions/${encodeURIComponent(id)}/draft`, 'PUT', { text, expectedRevision }),
+      await this.request(`sessions/${encodeURIComponent(id)}/draft`, 'PUT', {
+        text,
+        expectedRevision,
+        ...(markedRegions === undefined ? {} : { markedRegions }),
+      }),
       id,
     )
   }

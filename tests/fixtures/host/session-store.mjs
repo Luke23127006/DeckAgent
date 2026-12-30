@@ -12,7 +12,7 @@ export function openSessionStorage(path, options) {
     beforeAdmit: input => {
       chats.requireSessionInTx(input.owner.id)
       const ready = attachments.validateReadyInTx(input.owner.id, input.attachmentIds ?? [])
-      return chats.admitUserMessageInTx(input.owner.id, input.input, ready)
+      return chats.admitUserMessageInTx(input.owner.id, input.input, ready, input.markedRegions ?? [])
     },
     afterAdmit: (input, messageSequence) => {
       if (input.attachmentIds?.length)

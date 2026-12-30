@@ -70,6 +70,16 @@ const providerStateSchema = z.strictObject({
   data: jsonValueSchema,
 })
 
+const markedRegionSchema = z.strictObject({
+  slideId: z.string().regex(/^[\w-]{1,100}$/),
+  nodeId: z.string().regex(/^[\w-]{1,100}$/),
+  subPath: z
+    .string()
+    .regex(/^[\w.-]{1,100}$/)
+    .exactOptional(),
+  label: nonEmptyString.max(200).refine(value => value.isWellFormed()),
+})
+
 const systemMessageSchema = z.strictObject({
   role: z.literal('system'),
   content: z.string(),
@@ -79,6 +89,7 @@ const userMessageSchema = z.strictObject({
   role: z.literal('user'),
   content: z.string(),
   attachments: z.array(messageAttachmentSchema).min(1).exactOptional(),
+  markedRegions: z.array(markedRegionSchema).min(1).max(20).exactOptional(),
 })
 
 const assistantMessageSchema = z.strictObject({

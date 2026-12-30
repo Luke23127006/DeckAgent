@@ -279,8 +279,10 @@ export function decodeRequests(value) {
 
 export function decodeDraft(value, id) {
   if (!isRecord(value) || value.sessionId !== id || typeof value.text !== 'string') invalid()
+  if (value.markedRegions !== undefined && !Array.isArray(value.markedRegions)) invalid()
+  const markedRegions = Array.isArray(value.markedRegions) ? { markedRegions: value.markedRegions } : {}
   if (value.revision === undefined && value.attachmentIds === undefined && value.attachments === undefined)
-    return { sessionId: id, text: value.text }
+    return { sessionId: id, text: value.text, ...markedRegions }
   if (typeof value.revision !== 'number' || !Number.isSafeInteger(value.revision) || value.revision < 0) invalid()
   if (!Array.isArray(value.attachmentIds) || !Array.isArray(value.attachments)) invalid()
   const attachments = value.attachments.map(decodeAttachment)
@@ -291,7 +293,14 @@ export function decodeDraft(value, id) {
     ids.some((item, index) => item !== attachments[index]?.attachmentId)
   )
     invalid()
-  return { sessionId: id, text: value.text, revision: value.revision, attachmentIds: ids, attachments }
+  return {
+    sessionId: id,
+    text: value.text,
+    revision: value.revision,
+    attachmentIds: ids,
+    attachments,
+    ...markedRegions,
+  }
 }
 
 export function decodeCatalog(value) {

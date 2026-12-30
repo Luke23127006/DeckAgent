@@ -243,7 +243,9 @@ export function decodeChatDraft(value: unknown, sessionId: string): ChatDraft {
   const data = decode(draftSchema, value)
   if (data.sessionId !== sessionId) throw new Error('INVALID_RESPONSE')
   const markedRegions =
-    data.markedRegions === undefined ? {} : { markedRegions: buildMarkedRegions(data.markedRegions) }
+    data.markedRegions === undefined || data.markedRegions.length === 0
+      ? {}
+      : { markedRegions: buildMarkedRegions(data.markedRegions) }
   if (data.revision === undefined && data.attachmentIds === undefined && data.attachments === undefined)
     return { sessionId, text: data.text, ...markedRegions }
   if (data.revision === undefined || !data.attachmentIds || !data.attachments) throw new Error('INVALID_RESPONSE')

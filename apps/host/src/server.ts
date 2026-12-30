@@ -2,6 +2,7 @@ import type { ContractSyncVerified } from './contract-sync.ts'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import type { SlideDocument } from '@deckagent/host-contracts'
 import { DeckStore, deckFailureMessage, type ConfirmedDeckPlan } from '@deckagent/deck'
 import { ChatDatabase, SettingsDatabase, SqliteRunStore, type ModelSelection } from './db/index.ts'
 import { createChangeFeed, type ChangeFeed } from './http/change-feed.ts'
@@ -127,7 +128,7 @@ function openChatStorage(path: string, options?: ChatStoreOptions) {
     beforeAdmit: input => {
       chats.requireSessionInTx(input.owner.id)
       const ready = attachments.validateReadyInTx(input.owner.id, input.attachmentIds ?? [])
-      return chats.admitUserMessageInTx(input.owner.id, input.input, ready)
+      return chats.admitUserMessageInTx(input.owner.id, input.input, ready, input.markedRegions ?? [])
     },
     afterAdmit: (input, messageSequence) => {
       if (input.attachmentIds?.length)
@@ -361,8 +362,38 @@ async function createRuntimeLayer(
 function chatMarks(decks: DeckStore, drafts: MemoryDraftStore): ChatMarks {
   return {
     hasSlides: id => decks.snapshot(id).slides.some(slide => slide.revision > 0),
-    hasDraft: id => drafts.get(id).trim() !== '' || drafts.snapshot(id).attachmentIds.length > 0,
+    hasDraft: id => drafts.hasDraft(id),
   }
+}
+
+function readSlideNodeText(document: SlideDocument, nodeId: string, subPath: string | undefined): string | undefined {
+  if (nodeId === '__title') return subPath === undefined ? document.title : undefined
+  const node = document.nodes.find(item => item.id === nodeId)
+  if (!node) return undefined
+  if (node.kind === 'subtitle' || node.kind === 'lead' || node.kind === 'text' || node.kind === 'source-note')
+    return subPath === undefined ? node.text : undefined
+  if (node.kind === 'bullets') {
+    if (subPath === undefined) return node.items.join('\n')
+    if (!subPath.startsWith('items.')) return undefined
+    const index = Number(subPath.slice('items.'.length))
+    return Number.isSafeInteger(index) ? node.items[index] : undefined
+  }
+  if (node.kind === 'columns') {
+    if (subPath === undefined) return node.columns.map(column => column.bullets.join('\n')).join('\n')
+    if (!subPath.startsWith('columns.')) return undefined
+    const index = Number(subPath.slice('columns.'.length))
+    return Number.isSafeInteger(index) ? node.columns[index]?.bullets.join('\n') : undefined
+  }
+  if (node.kind === 'metrics') {
+    if (subPath === undefined) return node.items.map(item => `${item.value} ${item.label}`).join('\n')
+    const match = /^items\.(\d+)\.(value|label)$/.exec(subPath)
+    if (!match) return undefined
+    const item = node.items[Number(match[1])]
+    if (!item) return undefined
+    return match[2] === 'value' ? item.value : item.label
+  }
+  if (node.kind === 'image') return subPath === undefined || subPath === 'caption' ? (node.caption ?? '') : undefined
+  return undefined
 }
 
 function createHostOptions(
@@ -452,6 +483,17 @@ function createHostOptions(
       await runtime.research.prepare(selected)
     },
     deckPlanner: { prepare: (request, selected) => deck.prepareRun(request, selected) },
+    readSlideNodeText: query => {
+      try {
+        const slide = decks.snapshot(query.sessionId).slides.find(item => item.slideId === query.slideId)
+        if (!slide || slide.revision < 1) return undefined
+        const document = decks.content(query.sessionId, query.slideId, slide.revision).document
+        if (!document) return undefined
+        return readSlideNodeText(document, query.nodeId, query.subPath)
+      } catch {
+        return undefined
+      }
+    },
   })
 
   return {

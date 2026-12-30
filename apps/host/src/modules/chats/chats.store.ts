@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
-import { reasoningEfforts, type ReasoningEffort } from '@deckagent/host-contracts'
+import { reasoningEfforts, type MarkedSlideRegion, type ReasoningEffort } from '@deckagent/host-contracts'
 import { DatabaseError, defaultWorkspaceId } from '../../db/index.ts'
 import type { AttachmentRecord, ChatSummary, ModelSelection, ChatDatabase, SessionInfo } from '../../db/index.ts'
 import { chatMatches, chatTitle, searchWords } from './chat-text.ts'
@@ -279,6 +279,7 @@ export class SqliteChatStore {
     sessionId: string,
     input: string,
     attachments: readonly AttachmentRecord[],
+    markedRegions: readonly MarkedSlideRegion[] = [],
   ): { readonly historyStart: number; readonly messageSequence: number } {
     this.requireSession(sessionId)
     const historyStart = Number(
@@ -288,6 +289,7 @@ export class SqliteChatStore {
       role: 'user',
       content: input,
       ...(attachments.length ? { attachments } : {}),
+      ...(markedRegions.length ? { markedRegions } : {}),
     })
     const messageSequence = this.insertMessages(sessionId, [message])
     return { historyStart, messageSequence }

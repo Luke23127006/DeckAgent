@@ -1,3 +1,4 @@
+import type { MarkedSlideRegion } from '@deckagent/host-contracts'
 import type { RunOwner } from '../runs/ports.ts'
 
 /** Persistence records shared by `db/`, `modules/chats/`, and `modules/attachments/`. */
@@ -53,7 +54,12 @@ export interface ProviderState extends ModelSelection {
 
 export type Message =
   | { readonly role: 'system'; readonly content: string }
-  | { readonly role: 'user'; readonly content: string; readonly attachments?: readonly AttachmentRecord[] }
+  | {
+      readonly role: 'user'
+      readonly content: string
+      readonly attachments?: readonly AttachmentRecord[]
+      readonly markedRegions?: readonly MarkedSlideRegion[]
+    }
   | {
       readonly role: 'assistant'
       readonly content: string

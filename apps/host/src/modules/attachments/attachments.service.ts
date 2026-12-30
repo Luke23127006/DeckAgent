@@ -169,8 +169,17 @@ export class AttachmentService implements DeckAttachments {
     const removed = current.attachmentIds.filter(item => !selected.includes(item))
     for (const item of removed) await this.cancel(item)
 
+    const markedRegions = input.markedRegions ?? current.markedRegions
     try {
-      this.drafts.save(id, { text: input.text, attachmentIds: selected }, current.revision)
+      this.drafts.save(
+        id,
+        {
+          text: input.text,
+          attachmentIds: selected,
+          ...(markedRegions === undefined ? {} : { markedRegions }),
+        },
+        current.revision,
+      )
       for (const item of removed) await this.files.discardUnsent(id, item)
       return this.snapshot(id)
     } catch (error) {
@@ -296,10 +305,8 @@ export class AttachmentService implements DeckAttachments {
   /** Runs the draft checks of one admission, saves through `admit`, then clears the exact submitted draft. */
   admitDraft<TInput extends DraftAdmitInput, TResult>(input: TInput, admit: (input: TInput) => TResult): TResult {
     const draft = this.drafts.snapshot(input.sessionId)
-    if (
-      input.draftRevision !== undefined &&
-      (input.draftRevision !== draft.revision || (input.draftText ?? input.input) !== draft.text)
-    )
+    const draftText = input.draftText ?? input.input
+    if (input.draftRevision !== undefined && (input.draftRevision !== draft.revision || draftText !== draft.text))
       throw new AttachmentError('DRAFT_CONFLICT')
     if (draft.attachmentIds.length > this.limits.files) throw new AttachmentError('ATTACHMENT_COUNT_EXCEEDED')
 

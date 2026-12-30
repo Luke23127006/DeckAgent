@@ -135,6 +135,7 @@ export class RunController {
         ...(options?.attachmentIds === undefined ? {} : { attachmentIds: options.attachmentIds }),
         ...(options?.draftRevision === undefined ? {} : { draftRevision: options.draftRevision }),
         ...(options?.draftText === undefined ? {} : { draftText: options.draftText }),
+        ...(options?.markedRegions === undefined ? {} : { markedRegions: options.markedRegions }),
       }
       let admitted: RunRecord
       try {

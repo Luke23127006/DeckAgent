@@ -224,10 +224,13 @@ export class HostClient {
         throw new Error('INVALID_RESPONSE')
       if (message.attachments !== undefined && (message.role !== 'user' || !Array.isArray(message.attachments)))
         throw new Error('INVALID_RESPONSE')
+      if (message.markedRegions !== undefined && (message.role !== 'user' || !Array.isArray(message.markedRegions)))
+        throw new Error('INVALID_RESPONSE')
       return {
         role: message.role,
         content: message.content,
         ...(Array.isArray(message.attachments) ? { attachments: message.attachments.map(decodeAttachment) } : {}),
+        ...(Array.isArray(message.markedRegions) ? { markedRegions: message.markedRegions } : {}),
         ...(message.interrupted === true ? { interrupted: true } : {}),
         ...(typeof message.toolCallId === 'string' ? { toolCallId: message.toolCallId } : {}),
         ...(typeof message.name === 'string' ? { name: message.name } : {}),

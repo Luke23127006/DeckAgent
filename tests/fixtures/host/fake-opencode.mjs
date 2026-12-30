@@ -12,6 +12,14 @@ const [logFile, ...args] = process.argv.slice(2)
 const mode = existsSync(`${logFile}.mode.json`) ? JSON.parse(readFileSync(`${logFile}.mode.json`, 'utf8')) : {}
 const key = process.env.DECKAGENT_PROVIDER_KEY
 const content = process.env.OPENCODE_CONFIG_CONTENT ?? ''
+let configPrompt = ''
+
+try {
+  const parsed = JSON.parse(content)
+  if (typeof parsed?.agent?.deckagent?.prompt === 'string') configPrompt = parsed.agent.deckagent.prompt
+} catch {
+  configPrompt = ''
+}
 
 const log = entry =>
   appendFileSync(logFile, `${JSON.stringify({ pid: process.pid, cwd: process.cwd(), args, ...entry })}\n`)
@@ -58,6 +66,7 @@ log({
   command: 'run',
   resume: resume ?? null,
   prompt,
+  configPrompt,
   keySha: key ? createHash('sha256').update(key).digest('hex') : null,
   configHasKeyReference: content.includes('{env:DECKAGENT_PROVIDER_KEY}'),
   configHasLiteralKey: !!key && content.includes(key),

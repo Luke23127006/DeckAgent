@@ -1,6 +1,7 @@
 import type {
   AgentRequest,
   ApprovalView,
+  MarkedSlideRegion,
   ModelSelection,
   RequestEvent,
   RequestSnapshot,
@@ -9,6 +10,7 @@ import type { RunPlan, RunSnapshot, RunStartOptions } from '../../runs/ports.ts'
 import { RunFailure } from '../../runs/ports.ts'
 import { ChatError } from './chats.errors.ts'
 import { toChatRequest, type ChatHistoryMessage } from './chats.service.ts'
+import { createMarkedRegionsContribution, type SlideNodeTextResolver } from './chats.run-contribution.ts'
 
 export interface ChatRunOperations {
   start(plan: RunPlan, options?: RunStartOptions): Promise<RunSnapshot>
@@ -39,7 +41,14 @@ export interface ChatRequestDependencies {
   }
   readonly runs: ChatRunOperations
   readonly deckPlanner: DeckRunPlanner
+  readonly readSlideNodeText?: SlideNodeTextResolver
   preflightResearch(selected: boolean): Promise<void>
+}
+
+function userTypedText(input: string, markedRegions: readonly MarkedSlideRegion[] | undefined): string {
+  if (!markedRegions?.length) return input
+  const prefix = `${markedRegions.map(region => `[${region.slideId}/${region.label}]`).join(' ')}\n`
+  return input.startsWith(prefix) ? input.slice(prefix.length) : input
 }
 
 /** Admits, reads and stops requests of a chat, and names the reason when a chat cannot start one. */
@@ -75,6 +84,13 @@ export class ChatRequestService {
   }
 
   async submit(request: AgentRequest): Promise<RequestSnapshot> {
+    const draftText = userTypedText(request.input, request.markedRegions)
+    if (
+      !draftText.trim() &&
+      !(request.attachmentIds && request.attachmentIds.length > 0) &&
+      !request.deck?.answers?.length
+    )
+      throw new RunFailure('REQUEST_EMPTY')
     const selected = await this.readSelection(request.sessionId)
     const prepared =
       request.deck || request.continueDeck
@@ -92,15 +108,23 @@ export class ChatRequestService {
               contributions: [],
             },
           }
-    await this.deps.preflightResearch(prepared.plan.grants.publicResearch)
+    const plan: RunPlan = request.markedRegions?.length
+      ? {
+          ...prepared.plan,
+          contributions: [
+            ...prepared.plan.contributions,
+            createMarkedRegionsContribution(request.markedRegions, this.deps.readSlideNodeText),
+          ],
+        }
+      : prepared.plan
+    await this.deps.preflightResearch(plan.grants.publicResearch)
     try {
       return toChatRequest(
-        await this.deps.runs.start(prepared.plan, {
+        await this.deps.runs.start(plan, {
           ...prepared.options,
           ...(request.attachmentIds === undefined ? {} : { attachmentIds: request.attachmentIds }),
-          ...(request.draftRevision === undefined
-            ? {}
-            : { draftRevision: request.draftRevision, draftText: request.input }),
+          ...(request.draftRevision === undefined ? {} : { draftRevision: request.draftRevision, draftText }),
+          ...(request.markedRegions === undefined ? {} : { markedRegions: request.markedRegions }),
         }),
       )
     } catch (error) {
