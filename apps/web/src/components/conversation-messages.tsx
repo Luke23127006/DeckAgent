@@ -11,6 +11,7 @@ import type {
 import type { ReactNode } from 'react'
 import { useLayoutEffect, useRef } from 'react'
 import { FileText } from 'lucide-react'
+import type { ToolLoopWarning } from '../hooks/use-request-stream.ts'
 import { attachmentText, conversationText } from '../text.ts'
 import { Button } from './ui/button.tsx'
 import { MessageContent } from './message-content.tsx'
@@ -24,6 +25,9 @@ export interface ConversationRecords {
   readonly requests: readonly StoredRequest[]
   readonly activities: readonly StoredActivity[]
   readonly live: ReadonlyMap<string, RequestSnapshot>
+  readonly thinkingText: ReadonlyMap<string, string>
+  readonly thinkingActive: ReadonlyMap<string, boolean>
+  readonly toolLoopWarnings: ReadonlyMap<string, ToolLoopWarning>
   readonly disconnected: ReadonlySet<string>
   readonly summarized: ReadonlySet<string>
   readonly outlines: OutlineSnapshot | undefined
@@ -123,6 +127,10 @@ export function ConversationMessages(props: {
         original={request === undefined ? undefined : history[request.historyStart]}
         newest={id === lastId}
         actions={actions}
+        thinkingText={records.thinkingText.get(id) ?? ''}
+        thinkingActive={records.thinkingActive.get(id) ?? false}
+        hasFinalText={Boolean(live?.text.trim())}
+        toolLoopWarning={records.toolLoopWarnings.get(id)}
       />,
     )
     const partial = activeStatus(state) ? (live?.text ?? '') : ''

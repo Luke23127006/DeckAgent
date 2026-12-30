@@ -685,7 +685,7 @@ export const requestText = {
   waitingApproval: 'Waiting for your permission',
   disconnected: 'The connection stopped',
   waitingModel: 'Waiting for the model to answer',
-  working: 'Working…',
+  working: 'Working',
   disconnectedDetail:
     'The progress does not update live. The request still runs in DeckAgent. DeckAgent is connecting again to read the saved part.',
   activeDetail: 'The request is still active. You can stop the request.',
@@ -716,7 +716,52 @@ export const requestText = {
   approvalSaving: 'Saving the decision…',
   approvalFailed:
     'The result is not confirmed. Check the connection or the request status, then try again. You can still stop the request.',
+  withDuration: (label: string, duration: string) => `${label} · ${duration}`,
+  toolLoopWarning: (tool: string, count: number) =>
+    `Warning: repeated calls to ${tool} (${count} times). DeckAgent may stop the request if this continues.`,
 } as const
+
+/** The label and body text of the collapsible thinking stream. */
+export const thinkingText = {
+  streaming: (seconds: number) => `Thinking… · ${seconds}s`,
+  done: (seconds: number) => `Thought for ${seconds}s`,
+  waiting: (seconds: number) => `Still thinking · ${seconds}s`,
+} as const
+
+/** The labels of the tool call inspector. */
+export const toolText = {
+  categories: {
+    fileRead: 'File Read',
+    webSearch: 'Web Search',
+    deck: 'Deck',
+    model: 'Model',
+    tool: 'Tool',
+  },
+  statuses: {
+    running: 'Running',
+    completed: 'Completed',
+    failed: 'Failed',
+    stopped: 'Stopped',
+  },
+  input: 'Input',
+  output: 'Output',
+  error: 'Error',
+  noDetails: 'No details recorded.',
+} as const
+
+/** A short duration for a tool step or a request turn, for example 450ms, 1.2s or 1m 12s. */
+export function formatDuration(ms: number): string {
+  const value = Number.isFinite(ms) ? Math.max(0, Math.round(ms)) : 0
+  if (value < 1000) return `${value}ms`
+  if (value < 60_000) {
+    const seconds = Math.round(value / 100) / 10
+    return `${Number.isInteger(seconds) ? seconds : seconds.toFixed(1)}s`
+  }
+  const totalSeconds = Math.floor(value / 1000)
+  const minutes = Math.floor(totalSeconds / 60)
+  const seconds = totalSeconds % 60
+  return seconds === 0 ? `${minutes}m` : `${minutes}m ${seconds}s`
+}
 
 export const conversationText = {
   newChat: 'New chat',

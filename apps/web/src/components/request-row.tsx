@@ -8,8 +8,11 @@ import type {
 } from '@deckagent/host-contracts'
 import { useEffect, useRef, useState } from 'react'
 import { TriangleAlert } from 'lucide-react'
-import { activityText, failureFeedback, failureOffersSettings, requestText } from '../text.ts'
+import type { ToolLoopWarning } from '../hooks/use-request-stream.ts'
+import { failureFeedback, failureOffersSettings, formatDuration, requestText } from '../text.ts'
 import { MessageContent } from './message-content.tsx'
+import { ThinkingBlock } from './thinking-block.tsx'
+import { ToolRow } from './tool-row.tsx'
 
 /** Whether a request still holds the one active slot of its chat. */
 export function activeStatus(status: RequestStatus): boolean {
@@ -143,22 +146,15 @@ function RetryActions(props: {
   )
 }
 
-function ActivityDetail(props: { readonly entry: StoredActivity }) {
-  const { entry } = props
-  const outcome = activityText.outcomes[entry.status] ?? entry.status
-  const name = activityText.names[entry.label] ?? entry.label
-  const failedTool = entry.type === 'tool' && entry.status === 'failed'
-  return (
-    <details className="activity-detail" data-activity-id={entry.id} data-status={entry.status}>
-      <summary>{`${name} - ${outcome}`}</summary>
-      <p>{`${name} - ${outcome}.${failedTool ? activityText.toolSkipped : ''}`}</p>
-    </details>
-  )
+function timestampMs(value: string | undefined): number | undefined {
+  if (!value) return undefined
+  const ms = Date.parse(value)
+  return Number.isFinite(ms) ? ms : undefined
 }
 
 /**
- * One request record: its state, its activities, its approval step and its next step. The `details` element keeps
- * the expansion of the user between updates.
+ * One request record: its state and elapsed time, its thinking stream, its activities, its approval step and its next
+ * step. The `details` element keeps the expansion of the user between updates.
  */
 export function RequestRow(props: {
   readonly id: string
@@ -171,54 +167,100 @@ export function RequestRow(props: {
   readonly original: HistoryMessage | undefined
   readonly newest: boolean
   readonly actions: RequestRowActions
+  readonly thinkingText?: string
+  readonly thinkingActive?: boolean
+  readonly hasFinalText?: boolean
+  readonly toolLoopWarning?: ToolLoopWarning | undefined
 }) {
-  const { id, state, live, stored, records, actions } = props
-  const ref = useRef<HTMLDetailsElement>(null)
-  const wasLive = useRef(false)
-  const opened = useRef('')
+  const {
+    id,
+    state,
+    live,
+    stored,
+    records,
+    actions,
+    thinkingText = '',
+    thinkingActive = false,
+    hasFinalText = false,
+    toolLoopWarning,
+  } = props
+  const [mountedAt] = useState(() => Date.now())
+  const [nowMs, setNowMs] = useState(() => Date.now())
+  const [userOpen, setUserOpen] = useState<boolean | undefined>(undefined)
   const active = activeStatus(state)
+  const newestFailed = props.newest && (state === 'failed' || state === 'interrupted')
+  const open = userOpen ?? (active ? !hasFinalText : newestFailed)
+
+  useEffect(() => {
+    if (!active) return
+    const timer = setInterval(() => setNowMs(Date.now()), 1000)
+    return () => clearInterval(timer)
+  }, [active])
+
   const errorCode = live && !activeStatus(live.status) ? live.errorCode : (stored?.errorCode ?? live?.errorCode)
   const feedback = requestFeedback(state, errorCode, records, props.disconnected)
   const diagnostic = state === 'stopped' || state === 'completed' ? undefined : failureFeedback(errorCode).code
   const pending = active && live?.pendingApproval?.state === 'pending' ? live.pendingApproval : undefined
+  let earliestActivity: number | undefined
+  let latestActivity: number | undefined
 
-  useEffect(() => {
-    const node = ref.current
-    if (!node) return
-    // Live steps: open while the request runs, closed again as soon as it ends.
-    if (active && !wasLive.current) {
-      wasLive.current = true
-      node.open = true
-    } else if (!active && wasLive.current) {
-      wasLive.current = false
-      node.open = false
-    }
-    // The newest request that did not finish opens once so its explanation and next step are visible.
-    if (props.newest && (state === 'failed' || state === 'interrupted') && opened.current !== state) {
-      opened.current = state
-      node.open = true
-    }
-  }, [active, state, props.newest])
+  for (const record of records) {
+    const started = timestampMs(record.startedAt)
+    if (started !== undefined && (earliestActivity === undefined || started < earliestActivity))
+      earliestActivity = started
+    const ended = timestampMs(record.endedAt)
+    if (ended !== undefined && (latestActivity === undefined || ended > latestActivity)) latestActivity = ended
+  }
+
+  const storedStart = timestampMs(stored?.startedAt)
+  const startMs = active ? (storedStart ?? earliestActivity ?? mountedAt) : (storedStart ?? earliestActivity)
+  const endMs = active ? nowMs : (timestampMs(stored?.endedAt) ?? latestActivity)
+  const elapsedMs =
+    startMs === undefined
+      ? undefined
+      : active
+        ? Math.max(0, nowMs - startMs)
+        : endMs === undefined
+          ? undefined
+          : Math.max(0, endMs - startMs)
+  const duration = elapsedMs === undefined ? undefined : formatDuration(elapsedMs)
+  const headerLabel = duration === undefined ? feedback.label : requestText.withDuration(feedback.label, duration)
+  const showThinking = thinkingActive || thinkingText.length > 0
+  const hasExecution = showThinking || records.length > 0
+  const warningText = toolLoopWarning
+    ? requestText.toolLoopWarning(toolLoopWarning.tool, toolLoopWarning.count)
+    : undefined
 
   const number = String(props.number)
   return (
     <details
-      ref={ref}
+      open={open}
       className="request-record"
       data-request-id={id}
       data-status={state}
+      data-open={open ? 'true' : 'false'}
       data-tool-errors={String(feedback.toolErrors)}
       data-public-research={String(stored?.publicResearch === true)}
       title={stored?.publicResearch ? requestText.publicResearch : ''}
     >
-      <summary>
+      <summary aria-expanded={open} onClick={() => setUserOpen(!open)}>
         <span className="request-rev" role="img" aria-label={requestText.number(number)}>
           {number}
         </span>
         <span className="request-state" role="status">
-          {feedback.label}
+          {headerLabel}
         </span>
         <span className="activity-count">{requestText.activities(records.length)}</span>
+        {warningText && (
+          <span
+            role="alert"
+            data-notice="TOOL_LOOP_WARNING"
+            className="col-span-full flex items-center gap-1.5 rounded-sm bg-muted px-2 py-1 text-xs text-foreground"
+          >
+            <TriangleAlert size={14} strokeWidth={1.75} aria-hidden className="shrink-0 text-destructive" />
+            <span>{warningText}</span>
+          </span>
+        )}
       </summary>
       <p className="request-feedback">
         {(state === 'failed' || state === 'interrupted') && (
@@ -245,10 +287,11 @@ export function RequestRow(props: {
         <summary>{requestText.diagnostic}</summary>
         <p>{diagnostic ? requestText.errorCode(diagnostic) : ''}</p>
       </details>
-      <p hidden={records.length > 0}>{requestText.noActivity}</p>
-      <div className="activity-list">
+      <p hidden={hasExecution}>{requestText.noActivity}</p>
+      <div className="activity-list" hidden={!hasExecution}>
+        {showThinking && <ThinkingBlock text={thinkingText} streaming={thinkingActive} elapsedMs={elapsedMs ?? 0} />}
         {records.map(entry => (
-          <ActivityDetail key={entry.id} entry={entry} />
+          <ToolRow key={entry.id} activity={entry} nowMs={nowMs} />
         ))}
       </div>
     </details>

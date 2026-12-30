@@ -39,7 +39,7 @@ import { useChatNotices } from './use-chat-notices.ts'
 import { useChats } from './use-chats.ts'
 import { useRequestStream } from './use-request-stream.ts'
 import { useSettings } from './use-settings.ts'
-import type { RequestStreamTarget } from './use-request-stream.ts'
+import type { RequestStreamProgress, RequestStreamTarget, ToolLoopWarning } from './use-request-stream.ts'
 
 /** The longest request text in code points. */
 export const requestLimit = 16000
@@ -129,6 +129,9 @@ export class Conversation<D extends ConversationDeck = ConversationDeck> {
   requests: readonly StoredRequest[] = []
   activities: readonly StoredActivity[] = []
   readonly live = new Map<string, RequestSnapshot>()
+  readonly thinkingText = new Map<string, string>()
+  readonly thinkingActive = new Map<string, boolean>()
+  readonly toolLoopWarnings = new Map<string, ToolLoopWarning>()
   readonly disconnected = new Set<string>()
   readonly summarized = new Set<string>()
   outlines: OutlineSnapshot | undefined
@@ -368,8 +371,24 @@ export class Conversation<D extends ConversationDeck = ConversationDeck> {
     for (const activity of activities) {
       const key = `${activity.requestId}/${activity.id}`
       const previous = knownActivities.get(key)
-      if (!previous || previous.status === 'running' || activity.status !== 'running')
-        knownActivities.set(key, { ...activity, sequence: previous?.sequence ?? activity.sequence })
+      if (!previous || previous.status === 'running' || activity.status !== 'running') {
+        const startedAt = activity.startedAt ?? previous?.startedAt
+        const endedAt = activity.endedAt ?? previous?.endedAt
+        const summary = activity.summary ?? previous?.summary
+        const inputPreview = activity.inputPreview ?? previous?.inputPreview
+        const outputPreview = activity.outputPreview ?? previous?.outputPreview
+        const errorDetail = activity.errorDetail ?? previous?.errorDetail
+        knownActivities.set(key, {
+          ...activity,
+          sequence: previous?.sequence ?? activity.sequence,
+          ...(startedAt === undefined ? {} : { startedAt }),
+          ...(endedAt === undefined ? {} : { endedAt }),
+          ...(summary === undefined ? {} : { summary }),
+          ...(inputPreview === undefined ? {} : { inputPreview }),
+          ...(outputPreview === undefined ? {} : { outputPreview }),
+          ...(errorDetail === undefined ? {} : { errorDetail }),
+        })
+      }
     }
 
     this.activities = [...knownActivities.values()].toSorted((a, b) =>
@@ -380,12 +399,19 @@ export class Conversation<D extends ConversationDeck = ConversationDeck> {
   }
 
   /** The live state of a request from the stream or a reply of the Host. */
-  snapshot(value: RequestSnapshot): void {
+  snapshot(value: RequestSnapshot, progress?: RequestStreamProgress): void {
     const previous = this.live.get(value.requestId)
     if (previous && !isActive(previous.status) && isActive(value.status)) return
     if (previous && previous.sequence > value.sequence) return
     this.live.set(value.requestId, value)
     this.disconnected.delete(value.requestId)
+    if (progress) {
+      if (progress.thinkingText) this.thinkingText.set(value.requestId, progress.thinkingText)
+      this.thinkingActive.set(value.requestId, progress.thinkingActive && isActive(value.status))
+      if (progress.toolLoopWarning) this.toolLoopWarnings.set(value.requestId, progress.toolLoopWarning)
+    } else if (!isActive(value.status)) {
+      this.thinkingActive.set(value.requestId, false)
+    }
     this.changed()
   }
 
@@ -394,6 +420,9 @@ export class Conversation<D extends ConversationDeck = ConversationDeck> {
     this.requests = []
     this.activities = []
     this.live.clear()
+    this.thinkingText.clear()
+    this.thinkingActive.clear()
+    this.toolLoopWarnings.clear()
     this.disconnected.clear()
     this.summarized.clear()
     this.outlines = undefined
@@ -586,6 +615,7 @@ export class Conversation<D extends ConversationDeck = ConversationDeck> {
       // A saved terminal event ends this request even if a later read fails.
       if (this.generation === generation && this.currentId === sessionId && this.activeRequestId === requestId)
         this.activeRequestId = undefined
+      this.thinkingActive.set(requestId, false)
       this.changed()
     }
   }
@@ -1086,8 +1116,8 @@ export function useConversation<D extends ConversationDeck>(
 
   useChatNotices(conversation.currentId, notice => conversation.onNotice(notice))
   useRequestStream(conversation.streamTarget(), {
-    snapshot: (target, value) => {
-      if (conversation.isStreamCurrent(target)) conversation.snapshot(value)
+    snapshot: (target, value, progress) => {
+      if (conversation.isStreamCurrent(target)) conversation.snapshot(value, progress)
     },
     activity: (target, value) => {
       if (conversation.isStreamCurrent(target)) conversation.activity(value)

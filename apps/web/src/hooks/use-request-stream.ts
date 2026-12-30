@@ -10,8 +10,21 @@ export interface RequestStreamTarget {
   readonly generation: number
 }
 
+/** The repeating failed tool call that the Host warned about. */
+export interface ToolLoopWarning {
+  readonly tool: string
+  readonly count: number
+}
+
+/** The live extras that the stream keeps beside the saved request snapshot. */
+export interface RequestStreamProgress {
+  readonly thinkingText: string
+  readonly thinkingActive: boolean
+  readonly toolLoopWarning: ToolLoopWarning | undefined
+}
+
 export interface RequestStreamHandlers {
-  readonly snapshot: (target: RequestStreamTarget, value: RequestSnapshot) => void
+  readonly snapshot: (target: RequestStreamTarget, value: RequestSnapshot, progress: RequestStreamProgress) => void
   readonly activity: (target: RequestStreamTarget, value: StoredActivity) => void
   readonly summarized: (target: RequestStreamTarget) => void
   readonly connectionLost: (target: RequestStreamTarget) => void
@@ -31,8 +44,26 @@ function waitForRetry(ms: number, signal: AbortSignal): Promise<void> {
   })
 }
 
+function joinParts(parts: ReadonlyMap<string, string>): string {
+  return [...parts.values()].filter(text => text.trim()).join('\n\n')
+}
+
+function readToolLoopWarning(
+  detail: Readonly<Record<string, string | number | boolean>> | undefined,
+): ToolLoopWarning | undefined {
+  if (!detail) return undefined
+  const tool = detail.tool
+  const rawCount = detail.count
+  const count = typeof rawCount === 'number' ? rawCount : typeof rawCount === 'string' ? Number(rawCount) : NaN
+  if (typeof tool !== 'string' || !tool.trim() || !Number.isFinite(count)) return undefined
+  return { tool, count }
+}
+
 async function follow(target: RequestStreamTarget, handlers: RequestStreamHandlers, signal: AbortSignal) {
   const parts = new Map<string, string>()
+  const thinkingParts = new Map<string, string>()
+  let thinkingActive = false
+  let toolLoopWarning: ToolLoopWarning | undefined
   let state: RequestStatus = 'active'
   let errorCode: string | undefined
   let cursor = 0
@@ -45,8 +76,15 @@ async function follow(target: RequestStreamTarget, handlers: RequestStreamHandle
         if (signal.aborted) return
         cursor = event.sequence
         failures = 0
-        if (event.kind === 'text') parts.set(event.part, event.text)
-        else if (event.kind === 'activity')
+        if (event.kind === 'thinking') {
+          if (isActive(state)) {
+            thinkingParts.set(event.part, event.text)
+            thinkingActive = true
+          }
+        } else if (event.kind === 'text') {
+          parts.set(event.part, event.text)
+          if (event.text.trim() && isActive(state)) thinkingActive = false
+        } else if (event.kind === 'activity') {
           handlers.activity(target, {
             requestId: target.requestId,
             sequence: event.sequence,
@@ -54,23 +92,40 @@ async function follow(target: RequestStreamTarget, handlers: RequestStreamHandle
             label: event.label,
             type: event.type,
             status: event.status,
+            ...(event.startedAt === undefined ? {} : { startedAt: event.startedAt }),
+            ...(event.endedAt === undefined ? {} : { endedAt: event.endedAt }),
+            ...(event.summary === undefined ? {} : { summary: event.summary }),
+            ...(event.inputPreview === undefined ? {} : { inputPreview: event.inputPreview }),
+            ...(event.outputPreview === undefined ? {} : { outputPreview: event.outputPreview }),
+            ...(event.errorDetail === undefined ? {} : { errorDetail: event.errorDetail }),
           })
-        else if (event.kind === 'status') {
+        } else if (event.kind === 'status') {
           state = event.status
           errorCode = event.errorCode
-          if (!isActive(state)) pendingApproval = null
+          if (!isActive(state)) {
+            pendingApproval = null
+            thinkingActive = false
+          }
         } else if (event.kind === 'approval')
           pendingApproval = event.approval.state === 'pending' ? event.approval : null
         else if (event.kind === 'notice' && event.code === 'CONVERSATION_SUMMARIZED') handlers.summarized(target)
-        handlers.snapshot(target, {
-          requestId: target.requestId,
-          sessionId: target.sessionId,
-          status: state,
-          text: [...parts.values()].filter(text => text.trim()).join('\n\n'),
-          sequence: cursor,
-          pendingApproval,
-          ...(errorCode ? { errorCode } : {}),
-        })
+        else if (event.kind === 'notice' && event.code === 'TOOL_LOOP_WARNING') {
+          const warning = readToolLoopWarning(event.detail)
+          if (warning) toolLoopWarning = warning
+        }
+        handlers.snapshot(
+          target,
+          {
+            requestId: target.requestId,
+            sessionId: target.sessionId,
+            status: state,
+            text: joinParts(parts),
+            sequence: cursor,
+            pendingApproval,
+            ...(errorCode ? { errorCode } : {}),
+          },
+          { thinkingText: joinParts(thinkingParts), thinkingActive, toolLoopWarning },
+        )
       }
     } catch (error) {
       if (signal.aborted) return
@@ -107,7 +162,7 @@ export function useRequestStream(target: RequestStreamTarget | undefined, handle
     const control = new AbortController()
     const current = { requestId, sessionId, generation }
     const proxy: RequestStreamHandlers = {
-      snapshot: (t, value) => onSnapshot(t, value),
+      snapshot: (t, value, progress) => onSnapshot(t, value, progress),
       activity: (t, value) => onActivity(t, value),
       summarized: t => onSummarized(t),
       connectionLost: t => onConnectionLost(t),
