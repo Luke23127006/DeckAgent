@@ -28,7 +28,7 @@ export async function browserSession(options = {}) {
   if (!executable)
     throw new Error(
       options.executable
-        ? 'The selected browser is missing. Run node scripts/setup-visual-browser.mjs.'
+        ? 'The selected browser executable was not found at the specified path.'
         : 'Chrome/Edge required; set CHROME_BIN',
     )
   const profile = await mkdtemp(join(tmpdir(), 'deck-layout-browser-'))

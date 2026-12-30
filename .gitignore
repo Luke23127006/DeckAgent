@@ -10,7 +10,6 @@ __pycache__/
 
 # Node.js development tooling
 /.local/layout-gallery-v3/
-/.local/visual-browser/
 /.pnpm-store/
 /node_modules/
 **/node_modules/

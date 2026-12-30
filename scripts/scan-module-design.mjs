@@ -41,7 +41,7 @@ const EXCLUDED_PRODUCTION_SEGMENTS = new Set(['lib', 'tests', 'node_modules'])
 
 const EXCLUDED_TEST_SEGMENTS = new Set(['lib', 'dist', 'node_modules'])
 
-const TEST_GROUP_ORDER = ['e2e/', 'apps/web/tests/', 'packages/**/tests/', 'tests/']
+const TEST_GROUP_ORDER = ['tests/unit/', 'tests/integration/', 'tests/e2e/', 'tests/live/', 'tests/tooling/', 'apps/web/tests/']
 
 const LONG_FUNCTION_THRESHOLD = 80
 
@@ -254,11 +254,9 @@ export const analyzeSourceFile = (relativePath, sourceText) => {
 }
 
 const classifyTestGroup = normalizedPath => {
-  if (normalizedPath.startsWith('e2e/')) return 'e2e/'
   if (normalizedPath.startsWith('apps/web/tests/')) return 'apps/web/tests/'
-  if (normalizedPath.startsWith('tests/')) return 'tests/'
-  if (/^packages\/[^/]+\/[^/]+\/tests\//.test(normalizedPath)) return 'packages/**/tests/'
-  return 'other/'
+  const tier = /^tests\/([^/]+)\//.exec(normalizedPath)?.[1]
+  return tier !== undefined && TEST_GROUP_ORDER.includes(`tests/${tier}/`) ? `tests/${tier}/` : 'other/'
 }
 
 export const analyzeTestFile = (relativePath, sourceText) => {
@@ -530,8 +528,8 @@ export const formatScanReport = result => {
 
 const isTestTarget = filePath => {
   const normalized = toPosix(filePath)
-  if (!/^(?:apps|packages|e2e|tests)\//.test(normalized)) return false
-  if (!/\.test\.(?:mjs|ts)$/.test(normalized)) return false
+  if (!/^(?:apps|packages|tests)\//.test(normalized)) return false
+  if (!/\.test\.(?:mjs|ts|tsx)$/.test(normalized)) return false
   return !normalized.split('/').some(segment => EXCLUDED_TEST_SEGMENTS.has(segment))
 }
 

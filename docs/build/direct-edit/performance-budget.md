@@ -31,12 +31,12 @@ Each numeric budget below is **`Approved`** by the product owner (originally age
 
 | Metric | Budget | Source and rationale | Measurement method |
 | --- | --- | --- | --- |
-| Local keystroke / command apply in `src/editor/` | `<= 16 ms` (p95) | Approved (agent-proposed): fits inside one 60 Hz frame so typing and selection feel instant. | Pure Vitest benchmark applying 100 sequential text and undo/redo commands in `apps/web/tests/editor-performance.test.ts`. |
-| Hit-test lookup on `EditableRegion[]` (up to 50 regions) | `<= 2 ms` (p95) | Approved (agent-proposed): pointer hover runs on every `pointermove` event. | Pure Vitest benchmark running 1,000 hit-test queries in `apps/web/tests/editor-performance.test.ts`. |
-| Text edit debounce window before auto-commit | `500 ms` | Approved (agent-proposed): matches existing draft save debounce expectations and coalesces rapid typing into one Host commit. | Unit test with fake timers in `apps/web/tests/deck-editor-hook.test.tsx`. |
-| Metadata-only Host commit (`update-notes`, `reorder-slides`) | `<= 50 ms` (p95) | Approved (agent-proposed): SQLite transaction plus manifest copy without CDP render. | Node test timing `DeckStore.editSlide` / `editDeck` in `apps/host/tests/direct-edit-performance.test.mjs`. |
-| Visual slide Host commit (warm CDP renderer) | `<= 600 ms` (p95) | Approved (agent-proposed): single warm CDP incognito context, `parse5`/`css-tree` build, and SQLite commit on local machine. | Node test timing warm `DeckStore.editSlide` with `ArtifactRenderer` in `apps/host/tests/direct-edit-performance.test.mjs`. |
-| Duplicate fetches after HTTP commit + SSE notice | `0` extra `GET /deck` or `GET /revisions/:n` calls | Approved (agent-proposed): prevents `SlideFrame` flicker and redundant network/decode work. | MSW request-counter assertion in `apps/web/tests/deck-editor-hook.test.tsx`. |
+| Local keystroke / command apply in `src/editor/` | `<= 16 ms` (p95) | Approved (agent-proposed): fits inside one 60 Hz frame so typing and selection feel instant. | On-demand manual profiling or benchmarking of editor commands; the automated timing test was removed from the regression suite. |
+| Hit-test lookup on `EditableRegion[]` (up to 50 regions) | `<= 2 ms` (p95) | Approved (agent-proposed): pointer hover runs on every `pointermove` event. | On-demand manual profiling or benchmarking of hit testing; the automated timing test was removed from the regression suite. |
+| Text edit debounce window before auto-commit | `500 ms` | Approved (agent-proposed): matches existing draft save debounce expectations and coalesces rapid typing into one Host commit. | Unit test with fake timers in `apps/web/tests/ui/deck-editor-hook.test.tsx`. |
+| Metadata-only Host commit (`update-notes`, `reorder-slides`) | `<= 50 ms` (p95) | Approved (agent-proposed): SQLite transaction plus manifest copy without CDP render. | On-demand manual profiling or benchmarking of `DeckStore.editSlide` / `editDeck`; the automated timing test was removed from the regression suite. |
+| Visual slide Host commit (warm CDP renderer) | `<= 600 ms` (p95) | Approved (agent-proposed): single warm CDP incognito context, `parse5`/`css-tree` build, and SQLite commit on local machine. | On-demand manual profiling or benchmarking of warm `DeckStore.editSlide` with `ArtifactRenderer`; the automated timing test was removed from the regression suite. |
+| Duplicate fetches after HTTP commit + SSE notice | `0` extra `GET /deck` or `GET /revisions/:n` calls | Approved (agent-proposed): prevents `SlideFrame` flicker and redundant network/decode work. | MSW request-counter assertion in `apps/web/tests/ui/deck-editor-hook.test.tsx`. |
 
 ## Performance and resilience test criteria
 

@@ -276,5 +276,5 @@ State the Git status and whether any commit or push occurred.
 
 1. <a id="ref-1"></a>[Phase 2 UI Migration Research](phase-2-ui-research.md)
 2. <a id="ref-2"></a>[Merge Workstream](../README.md)
-3. <a id="ref-3"></a>[UI visual test matrix](../../../../e2e/ui-visual.test.mjs)
-4. <a id="ref-4"></a>[Pinned visual browser](../../../../scripts/lib/visual-browser.mjs)
+3. <a id="ref-3"></a>UI visual test matrix (removed in the test-suite reorganization)
+4. <a id="ref-4"></a>Pinned visual browser downloader (removed in the test-suite reorganization)

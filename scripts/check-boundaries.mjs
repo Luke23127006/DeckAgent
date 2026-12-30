@@ -209,7 +209,7 @@ const findCycles = (nodes, edges) => {
 
 const describeCycle = cycle => `${cycle.join(' -> ')} -> ${cycle[0]}`
 
-const isTestFile = filePath => /(?:^|\/)tests\//.test(filePath) || isUnder(filePath, 'e2e')
+const isTestFile = filePath => /(?:^|\/)tests\//.test(filePath)
 
 const hasExportKeyword = node =>
   ts.canHaveModifiers(node) && (ts.getModifiers(node) ?? []).some(item => item.kind === ts.SyntaxKind.ExportKeyword)
@@ -313,6 +313,7 @@ export const checkBoundaries = snapshot => {
         resolved !== null &&
         resolvedOwner !== undefined &&
         resolvedOwner !== owner &&
+        !(testSource && owner === undefined) &&
         (owner !== undefined || testSource)
       ) {
         const privateDirectory =
@@ -595,7 +596,7 @@ export const formatReport = violations => {
 
 const WORKSPACE_MANIFEST = /^(?:apps\/[^/]+\/package\.json|packages\/[^/]+\/[^/]+\/package\.json)$/
 
-const SOURCE_FILE = /^(?:apps|packages|tests|e2e)\//
+const SOURCE_FILE = /^(?:apps|packages|tests)\//
 
 const SOURCE_EXTENSION = /\.(?:ts|tsx|mts|cts|js|mjs|cjs)$/
 

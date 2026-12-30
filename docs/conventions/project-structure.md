@@ -69,7 +69,13 @@ apps/host/src/
   runtimes/<name>/     adapter cho port AgentRuntime
   db/                  connection, migration, persistence adapter cho port của runs/
   storage/             thư mục Application Storage và kho credential được OS bảo vệ
-apps/host/tests/
+tests/
+  unit/{contracts,deck,design,document,html,pptx,host}/
+  integration/{host,presentation,workflows}/
+  e2e/
+  live/
+  tooling/
+  fixtures/{host,http-driver,deck}/
 apps/web/
   components.json      cấu hình shadcn/ui
   src/                 React và Vite, chia theo layer, component của một page đặt cạnh page đó
@@ -87,12 +93,10 @@ apps/web/
     background/        code vẽ background động trên canvas, không có React
     styles/            file Tailwind, theme variable
   mocks/               MSW handler và fixture, chỉ cho development
-  tests/
+  tests/{unit,ui}/
 packages/
   contracts/
   presentation/{deck,design,document,html,pptx}/
-  <group>/<package>/tests/
-e2e/
 scripts/
 ```
 
@@ -151,7 +155,7 @@ Canvas editor tách editor core trong `src/editor/` khỏi component React trong
 
 ### Tests, scripts và docs
 
-- Test đặt cùng component sở hữu hành vi được kiểm: `apps/host/tests/`, `apps/web/tests/`, `packages/<group>/<package>/tests/`. Test kiểm hành vi xuyên nhiều component đặt trong `e2e/`. Không bắt buộc chia `unit/`, `integration/`, `contract/`.
+- Test của Node.js đặt trong `tests/`, chia theo tầng: `tests/unit/`, `tests/integration/`, `tests/e2e/`, `tests/live/`, `tests/tooling/`, với fixture dùng chung trong `tests/fixtures/`. Test của `apps/web/` chạy bằng Vitest trong `apps/web/tests/unit/` và `apps/web/tests/ui/`.
 - `scripts/` chỉ chứa developer tooling (build, check, repository operation). Không đặt business logic hoặc runtime capability vào `scripts/`.
 - Ownership của tài liệu nằm trong [Documentation Conventions](docs.md). File này không thay tài liệu về system architecture, state machine hay database schema trong `docs/architecture/`.
 
@@ -238,7 +242,7 @@ Cột "Chặn bởi" chỉ ghi công cụ đã có trong repo. Cột "Check mụ
 | `apps/web/` chỉ import `packages/contracts/` | `check:boundaries` (`browser-node-import`) cho toàn bộ `apps/web/src/`: chặn Node-only module, mọi workspace package khác `@deckagent/host-contracts` và relative import vào application khác. `oxlint` (`no-restricted-imports`) chặn Node-only module và mọi package khác `@deckagent/host-contracts` trong các folder của `apps/web/src/` | — |
 | Page, layout, context và component không gọi `api/`. Component, layout và context không import page. Hook không import page, component hay layout | `oxlint` (`no-restricted-imports`) cho `apps/web/src/{pages,components,layouts,contexts,hooks}/` | — |
 | `api/` và `editor/` không import React, TanStack Query hay UI code. `editor/` không gọi `api/` | `oxlint` (`no-restricted-imports`) cho `apps/web/src/{api,editor}/` | — |
-| Code production không import `mocks/` hay `msw`, trừ `src/main.tsx` | `oxlint` (`no-restricted-imports`) cho import tĩnh. Review cho import động. Vite build plugin (forbidMocksInBuild) kèm fixture âm trong tests/vite-build-mocks.test.mjs | — |
+| Code production không import `mocks/` hay `msw`, trừ `src/main.tsx` | `oxlint` (`no-restricted-imports`) cho import tĩnh. Review cho import động. Vite build plugin (forbidMocksInBuild) kèm fixture âm trong tests/tooling/vite-build-mocks.test.mjs | — |
 | Không dùng `dangerouslySetInnerHTML`. Tên file trong `apps/web/src/` và `apps/web/mocks/` là kebab-case | `oxlint` (`react/no-danger`, `unicorn/filename-case`) | — |
 | Một page không import page khác | Review | — |
 | Tool executor không tự cấp capability, không import module, HTTP, `node:fs`, `node:sqlite`, `db/` hoặc Express | `oxlint` (`no-restricted-imports`) cho `apps/host/src/tools/executors/` | — |

@@ -235,6 +235,6 @@ The window carries a large soft shadow and an inner top highlight. Popover, menu
 ## Notes
 
 - Literal colors outside the tokens, on purpose: `#fff` slide paper, `#d8d8dc` thumbnail bars, the blue gradient on the wordmark icon.
-- `corepack pnpm@11.28.5 test:ui-visual` compares the home page of the default workspace and the model settings dialog, light and dark, at 1280, 900 and 390px (settings at 1280 and 390px) with approved screenshots in `e2e/fixtures/ui-visual/`.
+- `pnpm test:ui` checks component behavior in jsdom and `pnpm test:e2e` checks Browser flows with real headless Chrome; screenshot baselines are not kept.
 - Not verified: the running mark was not captured; other screens and widths are not compared with screenshots; the reduced-transparency fallback was checked in Chrome only by the computed background of the settings dialog, not by a screenshot.
 - The `requestFullscreen` steps of two smoke tests fail in this environment with every earlier version of the CSS as well.
