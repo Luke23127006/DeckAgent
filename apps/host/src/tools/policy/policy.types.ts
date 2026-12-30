@@ -14,16 +14,88 @@ export interface SourceReadPlan {
   readonly read: (signal: AbortSignal) => Promise<SourceRead>
 }
 
+export interface SourceListEntry {
+  /** Relative path from the workspace root, using `/` separators. */
+  readonly path: string
+  readonly name: string
+  readonly kind: 'file' | 'directory'
+  readonly byteSize?: number
+  readonly modifiedAt?: string
+}
+
+export interface SourceBytes {
+  readonly origin: string
+  readonly target: string
+  readonly decision: 'allow' | 'ask'
+  readonly identity: string
+  readonly bytes: Uint8Array
+  readonly fingerprint: string
+  readonly truncated: boolean
+}
+
+export interface SourceReadBytesOptions {
+  readonly maxBytes?: number
+  readonly truncate?: boolean
+}
+
+export interface SourceFindOptions {
+  readonly limit?: number
+  readonly maxDepth?: number
+  readonly maxEntries?: number
+}
+
+export interface SourceGrepOptions {
+  readonly path?: string
+  readonly glob?: string
+  readonly limit?: number
+  readonly maxDepth?: number
+  readonly maxEntries?: number
+}
+
+export interface SourceGrepMatch {
+  readonly path: string
+  readonly line: number
+  readonly text: string
+}
+
+export interface SourceSearchOptions {
+  readonly limit?: number
+  readonly maxDepth?: number
+  readonly maxEntries?: number
+}
+
 export interface SourceAccess {
   readonly context: string
   planRead(path: string, external: boolean, signal: AbortSignal): Promise<SourceReadPlan>
+  readBytes(
+    path: string,
+    external: boolean,
+    signal: AbortSignal,
+    options?: SourceReadBytesOptions,
+  ): Promise<SourceBytes>
   list(
     path: string,
     signal: AbortSignal,
   ): Promise<{
-    readonly entries: readonly { readonly name: string; readonly kind: 'file' | 'directory' }[]
+    readonly entries: readonly SourceListEntry[]
     readonly truncated: boolean
   }>
+  find(
+    pattern: string,
+    path: string,
+    signal: AbortSignal,
+    options?: SourceFindOptions,
+  ): Promise<{ readonly paths: readonly string[]; readonly truncated: boolean }>
+  grep(
+    query: string,
+    options: SourceGrepOptions,
+    signal: AbortSignal,
+  ): Promise<{ readonly matches: readonly SourceGrepMatch[]; readonly truncated: boolean }>
+  searchPaths(
+    query: string,
+    options: SourceSearchOptions,
+    signal: AbortSignal,
+  ): Promise<{ readonly entries: readonly SourceListEntry[]; readonly truncated: boolean }>
 }
 
 export interface SourceAccessOptions {

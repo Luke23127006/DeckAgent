@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { join } from 'node:path'
+import { basename, extname, join } from 'node:path'
 import type {
   PreparationContext,
   RunContribution,
@@ -13,6 +13,7 @@ import type {
 import { SourceError } from '../policy/policy.types.ts'
 import { createSourceAccess } from '../policy/source-access.ts'
 import type { SourceAccess } from '../policy/policy.types.ts'
+import { AttachmentParser } from '../sources/attachment-parser.ts'
 import { attachmentLimits } from '../sources/attachment.types.ts'
 import type { ParsedAttachment } from '../sources/attachment.types.ts'
 import type {
@@ -54,6 +55,45 @@ const schema = (name: string, description: string, property: string, required: b
   },
 })
 
+const multiSchema = (
+  name: string,
+  description: string,
+  properties: readonly string[],
+  required: readonly string[],
+): ToolSchema => ({
+  name,
+  description,
+  inputSchema: {
+    type: 'object',
+    properties: Object.fromEntries(properties.map(property => [property, { type: 'string' }])),
+    required: [...required],
+    additionalProperties: false,
+  },
+})
+
+const parserDocuments = new Set([
+  '.pdf',
+  '.docx',
+  '.pptx',
+  '.xlsx',
+  '.zip',
+  '.png',
+  '.jpg',
+  '.jpeg',
+  '.webp',
+  '.gif',
+  '.avif',
+  '.svg',
+])
+
+const parserCacheLimit = 32
+const plainReadBudget = 1 << 18
+const parsedAttachmentCache = new Map<string, ParsedAttachment>()
+
+function isParserDocument(filePath: string): boolean {
+  return parserDocuments.has(extname(filePath).toLowerCase())
+}
+
 /** Composition resolves the real Chat/Workspace; model arguments never choose identity or policy. */
 export interface SourceToolOptions {
   readonly sessionId: string
@@ -67,6 +107,7 @@ export interface SourceToolOptions {
   readonly attachmentIds?: readonly string[]
   readonly research?: ToolResearchSession | undefined
   readonly sourceKinds?: readonly SourceKind[]
+  readonly parser?: AttachmentParser
 }
 
 /** Sources a registered contribution may expose; a run grants a subset through RunGrants.sourceKinds. */
@@ -80,13 +121,10 @@ export interface SourceToolsContributionOptions {
   readonly attachments: ToolAttachmentReader
   readonly attachmentIds?: readonly string[]
   readonly research?: ToolResearchSession | undefined
+  readonly parser?: AttachmentParser
 }
 
 const allSourceKinds: readonly SourceKind[] = ['workspace-files', 'attachments', 'research']
-
-type PartMetadata = Pick<ParsedAttachment, 'parserVersion' | 'capabilities' | 'omitted'> & {
-  readonly source: NonNullable<ToolAttachmentRecord['source']>
-}
 
 interface SourceTools {
   readonly context: string
@@ -160,7 +198,24 @@ function buildSourceSchemas(
         'path',
         false,
       ),
-      schema('read_source', 'Read one UTF-8 project source by relative path. No writes.', 'path', true),
+      multiSchema(
+        'read_source',
+        'Read one project source by relative path. Use nextCursor to continue large text or documents. No writes.',
+        ['path', 'cursor'],
+        ['path'],
+      ),
+      multiSchema(
+        'find_sources',
+        'Find project files by relative glob pattern. Respects ignore rules and bounded traversal.',
+        ['pattern', 'path'],
+        ['pattern'],
+      ),
+      multiSchema(
+        'search_sources',
+        'Search project text files for a literal substring. Respects ignore rules and bounded traversal.',
+        ['query', 'path', 'glob'],
+        ['query'],
+      ),
       schema(
         'read_external',
         'Read one UTF-8 local file by full path. Outside scope requires one-step Host approval. Never access another Chat or secrets.',
@@ -251,6 +306,7 @@ async function buildSourceTools(options: SourceToolOptions): Promise<SourceTools
     !!options.research,
   )
   const schemas = buildSourceSchemas(sourceKinds, researchSources.length > 0, !!options.research)
+  const parser = options.parser ?? new AttachmentParser()
 
   return {
     context: createHash('sha256')
@@ -262,7 +318,7 @@ async function buildSourceTools(options: SourceToolOptions): Promise<SourceTools
           attachments.map(item => [item.attachmentId, item.fingerprint, item.parsedFingerprint, item.preparation]),
           sourceCatalogue,
           researchSources.map(({ sourceId, fingerprint }) => [sourceId, fingerprint]),
-          'read-only-v2',
+          'read-only-v3',
           sourceKinds.join(','),
           options.research?.revision ?? 'no-research',
         ]),
@@ -277,22 +333,66 @@ async function buildSourceTools(options: SourceToolOptions): Promise<SourceTools
       if (name === 'read_research' || name === 'research_public')
         return executeResearchTool(name, args, researchSources, options.research, sessionId, context)
 
-      const field = name === 'read_attachment' ? 'attachmentId' : 'path'
-      if (
-        Object.keys(args).some(key => key !== field && !(name === 'read_attachment' && key === 'cursor')) ||
-        (name === 'read_attachment' &&
-          args.cursor !== undefined &&
-          (typeof args.cursor !== 'string' || !/^\d{1,5}:\d{1,7}$/.test(args.cursor))) ||
-        (args[field] !== undefined && typeof args[field] !== 'string') ||
-        (name !== 'list_sources' && (typeof args[field] !== 'string' || !String(args[field]).trim()))
-      )
-        throw new SourceError('SOURCE_ARGUMENTS_INVALID')
+      const keys = Object.keys(args)
+      const only = (...allowed: string[]) => keys.every(key => allowed.includes(key))
+      const optionalString = (key: string) => args[key] === undefined || typeof args[key] === 'string'
+      const requiredString = (key: string) => typeof args[key] === 'string' && String(args[key]).trim().length > 0
+      const validCursor = (value: unknown) =>
+        value === undefined || (typeof value === 'string' && /^\d{1,5}:\d{1,7}$/.test(value))
+      const valid =
+        name === 'read_attachment'
+          ? only('attachmentId', 'cursor') && requiredString('attachmentId') && validCursor(args.cursor)
+          : name === 'list_sources'
+            ? only('path') && optionalString('path')
+            : name === 'read_source'
+              ? only('path', 'cursor') && requiredString('path') && validCursor(args.cursor)
+              : name === 'find_sources'
+                ? only('pattern', 'path') && requiredString('pattern') && optionalString('path')
+                : name === 'search_sources'
+                  ? only('query', 'path', 'glob') &&
+                    requiredString('query') &&
+                    optionalString('path') &&
+                    optionalString('glob')
+                  : name === 'read_external'
+                    ? only('path') && requiredString('path')
+                    : false
+      if (!valid) throw new SourceError('SOURCE_ARGUMENTS_INVALID')
       context.signal.throwIfAborted()
-      if (name === 'list_sources') return textResult(await access.list(String(args.path ?? ''), context.signal))
+      if (name === 'list_sources') {
+        const listed = await access.list(typeof args.path === 'string' ? args.path : '', context.signal)
+        return textResult({
+          entries: listed.entries.map(entry => ({ name: entry.name, kind: entry.kind })),
+          truncated: listed.truncated,
+        })
+      }
+      if (name === 'find_sources')
+        return textResult(
+          await access.find(String(args.pattern), typeof args.path === 'string' ? args.path : '', context.signal),
+        )
+      if (name === 'search_sources')
+        return textResult(
+          await access.grep(
+            String(args.query),
+            {
+              ...(typeof args.path === 'string' ? { path: args.path } : {}),
+              ...(typeof args.glob === 'string' ? { glob: args.glob } : {}),
+            },
+            context.signal,
+          ),
+        )
       if (name === 'read_attachment')
         return readAttachmentPart(args, attachments, options.attachments, sessionId, context.signal)
+      if (name === 'read_source')
+        return readWorkspaceSource(
+          String(args.path),
+          typeof args.cursor === 'string' ? args.cursor : undefined,
+          access,
+          parser,
+          runs,
+          context,
+        )
 
-      return readFileSource(name, String(args[field]), access, runs, context)
+      return readExternalSource(String(args.path), access, runs, context)
     },
   }
 }
@@ -324,6 +424,7 @@ export function createSourceToolsContribution(options: SourceToolsContributionOp
         sessionId: context.owner.id,
         sourceKinds: context.grants.sourceKinds,
         ...(options.attachmentIds === undefined ? {} : { attachmentIds: options.attachmentIds }),
+        ...(options.parser === undefined ? {} : { parser: options.parser }),
         ...(context.grants.publicResearch && options.research ? { research: options.research } : {}),
       })
       const toolSet: ToolSet = {
@@ -443,7 +544,20 @@ async function readAttachmentPart(
   const prepared = await loadPreparedAttachment(item, managed, sessionId, signal)
   signal.throwIfAborted()
 
-  const [index = 0, offset = 0] = String(value.cursor ?? '0:0')
+  return preparedPartResult(prepared, value.cursor, {
+    source: item.source,
+    parserVersion: prepared.parserVersion,
+    capabilities: prepared.capabilities,
+    omitted: prepared.omitted,
+  })
+}
+
+function preparedPartResult(
+  prepared: ParsedAttachment,
+  cursorValue: unknown,
+  base: Readonly<Record<string, unknown>>,
+): ToolResult {
+  const [index = 0, offset = 0] = String(cursorValue ?? '0:0')
     .split(':')
     .map(Number)
   const part = prepared.parts[index]
@@ -456,12 +570,6 @@ async function readAttachmentPart(
 
   const nextCursor = index + 1 < prepared.parts.length ? `${index + 1}:0` : undefined
   const completeness = prepared.parts.length === 1 ? prepared.completeness : 'partial'
-  const base: PartMetadata = {
-    source: item.source,
-    parserVersion: prepared.parserVersion,
-    capabilities: prepared.capabilities,
-    omitted: prepared.omitted,
-  }
 
   if (part.type === 'image') {
     if (Buffer.byteLength(part.data, 'base64') > attachmentLimits.imageBytes)
@@ -502,16 +610,132 @@ async function readAttachmentPart(
   })
 }
 
-async function readFileSource(
-  name: string,
+function slicePlainText(
+  text: string,
+  cursorValue: unknown,
+): {
+  readonly text: string
+  readonly location: { readonly kind: 'lines'; readonly start: number; readonly end: number }
+  readonly completeness: 'complete' | 'partial'
+  readonly nextCursor?: string
+} {
+  const [index = 0, offset = 0] = String(cursorValue ?? '0:0')
+    .split(':')
+    .map(Number)
+  if (index !== 0) throw new SourceError('SOURCE_ARGUMENTS_INVALID')
+  if (text.length === 0) {
+    if (offset !== 0) throw new SourceError('SOURCE_ARGUMENTS_INVALID')
+    return {
+      text: '',
+      location: { kind: 'lines', start: 1, end: 1 },
+      completeness: 'complete',
+    }
+  }
+  if (offset >= text.length) throw new SourceError('SOURCE_ARGUMENTS_INVALID')
+  const char = text[offset]
+  const prevChar = text[offset - 1]
+  if (offset > 0 && /[\uDC00-\uDFFF]/.test(char ?? '') && /[\uD800-\uDBFF]/.test(prevChar ?? ''))
+    throw new SourceError('SOURCE_ARGUMENTS_INVALID')
+  let end = Math.min(text.length, offset + 16_384)
+  const prev = text[end - 1]
+  if (end < text.length && prev !== undefined && /[\uD800-\uDBFF]/.test(prev)) end--
+  const lines = (limit: number) => text.slice(0, limit).split('\n').length
+  return {
+    text: text.slice(offset, end),
+    location: { kind: 'lines', start: lines(offset), end: lines(end) },
+    completeness: offset === 0 && end === text.length ? 'complete' : 'partial',
+    ...(end < text.length ? { nextCursor: `0:${end}` } : {}),
+  }
+}
+
+function cacheParsed(cache: Map<string, ParsedAttachment>, key: string, value: ParsedAttachment): void {
+  if (cache.has(key)) cache.delete(key)
+  cache.set(key, value)
+  while (cache.size > parserCacheLimit) {
+    const oldest = cache.keys().next().value
+    if (oldest === undefined) break
+    cache.delete(oldest)
+  }
+}
+
+async function readWorkspaceSource(
+  pathValue: string,
+  cursor: string | undefined,
+  access: SourceAccess,
+  parser: AttachmentParser,
+  runs: ToolRuns,
+  context: ToolContext,
+): Promise<ToolResult> {
+  const read = await access.readBytes(pathValue, false, context.signal, { maxBytes: attachmentLimits.bytes })
+  context.signal.throwIfAborted()
+  const rich = isParserDocument(pathValue) || isParserDocument(read.origin)
+
+  if (rich) {
+    let prepared = parsedAttachmentCache.get(read.identity)
+    if (prepared) {
+      parsedAttachmentCache.delete(read.identity)
+      parsedAttachmentCache.set(read.identity, prepared)
+    } else {
+      prepared = await parser.parse({
+        name: basename(read.origin) || basename(pathValue) || 'source',
+        bytes: read.bytes,
+        signal: context.signal,
+      })
+      context.signal.throwIfAborted()
+      cacheParsed(parsedAttachmentCache, read.identity, prepared)
+    }
+    const lineCount = Math.max(
+      1,
+      prepared.parts.reduce((total, part) => total + (part.type === 'text' ? part.text.split('\n').length : 1), 0),
+    )
+    const source = runs.recordSourceRead(context.requestId, {
+      origin: read.origin,
+      label: read.target,
+      fingerprint: read.fingerprint,
+      lineCount,
+      kind: 'project-file',
+    })
+    return preparedPartResult(prepared, cursor, {
+      source,
+      parserVersion: prepared.parserVersion,
+      capabilities: prepared.capabilities,
+      omitted: prepared.omitted,
+    })
+  }
+
+  let text: string
+  try {
+    text = new TextDecoder('utf-8', { fatal: true }).decode(read.bytes)
+  } catch {
+    throw new SourceError('SOURCE_UNREADABLE')
+  }
+  if (text.includes('\0')) throw new SourceError('SOURCE_UNREADABLE')
+  const source = runs.recordSourceRead(context.requestId, {
+    origin: read.origin,
+    label: read.target,
+    fingerprint: read.fingerprint,
+    lineCount: Math.max(1, text.split('\n').length),
+    kind: 'project-file',
+  })
+  if (read.bytes.byteLength <= plainReadBudget && cursor === undefined) {
+    const lines = text.split('\n').length
+    return textResult({
+      source,
+      text,
+      location: { kind: 'lines', start: 1, end: lines },
+      completeness: 'complete',
+    })
+  }
+  return textResult({ source, ...slicePlainText(text, cursor) })
+}
+
+async function readExternalSource(
   pathValue: string,
   access: SourceAccess,
   runs: ToolRuns,
   context: ToolContext,
 ): Promise<ToolResult> {
-  if (name !== 'read_source' && name !== 'read_external') throw new SourceError('SOURCE_ACCESS_DENIED')
-
-  const plan = await access.planRead(pathValue, name === 'read_external', context.signal)
+  const plan = await access.planRead(pathValue, true, context.signal)
   if (
     plan.decision === 'ask' &&
     !(await context.approve({

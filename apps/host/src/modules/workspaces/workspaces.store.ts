@@ -3,7 +3,7 @@ import { mkdirSync } from 'node:fs'
 import { basename, dirname } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import type { SQLOutputValue } from 'node:sqlite'
-import type { PublishChange } from '@deckagent/host-contracts'
+import type { PublishChange, RecentFolderView } from '@deckagent/host-contracts'
 import { defaultWorkspaceId } from './workspace.types.ts'
 import type { FolderStatus, Workspace, WorkspaceState } from './workspace.types.ts'
 import { FolderPolicy } from './folder-policy.ts'
@@ -28,6 +28,8 @@ export interface AddResult {
 }
 
 type Row = Record<string, SQLOutputValue>
+
+const recentFoldersLimit = 8
 
 /**
  * The single Workspace registry. Stores folder references and identity, never folder contents:
@@ -96,6 +98,42 @@ export class SqliteWorkspaceStore {
     )
   }
 
+  /** Whether a workspace with this ID is set up. */
+  exists(id: string): boolean {
+    if (typeof id !== 'string' || !/^[\w-]{1,100}$/.test(id)) return false
+    return this.access(() => !!this.db.prepare('SELECT id FROM workspaces WHERE id = ? AND removed_at IS NULL').get(id))
+  }
+
+  async inspectFolder(value: unknown): Promise<string> {
+    return (await this.policy.inspect(value)).path
+  }
+
+  /** Stores a canonical project folder in the recent list and keeps only the newest entries. */
+  recordRecentFolder(folder: string): void {
+    this.access(() =>
+      this.transaction(() => {
+        this.writeRecentFolder(folder)
+      }),
+    )
+  }
+
+  /** Recent project folders, newest first, capped at the menu size and excluding active folders. */
+  listRecentFolders(excludeFolders: readonly string[] = []): readonly RecentFolderView[] {
+    return this.access(() => {
+      const excluded = new Set(excludeFolders.map(folder => this.policy.key(folder)))
+      return this.db
+        .prepare('SELECT folder_key, folder, name, last_used_at FROM recent_folders ORDER BY last_used_at DESC')
+        .all()
+        .filter(row => !excluded.has(String(row.folder_key)))
+        .slice(0, recentFoldersLimit)
+        .map(row => ({
+          folder: String(row.folder),
+          name: String(row.name),
+          lastUsedAt: String(row.last_used_at),
+        }))
+    })
+  }
+
   /** The workspace in use: the one chosen last when still set up, otherwise the default workspace (FR-072). */
   selectedId(): string {
     return this.access(() => {
@@ -140,6 +178,7 @@ export class SqliteWorkspaceStore {
           this.transaction(() => {
             const next = this.bumpVersion(expectedVersion)
             this.setSelected(String(row.id))
+            this.writeRecentFolder(identity.path)
             return next
           }),
         )
@@ -157,6 +196,7 @@ export class SqliteWorkspaceStore {
             .prepare('UPDATE workspaces SET folder = ?, folder_key = ? WHERE id = ?')
             .run(identity.path, key, String(moved.id))
           this.setSelected(String(moved.id))
+          this.writeRecentFolder(identity.path)
           return { row: this.row(String(moved.id)), version: next }
         }),
       )
@@ -175,6 +215,7 @@ export class SqliteWorkspaceStore {
           )
           .run(id, name, identity.path, key, identity.dev, identity.ino, new Date().toISOString())
         this.setSelected(id)
+        this.writeRecentFolder(identity.path)
         return { row: this.row(id), version: next }
       }),
     )
@@ -225,6 +266,7 @@ export class SqliteWorkspaceStore {
         this.db
           .prepare('UPDATE workspaces SET folder = ?, folder_key = ?, dev = ?, ino = ? WHERE id = ?')
           .run(identity.path, key, identity.dev, identity.ino, id)
+        this.writeRecentFolder(identity.path)
 
         return { workspace: this.workspace(this.row(id)), version: next }
       }),
@@ -232,6 +274,14 @@ export class SqliteWorkspaceStore {
     this.publishVersion(version)
 
     return workspace
+  }
+
+  /** Checks removal preconditions without changing any row. */
+  assertRemovable(id: string, expectedVersion?: number): void {
+    this.access(() => {
+      this.assertVersion(expectedVersion)
+      this.mutable(id)
+    })
   }
 
   /**
@@ -318,6 +368,28 @@ export class SqliteWorkspaceStore {
     const next = this.assertVersion(expectedVersion) + 1
     this.db.prepare("UPDATE change_versions SET version = ? WHERE topic = 'workspaces' AND key = 'host'").run(next)
     return next
+  }
+
+  private writeRecentFolder(folder: string): void {
+    const key = this.policy.key(folder)
+    const latest = this.db.prepare('SELECT MAX(last_used_at) AS value FROM recent_folders').get()
+    const previous = latest && latest.value !== null ? Date.parse(String(latest.value)) : Number.NaN
+    const now = Math.max(Date.now(), Number.isFinite(previous) ? previous + 1 : 0)
+    const lastUsedAt = new Date(now).toISOString()
+    this.db
+      .prepare(
+        `INSERT INTO recent_folders (folder_key, folder, name, last_used_at) VALUES (?, ?, ?, ?)
+         ON CONFLICT(folder_key) DO UPDATE SET folder = excluded.folder, name = excluded.name,
+           last_used_at = excluded.last_used_at`,
+      )
+      .run(key, folder, nameFromFolder(basename(folder), 'Workspace'), lastUsedAt)
+    this.db
+      .prepare(
+        `DELETE FROM recent_folders WHERE folder_key NOT IN (
+           SELECT folder_key FROM recent_folders ORDER BY last_used_at DESC LIMIT ?
+         )`,
+      )
+      .run(recentFoldersLimit)
   }
 
   private setSelected(id: string): void {
