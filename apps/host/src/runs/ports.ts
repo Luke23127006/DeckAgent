@@ -4,6 +4,7 @@ import type {
   ModelSelection,
   ProviderProtocol,
   RequestEvent,
+  ReasoningEffort,
   RequestEventBody,
   RequestStatus,
   RunErrorDetail,
@@ -161,6 +162,13 @@ export interface ProviderRunSettings {
   readonly baseUrl: string
   readonly model: string
   readonly key?: string
+  readonly reasoningEffort?: ReasoningEffort
+  readonly capabilities?: {
+    readonly contextWindow: number
+    readonly maxOutputTokens: number
+    readonly supportsVision: boolean
+    readonly supportsReasoning: boolean
+  }
 }
 
 export interface ProviderResolver {

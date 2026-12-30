@@ -1,5 +1,11 @@
 import { HttpError, json, param, params, readJson, route } from '../../http/route-helpers.ts'
-import { RequestValidationError, decodeProviderRemoveBody, decodeProviderSaveBody } from '@deckagent/host-contracts'
+import {
+  RequestValidationError,
+  decodeProviderCatalogBody,
+  decodeProviderRemoveBody,
+  decodeProviderSaveBody,
+  decodeProviderTestBody,
+} from '@deckagent/host-contracts'
 import { Router } from 'express'
 import type { ProviderService } from './providers.service.ts'
 
@@ -33,6 +39,22 @@ export function createProviderRoutes(providers: ProviderService): Router {
       const body = parseBody(decodeProviderRemoveBody, await readJson(req))
       await providers.remove(param(req, 'providerId'), body.expectedVersion)
       json(res, 200, { saved: true })
+    }),
+  )
+
+  router.post(
+    '/api/providers/test',
+    route(async (req, res) => {
+      const body = parseBody(decodeProviderTestBody, await readJson(req))
+      json(res, 200, await providers.testConnection(body))
+    }),
+  )
+
+  router.post(
+    '/api/providers/catalog',
+    route(async (req, res) => {
+      const body = parseBody(decodeProviderCatalogBody, await readJson(req))
+      json(res, 200, await providers.catalogDescriptors(body))
     }),
   )
 

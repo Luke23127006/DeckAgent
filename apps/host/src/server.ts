@@ -47,8 +47,10 @@ import {
   ProviderService,
   SqliteProviderStore,
   createProviderRoutes,
+  listModelDescriptors,
   listModels,
   mapProviderError,
+  testProviderConnection,
   type ProviderConnection,
   type ProviderServiceOptions,
 } from './modules/providers/index.ts'
@@ -114,7 +116,7 @@ export interface LocalWebOptions {
   /** Defaults to the protected store of this OS. Tests may give their own. */
   readonly credentials?: CredentialStore
   /** Tests replace the provider check and catalog lookup; production calls the provider. */
-  readonly providerAccess?: Pick<ProviderServiceOptions, 'check' | 'catalog'>
+  readonly providerAccess?: Pick<ProviderServiceOptions, 'check' | 'catalog' | 'catalogDescriptors' | 'test'>
   /** Controlled HTTP seam for research tests. Production always uses fixed Tavily endpoints. */
   readonly researchAccess?: { readonly fetch: typeof fetch; readonly key?: string }
 }
@@ -296,6 +298,12 @@ async function createRuntimeLayer(
     catalog:
       options.providerAccess?.catalog ??
       ((endpoint, key, signal) => listModels(endpoint, key, { signal, timeoutMs: 30_000 })),
+    catalogDescriptors:
+      options.providerAccess?.catalogDescriptors ??
+      ((endpoint, key, signal) => listModelDescriptors(endpoint, key, { signal, timeoutMs: 30_000 })),
+    test:
+      options.providerAccess?.test ??
+      ((endpoint, key, model, signal) => testProviderConnection(endpoint, key, model, signal)),
     modelsRemoved: async (provider, models) => {
       await sessions.chats.clearSelections(provider, models)
     },

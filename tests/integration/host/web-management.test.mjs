@@ -493,8 +493,11 @@ test('providers index exports ProviderService and only the operations that calle
     'ProviderService',
     'SqliteProviderStore',
     'createProviderRoutes',
+    'listModelDescriptors',
     'listModels',
     'mapProviderError',
+    'resolveModelCapabilities',
+    'testProviderConnection',
     'validBaseUrl',
   ])
 })

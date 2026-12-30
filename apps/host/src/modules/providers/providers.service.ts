@@ -1,9 +1,20 @@
 import { providerProtocols } from '@deckagent/host-contracts'
-import type { ModelSelection, ProviderProtocol, ProviderSettings, ProviderTemplate } from '@deckagent/host-contracts'
+import type {
+  ModelDescriptor,
+  ModelSelection,
+  ProviderCatalogRequest,
+  ProviderCatalogResponse,
+  ProviderProtocol,
+  ProviderSettings,
+  ProviderTemplate,
+  ProviderTestRequest,
+  ProviderTestResponse,
+} from '@deckagent/host-contracts'
 import { builtInProviders } from './built-in-providers.ts'
 import { CredentialError, ProtectedFileCredentialStore } from '../../storage/index.ts'
 import type { CredentialStore } from '../../storage/index.ts'
-import { ProviderCheckError, validBaseUrl } from './provider-catalog.ts'
+import { resolveModelCapabilities } from './model-capabilities.ts'
+import { ProviderCheckError, listModelDescriptors, testProviderConnection, validBaseUrl } from './provider-catalog.ts'
 import type { ProviderEndpoint, ProviderRunSettings } from './provider-catalog.ts'
 import { ProviderError } from './providers.errors.ts'
 import type { ProviderRow, SqliteProviderStore } from './providers.store.ts'
@@ -51,6 +62,17 @@ export interface ProviderServiceOptions {
     key: string | undefined,
     signal: AbortSignal,
   ) => Promise<readonly string[]>
+  readonly catalogDescriptors?: (
+    endpoint: ProviderEndpoint,
+    key: string | undefined,
+    signal: AbortSignal,
+  ) => Promise<readonly ModelDescriptor[]>
+  readonly test?: (
+    endpoint: ProviderEndpoint,
+    key: string | undefined,
+    model: string | undefined,
+    signal: AbortSignal,
+  ) => Promise<ProviderTestResponse>
   /** Chats that selected a removed model lose the selection (FR-065). `undefined` means every model of the provider. */
   readonly modelsRemoved?: (provider: string, models: readonly string[] | undefined) => Promise<void>
   /** Runs after each committed write of the provider table, before `modelsRemoved`. */
@@ -61,9 +83,28 @@ function record(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === 'object' && !Array.isArray(value)
 }
 
+function endpointFor(protocol: ProviderProtocol, baseUrl: string): ProviderEndpoint {
+  if (!isProviderProtocol(protocol)) throw new ProviderError('INVALID_PROVIDER')
+  if (!validBaseUrl(baseUrl)) throw new ProviderError('INVALID_PROVIDER', { field: 'baseUrl' })
+  return { protocol, baseUrl }
+}
+
+function draftKey(value: string | undefined): string | undefined {
+  if (value === undefined) return undefined
+  const key = sanitizeKey(value)
+  if (key === '') return undefined
+  if (!keyText.test(key)) throw new ProviderError('INVALID_PROVIDER')
+  return key
+}
+
 const providerId = /^[\w.-]{1,100}$/
 const modelId = /^[\x21-\x7e]{1,200}$/
 const keyText = /^[\x21-\x7e]{1,4096}$/
+const keyEdges = /^[\s\u200B-\u200D\uFEFF]+|[\s\u200B-\u200D\uFEFF]+$/g
+
+function sanitizeKey(value: string): string {
+  return value.replace(keyEdges, '')
+}
 
 function parse(id: string, value: unknown): ProviderInput {
   if (
@@ -79,10 +120,15 @@ function parse(id: string, value: unknown): ProviderInput {
     value.models.length > 100 ||
     value.models.some(model => typeof model !== 'string' || !modelId.test(model)) ||
     new Set(value.models).size !== value.models.length ||
-    (value.key !== undefined && (typeof value.key !== 'string' || (value.key !== '' && !keyText.test(value.key)))) ||
+    (value.key !== undefined && typeof value.key !== 'string') ||
     (value.new !== undefined && typeof value.new !== 'boolean')
   )
     throw new ProviderError('INVALID_PROVIDER')
+  let key: string | undefined
+  if (typeof value.key === 'string') {
+    key = sanitizeKey(value.key)
+    if (key !== '' && !keyText.test(key)) throw new ProviderError('INVALID_PROVIDER')
+  }
   if (!validBaseUrl(value.baseUrl)) throw new ProviderError('INVALID_PROVIDER', { field: 'baseUrl' })
 
   const protocol = value.protocol
@@ -95,7 +141,7 @@ function parse(id: string, value: unknown): ProviderInput {
     protocol,
     baseUrl: value.baseUrl,
     models,
-    ...(typeof value.key === 'string' ? { key: value.key } : {}),
+    ...(key !== undefined ? { key } : {}),
     isNew: value.new === true,
   }
 }
@@ -103,6 +149,7 @@ function parse(id: string, value: unknown): ProviderInput {
 /** Failed checks save nothing and say which kind of refusal it was; no provider text is passed on. */
 function checkFailure(error: unknown): ProviderError {
   if (error instanceof ProviderCheckError) {
+    if (error.code === 'INVALID_PROVIDER') return new ProviderError('INVALID_PROVIDER', { field: 'baseUrl' })
     if (error.code === 'PROVIDER_REFUSED_KEY') return new ProviderError('PROVIDER_KEY_REFUSED')
     if (error.code === 'PROVIDER_NO_ANSWER') return new ProviderError('PROVIDER_NO_ANSWER')
     if (error.code === 'PROVIDER_TLS') return new ProviderError('PROVIDER_NO_ANSWER', { reason: 'certificate' })
@@ -209,10 +256,18 @@ export class ProviderService {
       protocol: value.protocol,
       baseUrl: value.baseUrl,
       models: [...value.models],
+      modelDescriptors: value.models.map(model => ({
+        id: model,
+        capabilities: resolveModelCapabilities(value.protocol, model),
+      })),
       hasKey: !!value.credentialRef || this.keys.has(value.id),
       keyAvailable: this.keys.has(value.id),
       builtIn: builtInProviders.some(template => template.id === value.id),
     }))
+  }
+
+  list(): readonly ProviderSettings[] {
+    return this.providerSettings()
   }
 
   /** The current version of the provider configurations; `load` and a refused write keep it. */
@@ -245,7 +300,13 @@ export class ProviderService {
       baseUrl: saved.baseUrl,
       model: selection.model,
       ...(key ? { key } : {}),
+      ...(selection.reasoningEffort !== undefined ? { reasoningEffort: selection.reasoningEffort } : {}),
+      capabilities: resolveModelCapabilities(saved.protocol, selection.model),
     }
+  }
+
+  resolve(selection: ModelSelection): ProviderRunSettings {
+    return this.runSettings(selection)
   }
 
   save(id: string, value: unknown, expectedVersion: number): Promise<void> {
@@ -271,15 +332,21 @@ export class ProviderService {
 
       const key = input.key === undefined ? this.keys.get(id) : input.key || undefined
       if (template && !key) throw new ProviderError('PROVIDER_KEY_REQUIRED', { missing: 'key' })
+      if (!key && input.protocol !== 'chat-completions')
+        throw new ProviderError('PROVIDER_KEY_REQUIRED', { missing: 'key' })
       if (input.key && !this.credentials.persistent) throw new ProviderError('CREDENTIAL_STORE_UNAVAILABLE')
 
-      if (!previous || endpointChanged || input.key !== undefined) {
-        if (!this.options.check) throw new ProviderError('PROVIDER_NO_ANSWER')
+      if (this.options.check && (!previous || endpointChanged || input.key !== undefined)) {
         const endpoint = { protocol: input.protocol, baseUrl: input.baseUrl }
         try {
           await this.options.check(endpoint, key)
         } catch (error) {
-          throw checkFailure(error)
+          const missingCatalog =
+            !template &&
+            error instanceof ProviderCheckError &&
+            error.code === 'PROVIDER_HTTP' &&
+            (error.status === 404 || error.status === 405)
+          if (!missingCatalog) throw checkFailure(error)
         }
       }
 
@@ -367,10 +434,81 @@ export class ProviderService {
     }
   }
 
+  /** Runs one minimal provider request for a saved provider or an unsaved draft. */
+  async testConnection(request: ProviderTestRequest, signal?: AbortSignal): Promise<ProviderTestResponse> {
+    const requestSignal = this.requestSignal(signal)
+    const { endpoint, key } =
+      'providerId' in request
+        ? this.savedEndpoint(request.providerId)
+        : {
+            endpoint: endpointFor(request.protocol, request.baseUrl),
+            key: draftKey(request.key),
+          }
+    const execute =
+      this.options.test ??
+      ((
+        target: ProviderEndpoint,
+        targetKey: string | undefined,
+        model: string | undefined,
+        targetSignal: AbortSignal,
+      ) => testProviderConnection(target, targetKey, model, targetSignal))
+
+    try {
+      return await execute(endpoint, key, request.model, requestSignal)
+    } catch (error) {
+      if (error instanceof ProviderCheckError) throw checkFailure(error)
+      throw error
+    }
+  }
+
+  /** Lists model descriptors for a saved provider or an unsaved draft without saving anything. */
+  async catalogDescriptors(request: ProviderCatalogRequest, signal?: AbortSignal): Promise<ProviderCatalogResponse> {
+    const requestSignal = this.requestSignal(signal)
+    const { endpoint, key } =
+      'providerId' in request
+        ? this.savedEndpoint(request.providerId)
+        : {
+            endpoint: endpointFor(request.protocol, request.baseUrl),
+            key: draftKey(request.key),
+          }
+    const load =
+      this.options.catalogDescriptors ??
+      ((target: ProviderEndpoint, targetKey: string | undefined, targetSignal: AbortSignal) =>
+        listModelDescriptors(target, targetKey, { signal: targetSignal, timeoutMs: 30_000 }))
+
+    try {
+      return { models: await load(endpoint, key, requestSignal) }
+    } catch (error) {
+      if (error instanceof ProviderCheckError && error.code === 'INVALID_PROVIDER')
+        throw new ProviderError('INVALID_PROVIDER', { field: 'baseUrl' })
+      const reason =
+        error instanceof ProviderCheckError
+          ? error.code === 'PROVIDER_REFUSED_KEY'
+            ? 'refused'
+            : error.code === 'PROVIDER_NO_ANSWER' || error.code === 'PROVIDER_TLS'
+              ? 'no-answer'
+              : 'unusable'
+          : 'no-answer'
+      throw new ProviderError('CATALOG_UNAVAILABLE', { reason })
+    }
+  }
+
   async close(): Promise<void> {
     this.catalogAbort.abort()
     await this.mutation
     this.keys.clear()
+  }
+
+  private savedEndpoint(providerId: string): { readonly endpoint: ProviderEndpoint; readonly key: string | undefined } {
+    const saved = this.providers.get(providerId)
+    if (!saved) throw new ProviderError('PROVIDER_NOT_FOUND')
+    const key = this.keys.get(saved.id)
+    if (saved.credentialRef && !key) throw new ProviderError('PROVIDER_KEY_UNAVAILABLE')
+    return { endpoint: { protocol: saved.protocol, baseUrl: saved.baseUrl }, key }
+  }
+
+  private requestSignal(signal?: AbortSignal): AbortSignal {
+    return signal ? AbortSignal.any([this.catalogAbort.signal, signal]) : this.catalogAbort.signal
   }
 
   private row(saved: SavedProvider): ProviderRow {
