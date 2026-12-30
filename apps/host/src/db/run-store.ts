@@ -1,5 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite'
-import type { RunOwner, RunStore } from '../runs/ports.ts'
+import type { RunFinishMeta, RunOwner, RunStore } from '../runs/ports.ts'
 import { ApprovalLog } from './approvals.ts'
 import { DatabaseError } from './records.ts'
 import type {
@@ -10,6 +10,7 @@ import type {
   RequestEventBody,
   RequestRecord,
   ResearchSource,
+  RunErrorDetail,
   RuntimeBinding,
   TerminalStatus,
 } from './records.ts'
@@ -30,7 +31,14 @@ import {
   saveResearchResults,
   saveSourceRead,
 } from './request-sources.ts'
-import { requestCodePattern, requestIdPattern, validateEvent } from './request-validation.ts'
+import {
+  isErrorDetail,
+  isStopReason,
+  isUsageView,
+  requestCodePattern,
+  requestIdPattern,
+  validateEvent,
+} from './request-validation.ts'
 import { deleteRuntimeBinding, readRuntimeBinding, saveRuntimeBinding } from './runtime-bindings.ts'
 import type { ChatDatabase } from './chat-database.ts'
 
@@ -60,8 +68,26 @@ function parseOwnerKey(ownerKey: string): { readonly kind: string; readonly id: 
   return { kind: ownerKey.slice(0, index), id: ownerKey.slice(index + 1) }
 }
 
+function copyErrorDetail(detail: RunErrorDetail): RunErrorDetail {
+  return {
+    ...(detail.httpStatus !== undefined ? { httpStatus: detail.httpStatus } : {}),
+    ...(detail.errorType !== undefined ? { errorType: detail.errorType } : {}),
+    ...(detail.stderrTail !== undefined ? { stderrTail: detail.stderrTail } : {}),
+    ...(detail.retryable !== undefined ? { retryable: detail.retryable } : {}),
+  }
+}
+
+function validateFinishMeta(meta: RunFinishMeta | undefined): void {
+  if (meta?.stopReason !== undefined && !isStopReason(meta.stopReason))
+    throw new DatabaseError('REQUEST_EVENT', 'Invalid stop reason')
+  if (meta?.errorDetail !== undefined && !isErrorDetail(meta.errorDetail))
+    throw new DatabaseError('REQUEST_EVENT', 'Invalid error detail')
+  if (meta?.usage !== undefined && !isUsageView(meta.usage))
+    throw new DatabaseError('REQUEST_EVENT', 'Invalid usage total')
+}
+
 /**
- * Durable run store backed by `ChatDatabase` (schema v9). Owns `requests`, `request_events`,
+ * Durable run store backed by `ChatDatabase` (schema v10). Owns `requests`, `request_events`,
  * `request_approvals`, `runtime_bindings`, `source_reads`, `request_research` and `research_sources`.
  */
 export class SqliteRunStore implements RunStore {
@@ -81,7 +107,7 @@ export class SqliteRunStore implements RunStore {
         if (request.status !== 'active' && request.status !== 'waiting_approval')
           throw new DatabaseError('REQUEST_CLOSED', 'The request has ended')
       },
-      insert: (requestId, event) => this.insert(requestId, event, new Date().toISOString()),
+      insert: (requestId, event, timestamp) => this.insert(requestId, event, timestamp ?? new Date().toISOString()),
     })
   }
 
@@ -104,7 +130,8 @@ export class SqliteRunStore implements RunStore {
 
       this.db
         .prepare(
-          `INSERT INTO requests (id, owner_kind, owner_id, status, provider, model, history_start, started_at) VALUES (?, ?, ?, 'active', ?, ?, ?, ?)`,
+          `INSERT INTO requests (id, owner_kind, owner_id, status, provider, model, runtime_id, reasoning_effort, history_start, started_at)
+           VALUES (?, ?, ?, 'active', ?, ?, ?, ?, ?, ?)`,
         )
         .run(
           input.requestId,
@@ -112,6 +139,8 @@ export class SqliteRunStore implements RunStore {
           input.owner.id,
           input.selection.provider,
           input.selection.model,
+          input.selection.runtimeId ?? null,
+          input.selection.reasoningEffort ?? null,
           prepared.historyStart,
           now,
         )
@@ -140,17 +169,32 @@ export class SqliteRunStore implements RunStore {
   }
 
   /** End an active request once, settling activities, assistant text and terminal status in one transaction. */
-  finish(requestId: string, status: TerminalStatus, errorCode?: string): readonly RequestEvent[] | undefined {
+  finish(
+    requestId: string,
+    status: TerminalStatus,
+    errorCode?: string,
+    meta?: RunFinishMeta,
+  ): readonly RequestEvent[] | undefined {
     if (errorCode !== undefined && !requestCodePattern.test(errorCode))
       throw new DatabaseError('REQUEST_EVENT', 'Invalid error code')
-    return this.sessionDb.transaction(() => this.settle(requestId, status, errorCode))
+    validateFinishMeta(meta)
+    return this.sessionDb.transaction(() => this.settle(requestId, status, errorCode, meta))
   }
 
   /** Host start: every request left active by an earlier run did not finish. Nothing is started again (FR-019). */
   interruptActive(): number {
     return this.sessionDb.transaction(() => {
-      const rows = this.db.prepare(`SELECT id FROM requests WHERE ${activeRequestFilter}`).all()
-      for (const row of rows) this.settle(String(row.id), 'interrupted', 'HOST_RESTARTED')
+      const rows = this.db
+        .prepare(
+          `SELECT r.id, r.started_at,
+            (SELECT MAX(e.created_at) FROM request_events e WHERE e.request_id = r.id) AS last_at
+           FROM requests r WHERE ${activeRequestFilter}`,
+        )
+        .all()
+      for (const row of rows) {
+        const endedAt = row.last_at === null || row.last_at === undefined ? String(row.started_at) : String(row.last_at)
+        this.settle(String(row.id), 'interrupted', 'HOST_RESTARTED', undefined, endedAt)
+      }
       return rows.length
     })
   }
@@ -245,12 +289,13 @@ export class SqliteRunStore implements RunStore {
     requestId: string,
     status: TerminalStatus,
     errorCode: string | undefined,
+    meta?: RunFinishMeta,
+    at = new Date().toISOString(),
   ): readonly RequestEvent[] | undefined {
     const request = requireRequest(this.db, requestId)
     if (request.status !== 'active' && request.status !== 'waiting_approval') return undefined
 
-    const now = new Date().toISOString()
-    const written: RequestEvent[] = [...this.approvals.cancelPending(requestId)]
+    const written: RequestEvent[] = [...this.approvals.cancelPending(requestId, at)]
     const settled: ActivityStatus = status === 'completed' ? 'completed' : status === 'stopped' ? 'stopped' : 'failed'
     const running = new Map<string, Extract<RequestEventBody, { kind: 'activity' }>>()
 
@@ -267,7 +312,7 @@ export class SqliteRunStore implements RunStore {
       else running.delete(event.id)
     }
 
-    for (const activity of running.values()) written.push(this.insert(requestId, { ...activity, status: settled }, now))
+    for (const activity of running.values()) written.push(this.insert(requestId, { ...activity, status: settled }, at))
 
     const refused = this.approvals.refusedTargets(requestId)
     if (refused.length)
@@ -279,18 +324,46 @@ export class SqliteRunStore implements RunStore {
             part: 'host-refused-work',
             text: `Not done because you refused: ${refused.join('; ')}.`,
           },
-          now,
+          at,
         ),
       )
 
     const text = assembleRequestText(this.db, requestId)
     if (text.trim()) this.hooks.onSettle?.(request.owner, status, text)
 
+    const errorDetail = meta?.errorDetail === undefined ? undefined : copyErrorDetail(meta.errorDetail)
+    const usage = meta?.usage
     this.db
-      .prepare('UPDATE requests SET status = ?, ended_at = ?, error_code = ? WHERE id = ?')
-      .run(status, now, errorCode ?? null, requestId)
+      .prepare(
+        `UPDATE requests SET status = ?, ended_at = ?, error_code = ?, stop_reason = ?, error_detail = ?,
+          model_calls = ?, input_tokens = ?, output_tokens = ?, context_window = ? WHERE id = ?`,
+      )
+      .run(
+        status,
+        at,
+        errorCode ?? null,
+        meta?.stopReason ?? null,
+        errorDetail === undefined ? null : JSON.stringify(errorDetail),
+        usage?.modelCalls ?? null,
+        usage?.inputTokens ?? null,
+        usage?.outputTokens ?? null,
+        usage?.contextWindow ?? null,
+        requestId,
+      )
 
-    written.push(this.insert(requestId, { kind: 'status', status, ...(errorCode ? { errorCode } : {}) }, now))
+    written.push(
+      this.insert(
+        requestId,
+        {
+          kind: 'status',
+          status,
+          ...(errorCode ? { errorCode } : {}),
+          ...(meta?.stopReason !== undefined ? { stopReason: meta.stopReason } : {}),
+          ...(errorDetail !== undefined ? { errorDetail } : {}),
+        },
+        at,
+      ),
+    )
     return written
   }
 

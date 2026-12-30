@@ -5,6 +5,9 @@ import type {
   RequestEvent,
   RequestEventBody,
   RequestStatus,
+  RunErrorDetail,
+  RunStopReason,
+  RunUsageView,
   TerminalStatus,
 } from '@deckagent/host-contracts'
 
@@ -256,6 +259,12 @@ export interface RunRecord {
   readonly summarized?: true
 }
 
+export interface RunFinishMeta {
+  readonly stopReason?: RunStopReason
+  readonly errorDetail?: RunErrorDetail
+  readonly usage?: RunUsageView
+}
+
 export interface RunStore {
   readonly approvals?: {
     create(
@@ -280,7 +289,12 @@ export interface RunStore {
     readonly draftText?: string
   }): RunRecord
   append(requestId: string, event: RunEvent): RequestEvent
-  finish(requestId: string, status: TerminalStatus, errorCode?: string): readonly RequestEvent[] | undefined
+  finish(
+    requestId: string,
+    status: TerminalStatus,
+    errorCode?: string,
+    meta?: RunFinishMeta,
+  ): readonly RequestEvent[] | undefined
   get(requestId: string): RunRecord | undefined
   events(requestId: string, after?: number): readonly RequestEvent[]
   text(requestId: string): string

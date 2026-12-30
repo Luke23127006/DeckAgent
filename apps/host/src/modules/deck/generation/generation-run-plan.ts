@@ -1,6 +1,6 @@
 import { DeckError } from '@deckagent/deck'
 import type { DeckStore, GenerationCapability, GenerationGrant } from '@deckagent/deck'
-import type { AgentRequest, ModelSelection } from '@deckagent/host-contracts'
+import type { AgentRequest, ModelSelection, TerminalStatus } from '@deckagent/host-contracts'
 import type {
   AgentRuntime,
   RunLifecycleContext,
@@ -79,9 +79,9 @@ export async function createGenerationRunPlan(
   let grant: GenerationGrant | undefined
   let capability: GenerationCapability | undefined
   let finished = false
-  const finish = (status: 'completed' | 'failed' | 'stopped' | 'interrupted') => {
+  const finish = (status: TerminalStatus) => {
     if (finished) return
-    deps.decks.finishGeneration(sessionId, intentId, requestId, status)
+    deps.decks.finishGeneration(sessionId, intentId, requestId, status === 'paused' ? 'failed' : status)
     finished = true
   }
   const plan: RunPlan = {

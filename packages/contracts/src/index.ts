@@ -59,9 +59,16 @@ export {
 
 export type {
   BackgroundId,
+  ModelCapabilities,
+  ModelDescriptor,
+  ProviderCatalogRequest,
+  ProviderCatalogResponse,
   ProviderProtocol,
   ProviderSettings,
   ProviderTemplate,
+  ProviderTestKind,
+  ProviderTestRequest,
+  ProviderTestResponse,
   WebPreferences,
   WebSession,
   WebSettings,
@@ -71,7 +78,7 @@ export type {
   ChatDraft,
 } from './management.ts'
 
-export { backgroundIds, providerProtocols } from './management.ts'
+export { backgroundIds, providerProtocols, providerTestKinds } from './management.ts'
 export { decodeSettings, decodePreferences, decodeCatalog, decodeSettingsSaved } from './settings-validation.ts'
 export { decodeChat, decodeChatList, decodeWorkspaceList } from './chat-list-validation.ts'
 
@@ -98,14 +105,20 @@ export type {
   HistoryMessage,
   InterviewAnswer,
   ModelSelection,
+  ReasoningEffort,
   RequestEvent,
   RequestEventBody,
   RequestSnapshot,
   RequestStatus,
+  RunErrorDetail,
+  RunStopReason,
+  RunUsageView,
   StoredActivity,
   StoredRequest,
   TerminalStatus,
 } from './requests.ts'
+
+export { reasoningEfforts, runStopReasons } from './requests.ts'
 
 export {
   answerTopics,
@@ -144,8 +157,12 @@ export {
 export { decodeChangeNotice, type ChangeNotice, type ChangeTopic, type PublishChange } from './changes.ts'
 
 export {
+  decodeProviderCatalogBody,
+  decodeProviderCatalogResponse,
   decodeProviderRemoveBody,
   decodeProviderSaveBody,
+  decodeProviderTestBody,
+  decodeProviderTestResponse,
 } from './provider-validation.ts'
 
 export {

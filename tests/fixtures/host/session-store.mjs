@@ -38,7 +38,7 @@ export function openSessionStore(path, options) {
       return withSessionId(runs.admit({ ...rest, owner: owner ?? { kind: 'chat', id: sessionId } }))
     },
     append: (requestId, event) => runs.append(requestId, event),
-    finish: (requestId, status, errorCode) => runs.finish(requestId, status, errorCode),
+    finish: (requestId, status, errorCode, meta) => runs.finish(requestId, status, errorCode, meta),
     interruptActive: () => runs.interruptActive(),
     get: requestId => withSessionId(runs.get(requestId)),
     list: ownerOrId => runs.list(asOwner(ownerOrId)).map(withSessionId),

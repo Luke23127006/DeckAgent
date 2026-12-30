@@ -1,6 +1,7 @@
 export type {
   AgentRuntime,
   PreparationContext,
+  RunFinishMeta,
   RunLifecycleContext,
   RunPlan,
   RunResult,

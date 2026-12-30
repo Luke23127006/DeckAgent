@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
+import { reasoningEfforts, type ReasoningEffort } from '@deckagent/host-contracts'
 import { DatabaseError, defaultWorkspaceId } from '../../db/index.ts'
 import type { AttachmentRecord, ChatSummary, ModelSelection, ChatDatabase, SessionInfo } from '../../db/index.ts'
 import { chatMatches, chatTitle, searchWords } from './chat-text.ts'
@@ -16,6 +17,17 @@ function validateMessage(value: unknown): Message {
   } catch {
     throw new DatabaseError('SESSION_MESSAGE', 'Message does not match the supported Session format')
   }
+}
+
+function isReasoningEffort(value: unknown): value is ReasoningEffort {
+  return typeof value === 'string' && reasoningEfforts.some(effort => effort === value)
+}
+
+function readReasoningEffort(value: unknown): ReasoningEffort | undefined {
+  if (value === null || value === undefined) return undefined
+  if (!isReasoningEffort(value))
+    throw new DatabaseError('SESSION_CORRUPT', 'Stored chat has an unknown reasoning effort')
+  return value
 }
 
 /** Durable SQLite store owning `sessions`, `messages` and `change_versions` for the chats module. */
@@ -54,8 +66,14 @@ export class SqliteChatStore {
 
       if (selection)
         this.db
-          .prepare('UPDATE sessions SET provider = ?, model = ? WHERE id = ?')
-          .run(selection.provider, selection.model, sessionId)
+          .prepare('UPDATE sessions SET provider = ?, model = ?, runtime_id = ?, reasoning_effort = ? WHERE id = ?')
+          .run(
+            selection.provider,
+            selection.model,
+            selection.runtimeId ?? null,
+            selection.reasoningEffort ?? null,
+            sessionId,
+          )
 
       this.changedChats()
       return this.info(sessionId)!
@@ -79,8 +97,14 @@ export class SqliteChatStore {
       }
 
       this.db
-        .prepare('UPDATE sessions SET provider = ?, model = ? WHERE id = ?')
-        .run(selection.provider, selection.model, sessionId)
+        .prepare('UPDATE sessions SET provider = ?, model = ?, runtime_id = ?, reasoning_effort = ? WHERE id = ?')
+        .run(
+          selection.provider,
+          selection.model,
+          selection.runtimeId ?? null,
+          selection.reasoningEffort ?? null,
+          sessionId,
+        )
 
       this.changedChats()
       return this.info(sessionId)!
@@ -101,9 +125,17 @@ export class SqliteChatStore {
       this.validateSelection(selection)
       this.db
         .prepare(
-          'UPDATE sessions SET provider = ?, model = ?, removed_provider = NULL, removed_model = NULL WHERE id = ?',
+          `UPDATE sessions SET provider = ?, model = ?, runtime_id = ?, reasoning_effort = ?,
+            removed_provider = NULL, removed_model = NULL, removed_runtime_id = NULL, removed_reasoning_effort = NULL
+            WHERE id = ?`,
         )
-        .run(selection.provider, selection.model, sessionId)
+        .run(
+          selection.provider,
+          selection.model,
+          selection.runtimeId ?? null,
+          selection.reasoningEffort ?? null,
+          sessionId,
+        )
       this.changedChats()
       return this.info(sessionId)!
     })
@@ -218,13 +250,22 @@ export class SqliteChatStore {
   async clearSelections(provider: string, models?: readonly string[]): Promise<readonly string[]> {
     return this.sessionDb.transaction(() => {
       const rows = this.db
-        .prepare('SELECT id, model FROM sessions WHERE provider = ?')
+        .prepare('SELECT id, model, runtime_id, reasoning_effort FROM sessions WHERE provider = ?')
         .all(provider)
         .filter(row => !models || models.includes(String(row.model)))
       const update = this.db.prepare(
-        'UPDATE sessions SET provider = NULL, model = NULL, removed_provider = ?, removed_model = ? WHERE id = ?',
+        `UPDATE sessions SET provider = NULL, model = NULL, runtime_id = NULL, reasoning_effort = NULL,
+          removed_provider = ?, removed_model = ?, removed_runtime_id = ?, removed_reasoning_effort = ?
+          WHERE id = ?`,
       )
-      for (const row of rows) update.run(provider, String(row.model), String(row.id))
+      for (const row of rows)
+        update.run(
+          provider,
+          String(row.model),
+          row.runtime_id === null || row.runtime_id === undefined ? null : String(row.runtime_id),
+          row.reasoning_effort === null || row.reasoning_effort === undefined ? null : String(row.reasoning_effort),
+          String(row.id),
+        )
       if (rows.length > 0) this.changedChats()
       return rows.map(row => String(row.id))
     })
@@ -338,15 +379,35 @@ export class SqliteChatStore {
       FROM sessions s WHERE id = ?`)
       .get(sessionId)
     if (!row) return undefined
+    const reasoningEffort = readReasoningEffort(row.reasoning_effort)
+    const removedReasoningEffort = readReasoningEffort(row.removed_reasoning_effort)
     return {
       sessionId: String(row.id),
       createdAt: String(row.created_at),
       updatedAt: String(row.updated_at),
       messageCount: Number(row.message_count),
       workspaceId: row.workspace_id === null ? defaultWorkspaceId : String(row.workspace_id),
-      ...(row.provider !== null ? { selection: { provider: String(row.provider), model: String(row.model) } } : {}),
+      ...(row.provider !== null
+        ? {
+            selection: {
+              provider: String(row.provider),
+              model: String(row.model),
+              ...(row.runtime_id === null || row.runtime_id === undefined ? {} : { runtimeId: String(row.runtime_id) }),
+              ...(reasoningEffort === undefined ? {} : { reasoningEffort }),
+            },
+          }
+        : {}),
       ...(row.provider === null && row.removed_provider !== null
-        ? { removedSelection: { provider: String(row.removed_provider), model: String(row.removed_model) } }
+        ? {
+            removedSelection: {
+              provider: String(row.removed_provider),
+              model: String(row.removed_model),
+              ...(row.removed_runtime_id === null || row.removed_runtime_id === undefined
+                ? {}
+                : { runtimeId: String(row.removed_runtime_id) }),
+              ...(removedReasoningEffort === undefined ? {} : { reasoningEffort: removedReasoningEffort }),
+            },
+          }
         : {}),
     }
   }

@@ -1,8 +1,17 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { RunOwner } from '../runs/ports.ts'
 import { DatabaseError } from './records.ts'
-import type { ActivityRecord, RequestEvent, RequestRecord } from './records.ts'
-import { isRequestStatus, validateEvent } from './request-validation.ts'
+import type {
+  ActivityRecord,
+  ModelSelection,
+  ReasoningEffort,
+  RequestEvent,
+  RequestRecord,
+  RunErrorDetail,
+  RunStopReason,
+  RunUsageView,
+} from './records.ts'
+import { isErrorDetail, isReasoningEffort, isRequestStatus, isStopReason, validateEvent } from './request-validation.ts'
 
 export const activeRequestFilter = "status IN ('active','waiting_approval')"
 
@@ -14,6 +23,70 @@ function readOwner(row: Record<string, unknown>): RunOwner {
   return { kind: 'chat', id: String(row.owner_id) }
 }
 
+function readSelection(row: Record<string, unknown>): ModelSelection {
+  const reasoningEffort = readReasoningEffort(row.reasoning_effort)
+  return {
+    ...(row.runtime_id === null ? {} : { runtimeId: String(row.runtime_id) }),
+    provider: String(row.provider),
+    model: String(row.model),
+    ...(reasoningEffort === undefined ? {} : { reasoningEffort }),
+  }
+}
+
+function readReasoningEffort(value: unknown): ReasoningEffort | undefined {
+  if (value === null || value === undefined) return undefined
+  if (!isReasoningEffort(value))
+    throw new DatabaseError('SESSION_CORRUPT', 'Stored request has an unknown reasoning effort')
+  return value
+}
+
+function readStopReason(value: unknown): RunStopReason | undefined {
+  if (value === null || value === undefined) return undefined
+  if (!isStopReason(value)) throw new DatabaseError('SESSION_CORRUPT', 'Stored request has an unknown stop reason')
+  return value
+}
+
+function parseStoredErrorDetail(value: unknown): RunErrorDetail | undefined {
+  if (value === null || value === undefined) return undefined
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(String(value))
+  } catch {
+    throw new DatabaseError('SESSION_CORRUPT', 'Stored request error detail cannot be read')
+  }
+  if (!isErrorDetail(parsed)) throw new DatabaseError('SESSION_CORRUPT', 'Stored request error detail is invalid')
+  return {
+    ...(parsed.httpStatus === undefined ? {} : { httpStatus: parsed.httpStatus }),
+    ...(parsed.errorType === undefined ? {} : { errorType: parsed.errorType }),
+    ...(parsed.stderrTail === undefined ? {} : { stderrTail: parsed.stderrTail }),
+    ...(parsed.retryable === undefined ? {} : { retryable: parsed.retryable }),
+  }
+}
+
+function readOptionalToken(value: unknown): number | undefined {
+  if (value === null || value === undefined) return undefined
+  const token = Number(value)
+  if (!Number.isFinite(token) || token < 0)
+    throw new DatabaseError('SESSION_CORRUPT', 'Stored request usage count is invalid')
+  return token
+}
+
+function readUsage(row: Record<string, unknown>): RunUsageView | undefined {
+  if (row.model_calls === null || row.model_calls === undefined) return undefined
+  const modelCalls = Number(row.model_calls)
+  if (!Number.isSafeInteger(modelCalls) || modelCalls < 0)
+    throw new DatabaseError('SESSION_CORRUPT', 'Stored request model call count is invalid')
+  const inputTokens = readOptionalToken(row.input_tokens)
+  const outputTokens = readOptionalToken(row.output_tokens)
+  const contextWindow = readOptionalToken(row.context_window)
+  return {
+    modelCalls,
+    ...(inputTokens === undefined ? {} : { inputTokens }),
+    ...(outputTokens === undefined ? {} : { outputTokens }),
+    ...(contextWindow === undefined ? {} : { contextWindow }),
+  }
+}
+
 export function readRequest(db: DatabaseSync, requestId: string): RequestRecord | undefined {
   const row = db
     .prepare(`SELECT r.*, (SELECT COALESCE(MAX(sequence), 0) FROM request_events e WHERE e.request_id = r.id) AS last_sequence,
@@ -23,17 +96,23 @@ export function readRequest(db: DatabaseSync, requestId: string): RequestRecord 
     .get(requestId)
   if (!row) return undefined
   if (!isRequestStatus(row.status)) throw new DatabaseError('SESSION_CORRUPT', 'Stored request has an unknown status')
+  const stopReason = readStopReason(row.stop_reason)
+  const errorDetail = parseStoredErrorDetail(row.error_detail)
+  const usage = readUsage(row)
   return {
     requestId: String(row.id),
     publicResearch:
       db.prepare('SELECT selected FROM request_research WHERE request_id = ?').get(requestId)?.selected === 1,
     owner: readOwner(row),
     status: row.status,
-    selection: { provider: String(row.provider), model: String(row.model) },
+    selection: readSelection(row),
     historyStart: Number(row.history_start),
     startedAt: String(row.started_at),
     ...(row.ended_at === null ? {} : { endedAt: String(row.ended_at) }),
     ...(row.error_code === null ? {} : { errorCode: String(row.error_code) }),
+    ...(stopReason === undefined ? {} : { stopReason }),
+    ...(errorDetail === undefined ? {} : { errorDetail }),
+    ...(usage === undefined ? {} : { usage }),
     lastSequence: Number(row.last_sequence),
     ...(Number(row.summarized) ? { summarized: true as const } : {}),
   }
@@ -83,8 +162,46 @@ export function readRequestEvents(db: DatabaseSync, requestId: string, after = 0
     .map(row => readRequestEvent(requestId, row))
 }
 
+function earliestTimestamp(first: string | undefined, next: string | undefined): string | undefined {
+  if (first === undefined) return next
+  if (next === undefined) return first
+  return next < first ? next : first
+}
+
+function latestTimestamp(first: string | undefined, next: string | undefined): string | undefined {
+  if (first === undefined) return next
+  if (next === undefined) return first
+  return next > first ? next : first
+}
+
+function mergeActivity(
+  existing: ActivityRecord | undefined,
+  event: Extract<RequestEvent, { kind: 'activity' }>,
+): ActivityRecord {
+  const startedAt = earliestTimestamp(existing?.startedAt, event.startedAt)
+  const endedAt = latestTimestamp(existing?.endedAt, event.endedAt)
+  const summary = event.summary ?? existing?.summary
+  const inputPreview = event.inputPreview ?? existing?.inputPreview
+  const outputPreview = event.outputPreview ?? existing?.outputPreview
+  const errorDetail = event.errorDetail ?? existing?.errorDetail
+  return {
+    requestId: event.requestId,
+    sequence: existing?.sequence ?? event.sequence,
+    id: event.id,
+    label: event.label,
+    type: event.type,
+    status: event.status,
+    ...(startedAt === undefined ? {} : { startedAt }),
+    ...(endedAt === undefined ? {} : { endedAt }),
+    ...(summary === undefined ? {} : { summary }),
+    ...(inputPreview === undefined ? {} : { inputPreview }),
+    ...(outputPreview === undefined ? {} : { outputPreview }),
+    ...(errorDetail === undefined ? {} : { errorDetail }),
+  }
+}
+
 export function readRequestActivities(db: DatabaseSync, owner: RunOwner): readonly ActivityRecord[] {
-  const latest = new Map<string, ActivityRecord>()
+  const activities = new Map<string, ActivityRecord>()
   for (const row of db
     .prepare(`SELECT e.request_id, e.sequence, e.created_at, e.payload FROM request_events e
         JOIN requests r ON r.id = e.request_id WHERE r.owner_kind = ? AND r.owner_id = ? ORDER BY r.rowid, e.sequence`)
@@ -92,18 +209,10 @@ export function readRequestActivities(db: DatabaseSync, owner: RunOwner): readon
     const event = readRequestEvent(String(row.request_id), row)
     if (event.kind !== 'activity') continue
     const key = `${event.requestId}/${event.id}`
-    const first = latest.get(key)?.sequence ?? event.sequence
-    latest.set(key, {
-      requestId: event.requestId,
-      sequence: first,
-      id: event.id,
-      label: event.label,
-      type: event.type,
-      status: event.status,
-    })
+    activities.set(key, mergeActivity(activities.get(key), event))
   }
   // A Map keeps first-insertion order: requests oldest first, activities in the order they started.
-  return [...latest.values()]
+  return [...activities.values()]
 }
 
 export function assembleRequestText(db: DatabaseSync, requestId: string): string {

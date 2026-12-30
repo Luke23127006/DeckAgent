@@ -1,12 +1,15 @@
 import { z } from 'zod'
-import type {
-  AgentRequest,
-  AnswerTopic,
-  ApprovalView,
-  AttachmentView,
-  DeckRequest,
-  InterviewAnswer,
-  RequestEvent,
+import {
+  runStopReasons,
+  type AgentRequest,
+  type AnswerTopic,
+  type ApprovalView,
+  type AttachmentView,
+  type DeckRequest,
+  type InterviewAnswer,
+  type RequestEvent,
+  type RunErrorDetail,
+  type RunUsageView,
 } from './requests.ts'
 import type { MarkedSlideRegion } from '@deckagent/presentation-document'
 import {
@@ -111,12 +114,37 @@ const requestEventBase = {
   timestamp: z.string(),
 }
 
+const nonNegativeFinite = z.number().refine(value => Number.isFinite(value) && value >= 0)
+
+export const runErrorDetailSchema = z.strictObject({
+  httpStatus: z.number().int().min(100).max(599).optional(),
+  errorType: z.string().max(100).optional(),
+  stderrTail: z.string().max(4096).optional(),
+  retryable: z.boolean().optional(),
+})
+
+export const runUsageViewSchema = z.strictObject({
+  modelCalls: nonNegativeInt,
+  inputTokens: nonNegativeFinite.optional(),
+  outputTokens: nonNegativeFinite.optional(),
+  contextWindow: nonNegativeFinite.optional(),
+})
+
+const noticeDetailSchema = z
+  .record(
+    z.string().regex(/^[\w.-]{1,100}$/),
+    z.union([z.string().max(4096), z.number().refine(Number.isFinite), z.boolean()]),
+  )
+  .refine(value => Object.keys(value).length <= 32)
+
 const requestEventSchema = z.discriminatedUnion('kind', [
   z.object({
     ...requestEventBase,
     kind: z.literal('status'),
-    status: z.enum(['active', 'waiting_approval', 'completed', 'failed', 'stopped', 'interrupted']),
+    status: z.enum(['active', 'waiting_approval', 'paused', 'completed', 'failed', 'stopped', 'interrupted']),
     errorCode: errorCode.optional(),
+    stopReason: z.enum(runStopReasons).optional(),
+    errorDetail: runErrorDetailSchema.optional(),
   }),
   z.object({
     ...requestEventBase,
@@ -125,6 +153,23 @@ const requestEventSchema = z.discriminatedUnion('kind', [
     label: z.string(),
     type: z.enum(['model', 'tool']),
     status: z.enum(['running', 'completed', 'failed', 'stopped']),
+    startedAt: z.string().max(100).optional(),
+    endedAt: z.string().max(100).optional(),
+    summary: z.string().max(200).optional(),
+    inputPreview: z.string().max(2048).optional(),
+    outputPreview: z.string().max(4096).optional(),
+    errorDetail: z.string().max(4096).optional(),
+  }),
+  z.object({
+    ...requestEventBase,
+    kind: z.literal('thinking'),
+    part: z.string().min(1).max(100),
+    text: z.string().max(512_000),
+  }),
+  z.object({
+    ...requestEventBase,
+    kind: z.literal('usage'),
+    usage: runUsageViewSchema,
   }),
   z.object({
     ...requestEventBase,
@@ -136,6 +181,7 @@ const requestEventSchema = z.discriminatedUnion('kind', [
     ...requestEventBase,
     kind: z.literal('notice'),
     code: errorCode,
+    detail: noticeDetailSchema.optional(),
   }),
   z.object({
     ...requestEventBase,
@@ -166,7 +212,7 @@ const deckRequestSchema = z.strictObject({
     .optional(),
 })
 
-const markedRegionSchema = z.strictObject({
+export const markedRegionSchema = z.strictObject({
   slideId: entityId,
   nodeId: entityId,
   subPath: z
@@ -237,6 +283,24 @@ export function decodeAttachment(value: unknown): AttachmentView {
   }
 }
 
+export function buildErrorDetail(data: z.infer<typeof runErrorDetailSchema>): RunErrorDetail {
+  return {
+    ...(data.httpStatus !== undefined ? { httpStatus: data.httpStatus } : {}),
+    ...(data.errorType !== undefined ? { errorType: data.errorType } : {}),
+    ...(data.stderrTail !== undefined ? { stderrTail: data.stderrTail } : {}),
+    ...(data.retryable !== undefined ? { retryable: data.retryable } : {}),
+  }
+}
+
+export function buildUsageView(data: z.infer<typeof runUsageViewSchema>): RunUsageView {
+  return {
+    modelCalls: data.modelCalls,
+    ...(data.inputTokens !== undefined ? { inputTokens: data.inputTokens } : {}),
+    ...(data.outputTokens !== undefined ? { outputTokens: data.outputTokens } : {}),
+    ...(data.contextWindow !== undefined ? { contextWindow: data.contextWindow } : {}),
+  }
+}
+
 /** Only the documented event shapes; anything else is a broken stream, never rendered. */
 export function requestEvent(value: unknown): RequestEvent {
   const parsed = requestEventSchema.safeParse(value)
@@ -245,20 +309,57 @@ export function requestEvent(value: unknown): RequestEvent {
   const data = parsed.data
   const base = { requestId: data.requestId, sequence: data.sequence, timestamp: data.timestamp }
   if (data.kind === 'status') {
+    const errorDetail = data.errorDetail === undefined ? undefined : buildErrorDetail(data.errorDetail)
     return {
       ...base,
       kind: 'status',
       status: data.status,
       ...(data.errorCode !== undefined ? { errorCode: data.errorCode } : {}),
+      ...(data.stopReason !== undefined ? { stopReason: data.stopReason } : {}),
+      ...(errorDetail !== undefined ? { errorDetail } : {}),
     }
   }
 
-  if (data.kind === 'approval') {
-    if (data.approval.requestId !== data.requestId) return invalidResponse()
-    return { ...base, kind: 'approval', approval: buildApprovalView(data.approval) }
+  if (data.kind === 'activity') {
+    return {
+      ...base,
+      kind: 'activity',
+      id: data.id,
+      label: data.label,
+      type: data.type,
+      status: data.status,
+      ...(data.startedAt !== undefined ? { startedAt: data.startedAt } : {}),
+      ...(data.endedAt !== undefined ? { endedAt: data.endedAt } : {}),
+      ...(data.summary !== undefined ? { summary: data.summary } : {}),
+      ...(data.inputPreview !== undefined ? { inputPreview: data.inputPreview } : {}),
+      ...(data.outputPreview !== undefined ? { outputPreview: data.outputPreview } : {}),
+      ...(data.errorDetail !== undefined ? { errorDetail: data.errorDetail } : {}),
+    }
   }
 
-  return data
+  if (data.kind === 'thinking') {
+    return { ...base, kind: 'thinking', part: data.part, text: data.text }
+  }
+
+  if (data.kind === 'usage') {
+    return { ...base, kind: 'usage', usage: buildUsageView(data.usage) }
+  }
+
+  if (data.kind === 'text') {
+    return { ...base, kind: 'text', part: data.part, text: data.text }
+  }
+
+  if (data.kind === 'notice') {
+    return {
+      ...base,
+      kind: 'notice',
+      code: data.code,
+      ...(data.detail !== undefined ? { detail: { ...data.detail } } : {}),
+    }
+  }
+
+  if (data.approval.requestId !== data.requestId) return invalidResponse()
+  return { ...base, kind: 'approval', approval: buildApprovalView(data.approval) }
 }
 
 function decodeDeckRequest(deck: z.infer<typeof deckRequestSchema>): DeckRequest {

@@ -2,9 +2,15 @@ import type { InterviewTopic } from './brief.ts'
 import type { MarkedSlideRegion } from '@deckagent/presentation-document'
 import type { ConfirmationReceipt } from './deck.ts'
 
+export const reasoningEfforts = ['default', 'off', 'minimal', 'low', 'medium', 'high', 'xhigh'] as const
+
+export type ReasoningEffort = (typeof reasoningEfforts)[number]
+
 export interface ModelSelection {
+  readonly runtimeId?: string
   readonly provider: string
   readonly model: string
+  readonly reasoningEffort?: ReasoningEffort
 }
 
 /** A generic chat request (B02). Generation entries arrive with their own builds. */
@@ -81,22 +87,66 @@ export interface ApprovalView {
 }
 
 /** Request lifecycle decided by the Host (ADR-0004). `active` and `waiting_approval` hold the chat's one active slot. */
-export type RequestStatus = 'active' | 'waiting_approval' | 'completed' | 'failed' | 'stopped' | 'interrupted'
+export type RequestStatus =
+  | 'active'
+  | 'waiting_approval'
+  | 'paused'
+  | 'completed'
+  | 'failed'
+  | 'stopped'
+  | 'interrupted'
+
 export type ActivityStatus = 'running' | 'completed' | 'failed' | 'stopped'
-export type TerminalStatus = 'completed' | 'failed' | 'stopped' | 'interrupted'
+export type TerminalStatus = 'paused' | 'completed' | 'failed' | 'stopped' | 'interrupted'
+
+export const runStopReasons = ['step-limit', 'budget-exceeded'] as const
+
+export type RunStopReason = (typeof runStopReasons)[number]
+
+export interface RunUsageView {
+  readonly modelCalls: number
+  readonly inputTokens?: number
+  readonly outputTokens?: number
+  readonly contextWindow?: number
+}
+
+export interface RunErrorDetail {
+  readonly httpStatus?: number
+  readonly errorType?: string
+  readonly stderrTail?: string
+  readonly retryable?: boolean
+}
 
 /** Sanitized product events. Raw runtime output, provider errors and credentials never become an event. */
 export type RequestEventBody =
-  | { readonly kind: 'status'; readonly status: RequestStatus; readonly errorCode?: string }
+  | {
+      readonly kind: 'status'
+      readonly status: RequestStatus
+      readonly errorCode?: string
+      readonly stopReason?: RunStopReason
+      readonly errorDetail?: RunErrorDetail
+    }
   | {
       readonly kind: 'activity'
       readonly id: string
       readonly label: string
       readonly type: 'model' | 'tool'
       readonly status: ActivityStatus
+      readonly startedAt?: string
+      readonly endedAt?: string
+      readonly summary?: string
+      readonly inputPreview?: string
+      readonly outputPreview?: string
+      readonly errorDetail?: string
     }
+  | { readonly kind: 'thinking'; readonly part: string; readonly text: string }
+  | { readonly kind: 'usage'; readonly usage: RunUsageView }
   | { readonly kind: 'text'; readonly part: string; readonly text: string }
-  | { readonly kind: 'notice'; readonly code: string }
+  | {
+      readonly kind: 'notice'
+      readonly code: string
+      readonly detail?: Readonly<Record<string, string | number | boolean>>
+    }
   | { readonly kind: 'approval'; readonly approval: ApprovalView }
 
 export type RequestEvent = RequestEventBody & {
@@ -112,6 +162,9 @@ export interface RequestSnapshot {
   readonly sessionId: string
   readonly status: RequestStatus
   readonly errorCode?: string
+  readonly stopReason?: RunStopReason
+  readonly errorDetail?: RunErrorDetail
+  readonly usage?: RunUsageView
   /** Assistant text saved so far. */
   readonly text: string
   readonly sequence: number
@@ -129,6 +182,9 @@ export interface StoredRequest {
   readonly startedAt: string
   readonly endedAt?: string
   readonly errorCode?: string
+  readonly stopReason?: RunStopReason
+  readonly errorDetail?: RunErrorDetail
+  readonly usage?: RunUsageView
   readonly lastSequence: number
   /** FR-079: the conversation before this request was summarized for the model; the summary starts here. */
   readonly summarized?: true
@@ -141,6 +197,12 @@ export interface StoredActivity {
   readonly label: string
   readonly type: 'model' | 'tool'
   readonly status: ActivityStatus
+  readonly startedAt?: string
+  readonly endedAt?: string
+  readonly summary?: string
+  readonly inputPreview?: string
+  readonly outputPreview?: string
+  readonly errorDetail?: string
 }
 
 /** Browser projection deliberately excludes provider protocol metadata and tool arguments. */
@@ -154,6 +216,7 @@ export interface HistoryMessage {
   readonly name?: string
   readonly isError?: boolean
   readonly attachments?: readonly AttachmentView[]
+  readonly markedRegions?: readonly MarkedSlideRegion[]
 }
 
 export interface ConfirmationResult {

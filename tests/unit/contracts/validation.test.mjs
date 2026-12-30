@@ -24,6 +24,7 @@ import {
   decodeHistory,
   decodeRequestSnapshot,
   decodeResearchSources,
+  decodeSettings,
   decodeStoredActivities,
   decodeStoredRequests,
   decodeChatSearchBody,
@@ -39,8 +40,12 @@ import {
   decodePreferencesSaveBody,
   decodeResearchSaveBody,
   decodeResearchRemoveBody,
+  decodeProviderCatalogBody,
+  decodeProviderCatalogResponse,
   decodeProviderRemoveBody,
   decodeProviderSaveBody,
+  decodeProviderTestBody,
+  decodeProviderTestResponse,
   decodeWorkspaceAddBody,
   decodeWorkspaceList,
   decodeWorkspaceRelinkBody,
@@ -48,8 +53,10 @@ import {
   decodeWorkspaceRenameBody,
   decodeWorkspaceSelectBody,
   providerProtocols,
+  reasoningEfforts,
   requestEvent,
   RequestValidationError,
+  runStopReasons,
 } from '@deckagent/host-contracts'
 
 const sessionId = 'session-test-1'
@@ -603,6 +610,63 @@ test('decodeChatList keeps the listed chat fields and refuses a chat without a w
     assert.throws(() => decodeChatList(bad), { message: 'INVALID_RESPONSE' })
 })
 
+test('decodeChatList and decodeSettings keep runtimeId, reasoningEffort and modelDescriptors', () => {
+  const selection = { runtimeId: 'opencode', provider: 'river', model: 'deepseek', reasoningEffort: 'high' }
+  assert.deepEqual(
+    decodeChatList([
+      {
+        sessionId: 's1',
+        createdAt: '2026-11-01T00:00:00.000Z',
+        updatedAt: '2026-11-02T00:00:00.000Z',
+        messageCount: 2,
+        selectable: true,
+        workspaceId: 'default',
+        readable: true,
+        selection,
+      },
+    ]),
+    [
+      {
+        sessionId: 's1',
+        createdAt: '2026-11-01T00:00:00.000Z',
+        updatedAt: '2026-11-02T00:00:00.000Z',
+        messageCount: 2,
+        selectable: true,
+        workspaceId: 'default',
+        readable: true,
+        selection,
+      },
+    ],
+  )
+  const settings = {
+    providers: [
+      {
+        id: 'openai',
+        displayName: 'OpenAI',
+        protocol: 'responses',
+        baseUrl: 'https://api.example.com/v1',
+        models: ['gpt-4o'],
+        modelDescriptors: [
+          {
+            id: 'gpt-4o',
+            label: 'GPT-4o',
+            capabilities: { contextWindow: 128000, reasoningOptions: ['low', 'high'], costTier: 'medium' },
+          },
+        ],
+        hasKey: true,
+        keyAvailable: true,
+        builtIn: false,
+      },
+    ],
+    providersVersion: 1,
+    preferencesVersion: 2,
+    persistentKeys: true,
+    builtIns: [],
+    runtime: { available: true },
+  }
+  assert.deepEqual(decodeSettings(settings), settings)
+})
+
 test('decodeWorkspaceList accepts the four folder states and refuses a negative version', () => {
   const list = {
     selectedId: 'default',
@@ -830,6 +894,300 @@ test('decodeConfirmationResult keeps the request of the receipt and refuses a re
     { receipt: { ...receipt, fingerprint: 'x' }, request },
   ])
     assert.throws(() => decodeConfirmationResult(bad, sessionId, target), { message: 'INVALID_RESPONSE' })
+})
+
+test('decodeModelSelection accepts optional runtimeId and reasoningEffort and rejects invalid values', () => {
+  const full = { runtimeId: 'opencode', provider: 'openai', model: 'gpt-4o', reasoningEffort: 'high' }
+  assert.deepEqual(decodeModelSelection(full), full)
+  assert.deepEqual(decodeModelSelection({ provider: 'openai', model: 'gpt-4o' }), {
+    provider: 'openai',
+    model: 'gpt-4o',
+  })
+  assert.deepEqual([...reasoningEfforts], ['default', 'off', 'minimal', 'low', 'medium', 'high', 'xhigh'])
+  for (const reasoningEffort of reasoningEfforts) {
+    assert.deepEqual(decodeModelSelection({ provider: 'p', model: 'm', reasoningEffort }), {
+      provider: 'p',
+      model: 'm',
+      reasoningEffort,
+    })
+  }
+  const invalid = error => error instanceof RequestValidationError && error.code === 'INVALID_SELECTION'
+  for (const bad of [
+    { provider: 'p', model: 'm', runtimeId: '' },
+    { provider: 'p', model: 'm', runtimeId: 'bad space' },
+    { provider: 'p', model: 'm', runtimeId: 'r'.repeat(101) },
+    { provider: 'p', model: 'm', runtimeId: 1 },
+    { provider: 'p', model: 'm', reasoningEffort: 'max' },
+    { provider: 'p', model: 'm', reasoningEffort: 1 },
+    { provider: 'p', model: 'm', reasoningEffort: 'high', extra: true },
+  ]) {
+    assert.throws(() => decodeModelSelection(bad), invalid)
+  }
+})
+
+test('requestEvent accepts thinking, usage, enriched activity and paused status metadata', () => {
+  const base = { requestId: 'req-1', sequence: 2, timestamp: '2026-01-01T00:00:00.000Z' }
+  assert.deepEqual(requestEvent({ ...base, kind: 'thinking', part: 'thought-1', text: 'Consider the slides' }), {
+    ...base,
+    kind: 'thinking',
+    part: 'thought-1',
+    text: 'Consider the slides',
+  })
+  assert.deepEqual(
+    requestEvent({
+      ...base,
+      kind: 'usage',
+      usage: { modelCalls: 8, inputTokens: 1200, outputTokens: 400, contextWindow: 200000 },
+    }),
+    {
+      ...base,
+      kind: 'usage',
+      usage: { modelCalls: 8, inputTokens: 1200, outputTokens: 400, contextWindow: 200000 },
+    },
+  )
+  const activity = {
+    ...base,
+    kind: 'activity',
+    id: 'tool-1',
+    label: 'read',
+    type: 'tool',
+    status: 'completed',
+    startedAt: '2026-01-01T00:00:01.000Z',
+    endedAt: '2026-01-01T00:00:02.000Z',
+    summary: 'Read the notes',
+    inputPreview: 'notes.md',
+    outputPreview: 'excerpt',
+    errorDetail: 'not found',
+  }
+  assert.deepEqual(requestEvent(activity), activity)
+  const paused = {
+    ...base,
+    kind: 'status',
+    status: 'paused',
+    stopReason: 'step-limit',
+    errorDetail: { httpStatus: 429, errorType: 'rate_limit', stderrTail: 'tail', retryable: true },
+  }
+  assert.deepEqual(requestEvent(paused), paused)
+  assert.deepEqual(requestEvent({ ...base, kind: 'notice', code: 'LOADED', detail: { count: 2, ok: true } }), {
+    ...base,
+    kind: 'notice',
+    code: 'LOADED',
+    detail: { count: 2, ok: true },
+  })
+  assert.deepEqual([...runStopReasons], ['step-limit', 'budget-exceeded'])
+
+  const invalid = error => error.message === 'INVALID_RESPONSE'
+  for (const bad of [
+    { ...base, kind: 'thinking', part: '', text: 'x' },
+    { ...base, kind: 'thinking', part: 'p'.repeat(101), text: 'x' },
+    { ...base, kind: 'thinking', part: 'p', text: 'x'.repeat(512_001) },
+    { ...base, kind: 'thinking', part: 'p', text: 1 },
+    { ...base, kind: 'usage', usage: { modelCalls: -1 } },
+    { ...base, kind: 'usage', usage: { modelCalls: 1.5 } },
+    { ...base, kind: 'usage', usage: { modelCalls: 1, inputTokens: -1 } },
+    { ...base, kind: 'usage', usage: { modelCalls: 1, outputTokens: Number.POSITIVE_INFINITY } },
+    { ...base, kind: 'usage', usage: { modelCalls: 1, extra: true } },
+    { ...activity, summary: 's'.repeat(201) },
+    { ...activity, inputPreview: 'i'.repeat(2049) },
+    { ...activity, outputPreview: 'o'.repeat(4097) },
+    { ...activity, errorDetail: 'e'.repeat(4097) },
+    { ...paused, stopReason: 'other' },
+    { ...paused, errorDetail: { httpStatus: '429' } },
+    { ...paused, errorDetail: { httpStatus: 429, raw: 'secret' } },
+    { ...base, kind: 'notice', code: 'LOADED', detail: { value: 'v'.repeat(4097) } },
+    { ...base, kind: 'notice', code: 'LOADED', detail: { 'bad key': true } },
+    {
+      ...base,
+      kind: 'notice',
+      code: 'LOADED',
+      detail: Object.fromEntries(Array.from({ length: 33 }, (_, index) => [`k${index}`, true])),
+    },
+  ]) {
+    assert.throws(() => requestEvent(bad), invalid)
+  }
+})
+
+test('provider test and catalog decoders accept saved and inline requests and refuse malformed bodies', () => {
+  assert.deepEqual(decodeProviderTestBody({ providerId: 'openai', model: 'gpt-4o' }), {
+    providerId: 'openai',
+    model: 'gpt-4o',
+  })
+  assert.deepEqual(decodeProviderTestBody({ providerId: 'openai' }), { providerId: 'openai' })
+  assert.deepEqual(
+    decodeProviderTestBody({
+      protocol: 'chat-completions',
+      baseUrl: 'https://api.example.com/v1',
+      key: 'secret',
+      model: 'gpt-4o',
+    }),
+    {
+      protocol: 'chat-completions',
+      baseUrl: 'https://api.example.com/v1',
+      key: 'secret',
+      model: 'gpt-4o',
+    },
+  )
+  assert.deepEqual(decodeProviderCatalogBody({ providerId: 'openai' }), { providerId: 'openai' })
+  assert.deepEqual(decodeProviderCatalogBody({ protocol: 'gemini', baseUrl: 'https://example.com' }), {
+    protocol: 'gemini',
+    baseUrl: 'https://example.com',
+  })
+  assert.deepEqual(
+    decodeProviderTestResponse({
+      ok: true,
+      kind: 'ok',
+      latencyMs: 120,
+      httpStatus: 200,
+      resolvedModel: 'gpt-4o',
+      detail: 'ready',
+    }),
+    { ok: true, kind: 'ok', latencyMs: 120, httpStatus: 200, resolvedModel: 'gpt-4o', detail: 'ready' },
+  )
+  assert.deepEqual(decodeProviderTestResponse({ ok: false, kind: 'timeout', latencyMs: 0 }), {
+    ok: false,
+    kind: 'timeout',
+    latencyMs: 0,
+  })
+  const descriptor = {
+    id: 'gpt-4o',
+    label: 'GPT-4o',
+    capabilities: {
+      contextWindow: 128000,
+      maxOutputTokens: 16384,
+      supportsVision: true,
+      supportsReasoning: true,
+      reasoningOptions: ['default', 'low', 'high'],
+      costTier: 'medium',
+    },
+  }
+  assert.deepEqual(decodeProviderCatalogResponse({ models: [descriptor, { id: 'small' }] }), {
+    models: [descriptor, { id: 'small' }],
+  })
+
+  const invalid = error => error instanceof RequestValidationError && error.code === 'INVALID_REQUEST'
+  for (const bad of [
+    undefined,
+    null,
+    {},
+    { providerId: 'openai', protocol: 'gemini', baseUrl: 'https://example.com' },
+    { providerId: 'bad space' },
+    { providerId: 'openai', extra: true },
+    { protocol: 'unknown', baseUrl: 'https://example.com' },
+    { protocol: 'gemini' },
+    { protocol: 'gemini', baseUrl: '' },
+    { protocol: 'gemini', baseUrl: 'https://example.com', extra: true },
+  ]) {
+    assert.throws(() => decodeProviderTestBody(bad), invalid)
+    assert.throws(() => decodeProviderCatalogBody(bad), invalid)
+  }
+  const invalidResponse = error => error.message === 'INVALID_RESPONSE'
+  for (const bad of [
+    undefined,
+    { ok: true, kind: 'ok' },
+    { ok: 'yes', kind: 'ok', latencyMs: 1 },
+    { ok: false, kind: 'unknown', latencyMs: 1 },
+    { ok: false, kind: 'timeout', latencyMs: -1 },
+    { ok: false, kind: 'timeout', latencyMs: 1, httpStatus: 99 },
+    { ok: false, kind: 'timeout', latencyMs: 1, httpStatus: '500' },
+  ]) {
+    assert.throws(() => decodeProviderTestResponse(bad), invalidResponse)
+  }
+  for (const bad of [
+    undefined,
+    {},
+    { models: 'gpt' },
+    { models: [{ id: '' }] },
+    { models: [{ id: 'm', capabilities: { contextWindow: 0 } }] },
+    { models: [{ id: 'm', capabilities: { maxOutputTokens: -1 } }] },
+    { models: [{ id: 'm', capabilities: { reasoningOptions: ['max'] } }] },
+    { models: [{ id: 'm', capabilities: { costTier: 'very-high' } }] },
+  ]) {
+    assert.throws(() => decodeProviderCatalogResponse(bad), invalidResponse)
+  }
+})
+
+test('saved request, history, activity and draft decoders keep the Wave 1 fields', () => {
+  const selection = { runtimeId: 'opencode', provider: 'openai', model: 'gpt-4o', reasoningEffort: 'high' }
+  const request = {
+    requestId: 'r1',
+    sessionId: 's1',
+    status: 'paused',
+    selection,
+    historyStart: 0,
+    startedAt: '2026-11-01T00:00:00.000Z',
+    endedAt: '2026-11-01T00:00:01.000Z',
+    lastSequence: 4,
+    stopReason: 'step-limit',
+    errorDetail: { httpStatus: 429, retryable: true },
+    usage: { modelCalls: 8, inputTokens: 1200, outputTokens: 400, contextWindow: 200000 },
+  }
+  assert.deepEqual(decodeStoredRequests([request]), [request])
+  assert.deepEqual(
+    decodeRequestSnapshot({
+      requestId: 'r1',
+      sessionId: 's1',
+      status: 'paused',
+      text: '',
+      sequence: 4,
+      stopReason: 'step-limit',
+      errorDetail: { httpStatus: 429, retryable: true },
+      usage: { modelCalls: 8 },
+    }),
+    {
+      requestId: 'r1',
+      sessionId: 's1',
+      status: 'paused',
+      text: '',
+      sequence: 4,
+      stopReason: 'step-limit',
+      errorDetail: { httpStatus: 429, retryable: true },
+      usage: { modelCalls: 8 },
+    },
+  )
+  const activity = {
+    id: 'a1',
+    label: 'Model response',
+    requestId: 'r1',
+    sequence: 1,
+    type: 'model',
+    status: 'completed',
+    startedAt: '2026-11-01T00:00:00.000Z',
+    endedAt: '2026-11-01T00:00:01.000Z',
+    summary: 'Answered',
+    inputPreview: 'Question',
+    outputPreview: 'Answer',
+    errorDetail: 'None',
+  }
+  assert.deepEqual(decodeStoredActivities([activity]), [activity])
+  const region = { slideId: 'slide-1', nodeId: 'node-1', label: 'Fix this' }
+  assert.deepEqual(decodeHistory([{ role: 'user', content: 'Fix it', markedRegions: [region] }]), [
+    { role: 'user', content: 'Fix it', markedRegions: [region] },
+  ])
+  assert.deepEqual(
+    decodeChatDraft(
+      { sessionId: 's1', text: '', revision: 2, attachmentIds: [], attachments: [], markedRegions: [region] },
+      's1',
+    ),
+    {
+      sessionId: 's1',
+      text: '',
+      revision: 2,
+      attachmentIds: [],
+      attachments: [],
+      markedRegions: [region],
+    },
+  )
+  for (const bad of [
+    { ...request, status: 'done' },
+    { ...request, stopReason: 'other' },
+    { ...request, usage: { modelCalls: -1 } },
+    { ...activity, outputPreview: 'o'.repeat(4097) },
+  ]) {
+    assert.throws(
+      () => (bad.requestId && 'usage' in bad ? decodeStoredRequests([bad]) : decodeStoredActivities([bad])),
+      { message: 'INVALID_RESPONSE' },
+    )
+  }
 })
 
 test('decodeBriefView rejects cross-Chat, malformed or inconsistent projections', () => {

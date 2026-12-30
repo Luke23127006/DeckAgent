@@ -1,9 +1,25 @@
-import type { AttachmentView, ModelSelection } from './requests.ts'
+import type { MarkedSlideRegion } from '@deckagent/presentation-document'
+import type { AttachmentView, ModelSelection, ReasoningEffort } from './requests.ts'
 
 /** API protocols of BR-005 V-4. */
 export const providerProtocols = ['chat-completions', 'responses', 'anthropic-messages', 'gemini'] as const
 
 export type ProviderProtocol = (typeof providerProtocols)[number]
+
+export interface ModelCapabilities {
+  readonly contextWindow?: number
+  readonly maxOutputTokens?: number
+  readonly supportsVision?: boolean
+  readonly supportsReasoning?: boolean
+  readonly reasoningOptions?: readonly ReasoningEffort[]
+  readonly costTier?: 'free' | 'low' | 'medium' | 'high'
+}
+
+export interface ModelDescriptor {
+  readonly id: string
+  readonly label?: string
+  readonly capabilities?: ModelCapabilities
+}
 
 export interface ProviderSettings {
   readonly id: string
@@ -11,11 +27,49 @@ export interface ProviderSettings {
   readonly protocol: ProviderProtocol
   readonly baseUrl: string
   readonly models: readonly string[]
+  readonly modelDescriptors?: readonly ModelDescriptor[]
   /** Whether a key is saved. No part of a key is ever returned (FR-040). */
   readonly hasKey: boolean
   /** The saved key can be read on this computer and account. */
   readonly keyAvailable: boolean
   readonly builtIn: boolean
+}
+
+export const providerTestKinds = [
+  'ok',
+  'auth_failed',
+  'forbidden',
+  'model_not_found',
+  'rate_limited',
+  'quota_exceeded',
+  'network_error',
+  'tls_error',
+  'timeout',
+  'protocol_error',
+  'upstream_error',
+] as const
+
+export type ProviderTestKind = (typeof providerTestKinds)[number]
+
+export type ProviderTestRequest =
+  | { readonly providerId: string; readonly model?: string }
+  | { readonly protocol: ProviderProtocol; readonly baseUrl: string; readonly key?: string; readonly model?: string }
+
+export interface ProviderTestResponse {
+  readonly ok: boolean
+  readonly kind: ProviderTestKind
+  readonly latencyMs: number
+  readonly httpStatus?: number
+  readonly resolvedModel?: string
+  readonly detail?: string
+}
+
+export type ProviderCatalogRequest =
+  | { readonly providerId: string }
+  | { readonly protocol: ProviderProtocol; readonly baseUrl: string; readonly key?: string }
+
+export interface ProviderCatalogResponse {
+  readonly models: readonly ModelDescriptor[]
 }
 
 export interface WebSettings {
@@ -91,6 +145,7 @@ export interface ChatDraft {
   readonly attachmentIds?: readonly string[]
   readonly revision?: number
   readonly attachments?: readonly AttachmentView[]
+  readonly markedRegions?: readonly MarkedSlideRegion[]
 }
 
 /** Backdrops the user can choose. `none` keeps the static gradient and runs no animation. The Browser draws each one. */

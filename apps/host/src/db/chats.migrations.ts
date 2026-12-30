@@ -2,7 +2,7 @@ import type { DatabaseSync } from 'node:sqlite'
 import { DatabaseError } from './records.ts'
 
 const applicationId = 0x44414754 // DAGT; distinguishes this file from another application's SQLite database.
-const schemaVersion = 9
+const schemaVersion = 10
 
 const researchTables = `
   CREATE TABLE request_research (
@@ -97,11 +97,60 @@ const migrateRuntimeBindingsV8ToV9 = `
   ALTER TABLE runtime_bindings_v9 RENAME TO runtime_bindings;
 `
 
-function hasColumn(db: DatabaseSync, table: 'requests' | 'runtime_bindings', column: string): boolean {
+const migrateRequestsV9ToV10 = `
+  CREATE TABLE requests_v10 (
+    id TEXT PRIMARY KEY, owner_kind TEXT NOT NULL, owner_id TEXT NOT NULL,
+    status TEXT NOT NULL CHECK (status IN ('active','waiting_approval','paused','completed','failed','stopped','interrupted')),
+    provider TEXT NOT NULL, model TEXT NOT NULL, history_start INTEGER NOT NULL CHECK (history_start >= 0),
+    started_at TEXT NOT NULL, ended_at TEXT, error_code TEXT,
+    runtime_id TEXT, reasoning_effort TEXT, stop_reason TEXT, error_detail TEXT,
+    model_calls INTEGER, input_tokens INTEGER, output_tokens INTEGER, context_window INTEGER
+  ) STRICT;
+  INSERT INTO requests_v10 (id, owner_kind, owner_id, status, provider, model, history_start, started_at, ended_at, error_code)
+  SELECT id, owner_kind, owner_id, status, provider, model, history_start, started_at, ended_at, error_code FROM requests;
+  DROP TABLE requests;
+  ALTER TABLE requests_v10 RENAME TO requests;
+  CREATE INDEX requests_owner ON requests(owner_kind, owner_id);
+  CREATE UNIQUE INDEX requests_one_active ON requests(owner_kind, owner_id) WHERE status IN ('active','waiting_approval');
+`
+
+function hasColumn(db: DatabaseSync, table: 'sessions' | 'requests' | 'runtime_bindings', column: string): boolean {
   return db
     .prepare(`PRAGMA table_info(${table})`)
     .all()
     .some(row => row.name === column)
+}
+
+function hasV10RequestsTable(db: DatabaseSync): boolean {
+  const columns = new Set(
+    db
+      .prepare('PRAGMA table_info(requests)')
+      .all()
+      .map(row => String(row.name)),
+  )
+  const sql = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'requests'").get()?.sql
+  return (
+    [
+      'runtime_id',
+      'reasoning_effort',
+      'stop_reason',
+      'error_detail',
+      'model_calls',
+      'input_tokens',
+      'output_tokens',
+      'context_window',
+    ].every(column => columns.has(column)) &&
+    typeof sql === 'string' &&
+    sql.includes("'paused'")
+  )
+}
+
+function migrateV9ToV10(db: DatabaseSync): void {
+  for (const column of ['runtime_id', 'reasoning_effort', 'removed_runtime_id', 'removed_reasoning_effort'])
+    if (!hasColumn(db, 'sessions', column)) db.exec(`ALTER TABLE sessions ADD COLUMN ${column} TEXT;`)
+  if (!hasV10RequestsTable(db)) db.exec(migrateRequestsV9ToV10)
+  for (const column of ['runtime_id', 'reasoning_effort'])
+    if (!hasColumn(db, 'runtime_bindings', column)) db.exec(`ALTER TABLE runtime_bindings ADD COLUMN ${column} TEXT;`)
 }
 
 const attachmentTables = `
@@ -171,8 +220,10 @@ export function migrateChatsDatabase(db: DatabaseSync): void {
         ${researchTables}
         ${changeVersionsTable}
         PRAGMA application_id = ${applicationId};
-        PRAGMA user_version = ${schemaVersion};
+        PRAGMA user_version = 9;
       `)
+      migrateV9ToV10(db)
+      db.exec(`PRAGMA user_version = ${schemaVersion};`)
     } else if (version >= 1 && version <= 8 && owner === applicationId) {
       if (version === 1)
         db.exec(`
@@ -188,6 +239,10 @@ export function migrateChatsDatabase(db: DatabaseSync): void {
       if (version < 8) db.exec(changeVersionsTable)
       if (hasColumn(db, 'requests', 'session_id')) db.exec(migrateRequestsV8ToV9)
       if (hasColumn(db, 'runtime_bindings', 'session_id')) db.exec(migrateRuntimeBindingsV8ToV9)
+      migrateV9ToV10(db)
+      db.exec(`PRAGMA user_version = ${schemaVersion};`)
+    } else if (version === 9 && owner === applicationId) {
+      migrateV9ToV10(db)
       db.exec(`PRAGMA user_version = ${schemaVersion};`)
     } else if (version !== schemaVersion || owner !== applicationId) {
       throw new DatabaseError(
@@ -200,15 +255,15 @@ export function migrateChatsDatabase(db: DatabaseSync): void {
       throw new DatabaseError('SESSION_CORRUPT', 'Chat database failed its integrity check')
     }
     db.prepare(
-      'SELECT id, created_at, updated_at, provider, model, workspace_id, removed_provider, removed_model FROM sessions LIMIT 0',
+      'SELECT id, created_at, updated_at, provider, model, workspace_id, removed_provider, removed_model, runtime_id, reasoning_effort, removed_runtime_id, removed_reasoning_effort FROM sessions LIMIT 0',
     ).all()
     db.prepare('SELECT session_id, sequence, payload FROM messages LIMIT 0').all()
     db.prepare(
-      'SELECT id, owner_kind, owner_id, status, provider, model, history_start, started_at, ended_at, error_code FROM requests LIMIT 0',
+      'SELECT id, owner_kind, owner_id, status, provider, model, history_start, started_at, ended_at, error_code, runtime_id, reasoning_effort, stop_reason, error_detail, model_calls, input_tokens, output_tokens, context_window FROM requests LIMIT 0',
     ).all()
     db.prepare('SELECT request_id, sequence, created_at, payload FROM request_events LIMIT 0').all()
     db.prepare(
-      'SELECT owner_key, native_session_id, provider, model, context, last_request_id, updated_at FROM runtime_bindings LIMIT 0',
+      'SELECT owner_key, native_session_id, provider, model, runtime_id, reasoning_effort, context, last_request_id, updated_at FROM runtime_bindings LIMIT 0',
     ).all()
     db.prepare(
       'SELECT id, session_id, name, state, byte_size, fingerprint, detected_type, rejection_code, request_id, message_sequence, preparation, parsed_fingerprint FROM attachments LIMIT 0',

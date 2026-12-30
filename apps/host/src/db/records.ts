@@ -37,9 +37,13 @@ export interface ToolCall {
   readonly arguments: Readonly<Record<string, JsonValue>>
 }
 
+export type ReasoningEffort = 'default' | 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh'
+
 export interface ModelSelection {
+  readonly runtimeId?: string
   readonly provider: string
   readonly model: string
+  readonly reasoningEffort?: ReasoningEffort
 }
 
 /** Protocol metadata replayed only by the matching connection and model. Never credentials. */
@@ -78,22 +82,64 @@ export interface SessionInfo {
 }
 
 /** Request lifecycle owned by the Host (ADR-0004). `active` and `waiting_approval` hold the chat's one active slot. */
-export type RequestStatus = 'active' | 'waiting_approval' | 'completed' | 'failed' | 'stopped' | 'interrupted'
+export type RequestStatus =
+  | 'active'
+  | 'waiting_approval'
+  | 'paused'
+  | 'completed'
+  | 'failed'
+  | 'stopped'
+  | 'interrupted'
+
 export type ActivityStatus = 'running' | 'completed' | 'failed' | 'stopped'
-export type TerminalStatus = 'completed' | 'failed' | 'stopped' | 'interrupted'
+export type TerminalStatus = 'paused' | 'completed' | 'failed' | 'stopped' | 'interrupted'
+
+export type RunStopReason = 'step-limit' | 'budget-exceeded'
+
+export interface RunUsageView {
+  readonly modelCalls: number
+  readonly inputTokens?: number
+  readonly outputTokens?: number
+  readonly contextWindow?: number
+}
+
+export interface RunErrorDetail {
+  readonly httpStatus?: number
+  readonly errorType?: string
+  readonly stderrTail?: string
+  readonly retryable?: boolean
+}
 
 /** A sanitized product event. Raw runtime output, provider errors and credentials never become an event. */
 export type RequestEventBody =
-  | { readonly kind: 'status'; readonly status: RequestStatus; readonly errorCode?: string }
+  | {
+      readonly kind: 'status'
+      readonly status: RequestStatus
+      readonly errorCode?: string
+      readonly stopReason?: RunStopReason
+      readonly errorDetail?: RunErrorDetail
+    }
   | {
       readonly kind: 'activity'
       readonly id: string
       readonly label: string
       readonly type: 'model' | 'tool'
       readonly status: ActivityStatus
+      readonly startedAt?: string
+      readonly endedAt?: string
+      readonly summary?: string
+      readonly inputPreview?: string
+      readonly outputPreview?: string
+      readonly errorDetail?: string
     }
+  | { readonly kind: 'thinking'; readonly part: string; readonly text: string }
+  | { readonly kind: 'usage'; readonly usage: RunUsageView }
   | { readonly kind: 'text'; readonly part: string; readonly text: string }
-  | { readonly kind: 'notice'; readonly code: string }
+  | {
+      readonly kind: 'notice'
+      readonly code: string
+      readonly detail?: Readonly<Record<string, string | number | boolean>>
+    }
   | { readonly kind: 'approval'; readonly approval: ApprovalView }
 
 export interface ApprovalView {
@@ -140,6 +186,9 @@ export interface RequestRecord {
   readonly startedAt: string
   readonly endedAt?: string
   readonly errorCode?: string
+  readonly stopReason?: RunStopReason
+  readonly errorDetail?: RunErrorDetail
+  readonly usage?: RunUsageView
   /** Sequence of the newest saved event. */
   readonly lastSequence: number
   /**
@@ -157,6 +206,12 @@ export interface ActivityRecord {
   readonly label: string
   readonly type: 'model' | 'tool'
   readonly status: ActivityStatus
+  readonly startedAt?: string
+  readonly endedAt?: string
+  readonly summary?: string
+  readonly inputPreview?: string
+  readonly outputPreview?: string
+  readonly errorDetail?: string
 }
 
 /** Chat -> OpenCode native session, saved only after a completed request (ADR-0002). */

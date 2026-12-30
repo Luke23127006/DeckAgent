@@ -15,9 +15,13 @@ import type {
   ModelSelection as HostModelSelection,
   OutlineProposal as HostOutlineProposal,
   OutlineSnapshot as HostOutlineSnapshot,
+  ReasoningEffort as HostReasoningEffort,
   RequestEvent as HostRequestEvent,
   RequestEventBody as HostRequestEventBody,
   RequestStatus as HostRequestStatus,
+  RunErrorDetail as HostRunErrorDetail,
+  RunStopReason as HostRunStopReason,
+  RunUsageView as HostRunUsageView,
   SlideContent as HostSlideContent,
   StoredActivity,
   StoredRequest,
@@ -40,10 +44,14 @@ import type {
   ActivityStatus as PersistedActivityStatus,
   ApprovalView as PersistedApprovalView,
   ModelSelection as PersistedModelSelection,
+  ReasoningEffort as PersistedReasoningEffort,
   RequestEvent as PersistedRequestEvent,
   RequestEventBody as PersistedRequestEventBody,
   RequestRecord,
   RequestStatus as PersistedRequestStatus,
+  RunErrorDetail as PersistedRunErrorDetail,
+  RunStopReason as PersistedRunStopReason,
+  RunUsageView as PersistedRunUsageView,
   TerminalStatus as PersistedTerminalStatus,
 } from './db/index.ts'
 
@@ -71,9 +79,13 @@ type DeckLayoutIssue = NonNullable<DeckOutlineProposal['layoutIssues']>[number]
 type AssertEqual<A, B> = [A] extends [B] ? ([B] extends [A] ? true : never) : never
 
 type AllSynced = AssertEqual<HostModelSelection, PersistedModelSelection> &
+  AssertEqual<HostReasoningEffort, PersistedReasoningEffort> &
   AssertEqual<HostRequestStatus, PersistedRequestStatus> &
   AssertEqual<HostActivityStatus, PersistedActivityStatus> &
   AssertEqual<HostTerminalStatus, PersistedTerminalStatus> &
+  AssertEqual<HostRunStopReason, PersistedRunStopReason> &
+  AssertEqual<HostRunUsageView, PersistedRunUsageView> &
+  AssertEqual<HostRunErrorDetail, PersistedRunErrorDetail> &
   AssertEqual<HostRequestEventBody, PersistedRequestEventBody> &
   AssertEqual<HostApprovalView, PersistedApprovalView> &
   AssertEqual<HostRequestEvent, PersistedRequestEvent> &

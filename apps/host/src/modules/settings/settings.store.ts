@@ -71,11 +71,17 @@ export class SqliteSettingsStore {
 
   /** FR-053: the most recent choice of a model in any chat, kept across restarts. */
   rememberSelection(value: ModelSelection): void {
+    const stored: ModelSelection = {
+      ...(value.runtimeId === undefined ? {} : { runtimeId: value.runtimeId }),
+      provider: value.provider,
+      model: value.model,
+      ...(value.reasoningEffort === undefined ? {} : { reasoningEffort: value.reasoningEffort }),
+    }
     this.db
       .prepare(
         "INSERT INTO preferences (key, value) VALUES ('lastSelection', ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
       )
-      .run(JSON.stringify({ provider: value.provider, model: value.model }))
+      .run(JSON.stringify(stored))
   }
 
   readLastSelection(): ModelSelection | undefined {

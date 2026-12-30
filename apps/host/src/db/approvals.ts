@@ -7,7 +7,7 @@ interface Access {
   transaction<T>(operation: () => T): T
   run<T>(operation: () => T): T
   assertActive(requestId: string): void
-  insert(requestId: string, event: RequestEventBody): RequestEvent
+  insert(requestId: string, event: RequestEventBody, timestamp?: string): RequestEvent
 }
 
 export class ApprovalLog {
@@ -96,11 +96,13 @@ export class ApprovalLog {
   }
 
   /** Called inside the request terminal transaction, never as an independent permission grant. */
-  cancelPending(requestId: string): readonly RequestEvent[] {
+  cancelPending(requestId: string, timestamp?: string): readonly RequestEvent[] {
     const item = this.pending(requestId)
     if (!item) return []
     this.db.prepare("UPDATE request_approvals SET state = 'cancelled' WHERE id = ?").run(item.approvalId)
-    return [this.access.insert(requestId, { kind: 'approval', approval: this.get(requestId, item.approvalId) })]
+    return [
+      this.access.insert(requestId, { kind: 'approval', approval: this.get(requestId, item.approvalId) }, timestamp),
+    ]
   }
 
   refusedTargets(requestId: string): readonly string[] {

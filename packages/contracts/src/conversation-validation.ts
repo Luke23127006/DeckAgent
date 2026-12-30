@@ -1,11 +1,38 @@
 import { z } from 'zod'
 import type { ChatDraft } from './management.ts'
-import type { AttachmentView, HistoryMessage, RequestSnapshot, StoredActivity, StoredRequest } from './requests.ts'
-import { decodeApprovalView, decodeAttachment } from './request-validation.ts'
+import {
+  reasoningEfforts,
+  runStopReasons,
+  type AttachmentView,
+  type HistoryMessage,
+  type RequestSnapshot,
+  type StoredActivity,
+  type StoredRequest,
+} from './requests.ts'
+import {
+  buildErrorDetail,
+  buildUsageView,
+  decodeApprovalView,
+  decodeAttachment,
+  markedRegionSchema,
+  runErrorDetailSchema,
+  runUsageViewSchema,
+} from './request-validation.ts'
 import { entityId, errorCode, nonNegativeInt } from './validation-primitives.ts'
 
-const requestStatus = z.enum(['active', 'waiting_approval', 'completed', 'failed', 'stopped', 'interrupted'])
-const selectionSchema = z.object({ provider: z.string(), model: z.string() })
+const requestStatus = z.enum(['active', 'waiting_approval', 'paused', 'completed', 'failed', 'stopped', 'interrupted'])
+
+const selectionSchema = z.object({
+  runtimeId: z
+    .string()
+    .regex(/^[\w.-]{1,100}$/)
+    .optional(),
+  provider: z.string(),
+  model: z.string(),
+  reasoningEffort: z.enum(reasoningEfforts).optional(),
+})
+
+const markedRegionsSchema = z.array(markedRegionSchema).max(20)
 
 const snapshotSchema = z.object({
   requestId: entityId,
@@ -14,6 +41,9 @@ const snapshotSchema = z.object({
   text: z.string(),
   sequence: nonNegativeInt,
   errorCode: errorCode.optional(),
+  stopReason: z.enum(runStopReasons).optional(),
+  errorDetail: runErrorDetailSchema.optional(),
+  usage: runUsageViewSchema.optional(),
   pendingApproval: z.unknown().optional(),
 })
 
@@ -29,6 +59,7 @@ const historySchema = z.array(
       .optional(),
     isError: z.boolean().optional(),
     attachments: z.array(z.unknown()).optional(),
+    markedRegions: markedRegionsSchema.optional(),
   }),
 )
 
@@ -43,6 +74,9 @@ const requestsSchema = z.array(
     endedAt: z.string().optional(),
     lastSequence: z.number(),
     errorCode: errorCode.optional(),
+    stopReason: z.enum(runStopReasons).optional(),
+    errorDetail: runErrorDetailSchema.optional(),
+    usage: runUsageViewSchema.optional(),
     summarized: z.literal(true).optional(),
     publicResearch: z.boolean().optional(),
   }),
@@ -56,6 +90,12 @@ const activitiesSchema = z.array(
     sequence: z.number(),
     type: z.enum(['model', 'tool']),
     status: z.enum(['running', 'completed', 'failed', 'stopped']),
+    startedAt: z.string().max(100).optional(),
+    endedAt: z.string().max(100).optional(),
+    summary: z.string().max(200).optional(),
+    inputPreview: z.string().max(2048).optional(),
+    outputPreview: z.string().max(4096).optional(),
+    errorDetail: z.string().max(4096).optional(),
   }),
 )
 
@@ -65,6 +105,7 @@ const draftSchema = z.object({
   revision: nonNegativeInt.optional(),
   attachmentIds: z.array(z.string()).optional(),
   attachments: z.array(z.unknown()).optional(),
+  markedRegions: markedRegionsSchema.optional(),
 })
 
 const researchSourcesSchema = z.array(
@@ -92,6 +133,26 @@ function decode<T>(schema: z.ZodType<T>, value: unknown): T {
   return result.data
 }
 
+function buildSelection(data: z.infer<typeof selectionSchema>): StoredRequest['selection'] {
+  return {
+    ...(data.runtimeId === undefined ? {} : { runtimeId: data.runtimeId }),
+    provider: data.provider,
+    model: data.model,
+    ...(data.reasoningEffort === undefined ? {} : { reasoningEffort: data.reasoningEffort }),
+  }
+}
+
+function buildMarkedRegions(
+  regions: z.infer<typeof markedRegionsSchema>,
+): NonNullable<HistoryMessage['markedRegions']> {
+  return regions.map(region => ({
+    slideId: region.slideId,
+    nodeId: region.nodeId,
+    label: region.label,
+    ...(region.subPath === undefined ? {} : { subPath: region.subPath }),
+  }))
+}
+
 /** Decodes the request snapshot of `POST /api/requests`, `GET /api/requests/:id` and the stop reply. */
 export function decodeRequestSnapshot(value: unknown): RequestSnapshot {
   const data = decode(snapshotSchema, value)
@@ -108,6 +169,9 @@ export function decodeRequestSnapshot(value: unknown): RequestSnapshot {
     text: data.text,
     sequence: data.sequence,
     ...(data.errorCode === undefined ? {} : { errorCode: data.errorCode }),
+    ...(data.stopReason === undefined ? {} : { stopReason: data.stopReason }),
+    ...(data.errorDetail === undefined ? {} : { errorDetail: buildErrorDetail(data.errorDetail) }),
+    ...(data.usage === undefined ? {} : { usage: buildUsageView(data.usage) }),
     ...(pending === undefined ? {} : { pendingApproval: pending }),
   }
 }
@@ -122,10 +186,12 @@ export function decodeHistory(value: unknown): readonly HistoryMessage[] {
     )
       throw new Error('INVALID_RESPONSE')
     if (message.attachments !== undefined && message.role !== 'user') throw new Error('INVALID_RESPONSE')
+    if (message.markedRegions !== undefined && message.role !== 'user') throw new Error('INVALID_RESPONSE')
     return {
       role: message.role,
       content: message.content,
       ...(message.attachments ? { attachments: message.attachments.map(decodeAttachment) } : {}),
+      ...(message.markedRegions ? { markedRegions: buildMarkedRegions(message.markedRegions) } : {}),
       ...(message.interrupted ? { interrupted: true as const } : {}),
       ...(message.toolCallId === undefined ? {} : { toolCallId: message.toolCallId }),
       ...(message.name === undefined ? {} : { name: message.name }),
@@ -140,28 +206,46 @@ export function decodeStoredRequests(value: unknown): readonly StoredRequest[] {
     requestId: item.requestId,
     sessionId: item.sessionId,
     status: item.status,
-    selection: item.selection,
+    selection: buildSelection(item.selection),
     historyStart: item.historyStart,
     startedAt: item.startedAt,
     lastSequence: item.lastSequence,
     ...(item.publicResearch === undefined ? {} : { publicResearch: item.publicResearch }),
     ...(item.endedAt === undefined ? {} : { endedAt: item.endedAt }),
     ...(item.errorCode === undefined ? {} : { errorCode: item.errorCode }),
+    ...(item.stopReason === undefined ? {} : { stopReason: item.stopReason }),
+    ...(item.errorDetail === undefined ? {} : { errorDetail: buildErrorDetail(item.errorDetail) }),
+    ...(item.usage === undefined ? {} : { usage: buildUsageView(item.usage) }),
     ...(item.summarized ? { summarized: true as const } : {}),
   }))
 }
 
 /** Decodes the saved activities of `GET /api/sessions/:sessionId/activities`. */
 export function decodeStoredActivities(value: unknown): readonly StoredActivity[] {
-  return decode(activitiesSchema, value)
+  return decode(activitiesSchema, value).map(item => ({
+    id: item.id,
+    label: item.label,
+    requestId: item.requestId,
+    sequence: item.sequence,
+    type: item.type,
+    status: item.status,
+    ...(item.startedAt === undefined ? {} : { startedAt: item.startedAt }),
+    ...(item.endedAt === undefined ? {} : { endedAt: item.endedAt }),
+    ...(item.summary === undefined ? {} : { summary: item.summary }),
+    ...(item.inputPreview === undefined ? {} : { inputPreview: item.inputPreview }),
+    ...(item.outputPreview === undefined ? {} : { outputPreview: item.outputPreview }),
+    ...(item.errorDetail === undefined ? {} : { errorDetail: item.errorDetail }),
+  }))
 }
 
 /** Decodes the draft of chat `sessionId`. The attachment ids and the attachments must name the same files in order. */
 export function decodeChatDraft(value: unknown, sessionId: string): ChatDraft {
   const data = decode(draftSchema, value)
   if (data.sessionId !== sessionId) throw new Error('INVALID_RESPONSE')
+  const markedRegions =
+    data.markedRegions === undefined ? {} : { markedRegions: buildMarkedRegions(data.markedRegions) }
   if (data.revision === undefined && data.attachmentIds === undefined && data.attachments === undefined)
-    return { sessionId, text: data.text }
+    return { sessionId, text: data.text, ...markedRegions }
   if (data.revision === undefined || !data.attachmentIds || !data.attachments) throw new Error('INVALID_RESPONSE')
 
   const attachments = data.attachments.map(decodeAttachment)
@@ -173,7 +257,14 @@ export function decodeChatDraft(value: unknown, sessionId: string): ChatDraft {
   )
     throw new Error('INVALID_RESPONSE')
 
-  return { sessionId, text: data.text, revision: data.revision, attachmentIds: ids, attachments }
+  return {
+    sessionId,
+    text: data.text,
+    revision: data.revision,
+    attachmentIds: ids,
+    attachments,
+    ...markedRegions,
+  }
 }
 
 /** Decodes the reply of an attachment upload: the new attachment and the draft that holds it. */

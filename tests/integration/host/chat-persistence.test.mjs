@@ -57,7 +57,7 @@ test('a v1 Session database migrates in place: chats join the default workspace 
   assert.deepEqual(await store.read('old'), [{ role: 'user', content: 'Bài cũ' }])
   store.close()
   const check = new DatabaseSync(path)
-  assert.equal(Number(check.prepare('PRAGMA user_version').get().user_version), 9)
+  assert.equal(Number(check.prepare('PRAGMA user_version').get().user_version), 10)
   check.close()
 })
 
@@ -209,7 +209,7 @@ test('corrupt research_sources rows throw SESSION_CORRUPT', async t => {
   })
 })
 
-test('a v7 Session database upgrades to schema 9 in place, keeps its chats and starts the chats version at 0', async t => {
+test('a v7 Session database upgrades to schema 10 in place, keeps its chats and starts the chats version at 0', async t => {
   const dir = await directory(t)
   const path = join(dir, 'sessions.sqlite')
   const v7 = new DatabaseSync(path)
@@ -286,11 +286,11 @@ test('a v7 Session database upgrades to schema 9 in place, keeps its chats and s
   assert.equal((await store.getInfo('chat-v7')).workspaceId, 'workspace-a')
   store.close()
   const check = new DatabaseSync(path)
-  assert.equal(Number(check.prepare('PRAGMA user_version').get().user_version), 9)
+  assert.equal(Number(check.prepare('PRAGMA user_version').get().user_version), 10)
   check.close()
 })
 
-test('a v8 Session database migrates in place to schema 9, preserves requests and bindings under run owner keys, and passes foreign_key_check', async t => {
+test('a v8 Session database migrates in place to schema 10, preserves requests and bindings under run owner keys, and passes foreign_key_check', async t => {
   const dir = await directory(t)
   const path = join(dir, 'sessions.sqlite')
   const v8 = new DatabaseSync(path)
@@ -388,7 +388,7 @@ test('a v8 Session database migrates in place to schema 9, preserves requests an
   store.close()
 
   const check = new DatabaseSync(path)
-  assert.equal(Number(check.prepare('PRAGMA user_version').get().user_version), 9)
+  assert.equal(Number(check.prepare('PRAGMA user_version').get().user_version), 10)
   assert.equal(check.prepare('PRAGMA foreign_key_check').get(), undefined)
   check.close()
 })

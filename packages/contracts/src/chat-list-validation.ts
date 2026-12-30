@@ -1,8 +1,26 @@
 import { z } from 'zod'
 import type { WebSession, WorkspaceList } from './management.ts'
+import { reasoningEfforts } from './requests.ts'
 import { nonNegativeInt } from './validation-primitives.ts'
 
-const selectionSchema = z.object({ provider: z.string(), model: z.string() })
+const selectionSchema = z.object({
+  runtimeId: z
+    .string()
+    .regex(/^[\w.-]{1,100}$/)
+    .optional(),
+  provider: z.string(),
+  model: z.string(),
+  reasoningEffort: z.enum(reasoningEfforts).optional(),
+})
+
+function buildSelection(data: z.infer<typeof selectionSchema>): NonNullable<WebSession['selection']> {
+  return {
+    ...(data.runtimeId === undefined ? {} : { runtimeId: data.runtimeId }),
+    provider: data.provider,
+    model: data.model,
+    ...(data.reasoningEffort === undefined ? {} : { reasoningEffort: data.reasoningEffort }),
+  }
+}
 
 const chatSchema = z.object({
   sessionId: z.string(),
@@ -52,8 +70,8 @@ function toChat(chat: z.infer<typeof chatSchema>): WebSession {
     ...(chat.title === undefined ? {} : { title: chat.title }),
     ...(chat.hasSlides === undefined ? {} : { hasSlides: chat.hasSlides }),
     ...(chat.hasDraft === true ? { hasDraft: true } : {}),
-    ...(chat.selection ? { selection: chat.selection } : {}),
-    ...(chat.removedSelection ? { removedSelection: chat.removedSelection } : {}),
+    ...(chat.selection ? { selection: buildSelection(chat.selection) } : {}),
+    ...(chat.removedSelection ? { removedSelection: buildSelection(chat.removedSelection) } : {}),
     ...(chat.activeRequestId === undefined ? {} : { activeRequestId: chat.activeRequestId }),
   }
 }
