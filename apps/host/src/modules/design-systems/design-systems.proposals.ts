@@ -766,9 +766,14 @@ export class DesignSystemProposals {
         }
       },
     }
+    const message =
+      input.text ||
+      (uses.length && !inspect
+        ? 'Keep the starting style. The host will add the selected logo or font files.'
+        : 'Read the selected design references and preferences.')
     const plan: RunPlan = {
       owner: { kind: 'design-system', id: body.setupId },
-      input: input.text || 'Read the selected design references and preferences.',
+      input: message,
       selection: body.selection,
       grants: { publicResearch: false, sourceKinds: [] },
       stepLimit: READING_STEP_LIMIT,
@@ -810,9 +815,7 @@ export class DesignSystemProposals {
               resources: [
                 {
                   kind: 'conversation',
-                  messages: [
-                    { role: 'user', content: input.text || 'Read the selected design references and preferences.' },
-                  ],
+                  messages: [{ role: 'user', content: message }],
                 },
               ],
             }

@@ -37,14 +37,14 @@ export interface Backdrop {
   dispose(): void
 }
 
-const frameMs = 33
+const frameMs = 40
 
 /** Elements whose clicks belong to the interface and never to the backdrop. */
 const interactive = 'button,a,input,select,textarea,label,dialog,iframe,summary,[role=menu],[contenteditable]'
 
 /** Draws the chosen scene on `canvas`. It pauses when the tab is hidden and draws one still frame for reduced motion. */
 export function createBackdrop(canvas: HTMLCanvasElement): Backdrop {
-  const ctx = canvas.getContext('2d')
+  const ctx = canvas.getContext('2d', { alpha: false })
   if (!ctx) return { set() {}, dispose() {} }
 
   const root = document.documentElement
@@ -96,12 +96,13 @@ export function createBackdrop(canvas: HTMLCanvasElement): Backdrop {
   }
 
   function resize(): void {
-    env.dpr = Math.min(window.devicePixelRatio || 1, 1.5)
+    // Low-resolution canvas upscaled by the compositor gives a soft frosted-glass blur with zero CSS blur cost.
+    env.dpr = Math.min(window.devicePixelRatio || 1, 0.28)
     env.w = Math.max(1, window.innerWidth)
     env.h = Math.max(1, window.innerHeight)
     env.s = Math.min(env.w, env.h * 1.5)
-    canvas.width = Math.round(env.w * env.dpr)
-    canvas.height = Math.round(env.h * env.dpr)
+    canvas.width = Math.max(1, Math.round(env.w * env.dpr))
+    canvas.height = Math.max(1, Math.round(env.h * env.dpr))
     scene?.resize()
   }
 

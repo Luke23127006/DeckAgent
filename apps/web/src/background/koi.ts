@@ -216,8 +216,82 @@ export function koiScene(env: Env): Scene {
     { fx: 0.62, fy: 0.97, r: 0.05, rot: 0.2, flower: false },
   ].map((pad, i) => ({ ...pad, ph: i * 1.7 }))
   let first = true
+  let padMode: 'day' | 'night' | null = null
+  let padScale = 0
+  const padSprites: HTMLCanvasElement[] = []
+  let vignette: CanvasGradient | null = null
   const edge: [number, number] = [0, 0]
   const edgeB: [number, number] = [0, 0]
+
+  function buildPadSprites(): void {
+    padSprites.length = 0
+    padMode = env.mode
+    padScale = env.s
+    const day = env.mode === 'day'
+    for (const pad of pads) {
+      const radius = Math.max(12, pad.r * env.s)
+      const half = Math.ceil(radius * 1.35)
+      const sprite = document.createElement('canvas')
+      sprite.width = half * 2
+      sprite.height = half * 2
+      const pctx = sprite.getContext('2d')
+      if (!pctx) continue
+      pctx.translate(half, half)
+      pctx.fillStyle = 'rgba(0,40,40,.2)'
+      pctx.beginPath()
+      pctx.arc(0, radius * 0.14, radius, 0.16, TAU - 0.16)
+      pctx.lineTo(0, radius * 0.14)
+      pctx.closePath()
+      pctx.fill()
+      const leaf = pctx.createRadialGradient(-radius * 0.2, -radius * 0.25, radius * 0.1, 0, 0, radius)
+      leaf.addColorStop(0, day ? '#9bd078' : '#3c7f58')
+      leaf.addColorStop(1, day ? '#5aa65a' : '#1f5a46')
+      pctx.fillStyle = leaf
+      pctx.beginPath()
+      pctx.arc(0, 0, radius, 0.16, TAU - 0.16)
+      pctx.lineTo(0, 0)
+      pctx.closePath()
+      pctx.fill()
+      pctx.strokeStyle = 'rgba(255,255,255,.22)'
+      pctx.lineWidth = 1
+      for (let i = 0; i < 9; i++) {
+        const a = 0.5 + (i * (TAU - 1)) / 8
+        pctx.beginPath()
+        pctx.moveTo(0, 0)
+        pctx.lineTo(Math.cos(a) * radius * 0.92, Math.sin(a) * radius * 0.92)
+        pctx.stroke()
+      }
+      if (pad.flower) {
+        pctx.save()
+        pctx.translate(radius * 0.05, -radius * 0.05)
+        const petal = radius * 0.62
+        const tints = day ? ['#f7b3cf', '#ffd9e8'] : ['#c98aa9', '#e6bfd1']
+        for (let ring = 0; ring < 2; ring++) {
+          const count = ring ? 6 : 9
+          const size = petal * (ring ? 0.62 : 1)
+          const offset = ring ? 0.2 : 0
+          for (let j = 0; j < count; j++) {
+            pctx.save()
+            pctx.rotate((j * TAU) / count + ring * 0.35)
+            const gradient = pctx.createLinearGradient(0, 0, size, 0)
+            gradient.addColorStop(0, '#fff1f6')
+            gradient.addColorStop(1, at(tints, ring))
+            pctx.fillStyle = gradient
+            pctx.beginPath()
+            pctx.ellipse(size * 0.52 + offset * petal, 0, size * 0.5, size * 0.2, 0, 0, TAU)
+            pctx.fill()
+            pctx.restore()
+          }
+        }
+        pctx.fillStyle = '#ffd45a'
+        pctx.beginPath()
+        pctx.arc(0, 0, petal * 0.15, 0, TAU)
+        pctx.fill()
+        pctx.restore()
+      }
+      padSprites.push(sprite)
+    }
+  }
 
   function spawn(): void {
     fish.length = 0
@@ -476,68 +550,17 @@ export function koiScene(env: Env): Scene {
     }
   }
 
-  function drawPad(pad: Pad): void {
+  function drawPad(pad: Pad, index: number): void {
+    const sprite = padSprites[index]
+    if (!sprite) return
     const t = env.t
     const x = pad.fx * env.w + Math.sin(t * 0.4 + pad.ph) * 1.6
     const y = pad.fy * env.h + Math.cos(t * 0.33 + pad.ph) * 1.6
-    const radius = pad.r * env.s
-    const day = env.mode === 'day'
+    const half = sprite.width / 2
     ctx.save()
     ctx.translate(x, y)
     ctx.rotate(pad.rot + Math.sin(t * 0.2 + pad.ph) * 0.03)
-    ctx.save()
-    ctx.fillStyle = 'rgba(0,40,40,.2)'
-    ctx.beginPath()
-    ctx.arc(0, radius * 0.14, radius, 0.16, TAU - 0.16)
-    ctx.lineTo(0, radius * 0.14)
-    ctx.closePath()
-    ctx.fill()
-    const leaf = ctx.createRadialGradient(-radius * 0.2, -radius * 0.25, radius * 0.1, 0, 0, radius)
-    leaf.addColorStop(0, day ? '#9bd078' : '#3c7f58')
-    leaf.addColorStop(1, day ? '#5aa65a' : '#1f5a46')
-    ctx.fillStyle = leaf
-    ctx.beginPath()
-    ctx.arc(0, 0, radius, 0.16, TAU - 0.16)
-    ctx.lineTo(0, 0)
-    ctx.closePath()
-    ctx.fill()
-    ctx.restore()
-    ctx.strokeStyle = 'rgba(255,255,255,.22)'
-    ctx.lineWidth = 1
-    for (let i = 0; i < 9; i++) {
-      const a = 0.5 + (i * (TAU - 1)) / 8
-      ctx.beginPath()
-      ctx.moveTo(0, 0)
-      ctx.lineTo(Math.cos(a) * radius * 0.92, Math.sin(a) * radius * 0.92)
-      ctx.stroke()
-    }
-    ctx.restore()
-    if (!pad.flower) return
-    ctx.save()
-    ctx.translate(x + radius * 0.05, y - radius * 0.05)
-    const petal = radius * 0.62
-    const tints = day ? ['#f7b3cf', '#ffd9e8'] : ['#c98aa9', '#e6bfd1']
-    for (let ring = 0; ring < 2; ring++) {
-      const count = ring ? 6 : 9
-      const size = petal * (ring ? 0.62 : 1)
-      const offset = ring ? 0.2 : 0
-      for (let j = 0; j < count; j++) {
-        ctx.save()
-        ctx.rotate((j * TAU) / count + ring * 0.35 + Math.sin(t * 0.3 + pad.ph) * 0.04)
-        const gradient = ctx.createLinearGradient(0, 0, size, 0)
-        gradient.addColorStop(0, '#fff1f6')
-        gradient.addColorStop(1, at(tints, ring))
-        ctx.fillStyle = gradient
-        ctx.beginPath()
-        ctx.ellipse(size * 0.52 + offset * petal, 0, size * 0.5, size * 0.2, 0, 0, TAU)
-        ctx.fill()
-        ctx.restore()
-      }
-    }
-    ctx.fillStyle = '#ffd45a'
-    ctx.beginPath()
-    ctx.arc(0, 0, petal * 0.15, 0, TAU)
-    ctx.fill()
+    ctx.drawImage(sprite, -half, -half)
     ctx.restore()
   }
 
@@ -565,12 +588,24 @@ export function koiScene(env: Env): Scene {
   return {
     resize() {
       units = { w: env.w / env.s, h: env.h / env.s }
-      cols = Math.max(80, Math.round(env.w / 10))
-      rows = Math.max(60, Math.round((cols * env.h) / env.w))
+      // Water caustics sit behind a 6px blur, so a compact grid stays smooth and cuts CPU work nearly 5x.
+      cols = Math.min(72, Math.max(48, Math.round(env.w / 22)))
+      rows = Math.max(32, Math.round((cols * env.h) / env.w))
       canvas.width = cols
       canvas.height = rows
       image = small.createImageData(cols, rows)
+      vignette = ctx.createRadialGradient(
+        env.w / 2,
+        env.h / 2,
+        Math.min(env.w, env.h) * 0.35,
+        env.w / 2,
+        env.h / 2,
+        Math.max(env.w, env.h) * 0.75,
+      )
+      vignette.addColorStop(0, 'rgba(0,30,40,0)')
+      vignette.addColorStop(1, 'rgba(0,30,40,.22)')
       if (fish.length === 0) spawn()
+      buildPadSprites()
       first = true
     },
     update,
@@ -588,28 +623,21 @@ export function koiScene(env: Env): Scene {
       }
     },
     draw(dt, force) {
-      if (force || first || env.frame % 3 === 0) {
+      if (force || first || env.frame % 4 === 0) {
         renderWater()
         first = false
       }
+      if (padMode !== env.mode || padScale !== env.s) buildPadSprites()
       prepare(env)
       ctx.imageSmoothingEnabled = true
-      ctx.imageSmoothingQuality = 'high'
+      ctx.imageSmoothingQuality = 'low'
       ctx.drawImage(canvas, 0, 0, env.w, env.h)
-      const vignette = ctx.createRadialGradient(
-        env.w / 2,
-        env.h / 2,
-        Math.min(env.w, env.h) * 0.35,
-        env.w / 2,
-        env.h / 2,
-        Math.max(env.w, env.h) * 0.75,
-      )
-      vignette.addColorStop(0, 'rgba(0,30,40,0)')
-      vignette.addColorStop(1, 'rgba(0,30,40,.22)')
-      ctx.fillStyle = vignette
-      ctx.fillRect(0, 0, env.w, env.h)
+      if (vignette) {
+        ctx.fillStyle = vignette
+        ctx.fillRect(0, 0, env.w, env.h)
+      }
       for (const k of fish) drawFish(k)
-      for (const pad of pads) drawPad(pad)
+      for (let i = 0; i < pads.length; i++) drawPad(at(pads, i), i)
       drawRipples(dt)
       const dim = water[env.mode].dim
       if (dim) {

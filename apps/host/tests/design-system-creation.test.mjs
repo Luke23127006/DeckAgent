@@ -132,6 +132,56 @@ async function propose(db, systems, files = new BrandFileStore({})) {
   return proposals.proposed(result.requestId)
 }
 
+test('a short description without files or codes can give a suggested accent and keep other values', async t => {
+  const db = new SettingsDatabase(':memory:')
+  t.after(() => db.close())
+  const ds = system(db.db)
+  const reply = { theme: { 'color.accent': '#167261' }, rules: [], notUsed: [], conflicts: [], fileSources: {} }
+  const runs = createProposals(db.db, ds, new BrandFileStore({}), reply)
+  const view = await runs.start({ ...input, words: 'Mình muốn màu nhấn xanh lá dịu cho bài giảng.' })
+  const { proposal } = decodeDesignSystemProposalView(view)
+  assert.equal(proposal.preview.cover.theme['color.accent'], '#167261')
+  assert.equal(proposal.preview.content.theme['color.accent'], '#167261')
+  assert.equal(proposal.sources['color.accent'], 'inferred')
+  assert.deepEqual(proposal.review.inferred, ['color.accent'])
+  assert.deepEqual(proposal.fileSources, {})
+  assert.equal(proposal.sources['font.body'], 'kept')
+  assert.equal(proposal.theme['color.background'], '#FFFFFF')
+  assert.deepEqual(proposal.review.questions, [])
+  const { saved } = ds.save(proposal, 'Classroom', 0, null)
+  assert.equal(ds.report(saved.id).sources['color.accent'], 'inferred')
+})
+
+test('a single logo needs no written rules and keeps the starting colors until the user asks for a change', async t => {
+  const db = new SettingsDatabase(':memory:')
+  t.after(() => db.close())
+  const ds = system(db.db)
+  const files = new BrandFileStore({})
+  await files.upload({
+    sessionId: 'import',
+    name: 'logo.svg',
+    expectedRevision: 0,
+    bytes: (async function* () {
+      yield Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><circle r="8" fill="#F26B1D"/></svg>')
+    })(),
+    signal: new AbortController().signal,
+  })
+  const reply = { theme: {}, rules: [], notUsed: [], conflicts: [], fileSources: {} }
+  const runs = createProposals(db.db, ds, files, reply)
+  const view = await runs.start({ ...input, words: '' })
+  const { proposal } = decodeDesignSystemProposalView(view)
+  assert.equal(proposal.brandAssets[0].name, 'logo.svg')
+  assert.equal(proposal.brandAssets[0].placement, undefined)
+  assert.equal(proposal.sources['color.accent'], 'kept')
+  assert.equal(proposal.theme['color.accent'], '#2563EB')
+  assert.deepEqual(proposal.review.questions, [])
+  const { saved } = ds.save(proposal, 'My logo', 0, { corner: 'bottom-left', size: 'medium' })
+  assert.equal(
+    ds.list().designSystems.find(item => item.id === saved.id).brandAssets[0].placement.corner,
+    'bottom-left',
+  )
+})
+
 test('a reviewed proposal saves only the selected style with a separate report in web.sqlite', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'agent-design-'))
   const path = join(dir, 'web.sqlite')

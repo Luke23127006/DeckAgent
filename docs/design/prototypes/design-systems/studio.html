@@ -1,0 +1,2589 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data: blob:; font-src data:; base-uri 'none'; form-action 'none'">
+<title>Design systems · DeckAgent</title>
+<style>
+:root {
+  color-scheme: light;
+  --ink:#1d2028;--muted:#646975;--blue:#0666d2;--link:#005bb8;--soft:#e6efff;--line:#dedfe6;
+  --fill:#f1f2f6;--card:#fff;--page:#fbfbfd;--danger:#b22b30;--ok:#187247;--tint:#f7f8fb;
+  --rail:linear-gradient(156deg,#f4f6ff 2%,#e9eefa 50%,#e0edfa 78%,#e5e6fd 100%);
+  --shadow:0 1px 2px #15151509,0 5px 16px #15151506;
+  font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;
+}
+:root.dark{
+  color-scheme:dark;
+  --ink:#f4f5fc;--muted:#afb3c4;--blue:#116bd2;--link:#88bdff;--soft:#19385e;--line:#393c48;
+  --fill:#2e3039;--card:#23252d;--page:#191b22;--danger:#ff8787;--ok:#71d6a1;--tint:#1f2129;
+  --rail:linear-gradient(150deg,#242537,#202738 74%,#292946);
+}
+*{box-sizing:border-box}
+body,h1,h2,h3,p,figure,fieldset{margin:0}
+body{color:var(--ink);background:var(--page);-webkit-font-smoothing:antialiased}
+button,input,select,textarea{font:inherit;color:inherit;min-width:0}
+button{cursor:pointer;background:none;border:0;padding:0}
+button:disabled{opacity:.45;cursor:default}
+button,input,select,textarea,summary{outline-offset:3px}
+:focus-visible{outline:3px solid #52a4ff}
+button{transition:background-color .14s ease-out,color .14s ease-out,box-shadow .14s ease-out,transform .14s ease-out}
+button:active:not(:disabled){transform:scale(.985)}
+input:not([type=checkbox],[type=range]),textarea,select{
+  border:1px solid var(--line);border-radius:9px;padding:9px 11px;background:var(--card);width:100%;font-size:14px
+}
+textarea{display:block;resize:vertical;min-height:68px}
+input[type=checkbox],input[type=range]{accent-color:var(--blue)}
+input[type=checkbox]{width:16px;height:16px;flex:none;margin:3px 0}
+input[type=range]{width:100%;margin:0}
+small,.small{font-size:12px}
+.muted,small{color:var(--muted)}
+h1,h2,h3{line-height:1.25;letter-spacing:-.028em;font-weight:650}
+h1{font-size:clamp(26px,2.3vw,34px);letter-spacing:-.04em}
+h2{font-size:18px}h3{font-size:15px}
+svg{display:block}
+svg.ic{flex:none;stroke:currentColor;stroke-width:1.75;fill:none;stroke-linecap:round;stroke-linejoin:round}
+.row,.btn,.icon{display:flex;align-items:center;gap:9px;min-width:0}
+.row>*{min-width:0}
+.between{justify-content:space-between}
+.wrap{flex-wrap:wrap}
+.stack{display:grid;gap:14px;min-width:0}
+.ell{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.grow{flex:1;min-width:0}
+.btn,.icon{justify-content:center;font-size:14px;font-weight:550;border-radius:9px;min-height:36px;padding:7px 13px;line-height:1.35}
+.btn{gap:7px}
+.icon{width:34px;height:34px;min-height:34px;flex:none;padding:0;color:var(--muted)}
+.btn:hover:not(:disabled),.icon:hover:not(:disabled),.selectrow:hover{background:var(--fill);color:var(--ink)}
+.btn.solid{background:var(--blue);color:white;box-shadow:inset 0 1px #ffffff2e,0 1px 3px #15151521}
+.btn.solid:hover:not(:disabled){background:#0555bc;color:white}
+.btn.border{background:var(--card);border:1px solid var(--line);box-shadow:0 1px 2px #15151508}
+.btn.danger,.error{color:var(--danger)}
+.btn.delete{background:#b22b30;color:white}
+.btn.delete:hover:not(:disabled){background:#9d1720;color:white}
+.btn.tiny{font-size:13px;min-height:30px;padding:5px 9px}
+.btn.active,.icon.active,.btn.active:hover:not(:disabled){color:var(--link);background:var(--soft)}
+.link{color:var(--link);font-size:13px;font-weight:600}
+.link:hover{text-decoration:underline}
+[hidden]{display:none!important}
+.req{color:var(--danger);margin-left:3px;font-weight:600}
+.line{border-top:1px solid var(--line)}
+.tag{border-radius:5px;background:var(--fill);color:var(--muted);padding:2px 6px;font-size:11px;font-weight:550;white-space:nowrap}
+.library{min-height:100dvh;display:grid;grid-template-columns:226px minmax(0,1fr)}
+.library.fold{grid-template-columns:64px minmax(0,1fr)}
+aside{height:100dvh;position:sticky;top:0;overflow:auto;background:var(--rail);border-right:1px solid var(--line);padding:20px 14px;display:flex;flex-direction:column;gap:5px}
+.brand{padding:0 5px 26px 7px}
+.wordmark{font-size:18px;font-weight:690;letter-spacing:-.04em}
+.mark{width:30px;height:30px;background:linear-gradient(#3b93ff,#0061d1);border-radius:9px;box-shadow:0 2px 5px #15151522;display:grid;place-items:center;color:white;flex:none}
+aside .btn{width:100%;justify-content:start;padding:10px 12px;gap:11px;font-weight:500}
+aside .btn.active{background:#3175e81a;font-weight:600;color:var(--link)}
+aside .btn:hover:not(:disabled){background:#727f9e21}
+aside .section{font-size:12px;font-weight:600;color:var(--muted);margin:27px 12px 5px}
+aside .recent{font-size:13px;font-weight:450;text-align:left}
+aside .recent svg{color:var(--muted)}
+aside .bottom{margin-top:auto;padding-top:26px}
+.fold aside{padding-inline:10px}
+.fold aside span,.fold .section,.fold .brand .row,.fold .recent,.fold .recents{display:none}
+.fold .brand{padding:0 0 26px;justify-content:center}
+.fold aside .btn{justify-content:center}
+.library main{margin:0 auto;width:min(100%,1340px);padding:clamp(34px,4.8vw,70px) clamp(28px,4.7vw,84px) 64px}
+.large{min-height:41px;font-weight:600;padding-inline:17px;border-radius:10px}
+.head{gap:18px;align-items:center}
+.head p{font-size:14px;margin-top:7px}
+.actions{gap:12px}
+.actions .find{width:190px}
+.find{position:relative}
+.find .ic{position:absolute;left:11px;top:50%;transform:translateY(-50%);color:var(--muted)}
+.find input[type=search]{padding-left:35px;min-height:40px}
+.group{margin-top:38px}
+.group h2{font-size:17px;letter-spacing:-.022em}
+.group .grid{margin-top:17px}
+.count{font-size:13px;color:var(--muted);font-weight:450}
+.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:24px}
+.system{min-width:0;position:relative}
+.system>.art{border-radius:13px;box-shadow:var(--shadow);width:100%;display:block;text-align:left}
+.art:hover:not(:disabled){transform:translateY(-3px);box-shadow:0 8px 26px #15151520,0 2px 6px #15151510}
+.system .meta{margin:12px 0 0;padding-left:2px}
+.meta .name{font-size:15px;font-weight:620;letter-spacing:-.015em;max-width:100%;text-align:left;display:block}
+.meta .name:hover{color:var(--link)}
+.swatches{display:flex;align-items:center;gap:5px}
+.dot{display:block;width:15px;height:15px;border-radius:50%;box-shadow:inset 0 0 0 1px #80808038;flex:none}
+.meta .swatches{margin-top:7px}
+.meta .dot{width:14px;height:14px}
+.empty{display:grid;justify-items:center;gap:11px;text-align:center;padding:42px 18px;border:1px dashed var(--line);border-radius:14px;margin-top:16px}
+.empty .ic{color:var(--link)}
+.empty p{font-size:14px;color:var(--muted)}
+/* All sample slides share the same theme and a 16:9 coordinate system. */
+.slide{display:block;width:100%;aspect-ratio:16/9;position:relative;isolation:isolate;overflow:hidden;container-type:inline-size;text-align:left;background:var(--paper);color:var(--text);font-family:var(--body);border-radius:inherit;line-height:1.22}
+.slide::after{content:"";position:absolute;inset:0;pointer-events:none;border:1px solid #77788428;border-radius:inherit;z-index:4}
+.slide .artwork{position:absolute;inset:0;width:100%;height:100%;z-index:-1}
+.slide .copy{position:absolute;left:7%;right:7%;top:10%;bottom:10%;display:flex;align-items:flex-start;justify-content:center;flex-direction:column}
+.slide .headline{font:700 calc(8.8cqw * var(--scale))/ .99 var(--heading);letter-spacing:-.056em;display:block}
+.slide .deckline{font-size:1.72cqw;letter-spacing:.15em;font-weight:620;text-transform:uppercase;position:absolute;top:0;display:flex;align-items:center;gap:1.2cqw}
+.slide .byline{position:absolute;bottom:0;left:0;font-size:2.1cqw;font-weight:540}
+.slide .deckline:before{content:"";width:2.6cqw;height:.3cqw;background:currentColor}
+.slide .num{position:absolute;right:0;bottom:0;font-size:1.85cqw}
+.slide.forest .headline,.slide.clay .headline,.slide.ink .headline{font-weight:400;line-height:.98}
+.slide.forest .copy{justify-content:flex-start;top:12%}
+.slide.forest .headline{margin-top:4.3cqw;font-size:calc(8.9cqw * var(--scale))}
+.slide.forest .byline{bottom:auto;top:16cqw}
+.slide.iris .headline{font-size:calc(11cqw * var(--scale));letter-spacing:-.075em}
+.slide.pulse .headline{text-transform:uppercase;font-weight:850}
+.slide .stamp{position:absolute;z-index:3;object-fit:contain;max-height:9%;max-width:17%}
+.slide .body{display:flex;position:absolute;inset:calc(var(--pad)*.75cqw) calc(var(--pad)*1cqw);flex-direction:column;justify-content:center;gap:calc(var(--pad)*.6cqw);font-size:calc(2.55cqw * var(--size))}
+.slide .stitle{font:650 calc(5.3cqw * var(--scale))/1.06 var(--heading);letter-spacing:-.04em}
+.slide .eyebrow{font-size:1.65cqw;letter-spacing:.13em;text-transform:uppercase;font-weight:650}
+.slide .block{padding:2.6cqw;border-radius:calc(var(--rad)*.09cqw);background:var(--surface);border:calc(var(--edge)*.14cqw) solid color-mix(in srgb,var(--text) 23%,transparent)}
+.slide .flow{display:flex;gap:2.2cqw;align-items:stretch}
+.slide .flow>*{flex:1}
+.slide .bignum{font:600 6cqw/1 var(--heading);color:var(--text);letter-spacing:-.04em}
+.slide .sample-row{display:grid;grid-template-columns:1.6fr 1fr 1fr;padding:1.8cqw}
+.slide .sample-row:nth-child(even){background:var(--surface)}
+.slide .lite{opacity:.78;font-size:2.1cqw}
+.slide .bar{height:2.6cqw;background:color-mix(in srgb,var(--text) 12%,transparent);border-radius:calc(var(--rad)*.1cqw);overflow:hidden}
+.slide .bar i{display:block;height:100%;border-radius:inherit}
+.slide .picture{border-radius:calc(var(--rad)*.1cqw);overflow:hidden;position:relative}
+.slide .picture svg{width:100%;height:100%;position:absolute;inset:0}
+
+/* Setup and review */
+header{position:sticky;top:0;z-index:6;display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:10px;padding:12px 24px;min-height:65px;background:var(--card);border-bottom:1px solid var(--line)}
+header>div:last-child{justify-self:end}
+.steps{gap:14px;color:var(--muted);font-size:13px;font-weight:500}
+.steps .step{gap:7px}
+.step b{display:grid;place-items:center;width:24px;height:24px;border-radius:50%;background:var(--fill);font-size:12px;font-weight:600}
+.step.now{font-weight:620;color:var(--ink)}
+.step.now b{background:var(--blue);color:white}
+.step.done b{background:var(--soft);color:var(--link)}
+.steps i{width:30px;background:var(--line);height:1px}
+.setup{max-width:810px;margin:0 auto;padding:clamp(24px,5vh,60px) 26px 72px}
+.setup>.intro{text-align:center;margin-bottom:23px}
+.intro p{margin-top:9px}
+.prompt{border:1px solid var(--line);border-radius:16px;box-shadow:0 3px 13px #15151507,0 1px 2px #15151508;background:var(--card);padding:15px}
+.prompt:focus-within{border-color:var(--link);outline:2px solid var(--soft)}
+.prompt textarea{border:0;min-height:86px;outline:0;resize:vertical;line-height:1.62;font-size:16px;padding:2px 4px;background:transparent}
+.prompt .foot{margin-top:7px}
+.setup section{margin-top:24px}
+.setup section h3{margin-bottom:11px}
+.styles{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:11px}
+.style-tile{display:flex;gap:7px;flex-direction:column;align-items:center;color:var(--muted);font-size:13px;border-radius:7px}
+.style-tile .slide{border-radius:7px;box-shadow:var(--shadow)}
+.style-tile:hover .slide,.thumb:hover .slide{outline:2px solid var(--line);outline-offset:1px}
+.style-tile[aria-pressed=true] .slide,.thumb[aria-pressed=true] .slide{outline:2px solid var(--blue);outline-offset:2px}
+.style-tile[aria-pressed=true],.thumb[aria-pressed=true]{font-weight:620;color:var(--link)}
+.drop{border:1.5px dashed color-mix(in srgb,var(--muted) 50%,transparent);border-radius:13px;width:100%;min-height:84px;justify-content:center;gap:14px;background:var(--card);font-size:14px}
+.drop:is(:hover,.drag){background:var(--soft);border-color:var(--blue)}
+.drop .ic{color:var(--link)}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow);min-width:0}
+.settings{font-size:14px}
+.settings>div,.settings>details{padding:13px 16px}
+.settings>*+*,.fields>*+*{border-top:1px solid var(--line)}
+.settings select{width:auto;font-size:13px;padding:5px 9px}
+details>summary{cursor:pointer;font-weight:550;list-style:none;display:flex;align-items:center;gap:10px}
+summary::-webkit-details-marker{display:none}
+details>summary:after{content:"";width:6px;height:6px;border-bottom:1.6px solid currentColor;border-right:1.6px solid currentColor;transform:rotate(45deg);margin-left:auto;margin-right:5px}
+details[open]>summary:after{transform:rotate(225deg)}
+.details{margin-top:14px}
+.file{padding:10px 12px;gap:10px;margin-top:9px;text-align:left}
+.file select{max-width:145px;font-size:13px;padding:6px}
+.file img{width:34px;height:34px;object-fit:contain}
+.file strong{display:block;font-size:13px}
+.file small{display:block}
+.consent{font-size:13px;align-items:flex-start;margin-top:12px}
+.wait{text-align:center;max-width:600px;padding:72px 24px;margin:auto;justify-items:center}
+.spinner{display:inline-block;width:24px;height:24px;border:3px solid var(--soft);border-top-color:var(--blue);border-radius:50%;animation:spin .7s linear infinite;flex:none}
+@keyframes spin{to{transform:rotate(360deg)}}
+.review{display:grid;grid-template-columns:clamp(305px,27vw,376px) minmax(0,1fr);align-items:start}
+.inspector{--gutter:22px;padding:24px var(--gutter);background:var(--card);border-right:1px solid var(--line);min-height:calc(100dvh - 65px);font-size:14px}
+.inspector .direction{font-size:20px;letter-spacing:-.03em;overflow-wrap:anywhere;margin-top:6px}
+.inspector p{line-height:1.5;overflow-wrap:anywhere}
+.inspector .desc{margin-top:6px;font-size:13px;color:var(--muted)}
+.fields{margin:20px -6px 16px;border-block:1px solid var(--line)}
+.fieldrow{padding:14px 6px;width:100%;text-align:left;font-size:14px;gap:11px}
+button.fieldrow:not([aria-expanded=true]):hover{background:var(--tint)}
+.fieldrow .ic,.fieldrow small{color:var(--muted)}
+.fieldrow .dot{width:14px;height:14px}
+.fieldrow strong{font-weight:550}
+.fieldrow small{max-width:42%;text-align:right}
+.editor{min-width:0;gap:17px}
+.editor h2{font-size:18px}
+.editor label,.control{display:grid;gap:7px;font-size:13px;font-weight:550}
+.control>span,.editor label>span{font-size:13px}
+.editor label small{font-weight:400}
+.saved{--panel-width:clamp(270px,21vw,316px);--hover:color-mix(in srgb,var(--ink) 5%,var(--card))}
+.saved .direction{font-size:26px;margin:0;letter-spacing:-.04em}
+.saved .desc{font-size:14px;line-height:1.5;margin-top:8px}
+.saved .fields{margin:22px 0 0;border:0}
+.saved .fieldrow{border:0;min-height:62px;padding:10px 12px;gap:14px;font-size:15px;border-radius:15px;scroll-margin-block:10px}
+.saved .fieldrow strong{font-weight:600;letter-spacing:-.012em}
+.saved .fieldrow .grow{display:grid;gap:2px;line-height:1.35}
+.field-mark{display:grid;place-items:center;flex:none;width:42px;height:42px;border-radius:12px;background:var(--hover);overflow:hidden}
+.field-mark .ic{color:inherit;stroke-width:1.6}
+.field-mark img{object-fit:contain;width:100%;height:100%}
+.field-mark .type-mark{font-size:23px;letter-spacing:-.07em;font-weight:600}
+.field-mark .mini-art{width:100%;height:100%}
+.saved .fieldrow[aria-expanded=true] .field-mark,.saved button.fieldrow:hover .field-mark{box-shadow:inset 0 0 0 1px #8080801f}
+.saved button.fieldrow:hover{background:var(--hover)}
+.saved .fieldrow[aria-expanded=true]{background:var(--hover);border-radius:15px 0 0 15px}
+.saved .fieldrow[aria-expanded=true]>.ic{color:var(--ink);stroke-width:2.4}
+.saved .fieldrow .summary{font-size:14px;font-weight:400;color:var(--muted)}
+.saved .fieldrow .swatches{gap:4px;min-height:19px}
+.saved .fieldrow .dot{width:14px;height:14px}
+.saved .fieldrow .plain-count{margin-left:3px;font-weight:550;font-size:12px}
+.saved .fieldrow.plain{color:var(--muted)}
+.saved .fieldrow[data-a=sources]{margin-top:19px;position:relative}
+.saved .fieldrow[data-a=sources]:before{content:"";position:absolute;inset:-10px 12px auto;border-top:1px solid var(--line)}
+.saved .fieldrow[data-a=sources] .field-mark{background:none}
+.group-panel{
+  position:fixed;z-index:5;top:var(--anchor-top);left:var(--anchor-left);width:var(--panel-width);
+  display:flex;flex-direction:column;max-height:min(552px,calc(100dvh - 96px));min-width:0;
+  padding:18px 0 16px;overflow-wrap:anywhere;border:1px solid color-mix(in srgb,var(--ink) 8%,transparent);
+  border-radius:24px;background:var(--card);box-shadow:0 4px 10px #11111108,0 12px 32px #11111117;
+  transform-origin:left var(--origin);animation:reveal-group .16s ease-out
+}
+@keyframes reveal-group{from{opacity:0;transform:translateX(-4px) scale(.985)}}
+.group-title{flex:none;padding:2px 22px 0;margin-bottom:12px;gap:8px}
+.group-title h3{font-size:18px;font-weight:650;letter-spacing:-.025em}
+.group-title .icon{display:none}
+.group-body{padding:0 21px 3px;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:color-mix(in srgb,var(--ink) 24%,var(--card)) transparent}
+.group-body:focus-visible{outline-offset:-3px}
+.group-panel .details{margin:0;font-size:14px}
+.group-panel .find{flex:none;margin:0 18px 12px;width:auto}
+.group-panel .find input[type=search]{background:var(--hover);border:0;border-radius:12px;padding-left:38px}
+.group-panel .find input:focus-visible{outline:2px solid var(--ink);outline-offset:0}
+.saved-palette{display:grid;gap:18px}
+.saved-palette h4{font-size:13px;font-weight:550;margin:0 0 6px;color:var(--muted)}
+.saved-palette .color-row{padding:7px 0;gap:14px;font-size:15px;line-height:1.35}
+.saved-palette .color-row .dot{height:44px;width:44px;border-radius:12px;box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--ink) 12%,transparent)}
+.saved-palette .color-row small{margin-top:2px;font-size:14px}
+.property{display:flex;align-items:center;justify-content:space-between;gap:10px;min-width:0;padding:8px 0;font-size:14px}
+.property strong{font-weight:560;text-align:right}
+.property.stack{display:grid;justify-content:stretch;gap:4px;padding:9px 0}
+.property.stack strong{text-align:left}
+.property.stack p{color:var(--muted)}
+.property:first-child{padding-top:0}
+.property:last-child{padding-bottom:0}
+.property img{max-width:100%;max-height:70px;object-fit:contain}
+.type-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.type-sample{display:grid;padding:12px 14px;border-radius:9px;background:var(--tint);gap:2px;align-content:start;font-size:13px}
+.type-sample span{font-size:32px;line-height:1.2;margin-bottom:6px}
+.color-row{display:flex;align-items:center;text-align:left;gap:12px;min-width:0;width:100%;font-size:14px;font-weight:550}
+.color-row .dot{height:36px;width:40px;border-radius:8px;box-shadow:inset 0 0 0 1px #80808055}
+.color-row small{display:block;font-size:13px;font-weight:400;overflow-wrap:anywhere}
+.color-list{gap:0}
+.color-list>div{padding:9px 0;scroll-margin:78px 0 86px}
+.color-list>div+div{border-top:1px solid var(--line)}
+button.color-row:hover,button.color-row[aria-expanded=true]{color:var(--link)}
+.picker{background:var(--tint);border:1px solid var(--line);border-radius:10px;padding:13px;margin-top:10px;gap:11px}
+.tones{display:grid;grid-template-columns:repeat(8,1fr);gap:6px}
+.tones button{border-radius:6px;height:27px;box-shadow:inset 0 0 0 1px #80808055;display:grid;place-items:center}
+.tones button:hover{outline:1px solid var(--muted);outline-offset:1px}
+.picker input{appearance:none;border-radius:8px;height:12px;box-shadow:inset 0 0 0 1px #8080804a}
+.picker input::-webkit-slider-thumb{appearance:none;background:var(--current);border:3px solid white;border-radius:50%;width:19px;height:19px;box-shadow:0 0 0 1px #595959}
+.picker input::-moz-range-thumb{background:var(--current);border:3px solid white;border-radius:50%;width:14px;height:14px;box-shadow:0 0 0 1px #595959}
+@media(min-width:901px){
+  .review.saved{grid-template-columns:clamp(316px,25vw,376px) minmax(0,1fr)}
+  .saved .inspector{position:sticky;top:65px;height:calc(100dvh - 65px);min-height:0;overflow-y:auto;scrollbar-width:thin;padding-inline:24px}
+  .saved .fields{margin-inline:-12px -24px}
+  .saved .fieldrow{padding-right:23px}
+  .review.saved:has(.group-panel) .stage{padding-inline:calc(var(--panel-width) + 28px) 28px}
+  .saved .stage{transition:padding .18s ease-out;display:grid;min-height:calc(100dvh - 65px);grid-template-columns:minmax(0,1fr)}
+  .saved .stagein{container-type:inline-size;width:100%;max-width:clamp(520px,calc((100dvh - 242px)*1.57),1080px)}
+  @container (max-width:570px){
+    .saved .strip{grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+  }
+}
+@media(min-width:901px) and (max-width:1149px){
+  .fieldrow{gap:7px}
+}
+@media(max-width:900px){
+  .saved .fieldrow{scroll-margin-top:76px}
+  .saved .fields{margin-inline:-12px}
+  .saved .fields:has(.group-panel) .fieldrow{display:none}
+  .saved .group-panel{position:static;width:100%;max-height:min(560px,75dvh);scroll-margin-top:78px;
+    border:0;box-shadow:none;padding:0 0 8px;border-radius:0;animation:none}
+  .group-panel .group-title{padding:0 12px;gap:8px}
+  .group-panel .group-title .icon{display:flex;margin-left:-6px;color:var(--ink)}
+  .group-panel .group-body{padding-inline:12px}
+  .group-panel .find{margin-inline:12px}
+}
+@media(min-width:901px) and (max-width:1100px){
+  .review.saved{grid-template-columns:254px minmax(0,1fr);--panel-width:244px}
+  .saved .fieldrow{padding-right:12px;gap:10px}
+  .saved .inspector{padding-inline:18px}
+  .saved .fields{margin-right:-18px}
+  .review.saved:has(.group-panel) .stage{padding-inline:calc(var(--panel-width) + 16px) 16px}
+  .saved .previewbar{gap:1px}
+}
+@media(min-width:901px) and (max-height:745px){
+  .saved .fieldrow{padding-block:7px;min-height:56px}
+  .saved .fields{margin-top:12px}
+}
+.editorfooter{position:sticky;bottom:0;padding:14px 0 12px;background:var(--card);border-top:1px solid var(--line);z-index:2}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chips button{font-size:13px;flex:auto;padding:7px 10px;border:1px solid var(--line);border-radius:8px}
+.chips button[aria-pressed=true]{border-color:var(--blue);background:var(--soft);color:var(--link);font-weight:600}
+.rule{display:grid;gap:6px}
+.rule select{font-size:13px;padding:6px}
+.notice{font-size:13px;gap:9px;display:grid;border-radius:11px;background:var(--tint);padding:13px;border:1px solid var(--line);margin:15px 0}
+.notice.warn{border-color:color-mix(in srgb,var(--danger) 40%,var(--line))}
+.notice strong{font-weight:620}
+.notice .btn{white-space:normal}
+.notice .choice{padding:9px;justify-content:start;text-align:left;flex-wrap:wrap}
+.notice :not(.btn)>svg{flex:none}
+.stage{position:sticky;top:65px;min-width:0;padding:20px clamp(24px,4vw,66px) 28px}
+.stagein{margin:auto;max-width:min(1040px,max(570px,calc((100dvh - 390px)*1.77778)));min-width:0}
+.canvas{border-radius:11px;box-shadow:0 2px 5px #1515150c,0 10px 28px #15151510;margin-top:11px}
+.previewbar{gap:5px;min-height:34px}
+.previewbar h2{font-size:16px;letter-spacing:-.02em;margin-right:8px}
+.previewbar .undo{color:var(--ink);font-weight:500;gap:5px;margin-right:3px}
+.previewbar .undo:disabled{color:var(--muted)}
+.previewbar .undo:not(:disabled):hover{color:var(--link);background:var(--soft)}
+.preview-title{gap:4px;overflow:hidden}
+.preview-title h2{flex:none}
+.change-note{font-size:13px;color:var(--muted);gap:5px}
+.change-note .ic{color:var(--ok)}
+.caption{font-size:12px;color:var(--muted);margin:11px 0 9px;gap:6px}
+.strip{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:12px;padding:5px 3px}
+.thumb{min-width:0;color:var(--muted);display:grid;gap:5px;text-align:center;font-size:12px}
+.thumb .slide{border-radius:5px}
+.refine{margin-top:16px}
+.refine .prompt{padding:10px 12px 10px 15px;display:flex;align-items:center;gap:10px;border-radius:13px}
+.refine textarea{font-size:14px;min-height:44px;padding:9px 0;max-height:140px}
+.refine button{flex:none}
+.status{margin-top:11px;font-size:13px;color:var(--muted)}
+.status.error{color:var(--danger)}
+.save{max-width:604px;padding:35px 20px;margin:auto;gap:18px}
+.save .canvas{margin:0}
+.save .settings{padding:16px}
+.pop{position:fixed;width:208px;padding:6px;background:var(--card);border:1px solid var(--line);border-radius:12px;z-index:9;box-shadow:0 8px 35px #15151526}
+.pop .btn{width:100%;justify-content:start;font-size:13px}
+dialog{background:var(--card);color:var(--ink);width:min(480px,94vw);max-height:90dvh;overflow:auto;padding:0;border:1px solid var(--line);border-radius:18px;box-shadow:0 22px 60px #15151538}
+dialog::backdrop{background:#090c1c55;backdrop-filter:blur(4px)}
+dialog .title{padding:16px 18px 12px 22px;position:sticky;top:0;background:var(--card);z-index:2}
+dialog .inside{padding:0 22px 22px;font-size:14px}
+dialog.zoom{width:min(96vw,max(420px,calc((90dvh - 192px)*1.77778)));max-width:96vw;max-height:96dvh}
+dialog.zoom .inside{gap:10px}
+dialog.zoom .slide{max-width:100%}
+dialog .canvas{margin:0}
+.selectrow{width:100%;padding:9px;gap:13px;text-align:left;font-size:14px;border-radius:9px}
+.selectrow .slide{width:84px;flex:none;border-radius:5px}
+.selectrow[aria-pressed=true]{background:var(--soft);color:var(--link)}
+.toast{position:fixed;bottom:21px;left:50%;transform:translateX(-50%);width:max-content;max-width:90vw;background:var(--ink);color:var(--card);padding:11px 18px;border-radius:12px;font-size:14px;z-index:12;box-shadow:0 4px 35px #15151530}
+@media(min-width:1500px){.grid{gap:30px}.slidebox{max-width:100%}}
+@media(max-height:780px) and (min-width:901px){
+  .stage{padding-top:10px}.stagein{max-width:min(100%,max(548px,calc((100dvh - 356px)*1.77778)))}
+  .refine{margin-top:8px}.inspector{padding-block:16px}.fieldrow{padding-block:12px}
+}
+@media(max-width:1150px){
+  .library{grid-template-columns:196px minmax(0,1fr)}.library main{padding-inline:32px}
+  .grid{gap:18px}.head{flex-wrap:wrap}.actions .find{width:150px}.actions{gap:8px}
+  .stage{padding-inline:21px}.strip{gap:8px}.previewbar{flex-wrap:wrap}
+}
+@media(max-width:1010px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}.stage{padding-inline:15px}
+  .steps i{width:16px}.steps{gap:8px}header{padding-inline:12px}.inspector{--gutter:16px}}
+@media(max-width:900px){
+  .review{display:flex;flex-direction:column;align-items:stretch}
+  .stage{position:static;order:-1;padding:16px 22px 20px}
+  .stagein,.inspector{max-width:740px;width:100%;margin:auto}
+  .inspector{min-height:auto;border-top:1px solid var(--line);border-right:0;padding:22px}
+  .step:not(.now) span,.steps i{display:none}
+  .fields{margin-top:14px}.editorfooter{bottom:0}
+  .strip{overflow:auto;display:flex;gap:11px}.thumb{min-width:74px;flex:1}
+}
+@media(max-width:720px){
+  .library,.library.fold{display:block}
+  aside,.fold aside{position:static;flex-direction:row;height:auto;padding:10px 15px;align-items:center;gap:5px;border:0;border-bottom:1px solid var(--line)}
+  aside .brand,.fold aside .brand{padding:0;margin-right:auto}
+  aside .brand .row,.fold .brand .row{display:flex}
+  .fold .wordmark{display:inline}
+  aside .brand>button,aside .section,aside .recents,aside button span,aside .btn.active{display:none}
+  aside .bottom{margin:0;padding:0;display:contents}
+  aside .btn,.fold aside .btn{width:40px;min-height:40px;justify-content:center;padding:0}
+  .library main{padding:26px 18px}
+  .group{margin-top:26px}.head{gap:16px}.head .actions{width:100%}.actions .find{flex:1}
+  .head p{font-size:13px}.actions .large{font-size:13px;padding-inline:12px}
+  .meta .dot{width:12px;height:12px}.meta .name{font-size:14px}
+  header{min-height:60px;padding:8px 11px;gap:5px;grid-template-columns:auto 1fr auto}
+  header>div:first-child .btn{padding-inline:6px}
+  .steps{justify-content:center}
+  .steps .step:not(.now),.hide-small{display:none!important}
+  .steps .step.now{font-size:13px}
+  .btn,.icon{min-height:40px}
+  .setup{padding:28px 17px}
+  .setup .intro{text-align:left}
+  .styles{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .prompt textarea{font-size:16px}.setup .row{flex-wrap:wrap}
+  .drop{padding:12px;flex-direction:column}
+  .settings .row{gap:6px}.settings select{max-width:100%}
+  .stage{padding:10px 15px 18px}
+  .previewbar h2{font-size:15px}
+  .previewbar .undo{width:32px;margin-right:0}
+  .previewbar .undo span,.preview-title:has(.change-note) h2{display:none}
+  .preview-title h2{flex:0 1 auto}
+  .previewbar .tiny{font-size:12px;padding:5px}
+  .previewbar .icon{width:29px}
+  .refine .prompt{flex-direction:column;align-items:stretch;gap:4px}
+  .refine textarea{min-height:70px;resize:none}
+  .refine .btn{align-self:end}
+  .inspector{padding:18px}
+  .fieldrow{padding:16px 8px}
+  .caption{align-items:start}
+  .prompt .foot{gap:5px}
+  dialog .inside{padding:0 15px 17px}
+  dialog .title{padding:10px 12px 10px 15px}
+  .file select{width:100%;max-width:none;order:5}
+  .save{padding-top:22px}
+}
+@media(max-width:390px){
+  .previewbar [data-a=prev],.previewbar [data-a=next]{display:none}
+  .previewbar .change-note{gap:3px;font-size:12px}
+  .previewbar .compare-label{display:none}
+  .previewbar [data-a=compare]{width:32px}
+}
+@media(max-width:520px){.grid{grid-template-columns:1fr;gap:22px}.group{margin-top:28px}
+  .steps .step.now b{display:none}
+  header .btn{font-size:13px;padding-inline:10px}.btn.large{padding-inline:10px}
+  .wordmark{font-size:16px}.actions .find{min-width:88px}
+}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important;scroll-behavior:auto!important}}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<dialog id="dialog" aria-labelledby="dialogTitle"></dialog>
+<div class="toast" id="toast" role="status" hidden></div>
+<input hidden type="file" multiple id="upload" accept=".pptx,.pdf,.docx,.txt,.png,.jpg,.jpeg,.webp,.svg,.woff,.woff2,.ttf,.otf">
+<script>
+'use strict'
+// The icons of the mockups: lucide geometry with a 1.75 stroke.
+
+const P = {
+  panel: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18"/>',
+  plus: '<path d="M5 12h14M12 5v14"/>',
+  palette:
+    '<circle cx="13.5" cy="6.5" r=".6" fill="currentColor"/><circle cx="17.5" cy="10.5" r=".6" fill="currentColor"/><circle cx="8.5" cy="7.5" r=".6" fill="currentColor"/><circle cx="6.5" cy="12.5" r=".6" fill="currentColor"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.93 0 1.65-.75 1.65-1.69 0-.44-.18-.84-.44-1.13-.29-.29-.44-.65-.44-1.13a1.64 1.64 0 0 1 1.67-1.67h2c3.05 0 5.55-2.5 5.55-5.55C21.97 6.01 17.46 2 12 2z"/>',
+  folder:
+    '<path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>',
+  msg: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
+  down: '<path d="m6 9 6 6 6-6"/>',
+  up: '<path d="m18 15-6-6-6 6"/>',
+  right: '<path d="m9 18 6-6-6-6"/>',
+  left: '<path d="m15 18-6-6 6-6"/>',
+  arrowUp: '<path d="m5 12 7-7 7 7M12 19V5"/>',
+  sliders:
+    '<path d="M21 4h-7M10 4H3M21 12h-9M8 12H3M21 20h-5M12 20H3"/><circle cx="12" cy="4" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="14" cy="20" r="2"/>',
+  more: '<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>',
+  upload: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 8l-5-5-5 5M12 3v12"/>',
+  file: '<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4M16 13H8M16 17H8M10 9H8"/>',
+  check: '<path d="M20 6 9 17l-5-5"/>',
+  x: '<path d="M18 6 6 18M6 6l12 12"/>',
+  alert:
+    '<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4M12 17h.01"/>',
+  info: '<circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/>',
+  copy: '<rect x="8" y="8" width="14" height="14" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>',
+  pencil:
+    '<path d="M21.17 6.81a1 1 0 0 0-3.98-3.98L3.84 16.17a2 2 0 0 0-.5.83l-1.32 4.35a.5.5 0 0 0 .62.62l4.35-1.32a2 2 0 0 0 .83-.5z"/>',
+  trash: '<path d="M3 6h18M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2"/>',
+  type: '<path d="M4 7V4h16v3M9 20h6M12 4v16"/>',
+  image:
+    '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.09-3.09a2 2 0 0 0-2.82 0L6 21"/>',
+  deck: '<path d="M2 3h20M21 3v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V3M7 21l5-5 5 5"/>',
+  stop: '<rect x="6" y="6" width="12" height="12" rx="2"/>',
+  lines: '<path d="M5 7h14M5 12h10M5 17h12"/>',
+}
+
+Object.assign(P, {
+  search: '<circle cx="10.5" cy="10.5" r="7.5"/><path d="m16 16 5 5"/>',
+  moon: '<path d="M20.7 14a9 9 0 0 1-10-10.7A9 9 0 1 0 20.7 14Z"/>',
+  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1 1m12 12 1 1M5 19l1-1M18 6l1-1"/>',
+  expand: '<path d="M4 9V4h5m6 0h5v5M4 15v5h5m6 0h5v-5"/>',
+  compare: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 4v16"/>',
+  grid: '<path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"/>',
+  layers: '<path d="m12 3 10 5-10 5L2 8zM2 12l10 5 10-5M2 16l10 5 10-5"/>',
+  shape: '<path d="m5 9 4-6 4 6zM3 14h7v7H3z"/><circle cx="17.5" cy="17.5" r="3.5"/>',
+  arrow: '<path d="M4 12h16m-7-7 7 7-7 7"/>',
+  undo: '<path d="M4 4v7h7m-7 0c5-11 16-8 16 1a8 8 0 0 1-13 6"/>',
+  wand: '<path d="m11 4 2.3 6 6 2-6 2-2.3 6-2-6-6-2 6-2zM19 2v5m-2.5-2.5h5M19 17v4m-2-2h4"/>',
+  flag: '<path d="M5 22V4q4-3 8 0t8 0v10q-4 3-8 0t-8 0"/>',
+  book: '<path d="M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14"/>',
+  flask: '<path d="M8 3h8m-6 0v7l-6 9q-1 2 2 2h12q3 0 2-2l-6-9V3M7 15h10"/>',
+})
+const $ = s => document.querySelector(s),
+  app = $('#app'),
+  dialog = $('#dialog')
+const esc = value =>
+  String(value ?? '').replace(
+    /[&<>"']/g,
+    c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c],
+  )
+const icon = (n, size = 17) =>
+  `<svg class="ic" width="${size}" height="${size}" viewBox="0 0 24 24" aria-hidden="true">${P[n]}</svg>`
+const btn = (a, label, ic = '', classes = '', attrs = '') =>
+  `<button type="button" class="btn ${classes}" data-a="${a}" ${attrs}>${ic ? icon(ic) : ''}${label}</button>`
+const ib = (a, label, n, more = '') =>
+  `<button type="button" data-a="${a}" aria-label="${esc(label)}" title="${esc(label)}" class="icon" ${more}>${icon(n, 18)}</button>`
+const options = (names, selected) =>
+  names.map(n => `<option ${selected === n ? 'selected' : ''}>${esc(n)}</option>`).join('')
+const required = '<span class="req" aria-hidden="true">*</span>'
+const copy = o => structuredClone(o)
+const times = (n, f) => Array.from({ length: n }, (_, i) => f(i)).join('')
+const fonts = ['Segoe UI', 'Arial', 'Georgia', 'Trebuchet MS', 'Courier New', 'Times New Roman']
+const roles = {
+  a: 'Primary accent',
+  b: 'Second accent',
+  c: 'Third accent',
+  paper: 'Slide background',
+  surface: 'Cards and tables',
+  text: 'Headings and text',
+}
+const colorRoles = d => ({ ...roles, ...d.extraRoles })
+const researchColors = [
+  ['series4', 'Fourth series', '#188576'],
+  ['series5', 'Fifth series', '#7754c5'],
+  ['series6', 'Sixth series', '#d89022'],
+  ['positive', 'Positive change', '#187443'],
+  ['negative', 'Negative change', '#bd3c4d'],
+  ['baseline', 'Baseline', '#647793'],
+  ['focus', 'Highlight', '#ffe39c'],
+  ['gridline', 'Chart grid', '#b5c8de'],
+  ['notes', 'Footnotes', '#425272'],
+  ['links', 'Links', '#245ed6'],
+]
+const views = ['Cover', 'Content', 'Image', 'Cards', 'Chart', 'Table', 'Quote', 'Closing']
+const captions = [
+  'Cover style and logo placement',
+  'Headings, body text and spacing',
+  'Illustration and text placement',
+  'Card fills, corners and spacing',
+  'Chart colors and labels',
+  'Table rows and headings',
+  'Quote and attribution',
+  'Closing slide',
+]
+const sections = [
+  ['Colors', 'palette', 4],
+  ['Typography', 'type', 1],
+  ['Layout & spacing', 'grid', 1],
+  ['Components', 'layers', 3],
+  ['Images & icons', 'image', 2],
+  ['Logo', 'flag', 0],
+  ['Design rules', 'lines', 1],
+]
+const seeds = [
+  [
+    'forest',
+    'Evergreen',
+    'Calm',
+    '1d705c 65a894 e99d53 eff5e8 d9ebde 103933',
+    'Georgia',
+    'Soft greens and generous margins for a calm, natural feel.',
+    'Use soft greens, warm sunlight and a spacious layout.',
+  ],
+  [
+    'iris',
+    'Iris Studio',
+    'Creative',
+    '6741e9 dc7199 342693 eeeaff ddd8fa 271559',
+    'Arial',
+    'Violet shapes with clean type and playful accents.',
+    'Use playful violet graphics and strong modern typography.',
+  ],
+  [
+    'clay',
+    'Terra',
+    'Warm',
+    'bd4929 f39352 6a473d fcecd8 f2dac2 592b20',
+    'Georgia',
+    'Earth tones, architectural shapes and serif headings.',
+    'Use terracotta, cream and warm brown with serif titles.',
+  ],
+  [
+    'neutral',
+    'DeckAgent Neutral',
+    'Minimal',
+    '1767e3 0a9689 da821c ffffff eef4ff 14223d',
+    'Segoe UI',
+    'Clear blue accents with plenty of white space.',
+    'Keep it minimal with a white background and blue accents.',
+  ],
+  [
+    'pulse',
+    'Voltage',
+    'Bold',
+    'c2fe39 8b92fb f27fab 14161b 292c32 f6f7ef',
+    'Arial',
+    'High contrast, large headings and electric lime details.',
+    'Use a dark background, bold bright headings and lime accents.',
+  ],
+  [
+    'ink',
+    'Blueprint',
+    'Academic',
+    '24458d 3d82af c37246 e8f1fb d6e4f5 0b285d',
+    'Georgia',
+    'Editorial type and a cool palette for research presentations.',
+    'Use academic serif headings and a restrained navy palette.',
+  ],
+]
+function preset(i) {
+  const [art, name, style, hex, head, desc, words] = seeds[i]
+  const d = {
+    id: art,
+    name,
+    style,
+    art,
+    head,
+    body: 'Segoe UI',
+    desc,
+    words,
+    built: i >= 3,
+    scale: 1,
+    size: 1,
+    pad: 7,
+    rad: 12,
+    edge: 0,
+    mode: 'Filled',
+    chart: 'Bars',
+    table: 'Striped',
+    quote: 'Large',
+    visual: 'Illustration',
+    icons: 'Outline',
+    guidance: '',
+    logo: null,
+    corner: '',
+    logoSize: '',
+    rules: [{ kind: 'Preferred', text: words }],
+    sources: {},
+    refs: [],
+    fonts: {},
+  }
+  Object.keys(roles).forEach((key, j) => {
+    d[key] = '#' + hex.split(' ')[j]
+    d.sources[key] = 'Starting style'
+  })
+  if (art === 'ink') {
+    d.extraRoles = {}
+    for (const [key, label, value] of researchColors) {
+      d.extraRoles[key] = label
+      color(d, key, value, 'Starting style')
+    }
+  }
+  return d
+}
+const defaults = seeds.map((_, i) => preset(i))
+const built = defaults.slice(3)
+const decks = [
+  ['Mountain habitats', 0],
+  ['Design research', 1],
+  ['Campus project', 5],
+]
+const key = 'deckagent.studio.v1'
+let mine = copy(defaults.slice(0, 3)),
+  dark = false
+try {
+  const data = JSON.parse(localStorage.getItem(key))
+  if (Array.isArray(data)) mine = data
+  dark = localStorage.getItem(key + '.dark') === '1'
+} catch {}
+document.documentElement.classList.toggle('dark', dark)
+function persist() {
+  try {
+    localStorage.setItem(key, JSON.stringify(mine))
+    return true
+  } catch {
+    return false
+  }
+}
+let toastTimer
+function toast(s) {
+  clearTimeout(toastTimer)
+  $('#toast').textContent = s
+  $('#toast').hidden = false
+  toastTimer = setTimeout(() => ($('#toast').hidden = true), 3100)
+}
+function modal(title, content, wide = false) {
+  dialog.className = wide ? 'zoom' : ''
+  dialog.innerHTML = `<div class="row between title"><h2 id="dialogTitle">${esc(title)}</h2>${ib('close', 'Close', 'x')}</div><div class="inside stack">${content}</div>`
+  if (!dialog.open) dialog.showModal()
+  dialog.scrollTop = 0
+}
+function dismiss() {
+  dialog.close()
+}
+const dot = color => `<i class="dot" style="background:${color}"></i>`
+const swatches = d =>
+  `<span class="swatches" aria-hidden="true">${[d.a, d.b, d.c, d.text, d.paper].map(dot).join('')}</span>`
+const norm = s =>
+  s
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/\u0111/g, 'd')
+function mix(x, y, t) {
+  return (
+    '#' +
+    [1, 3, 5]
+      .map(i =>
+        Math.round(parseInt(x.slice(i, i + 2), 16) * (1 - t) + parseInt(y.slice(i, i + 2), 16) * t)
+          .toString(16)
+          .padStart(2, '0'),
+      )
+      .join('')
+  )
+}
+function light(c) {
+  return [1, 3, 5].reduce((sum, j, i) => {
+    const n = parseInt(c.slice(j, j + 2), 16) / 255
+    return sum + [0.2126, 0.7152, 0.0722][i] * (n < 0.04045 ? n / 12.92 : ((n + 0.055) / 1.055) ** 2.4)
+  }, 0)
+}
+function contrast(x, y) {
+  const a = light(x),
+    b = light(y)
+  return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05)
+}
+// Draw each illustration locally so that the cover changes with its palette.
+let serial = 0
+function art(d, kind = d.art) {
+  const { a, b, c, paper: p, text: t } = d,
+    id = 'ink' + ++serial
+  const grad = (x, y) =>
+    `<defs><linearGradient id="${id}" x2=".55" y2="1"><stop stop-color="${x}"/><stop offset="1" stop-color="${y}"/></linearGradient></defs>`
+  let g = ''
+  if (kind === 'forest') {
+    let seed = 1155
+    const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647
+    const ridge = (k, fill) => {
+      const yy = x =>
+        306 +
+        k * 41 +
+        Math.sin(x / 156 + k * 1.15) * 27 +
+        Math.sin(x / 49 + k * 2.4) * 9 +
+        Math.sin(x / 24) * 6 -
+        Math.max(0, x - 525) * (0.26 + k * 0.025) -
+        Math.max(0, 247 - x) * (0.22 + k * 0.02)
+      let points = 'M-10 460',
+        trees = ''
+      for (let x = -10; x < 820; x += 4) {
+        let y = yy(x) + rnd() * 7
+        points += ' L' + x + ' ' + Math.round(y)
+        if (k >= 2 && rnd() > 0.2) {
+          const h = Math.round(
+            (rnd() * 0.85 + 0.25) * (k === 2 ? 22 : 44) * (1 + Math.max(0, Math.abs(400 - x) - 140) * 0.006),
+          )
+          trees += `M${x} ${Math.round(y + 6)}l${-Math.round(h * 0.18)} 0 ${Math.round(h * 0.08)} -${Math.round(h * 0.4)} -3 0 ${Math.round(h * 0.1) + 3} -${Math.round(h * 0.6)}l${Math.round(h * 0.14)} ${Math.round(h * 0.6)}h-3l${Math.round(h * 0.08)} ${Math.round(h * 0.4)}z`
+        }
+      }
+      return `<path fill="${fill}" d="${points} L820 460Z${trees}"/>`
+    }
+    g =
+      grad(p, mix(c, p, 0.69)) +
+      `<rect width="800" height="450" fill="url(#${id})"/><circle cx="590" cy="159" r="81" fill="${c}"/>`
+    g += [mix(p, b, 0.45), mix(b, a, 0.12), a, mix(a, t, 0.6), t].map((color, i) => ridge(i, color)).join('')
+    g += `<path d="M476 112q12-3 19 5 6-12 17-12M520 86q7-1 10 4 5-7 12-6M447 143q7 0 12 5 4-6 13-6" stroke="${t}" stroke-width="2.4" fill="none"/>`
+  } else if (kind === 'iris') {
+    g =
+      grad(mix(a, p, 0.55), mix(a, t, 0.43)) +
+      `<g transform="translate(591 232) rotate(-26)">` +
+      times(84, i => {
+        const theta = (i * Math.PI) / 42,
+          x = 109 * Math.cos(theta),
+          y = 105 * Math.sin(theta)
+        return `<ellipse cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" rx="118" ry="52" fill="url(#${id})" stroke="${mix(p, a, 0.25)}" stroke-width="1.25" transform="rotate(${(i * 6.43).toFixed(1)} ${x.toFixed(1)} ${y.toFixed(1)})"/>`
+      }) +
+      '</g>'
+  } else if (kind === 'clay') {
+    g =
+      grad(b, a) +
+      `<circle cx="486" cy="126" r="78" fill="${b}"/><path fill="url(#${id})" d="M523 450V167a174 174 0 0 1 348 0v283Z"/><path fill="${mix(a, t, 0.53)}" d="M589 450V190a106 106 0 1 1 212 0v260Z"/><path fill="${mix(a, t, 0.25)}" d="M633 450V185q0-71 59-99A107 107 0 0 1 802 190v260Z"/><path d="M340 450h460V279H626v29h-55v29h-56v29h-57v29h-57v29h-61Z" fill="${mix(a, p, 0.38)}"/>`
+    g += times(
+      6,
+      i => `<path d="M${340 + i * 57} ${424 - i * 29}h${460 - i * 57}v10H${340 + i * 57}Z" fill="${mix(a, p, 0.8)}"/>`,
+    )
+  } else if (kind === 'pulse') {
+    g =
+      `<g fill="none" stroke="${a}" stroke-width="2.6" transform="translate(623 222)">` +
+      times(
+        46,
+        i =>
+          `<rect x="${-230 + i * 3}" y="${-230 + i * 3}" width="${460 - i * 6}" height="${460 - i * 6}" rx="${56 - i * 0.8}" transform="rotate(${i * 2.4})"/>`,
+      ) +
+      '</g>'
+  } else if (kind === 'ink') {
+    g = `<g stroke="${b}" stroke-width=".7" opacity=".35">${times(20, i => `<path d="M${355 + i * 25} 0v450 M355 ${i * 25}h450"/>`)}</g>
+    <circle cx="595" cy="217" r="151" fill="${p}" stroke="${a}" stroke-width="2"/><g fill="none" stroke="${a}" stroke-width="1.65" transform="translate(595 217) rotate(26)">
+    ${times(13, i => `<ellipse rx="${150 * Math.cos(i * 0.12)}" ry="150"/>`)}
+    ${times(13, i => `<ellipse cy="${(i - 6) * 21}" rx="${Math.sqrt(22500 - ((i - 6) * 21) ** 2)}" ry="${Math.sqrt(22500 - ((i - 6) * 21) ** 2) * 0.215}"/>`)}
+    <ellipse rx="216" ry="49" stroke-width="3" transform="rotate(-53)"/></g><circle cx="720" cy="93" r="16" fill="${c}"/>`
+  } else {
+    g =
+      grad(mix(a, p, 0.5), a) +
+      `<path fill="url(#${id})" d="M365 451 548 100Q608 0 751 0h55v451Z"/><path fill="${a}" d="M470 450 650 132Q696 54 800 63V450Z"/><path fill="${mix(a, t, 0.33)}" d="m576 450 164-282q23-37 60-39v321Z"/><circle cx="655" cy="308" r="88" fill="${p}"/><circle cx="655" cy="308" r="66" fill="${b}"/><circle cx="655" cy="308" r="42" fill="${c}"/>`
+  }
+  return `<svg class="artwork" viewBox="0 0 800 450" preserveAspectRatio="xMidYMid slice" aria-hidden="true">${g}</svg>`
+}
+
+const covers = {
+  forest: ['Field notes', 'Into the wild', 'A guide to forest habitats'],
+  iris: ['Creative studio', 'Forma', 'Explorations in shape'],
+  clay: ['Architecture', 'Light<br>&amp; form', 'A study in space'],
+  neutral: ['Annual report', 'Year in<br>review', 'Strategy and impact'],
+  pulse: ['Digital culture', 'Signal', 'New directions'],
+  ink: ['Research series', 'Global<br>outlook', 'Observations and trends'],
+}
+function font(d, k) {
+  return d.fonts[k] ? 'Custom' + d.fonts[k].id : d[k]
+}
+// Fit a real deck title or custom font within the space beside the illustration.
+function titleSize(d, title, closing, custom) {
+  const limit = { forest: 46, clay: 45, iris: 40, pulse: 34, neutral: 40, ink: 36 }[d.art]
+  const ctx = document.createElement('canvas').getContext('2d')
+  ctx.font = (['forest', 'clay', 'ink'].includes(d.art) ? '400' : '800') + ' 100px "' + font(d, 'head') + '",sans-serif'
+  const width = t => ctx.measureText(d.art === 'pulse' ? t.toUpperCase() : t).width / 100
+  const max = (custom ? 7 : closing ? 7.5 : { forest: 8.9, iris: 11 }[d.art] || 8.8) * d.scale
+  if (!custom) {
+    const longest = Math.max(...title.split('<br>').map(line => width(line.replaceAll('&amp;', '&'))))
+    return 'font-size:' + Math.min(max, limit / longest) + 'cqw'
+  }
+  let size = max
+  for (; size > 2.3; size -= 0.1) {
+    let line = '',
+      rows = 1
+    for (const word of title.split(/\s+/)) {
+      const next = line ? line + ' ' + word : word
+      if (width(next) * size > limit) {
+        line = word
+        rows += width(word) * size > limit ? 8 : 1
+      } else line = next
+    }
+    if (rows * size * 1.1 < (d.art === 'forest' ? 17 : 27)) break
+  }
+  return (
+    'width:' +
+    limit +
+    'cqw;overflow-wrap:anywhere;line-height:1.1;letter-spacing:-.03em;margin-top:4cqw;font-size:' +
+    size +
+    'cqw'
+  )
+}
+function slide(d, index = 0, topic = '') {
+  const style = `--paper:${d.paper};--surface:${d.surface};--text:${d.text};--heading:'${font(d, 'head')}',sans-serif;--body:'${font(d, 'body')}',sans-serif;--scale:${d.scale};--size:${d.size};--pad:${d.pad};--rad:${d.rad};--edge:${d.edge}`
+  const [cat, title, by] = covers[d.art]
+  const bar = `<span style="display:block;width:6cqw;height:.65cqw;background:${d.a}"></span>`
+  let content = ''
+  if (!index || index === 7) {
+    const closing = index === 7
+    let heading = closing ? 'Thank you' : title
+    if (topic && !closing) heading = esc(topic)
+    const logoTop = d.logo && d.corner === 'Top left',
+      logoBottom = d.logo && d.corner === 'Bottom left'
+    const custom = topic && !closing
+    content =
+      art(d) +
+      `<span class="copy" style="${logoTop ? 'top:18%;' : ''}${logoBottom ? 'bottom:18%' : ''}">
+    <span class="deckline">${closing ? 'Closing thoughts' : custom ? 'Presentation' : cat}</span>
+    <span class="headline" style="${titleSize(d, custom ? topic : heading, closing, custom)}">${heading}</span>
+    ${custom ? '' : `<span class="byline">${closing ? 'Questions and discussion' : by}</span>`}</span>`
+  } else {
+    const head = t => `<span class="stitle">${t}</span>`
+    const colors = [d.a, d.b, d.c]
+    const border =
+      d.mode === 'Outlined'
+        ? 'background:transparent;--edge:1.6'
+        : d.mode === 'Minimal'
+          ? 'background:transparent;--edge:0;border-left:.25cqw solid ' + d.a + ';border-radius:0'
+          : ''
+    const graphic = d.visual === 'Abstract' ? 'iris' : d.visual === 'Geometric' ? 'neutral' : 'forest'
+    const rows = [
+      ['Explore', 'Understand the needs of the people involved.'],
+      ['Design', 'Turn ideas into a working prototype.'],
+      ['Test', 'Learn from real feedback.'],
+    ]
+    if (index === 1)
+      content = `${bar}${head('From ideas to action')}<span style="max-width:88%">A shared vision gives the team a clear starting point. Small experiments help us decide what to build next.</span>
+   <span style="display:grid;gap:1.45cqw">${['Listen to the people who will use it', 'Test an early version', 'Refine the design together'].map(v => `<span style="display:flex;align-items:center;gap:1.6cqw"><i style="height:1cqw;width:1cqw;background:${d.a};border-radius:50%"></i>${v}</span>`).join('')}</span>`
+    if (index === 2)
+      content = `<span class="flow" style="height:39cqw;gap:5cqw"><span style="display:flex;flex-direction:column;justify-content:center;gap:2.6cqw">${bar}${head('A closer look')}<span>Each layer of a forest provides a different habitat for plants and animals.</span><span class="lite">Field observations</span></span><span class="picture">${art(d, graphic)}</span></span>`
+    if (index === 3)
+      content =
+        head('How we work') +
+        `<span class="flow">${rows.map(([label, desc], i) => `<span class="block" style="display:grid;gap:1.9cqw;${border}"><span style="width:4cqw;height:4cqw;font-size:2.8cqw;display:grid;place-items:center;${d.icons === 'None' ? '' : d.icons === 'Filled' ? 'background:' + colors[i] + ';border-radius:50%;color:' + (light(colors[i]) > 0.35 ? '#111' : 'white') : 'border:.32cqw solid ' + colors[i] + ';border-radius:50%'}">${i + 1}</span><strong style="font-family:var(--heading);font-size:3.1cqw">${label}</strong><span style="font-size:2.15cqw">${desc}</span></span>`).join('')}</span>`
+    if (index === 4) {
+      const nums = [72, 48, 61]
+      content =
+        head('Sample chart') +
+        `<span style="display:grid;gap:3.3cqw">${nums.map((n, i) => `<span style="display:grid;grid-template-columns:21% auto 11%;gap:2.6cqw;align-items:center"><span>Category ${['A', 'B', 'C'][i]}</span><span class="bar" style="${d.chart === 'Dots' ? 'height:1.1cqw;overflow:visible' : ''}"><i style="width:${n}%;background:${colors[i]};position:relative">${d.chart === 'Dots' ? `<span style="position:absolute;right:-1.5cqw;top:-1cqw;background:${colors[i]};height:3cqw;width:3cqw;border-radius:100%"></span>` : ''}</i></span><strong>${n}%</strong></span>`).join('')}</span>`
+    }
+    if (index === 5)
+      content =
+        head('Sample project plan') +
+        `<span class="block" style="padding:0;overflow:hidden;background:transparent;--edge:1">${[
+          ['Phase', 'Duration', 'Team'],
+          ['Discovery', '2 weeks', 'Research'],
+          ['Prototype', '3 weeks', 'Design'],
+          ['Evaluation', '1 week', 'Product'],
+        ]
+          .map(
+            (r, i) =>
+              `<span class="sample-row" style="${i === 0 ? 'background:' + d.a + ';color:' + (light(d.a) > 0.28 ? '#111' : '#fff') + ';font-weight:600' : d.table === 'Lines' ? 'background:transparent;border-top:.12cqw solid ' + d.text + '55' : ''}">${r.map(cell => `<span>${cell}</span>`).join('')}</span>`,
+          )
+          .join('')}</span>`
+    if (index === 6)
+      content = `${bar}<span style="font:500 ${(d.quote === 'Large' ? 5.1 : 4) * d.scale}cqw/1.16 var(--heading);letter-spacing:-.03em;max-width:92%">“A good presentation gives every idea room to breathe.”</span><span class="lite">Design team &nbsp; / &nbsp; Field notes</span>`
+    content = `<span class="body">${content}</span>`
+  }
+  const [v, h] = (d.corner || 'Bottom right').toLowerCase().split(' ')
+  const logo = d.logo
+    ? `<img class="stamp" alt="" src="${esc(d.logo.src)}" style="${v}:3%;${h}:3%;height:${d.logoSize === 'Large' ? 9 : d.logoSize === 'Small' ? 4 : 6}%;opacity:${d.corner ? 1 : 0.55}">`
+    : ''
+  return `<span class="slide ${d.art}" style="${esc(style)}">${content}${logo}</span>`
+}
+let page = 'library',
+  fold = false,
+  search = '',
+  scenario = '',
+  emptyMode = false,
+  sessionOnly = false,
+  view = 0,
+  compare = false
+let base,
+  draft,
+  form,
+  edit,
+  uncommitted,
+  historyList = [],
+  busy = false,
+  job,
+  insight = '',
+  issue = null,
+  inspecting = false,
+  selectedDeck,
+  deckTopic = ''
+let session = 0
+const personal = () => (emptyMode ? [] : mine)
+const library = () => [...personal(), ...built]
+const find = id => library().find(d => d.id === id)
+function go(p) {
+  page = p
+  removePop()
+  dismiss()
+  render()
+  window.scrollTo(0, 0)
+}
+function render() {
+  app.innerHTML =
+    page === 'library'
+      ? shelf()
+      : page === 'setup'
+        ? setup()
+        : page === 'working'
+          ? loading()
+          : page === 'review'
+            ? review()
+            : page === 'save'
+              ? saveScreen()
+              : deckScreen()
+  if (page === 'review') {
+    sync()
+    if (insight && !inspecting && !busy && edit === null) {
+      const note = $('.change-note')
+      insight = ''
+      if (note) setTimeout(() => note.remove(), 3000)
+    }
+  }
+}
+function shelf() {
+  const nav = (action, title, ic, cl = '') =>
+    btn(action, `<span>${title}</span>`, ic, cl, `aria-label="${title}" title="${title}"`)
+  return `<div class="library ${fold ? 'fold' : ''}"><aside>
+  <div class="row between brand"><div class="row"><div class="mark">${icon('layers', 21)}</div><span class="wordmark">DeckAgent</span></div>${ib('fold', 'Toggle sidebar', 'panel')}</div>
+  ${nav('newDeck', 'New presentation', 'plus')}
+  ${nav('shelf', 'Design systems', 'palette', 'active')}
+  <div class="section">Recent decks</div>
+  <div class="stack recents" style="gap:2px">${decks.map(([title], i) => nav('deckInfo:' + i, title, 'deck', 'recent')).join('')}</div>
+  <div class="bottom">${nav('scenarios', 'Prototype controls', 'flask')}${nav('dark', dark ? 'Light mode' : 'Dark mode', dark ? 'sun' : 'moon')}</div>
+ </aside>
+ <main>
+  <div class="row between head">
+   <div><h1>Design systems</h1><p class="muted">Create and reuse styles across presentations.</p></div>
+   <div class="row actions"><div class="find">${icon('search')}<input id="search" type="search" aria-label="Search design systems" placeholder="Search styles" value="${esc(search)}"></div>
+   ${btn('new', 'New design system', 'plus', 'solid large')}</div>
+  </div>
+  <div id="collection">${collection()}</div>
+ </main></div>`
+}
+function collection() {
+  const match = d => norm(d.name).includes(norm(search.trim()))
+  const group = (
+    title,
+    systems,
+  ) => `<section class="group"><div class="row"><h2>${title}</h2><span class="count">${systems.length}</span></div>
+ ${
+   systems.length
+     ? `<div class="grid">${systems
+         .map(
+           d => `<article class="system">
+  <button class="art" data-a="view:${d.id}" aria-label="Preview ${esc(d.name)}">${slide(d)}</button>
+  <div class="row between meta"><div class="grow"><div class="row"><button class="name ell" data-a="view:${d.id}">${esc(d.name)}</button>${d.id === 'neutral' ? '<span class="tag">Default</span>' : ''}</div>${swatches(d)}</div>
+  ${ib('menu:' + d.id, 'Actions for ' + d.name, 'more', 'aria-haspopup="true"')}</div>
+ </article>`,
+         )
+         .join('')}</div>`
+     : `<div class="empty">${icon('layers', 24)}<h3>Your designs will appear here</h3><p>Describe a style or start from a presentation you already have.</p>${btn('new', 'Create a design system', 'plus', 'border')}</div>`
+ }</section>`
+  const yours = personal().filter(match),
+    starters = built.filter(match)
+  if (search.trim() && !yours.length && !starters.length)
+    return `<div class="empty">${icon('search', 22)}<h3>No matching styles</h3>${btn('clear', 'Clear search', '', 'border')}</div>`
+  return (
+    (yours.length || !search.trim() ? group('Your designs', yours) : '') +
+    (starters.length ? group('Built-in', starters) : '')
+  )
+}
+function removePop() {
+  $('.pop')?.remove()
+}
+function menu(el, d) {
+  const pop = document.createElement('div')
+  pop.className = 'pop'
+  pop.innerHTML =
+    btn('view:' + d.id, 'View design', 'expand') +
+    btn('use:' + d.id, 'Use for a deck', 'deck') +
+    btn('from:' + d.id, 'Create from this', 'copy') +
+    (d.built ? '' : btn('edit:' + d.id, 'Edit', 'pencil') + btn('delete:' + d.id, 'Delete', 'trash', 'danger'))
+  document.body.append(pop)
+  const r = el.getBoundingClientRect()
+  pop.style.left = Math.max(8, r.right - 208) + 'px'
+  pop.style.top = (r.bottom + pop.offsetHeight > innerHeight ? r.top - pop.offsetHeight : r.bottom) + 'px'
+  pop.querySelector('button').focus()
+}
+const scenarioNames = [
+  'Standard workflow',
+  'Empty library',
+  'No model available',
+  'Request failure',
+  'Conflicting colors',
+  'Open question',
+  'Optional color choices',
+]
+function controls() {
+  modal(
+    'Prototype controls',
+    `<p>Try a different state with the next design. The local demo matches common style words. Document analysis and AI responses are simulated.</p><p class="muted">Files stay on this device. Saved designs use this browser’s local storage.</p>
+ <label class="stack">Scenario<select id="scenario">${options(scenarioNames, scenarioNames[scenario || 0])}</select></label>
+ <div class="row between">${btn('close', 'Cancel') + btn('chooseScenario', 'Try scenario', 'arrow', 'solid')}</div>`,
+  )
+}
+function initial(source = built[0], action = 'new', deck = '') {
+  ++session
+  base = copy(source)
+  draft = copy(source)
+  inspecting = false
+  issue = null
+  edit = null
+  historyList = []
+  insight = ''
+  view = 0
+  compare = false
+  busy = false
+  form = {
+    words: '',
+    named: false,
+    style: null,
+    files: [],
+    consent: false,
+    context: ['', '', ''],
+    expanded: false,
+    model: scenario === 2 ? 'Unavailable' : 'Local demo',
+    name: action === 'edit' ? source.name : '',
+    target: action === 'edit' ? source.id : '',
+    deck,
+    from: action !== 'new' || !!deck,
+  }
+  go('setup')
+}
+function header(step, backLabel, backAction, actions) {
+  return `<header><div class="row">${btn(backAction, `<span class="hide-small">${backLabel}</span>`, 'left', '', `aria-label="${backLabel}"`)}</div>
+ <div class="row steps">${['Describe', 'Preview', 'Save'].map((l, i) => `${i ? '<i></i>' : ''}<div class="row step ${step === i ? 'now' : step > i ? 'done' : ''}" ${step === i ? 'aria-current="step"' : ''}><b>${step > i ? icon('check', 14) : i + 1}</b><span>${l}</span></div>`).join('')}</div><div class="row">${actions}</div></header>`
+}
+function segments(key, items, value) {
+  return `<div class="chips">${items.map((n, i) => `<button data-a="set:${key}:${i}" aria-pressed="${n === value}">${n}</button>`).join('')}</div>`
+}
+function ready() {
+  return (
+    !form.files.some(f => f.state === 'Reading') &&
+    form.model !== 'Unavailable' &&
+    !duplicateRoles() &&
+    (form.from || form.words.trim() || form.context.some(x => x.trim()) || form.files.some(f => usable(f)))
+  )
+}
+function usable(f) {
+  return f.state === 'Ready' && !!f.role && (f.role !== 'Style reference' || form.consent)
+}
+function setup() {
+  return (
+    header(
+      0,
+      'Design systems',
+      'leave',
+      btn('generate', 'Create preview ' + icon('arrow'), '', 'solid', 'id="generate" ' + (ready() ? '' : 'disabled')),
+    ) +
+    `
+ <main class="setup"><div class="intro"><h1>${form.target ? 'Edit ' + esc(base.name) : 'What should your slides look like?'}</h1><p class="muted">Describe a style, pick an example or drop in a file.</p></div>
+ <div class="prompt"><textarea id="words" aria-label="Describe your style" placeholder="I want clean slides for my class, with soft greens and big, readable titles." rows="3">${esc(form.words)}</textarea>
+ <div class="row between foot">${btn('start', `<span class="ell">${esc(form.deck || base.name)}</span> ${icon('down', 14)}`, 'layers', 'tiny border', 'title="Change starting style"')}
+ <span class="muted small">Starting style</span></div></div>
+ <section><h3>Try a style</h3><div class="styles">${[3, 0, 1, 5, 2, 4].map(i => `<button class="style-tile" data-a="example:${i}" aria-pressed="${form.style === i}" title="${defaults[i].words}">${slide(defaults[i])}<span>${defaults[i].style}</span></button>`).join('')}</div></section>
+ <section><div class="row between"><h3>References</h3><button class="link" data-a="demoFile" style="margin-bottom:10px">Try a sample file</button></div>
+ <button class="row drop" id="drop" data-a="browse">${icon('upload', 23)}<span>Drop files here or <span class="link">browse</span><br><small>Slides, documents, logos, images or fonts</small></span></button>
+ <div id="filelist">${fileList()}</div></section>
+ <section class="panel settings"><details id="extra" ${form.expanded ? 'open' : ''}><summary>${icon('sliders')}More preferences</summary>
+  <div class="stack details">${['Purpose', 'Audience', 'Other preferences'].map((s, i) => `<label>${s}<input data-context="${i}" value="${esc(form.context[i])}" placeholder="${['Graduation project', 'Students and lecturers', 'Keep the text easy to read from a distance'][i]}"></label>`).join('')}</div></details>
+  <div class="row between"><label class="row" for="model">${icon('wand')}Model</label><select id="model">${options(['Local demo', 'Unavailable'], form.model)}</select></div>
+ </section>
+ <div id="formNote" class="status" role="status">${formNote()}</div></main>`
+  )
+}
+function duplicateRoles() {
+  const active = form.files.filter(usable).map(f => f.role)
+  return ['Logo', 'Heading font', 'Body font'].find(r => active.filter(x => x === r).length > 1)
+}
+function formNote() {
+  if (duplicateRoles())
+    return 'Choose one file for ' + duplicateRoles().toLowerCase() + '. Remove or reassign the other file.'
+  if (form.model === 'Unavailable') return 'No model available. Select Local demo to continue.'
+  if (form.files.some(f => f.state === 'Reading')) return 'Reading your files...'
+  if (form.files.some(f => f.role === 'Style reference' && !form.consent))
+    return 'Image references will be skipped unless you allow image review.'
+  return ''
+}
+function syncForm() {
+  if (!$('#generate')) return
+  $('#generate').disabled = !ready()
+  $('#formNote').textContent = formNote()
+}
+function starting() {
+  const rows = library()
+    .map(
+      d =>
+        `<button class="row selectrow" data-a="base:${d.id}" aria-pressed="${!form.deck && d.id === base.id}">${slide(d)}<span class="ell grow">${esc(d.name)}</span>${!form.deck && d.id === base.id ? icon('check') : ''}</button>`,
+    )
+    .join('')
+  modal(
+    'Starting style',
+    `<div>${rows}</div><div><h3>Use a deck’s style</h3><small>Only its theme is used. The slides stay unchanged.</small></div><div>${decks.map(([name, i], j) => `<button class="row selectrow" data-a="baseDeck:${j}" aria-pressed="${form.deck === name}">${slide(defaults[i])}${name}</button>`).join('')}</div>`,
+  )
+}
+
+function fileList() {
+  const files = form.files
+  return (
+    files
+      .map(
+        (f, i) => `<div class="panel row file">
+ ${f.image && f.src ? `<img alt="" src="${esc(f.src)}">` : icon('file', 24)}
+ <div class="grow"><strong class="ell">${esc(f.name)}</strong><small class="${f.state === 'Failed' ? 'error' : ''}">${esc(f.note || f.state)}</small></div>
+ ${f.roles && f.state === 'Ready' ? `<select aria-label="Use ${esc(f.name)} as" data-role="${i}">${options(f.roles, f.role)}</select>` : ''}
+ ${ib('removeFile:' + i, 'Remove ' + f.name, 'x')}</div>`,
+      )
+      .join('') +
+    (files.some(f => f.role === 'Style reference')
+      ? `<label class="row consent"><input id="consent" type="checkbox" ${form.consent ? 'checked' : ''}>Use image colors for the preview. This demo reads images locally.</label>`
+      : '')
+  )
+}
+function updateFiles() {
+  if ($('#filelist')) {
+    $('#filelist').innerHTML = fileList()
+    syncForm()
+  }
+}
+function fileData(file) {
+  return new Promise((resolve, reject) => {
+    const r = new FileReader()
+    r.onload = () => resolve(r.result)
+    r.onerror = reject
+    r.readAsDataURL(file)
+  })
+}
+function loadFont(f) {
+  const face = new FontFace('Custom' + f.id, `url("${f.src}")`)
+  document.fonts.add(face)
+  return face.load()
+}
+for (const d of mine) for (const f of Object.values(d.fonts)) loadFont(f).catch(() => {})
+async function upload(files) {
+  const id = session
+  for (const file of files) {
+    if (id !== session) break
+    const ext = file.name.split('.').pop().toLowerCase()
+    const f = { name: file.name, state: 'Reading', role: 'Document', id: Date.now() + form.files.length }
+    form.files.push(f)
+    updateFiles()
+    try {
+      if (['jpg', 'jpeg', 'png', 'webp', 'svg'].includes(ext)) {
+        f.image = true
+        if (file.size > 5000000) throw Error('Try a smaller image in this demo.')
+        f.src = await fileData(file)
+        const img = new Image()
+        img.src = f.src
+        await img.decode()
+        f.roles = ['Choose use', 'Logo', 'Style reference']
+        f.role = /logo/i.test(file.name) ? 'Logo' : ''
+        f.note = f.role ? 'Ready' : 'Choose how to use this image.'
+      } else if (['woff', 'woff2', 'ttf', 'otf'].includes(ext)) {
+        if (file.size > 2000000) throw Error('Try a smaller font in this demo.')
+        f.src = await fileData(file)
+        await loadFont(f)
+        f.roles = ['Heading font', 'Body font']
+        f.role = f.roles[0]
+      } else if (['pdf', 'pptx', 'docx', 'txt'].includes(ext)) {
+        if (!file.size) throw Error('This file is empty.')
+        f.note = 'Ready · Demo style only'
+        f.sample = ext === 'pptx' ? 5 : 3
+      } else throw Error('Unsupported file type')
+      f.state = 'Ready'
+    } catch (err) {
+      f.state = 'Failed'
+      f.note = err instanceof Error && err.name === 'Error' ? err.message : 'Could not read this file.'
+      delete f.src
+    }
+    updateFiles()
+  }
+}
+function addSample(n) {
+  const f = {
+    name: ['Campus research.pptx', 'Fieldmark logo.svg', 'Brand guide.pdf'][n],
+    state: 'Ready',
+    role: 'Document',
+    note: 'Ready · Sample reference',
+    sample: n === 0 ? 5 : 1,
+  }
+  if (n === 1)
+    Object.assign(f, {
+      image: true,
+      roles: ['Logo', 'Style reference'],
+      role: 'Logo',
+      src:
+        'data:image/svg+xml,' +
+        encodeURIComponent(
+          '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 150 42"><rect width="150" height="42" rx="9" fill="#0e5949"/><path d="M12 30 23 10 34 30H12" fill="#9fe3be"/><text x="42" y="27" font-family="Arial" font-size="19" font-weight="bold" fill="white">Fieldmark</text></svg>',
+        ),
+    })
+  form.files.push(f)
+  dismiss()
+  updateFiles()
+}
+async function imageAccent(f) {
+  const img = new Image()
+  img.src = f.src
+  await img.decode()
+  const canvas = document.createElement('canvas')
+  canvas.width = canvas.height = 40
+  const ctx = canvas.getContext('2d')
+  ctx.drawImage(img, 0, 0, 40, 40)
+  const bytes = ctx.getImageData(0, 0, 40, 40).data,
+    counts = new Map()
+  for (let i = 0; i < bytes.length; i += 4) {
+    if (bytes[i + 3] < 128) continue
+    const rgb = Array.from(bytes.slice(i, i + 3))
+    if (Math.max(...rgb) - Math.min(...rgb) < 26) continue
+    const code = '#' + rgb.map(c => (Math.floor(c / 16) * 16 + 8).toString(16).padStart(2, '0')).join('')
+    counts.set(code, (counts.get(code) || 0) + 1)
+  }
+  return [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0]
+}
+let words = '',
+  answers = '',
+  changes = '',
+  failure = '',
+  ignored = []
+function loading() {
+  return (
+    header(0, 'Design systems', 'leave', btn('stop', 'Stop', 'stop', 'border')) +
+    `<main class="wait stack" role="status"><div class="spinner"></div><h2>Creating your preview</h2><p class="muted">Reviewing your style and references in the local demo.</p><p>${esc(form.words)}</p></main>`
+  )
+}
+function suggest(text) {
+  const s = norm(text)
+  if (/green|nature|forest|xanh la|calm|nhe nhang/.test(s)) return 0
+  if (/purple|violet|creative|tim|sang tao/.test(s)) return 1
+  if (/warm|cream|terracotta|orange|mau cam|am ap/.test(s)) return 2
+  if (/bold|dark|neon|nen toi|nen den|dam net/.test(s)) return 4
+  if (/academic|university|navy|research|hoc thuat|do an|tot nghiep/.test(s)) return 5
+  if (/blue|minimal|clean|xanh duong|toi gian/.test(s)) return 3
+  return null
+}
+function color(d, k, v, src = 'AI suggestion') {
+  d[k] = v
+  d.sources[k] = src
+}
+function interpret(d, text, revision) {
+  const s = norm(text),
+    messages = []
+  const palette = [
+    [/green|xanh la/, '#197557'],
+    [/blue|xanh duong|xanh bien/, '#1764d7'],
+    [/red\b|mau do/, '#bf3645'],
+    [/orange|mau cam/, '#d66a1d'],
+    [/pink|mau hong/, '#d64d8c'],
+    [/purple|violet|mau tim/, '#7946d2'],
+    [/yellow|vang/, '#d49a10'],
+  ]
+  const exact = text.match(/#[a-f0-9]{6}\b/i)?.[0]
+  const pick = exact || palette.find(([re]) => re.test(s))?.[1]
+  if (pick && !/keep.*colors|giu.*mau/.test(s)) {
+    color(d, 'a', pick, exact ? 'Your request' : 'AI suggestion')
+    messages.push('Accent color')
+  }
+  if (/dark (theme|background)|nen (toi|den)|dark mode|darker background/.test(s)) {
+    color(d, 'paper', '#151c26')
+    color(d, 'text', '#f8f9ff')
+    color(d, 'surface', '#293440')
+    messages.push('Dark background')
+  } else if (/white background|light background|nen (trang|sang)|light mode/.test(s)) {
+    color(d, 'paper', '#ffffff')
+    color(d, 'text', '#172538')
+    color(d, 'surface', '#edf2f7')
+    messages.push('Light background')
+  }
+  if (/dam hon|darker|deeper/.test(s)) {
+    color(d, 'a', mix(d.a, '#000000', 0.25))
+    messages.push('Deeper accent')
+  }
+  if (/nhat hon|lighter|pastel/.test(s)) {
+    color(d, 'a', mix(d.a, '#ffffff', 0.26))
+    messages.push('Softer accent')
+  }
+  if (/larger|bigger|large(r)? titles|chu (lon|to)|de doc|tieu de (lon|to)/.test(s)) {
+    d.scale = Math.min(1.16, d.scale + 0.1)
+    d.size = Math.min(1.16, d.size + 0.06)
+    messages.push('Larger type')
+  }
+  if (/smaller|chu nho/.test(s)) {
+    d.scale = Math.max(0.8, d.scale - 0.1)
+    messages.push('Smaller titles')
+  }
+  if (/space|spacious|thoang|it chu|khoang trang/.test(s)) {
+    d.pad = 9
+    messages.push('More space')
+  }
+  if (/compact|dense/.test(s)) {
+    d.pad = 5
+    messages.push('Compact layout')
+  }
+  if (/round|bo goc/.test(s)) {
+    d.rad = 24
+    messages.push('Rounded corners')
+  }
+  if (/sharp|square|vuong|khong bo/.test(s)) {
+    d.rad = 0
+    messages.push('Square corners')
+  }
+  const head =
+    fonts.find(f => s.includes(f.toLowerCase())) ||
+    (/sans.serif/.test(s) ? 'Arial' : /serif/.test(s) ? 'Georgia' : null)
+  if (head) {
+    d.head = head
+    delete d.fonts.head
+    messages.push('Heading font')
+  }
+  if (text.trim() && !messages.length && !d.rules.some(r => r.text === text.trim())) {
+    d.rules.push({ kind: 'Preferred', text: text.trim() })
+    messages.push('Style rule added')
+  }
+  if (revision) changes = messages.join(' · ') || (text.trim() ? 'Style rule already present' : '')
+}
+async function createDraft() {
+  const refs = form.files.filter(usable),
+    doc = refs.find(f => f.role === 'Document')
+  const text = [form.words, ...form.context].join(' ').trim()
+  const style = form.style ?? doc?.sample ?? (!form.from ? suggest(text) : null)
+  const d = copy(base)
+  d.refs = [...d.refs, ...refs.map(f => f.name + ' · ' + f.role)]
+  if (style != null) {
+    const seed = defaults[style]
+    const src = doc && style === doc.sample && form.style == null ? doc.name + ' (demo)' : 'AI suggestion'
+    for (const k in d.extraRoles) {
+      delete d[k]
+      delete d.sources[k]
+    }
+    d.extraRoles = copy(seed.extraRoles)
+    for (const k in colorRoles(seed)) color(d, k, seed[k], src)
+    for (const k of ['art', 'style', 'desc', 'head']) d[k] = seed[k]
+    delete d.fonts.head
+  }
+  ignored = form.files
+    .filter(f => !usable(f))
+    .map(f => f.name + ' · ' + (f.state === 'Failed' ? f.note : f.role ? 'Image review off' : 'No use selected'))
+  for (const f of refs) {
+    if (f.role === 'Logo') {
+      d.logo = { name: f.name, src: f.src }
+      d.corner = ''
+      d.logoSize = ''
+    }
+    if (f.role === 'Style reference') {
+      const a = await imageAccent(f).catch(() => null)
+      if (a) color(d, 'a', a, f.name)
+      else ignored.push(f.name + ' · No clear accent')
+    }
+    if (f.role.endsWith('font')) {
+      const k = f.role === 'Heading font' ? 'head' : 'body'
+      d.fonts[k] = { name: f.name, src: f.src, id: f.id }
+    }
+  }
+  if (style != null && base.id === 'neutral' && !form.from) d.rules = copy(defaults[style].rules)
+  interpret(d, text, false)
+  if (form.target) d.id = form.target
+  return d
+}
+let runID = 0
+function run(refine = false) {
+  if (busy) return
+  busy = true
+  failure = ''
+  const token = ++runID
+  if (!refine) {
+    words = ''
+    answers = ''
+    changes = ''
+    issue = null
+    edit = null
+    insight = ''
+    historyList = []
+    view = 0
+    go('working')
+  } else render()
+  job = setTimeout(async () => {
+    if (token !== runID) return
+    try {
+      if (scenario === 3) {
+        scenario = 0
+        throw Error('The demo request failed. Your work is still here. Try again.')
+      }
+      if (refine) {
+        const next = copy(draft),
+          prevIssue = issue
+        if (answers.trim() && issue === 'question') {
+          next.rules.push({ kind: 'Preferred', text: answers.trim() })
+          issue = null
+        }
+        interpret(next, words, true)
+        historyList.push({ snapshot: copy(draft), issue: prevIssue })
+        draft = next
+        insight = changes || 'Answer added to your rules'
+        words = ''
+        answers = ''
+        compare = false
+      } else {
+        const next = await createDraft()
+        if (token !== runID) return
+        draft = next
+        issue = { 4: 'conflict', 5: 'question', 6: 'optional' }[scenario] || null
+        if (form.files.filter(f => usable(f) && f.role === 'Document').length > 1) issue = 'conflict'
+        if (!form.target && !form.named) form.name = unique(draft.style + ' ' + (form.deck ? 'Deck' : 'Studio'))
+      }
+      busy = false
+      go('review')
+    } catch (err) {
+      busy = false
+      failure = err.message
+      go(refine ? 'review' : 'setup')
+      if (!refine) $('#formNote').textContent = failure
+    }
+  }, 1050)
+}
+function stop() {
+  ++runID
+  clearTimeout(job)
+  busy = false
+  go(page === 'working' ? 'setup' : 'review')
+  toast('Request stopped')
+}
+
+const choices = {
+  pad: ['Compact', 'Balanced', 'Spacious'],
+  rad: ['Sharp', 'Soft', 'Round'],
+  mode: ['Filled', 'Outlined', 'Minimal'],
+  chart: ['Bars', 'Dots'],
+  table: ['Striped', 'Lines'],
+  quote: ['Large', 'Small'],
+  visual: ['Illustration', 'Abstract', 'Geometric'],
+  icons: ['Outline', 'Filled', 'None'],
+  corner: ['Top left', 'Top right', 'Bottom left', 'Bottom right'],
+  logoSize: ['Small', 'Medium', 'Large'],
+}
+const values = { pad: [5, 7, 9], rad: [0, 12, 24] }
+function choose(k, name) {
+  const val = values[k] ? choices[k][values[k].indexOf(draft[k])] : draft[k]
+  return `<div class="control"><span>${name}</span>${segments(k, choices[k], val)}</div>`
+}
+function range(k, name, min, max, step) {
+  return `<label><span class="row between">${name}<output id="val-${k}">${Math.round(draft[k] * 100)}%</output></span><input data-key="${k}" type="range" value="${draft[k]}" min="${min}" max="${max}" step="${step}"></label>`
+}
+function editorContent(i) {
+  const d = draft
+  if (i === 0) {
+    const labels = colorRoles(d)
+    return `<div class="color-list">${Object.keys(labels)
+      .map(
+        k => `<div><div class="row">
+      <button class="color-row" aria-expanded="false" data-a="pickColor:${k}">${colorSample(k)}${icon('down', 14)}</button>
+      ${ib('resetColor:' + k, 'Restore ' + labels[k], 'undo')}</div></div>`,
+      )
+      .join('')}</div>`
+  }
+  if (i === 1)
+    return (
+      ['head', 'body']
+        .map(
+          k =>
+            `<label>${k === 'head' ? 'Heading font' : 'Body font'}<select data-key="${k}">${d.fonts[k] ? `<option value="">${esc(d.fonts[k].name)}</option>` : ''}${options(fonts, d.fonts[k] ? null : d[k])}</select></label>`,
+        )
+        .join('') +
+      range('scale', 'Title size', 0.8, 1.16, 0.02) +
+      range('size', 'Body size', 0.84, 1.16, 0.02) +
+      btn('fontFile', 'Upload a font', 'upload', 'border')
+    )
+  if (i === 2)
+    return (
+      choose('pad', 'Content spacing') +
+      choose('rad', 'Corner style') +
+      `<label>Slide margins<input type="range" min="5" max="9" data-key="pad" value="${d.pad}"></label>`
+    )
+  if (i === 3)
+    return (
+      choose('mode', 'Cards') +
+      choose('chart', 'Charts') +
+      choose('table', 'Tables') +
+      choose('quote', 'Quotes') +
+      `<label>Border width<input data-key="edge" type="range" min="0" max="4" value="${d.edge}"></label>`
+    )
+  if (i === 4)
+    return (
+      choose('visual', 'Illustrations') +
+      choose('icons', 'Card icons') +
+      `<label>Image guidance<textarea data-key="guidance" placeholder="Prefer natural light and muted colors.">${esc(d.guidance)}</textarea></label>`
+    )
+  if (i === 5)
+    return (
+      (d.logo
+        ? `<div class="row file panel"><img alt="" src="${esc(d.logo.src)}"><span class="ell">${esc(d.logo.name)}</span></div>` +
+          choose('corner', 'Position' + required) +
+          choose('logoSize', 'Size' + required)
+        : '<p class="muted">Place a logo on your slides.</p>') +
+      btn('logoFile', d.logo ? 'Replace logo' : 'Upload a logo', 'upload', 'border') +
+      (d.logo ? btn('noLogo', 'Remove logo', 'trash', 'danger') : btn('sampleLogo', 'Try a sample logo', 'flag'))
+    )
+  return (
+    d.rules
+      .map(
+        (r, j) =>
+          `<div class="rule"><div class="row"><select data-priority="${j}" aria-label="Rule priority">${options(['Required', 'Preferred', 'Forbidden'], r.kind)}</select>${ib('removeRule:' + j, 'Remove rule', 'trash')}</div><textarea data-rule="${j}" aria-label="Rule ${j + 1}" placeholder="Describe this rule">${esc(r.text)}</textarea></div>`,
+      )
+      .join('') + btn('addRule', 'Add rule', 'plus', 'border')
+  )
+}
+// The draft keeps its exact colors. The inspector shows the actual swatch and a plain name.
+function toHsl(value) {
+  const [r, g, b] = [1, 3, 5].map(i => parseInt(value.slice(i, i + 2), 16) / 255)
+  const hi = Math.max(r, g, b),
+    lo = Math.min(r, g, b),
+    span = hi - lo
+  const l = (hi + lo) / 2
+  if (!span) return [0, 0, l * 100]
+  const hue = hi === r ? (g - b) / span : hi === g ? (b - r) / span + 2 : (r - g) / span + 4
+  return [(hue * 60 + 360) % 360, (100 * span) / (1 - Math.abs(2 * l - 1)), 100 * l]
+}
+function fromHsl([h, s, l]) {
+  const amp = (s / 100) * Math.min(l, 100 - l)
+  return (
+    '#' +
+    [0, 8, 4]
+      .map(n => {
+        const k = (n + h / 30) % 12
+        const v = l - amp * Math.max(-1, Math.min(1, k - 3, 9 - k))
+        return Math.round((v * 255) / 100)
+          .toString(16)
+          .padStart(2, '0')
+      })
+      .join('')
+  )
+}
+function colorName(value) {
+  const [h, s, l] = toHsl(value)
+  if (l < 3) return 'Black'
+  if (l > 99) return 'White'
+  if (s < 9) return l > 78 ? 'Light gray' : l < 35 ? 'Dark gray' : 'Gray'
+  const families = [
+    [15, 'red'],
+    [39, 'orange'],
+    [53, 'gold'],
+    [70, 'yellow'],
+    [93, 'lime'],
+    [152, 'green'],
+    [180, 'teal'],
+    [198, 'cyan'],
+    [248, 'blue'],
+    [286, 'purple'],
+    [320, 'magenta'],
+    [347, 'pink'],
+    [360, 'red'],
+  ]
+  const name = families.find(([limit]) => h < limit)[1]
+  if (l > 90) return 'Pale ' + name
+  if (l > 67) return 'Light ' + name
+  if (name === 'blue') {
+    if (l < 24) return 'Navy'
+    if (s < 34) return l < 42 ? 'Slate blue' : 'Blue gray'
+    if (l < 38) return 'Deep blue'
+    if (h < 210) return 'Ocean blue'
+    if (s > 64) return 'Royal blue'
+  }
+  if (l < 25) return 'Dark ' + name
+  if (s < 38) return 'Muted ' + name
+  return name[0].toUpperCase() + name.slice(1)
+}
+function colorSample(k) {
+  return `${dot(draft[k])}<span class="grow">${esc(colorRoles(draft)[k])}<small>${colorName(draft[k])}</small></span>`
+}
+const quickColors = ['#16223b', '#1460cd', '#633fcc', '#c72e63', '#d35232', '#e49f1b', '#1d705c', '#ffffff']
+function togglePicker(button, k) {
+  const open = button.getAttribute('aria-expanded') === 'true'
+  $('.picker')?.remove()
+  $('.color-row[aria-expanded=true]')?.setAttribute('aria-expanded', 'false')
+  if (open) return
+  const picker = document.createElement('div')
+  picker.className = 'picker stack'
+  picker.dataset.roleKey = k
+  picker.innerHTML = `<div class="tones">${quickColors
+    .map(
+      (value, i) =>
+        `<button data-a="tone:${k}:${i}" aria-label="${colorName(value)}" title="${colorName(value)}" style="background:${value}"></button>`,
+    )
+    .join('')}</div>
+    ${['Hue', 'Saturation', 'Lightness']
+      .map(
+        (name, i) =>
+          `<label>${name}<input data-tone="${i}" type="range" min="0" max="${i === 0 ? 359 : 100}" step="0.1"></label>`,
+      )
+      .join('')}`
+  button.setAttribute('aria-expanded', 'true')
+  button.parentElement.after(picker)
+  drawPicker(k)
+  button.closest('.color-list>div').scrollIntoView({ block: 'nearest' })
+}
+function drawPicker(k, channels = toHsl(draft[k])) {
+  const picker = $('.picker')
+  if (!picker || picker.dataset.roleKey !== k) return
+  const [h, s] = channels
+  picker.style.setProperty('--current', draft[k])
+  const gradients = [
+    'red,yellow,lime,cyan,blue,magenta,red',
+    `#808080,hsl(${h} 100% 50%)`,
+    `black,hsl(${h} ${s}% 50%),white`,
+  ]
+  picker.querySelectorAll('input').forEach((input, i) => {
+    input.value = channels[i]
+    input.style.background = 'linear-gradient(to right,' + gradients[i] + ')'
+  })
+  picker.querySelectorAll('button').forEach((button, i) => {
+    const selected = draft[k].toLowerCase() === quickColors[i]
+    button.setAttribute('aria-pressed', String(selected))
+    button.style.color = light(quickColors[i]) > 0.3 ? '#111' : '#fff'
+    button.innerHTML = selected ? icon('check', 15) : ''
+  })
+}
+function changeColor(k, value, channels) {
+  color(draft, k, value, value === uncommitted[k] ? uncommitted.sources[k] : 'Your edit')
+  $('button[data-a="pickColor:' + k + '"]').innerHTML = colorSample(k) + icon('down', 14)
+  drawPicker(k, channels)
+  compare = false
+  updateStage()
+}
+const needsLogo = () => draft.logo && (!draft.corner || !draft.logoSize)
+const badText = () => contrast(draft.text, draft.paper) < 3 || contrast(draft.text, draft.surface) < 3
+const blocked = () => !!(needsLogo() || badText() || issue === 'conflict' || issue === 'question')
+function sync() {
+  const save = $('#continue')
+  if (save) save.disabled = busy || blocked() || edit != null
+  if ($('#contrast')) $('#contrast').hidden = !badText()
+  if ($('#apply'))
+    $('#apply').disabled = badText() || (edit === 5 && needsLogo()) || draft.rules.some(r => !r.text.trim())
+  if ($('#update')) $('#update').disabled = !words.trim() && !answers.trim()
+}
+function warning() {
+  let out = ''
+  if (!inspecting && needsLogo() && edit === null)
+    out += `<div class="notice warn"><strong>Choose a corner and size for your logo.</strong>${btn('group:5', 'Place logo', 'flag', 'border')}</div>`
+  if (busy) return ''
+  if (issue === 'question')
+    out += `<div class="notice"><label for="answer">Who will see these slides?${required}</label><input required id="answer" value="${esc(answers)}" placeholder="For example, students">${btn('answer', 'Apply answer', '', 'border', 'id="answerButton" ' + (!answers.trim() ? 'disabled' : ''))}</div>`
+  if (['conflict', 'optional'].includes(issue)) {
+    const conflict = issue === 'conflict'
+    const labels = form.files.filter(f => f.role === 'Document').map(f => f.name)
+    out += `<div class="notice ${conflict ? 'warn' : ''}"><strong>${conflict ? 'Which accent should we use?' + required : 'Other accent colors'}</strong><p>${conflict ? 'Two sample references specify different accents.' : 'Both colors appear often. You can keep the draft.'}</p>
+  ${['#2658c5', '#158264'].map((c, i) => btn('resolve:' + i, dot(c) + `<span class="ell">${conflict ? esc(labels[i] || ['Brand guide.pdf', 'Campus research.pptx'][i]) : ['Blue', 'Green'][i]}</span>`, '', 'border choice')).join('')}</div>`
+  }
+  return out
+}
+function description(d) {
+  const original = defaults.find(t => t.art === d.art)
+  if (
+    d.a === original.a &&
+    d.paper === original.paper &&
+    d.text === original.text &&
+    d.head === original.head &&
+    !d.fonts.head
+  )
+    return d.desc
+  const tone = light(d.paper) > 0.44 ? 'light' : 'dark'
+  const spacing = d.pad > 7 ? 'wide' : d.pad < 7 ? 'compact' : 'balanced'
+  return (d.fonts.head?.name || d.head) + ' headings on a ' + tone + ' background with ' + spacing + ' margins.'
+}
+function sectionMark(d, symbol) {
+  const { a, b, c, paper, text } = d
+  const mark = (content, background, foreground) =>
+    `<span class="field-mark" aria-hidden="true" style="${esc(`background:${background};color:${foreground}`)}">${content}</span>`
+  if (symbol === 'type')
+    return mark(
+      `<span class="type-mark" style="font-family:'${esc(font(d, 'head'))}',sans-serif">Aa</span>`,
+      paper,
+      text,
+    )
+  if (symbol === 'image')
+    return mark(
+      `<svg class="mini-art" viewBox="0 0 42 42" aria-hidden="true">
+      <circle cx="29" cy="13" r="6.5" fill="${c}"/><path d="M0 24Q10 14 25 26T42 16V42H0Z" fill="${b}"/>
+      <path d="M0 33Q12 34 26 27T42 24V42H0Z" fill="${a}"/></svg>`,
+      paper,
+      text,
+    )
+  if (symbol === 'flag' && d.logo) return mark(`<img src="${esc(d.logo.src)}" alt="">`, paper, text)
+  const tint = { palette: c, grid: b, layers: a, lines: c }[symbol]
+  if (tint) return mark(icon(symbol, 23), mix(paper, tint, 0.17), mix(tint, text, 0.5))
+  return `<span class="field-mark" aria-hidden="true">${icon(symbol, 22)}</span>`
+}
+function savedInspector(d, info) {
+  const extra = Object.keys(d.extraRoles || {}).length
+  info[0] = `<span class="swatches" aria-label="${Object.keys(roles).length + extra} colors">
+    ${Object.keys(roles)
+      .map(k => dot(d[k]))
+      .join('')}${extra ? `<span class="plain-count">+${extra}</span>` : ''}</span>`
+  const entries = [...sections, ['Details and sources', 'info']]
+  const rows = entries
+    .map(([name, symbol], i) => {
+      const empty = (i === 5 && !d.logo) || (i === 6 && !d.rules.length)
+      const value = empty ? (i === 5 ? 'No logo' : 'No rules') : info[i]
+      const summary = value ? `<span class="summary ell">${value}</span>` : ''
+      const label = `${sectionMark(d, symbol)}<span class="grow"><strong>${name}</strong>${summary}</span>`
+      if (empty) return `<div class="row fieldrow plain">${label}</div>`
+      const action = i === sections.length ? 'sources' : 'group:' + i
+      return `<button class="row fieldrow" data-a="${action}" aria-expanded="false">${label}${icon('right', 15)}</button>`
+    })
+    .join('')
+  return `<h2 class="direction">${esc(d.name)}</h2>
+    <p class="desc">${esc(description(d))}</p><div class="fields">${rows}</div>`
+}
+function inspector() {
+  const d = draft
+  const info = [
+    swatches(d),
+    esc(d.fonts.head?.name || d.head),
+    d.pad > 7 ? 'Spacious' : d.pad < 7 ? 'Compact' : 'Balanced',
+    d.mode,
+    d.visual,
+    d.logo ? esc(d.logo.name) : 'None',
+    d.rules.length + (d.rules.length === 1 ? ' rule' : ' rules'),
+  ]
+  if (inspecting) return savedInspector(d, info)
+  const message = `<div class="notice warn" id="contrast" role="alert" ${badText() ? '' : 'hidden'}>The text is hard to read on the slide or card background.${!inspecting && edit == null && badText() ? btn('group:0', 'Adjust colors', 'palette', 'border') : ''}</div>`
+  if (edit !== null)
+    return `<div class="editor stack"><div class="row">${ib('discard', 'Discard edits', 'left')}<h2>${sections[edit][0]}</h2></div>${editorContent(edit)}${message}
+  <div class="editorfooter row between">${btn('discard', 'Discard') + btn('apply', 'Apply to draft', 'check', 'solid', 'id="apply"')}</div></div>`
+  return `<small>Design direction</small>
+ <h2 class="direction">${esc(d.style + ' style')}</h2>
+ <p class="desc">${esc(description(d))}</p>${warning()}${message}
+ <div class="fields">${sections.map(([label, ic], i) => `<button class="row fieldrow" data-a="group:${i}" ${busy ? 'disabled' : ''}>${icon(ic)}<strong class="grow">${label}</strong>${i === 0 ? info[i] : `<small class="ell">${info[i]}</small>`}${icon('right', 14)}</button>`).join('')}</div>
+ <details><summary>Details and sources</summary>${sourceDetails()}</details>`
+}
+function sourceDetails() {
+  const d = draft
+  const labels = colorRoles(d)
+  return `<div class="stack details">
+ ${!inspecting && form?.words ? `<p>${esc(form.words.replace(/#[a-f0-9]{6}\b/gi, colorName))}</p>` : ''}
+ ${Object.keys(labels)
+   .map(
+     k =>
+       `<div class="row">${dot(d[k])}<div class="grow">${esc(labels[k])}<small style="display:block;overflow-wrap:anywhere">${esc(d.sources[k])}</small></div></div>`,
+   )
+   .join('')}
+ ${d.refs.length ? `<h3>References</h3>${d.refs.map(v => `<p>${esc(v)}</p>`).join('')}` : ''}
+ ${!inspecting && ignored.length ? `<h3>Not used</h3>${ignored.map(v => `<p>${esc(v)}</p>`).join('')}` : ''}
+ </div>`
+}
+function stageBody() {
+  const d = compare ? base : draft
+  const canUndo = historyList.length && !busy && edit === null
+  const note = !inspecting && !busy && edit === null && insight
+  const comparison = compare ? 'Show draft' : 'Compare'
+  return `<div class="row previewbar">
+ <div class="row grow preview-title"><h2 class="ell">${compare ? 'Starting style' : views[view] + ' preview'}</h2>
+ ${note ? `<span class="row change-note" role="status">${icon('check', 15)}<span class="ell" title="${esc(note)}">${esc(note)}</span></span>` : ''}</div>
+ ${inspecting ? '' : btn('undo', '<span>Undo</span>', 'undo', 'tiny undo', `aria-label="Undo" title="Undo last change" aria-keyshortcuts="Control+z Meta+z" ${canUndo ? '' : 'disabled'}`)}
+ ${inspecting ? '' : btn('compare', `<span class="compare-label">${comparison}</span>`, 'compare', 'tiny ' + (compare ? 'active' : 'border'), `aria-pressed="${compare}" aria-label="${comparison}" title="${comparison}"`)}
+ ${ib('prev', 'Previous sample', 'left') + ib('next', 'Next sample', 'right') + ib('zoom', 'Enlarge preview', 'expand')}</div>
+ <div class="canvas">${slide(d, view)}</div>
+ <div class="row caption">${icon('info', 14)}<span>${captions[view]} · ${[4, 5].includes(view) ? 'Sample data only' : 'Sample content only'}</span></div>
+ <div class="strip" aria-label="Sample slides">${views.map((name, i) => `<button class="thumb" aria-label="${name}" data-a="slide:${i}" aria-pressed="${view === i}">${slide(d, i)}<span>${name}</span></button>`).join('')}</div>`
+}
+function updateStage() {
+  if (!$('#stage')) return
+  const offset = $('.strip')?.scrollLeft || 0
+  $('#stage').innerHTML = stageBody()
+  $('.strip').scrollLeft = offset
+  const active = $('.thumb[aria-pressed=true]'),
+    strip = $('.strip')
+  if (
+    active.offsetLeft + active.offsetWidth > strip.offsetLeft + strip.clientWidth + offset ||
+    active.offsetLeft < strip.offsetLeft + offset
+  )
+    strip.scrollLeft = active.offsetLeft - strip.offsetLeft - 4
+  sync()
+}
+function refineUI() {
+  if (edit !== null) return `<p class="status">Live preview · Apply to keep these changes in your draft.</p>`
+  if (inspecting) return ''
+  if (busy)
+    return `<div class="row panel file"><i class="spinner"></i><span class="grow">Updating your design...</span>${btn('stop', 'Stop', 'stop', 'border')}</div>`
+  return `<div class="refine"><div class="prompt">
+ <textarea id="refine" rows="1" aria-label="Describe a change" placeholder="Try “Make titles larger” or “Use a darker blue”">${esc(words)}</textarea>
+ ${btn('refine', 'Update preview', '', 'solid', 'id="update"')}</div>
+ ${failure ? `<p class="status error" role="alert">${esc(failure)}</p>` : ''}</div>`
+}
+function review() {
+  const top = inspecting
+    ? `<header><div>${btn('home', '<span class="hide-small">Design systems</span>', 'left', '', 'aria-label="Design systems"')}</div><h3 class="ell">${esc(draft.name)}</h3><div class="row">${btn('use:' + draft.id, 'Use for deck', 'deck', 'border hide-small') + btn((draft.built ? 'from:' : 'edit:') + draft.id, draft.built ? 'Create from this' : 'Edit', draft.built ? 'copy' : 'pencil', 'solid')}</div></header>`
+    : header(
+        1,
+        'Back to request',
+        busy ? 'stop' : 'backForm',
+        btn('continue', 'Continue to save ' + icon('arrow'), '', 'solid', 'id="continue"'),
+      )
+  return (
+    top +
+    `<main class="review${inspecting ? ' saved' : ''}"><section class="inspector">${inspector()}</section>
+ <section class="stage"><div class="stagein"><div id="stage">${stageBody()}</div>${refineUI()}</div></section></main>`
+  )
+}
+function zoom() {
+  modal(
+    views[view] + ' preview',
+    `<div class="canvas">${slide(compare ? base : draft, view)}</div><div class="row between">${ib('prev', 'Previous sample', 'left')}<small>Sample content only · ${view + 1} / ${views.length}</small>${ib('next', 'Next sample', 'right')}</div>`,
+    true,
+  )
+}
+function paletteList(d, query = '') {
+  const filter = norm(query.trim())
+  const extended = Object.keys(d.extraRoles || {}).length > 0
+  const groups = [
+    [extended ? 'Slide colors' : '', roles],
+    ['Supporting colors', d.extraRoles || {}],
+  ]
+  const content = groups
+    .map(([title, labels]) => {
+      const rows = Object.entries(labels)
+        .map(([key, label]) => {
+          const name = colorName(d[key])
+          if (!norm([name, label, title].join(' ')).includes(filter)) return ''
+          return `<div class="color-row">${dot(d[key])}<span>${name}<small>${esc(label)}</small></span></div>`
+        })
+        .join('')
+      if (!rows) return ''
+      return `<div>${title ? `<h4>${title}</h4>` : ''}${rows}</div>`
+    })
+    .join('')
+  return content || '<p class="muted" role="status">No matching colors</p>'
+}
+function groupDetails(i) {
+  const d = draft
+  const row = (label, value) =>
+    `<div class="property"><span class="muted">${label}</span><strong>${esc(value)}</strong></div>`
+  const text = (label, value) =>
+    `<div class="property stack"><strong>${esc(label)}</strong><p>${esc(value.replace(/#[a-f0-9]{6}\b/gi, colorName))}</p></div>`
+  switch (i) {
+    case 0:
+      return `<div class="saved-palette">${paletteList(d)}</div>`
+    case 1:
+      return `<div class="type-pair">${['head', 'body']
+        .map(
+          k => `<div class="type-sample">
+        <span aria-hidden="true" style="font-family:'${esc(font(d, k))}',sans-serif;font-weight:${k === 'head' ? 650 : 400}">Aa</span>
+        <strong>${esc(d.fonts[k]?.name || d[k])}</strong>
+        <small>${k === 'head' ? 'Headings' : 'Body text'}</small></div>`,
+        )
+        .join('')}</div>`
+    case 2:
+      return row('Slide margins', d.pad + '%') + row('Corner radius', d.rad + ' px')
+    case 3:
+      return row('Cards', d.mode) + row('Charts', d.chart) + row('Tables', d.table) + row('Quotes', d.quote)
+    case 4:
+      return row('Images', d.visual) + row('Icons', d.icons) + (d.guidance ? text('Guidance', d.guidance) : '')
+    case 5:
+      return d.logo
+        ? `<div class="property stack"><img src="${esc(d.logo.src)}" alt=""><strong>${esc(d.logo.name)}</strong></div>` +
+            row('Position', d.corner) +
+            row('Size', d.logoSize)
+        : '<p class="muted">No logo</p>'
+    case 6:
+      return d.rules.map(r => text(r.kind, r.text)).join('') || '<p class="muted">No rules</p>'
+    default:
+      return sourceDetails()
+  }
+}
+function collapseGroup(restoreFocus = false) {
+  const trigger = $('.fieldrow[aria-expanded=true]')
+  if (!trigger) return
+  trigger.setAttribute('aria-expanded', 'false')
+  trigger.removeAttribute('aria-controls')
+  $('#groupDetails').remove()
+  if (restoreFocus) {
+    trigger.focus({ preventScroll: true })
+    if (stackedReview.matches) trigger.scrollIntoView({ block: 'nearest' })
+  }
+}
+const stackedReview = matchMedia('(max-width:900px)')
+function positionGroup() {
+  const panel = $('#groupDetails')
+  if (!panel || stackedReview.matches) return
+  const anchor = panel.previousElementSibling.getBoundingClientRect()
+  const bounds = $('.saved .inspector').getBoundingClientRect()
+  const topEdge = Math.max(bounds.top, $('header').getBoundingClientRect().bottom)
+  if (anchor.bottom <= topEdge || anchor.top >= Math.min(innerHeight, bounds.bottom)) {
+    collapseGroup()
+    return
+  }
+  const top = Math.max(topEdge + 12, Math.min(anchor.top, innerHeight - panel.offsetHeight - 16))
+  panel.style.setProperty('--anchor-top', top + 'px')
+  panel.style.setProperty('--anchor-left', bounds.right - 1 + 'px')
+  panel.style.setProperty('--origin', anchor.top + anchor.height / 2 - top + 'px')
+}
+window.addEventListener('resize', positionGroup)
+window.addEventListener('scroll', positionGroup)
+app.addEventListener(
+  'scroll',
+  e => {
+    if (e.target.matches('.saved .inspector')) positionGroup()
+  },
+  true,
+)
+function showGroup(trigger, i) {
+  const closed = trigger.getAttribute('aria-expanded') === 'false'
+  collapseGroup()
+  if (!closed) return
+  const panel = document.createElement('section')
+  panel.className = 'group-panel'
+  panel.id = 'groupDetails'
+  const title = sections[i]?.[0] ?? 'Details and sources'
+  const count = i === 0 ? Object.keys(colorRoles(draft)).length : 0
+  const search =
+    count > Object.keys(roles).length
+      ? `<label class="find">${icon('search', 16)}<input id="findColor" type="search" aria-label="Search colors by name or use" placeholder="Search ${count} colors"></label>`
+      : ''
+  panel.setAttribute('aria-labelledby', 'groupTitle')
+  panel.innerHTML = `<div class="row group-title">${ib('collapseGroup', 'Back to overview', 'left')}<h3 id="groupTitle" class="grow">${title}</h3></div>
+  ${search}<div class="group-body">${groupDetails(i)}</div>`
+  trigger.setAttribute('aria-expanded', 'true')
+  trigger.setAttribute('aria-controls', panel.id)
+  trigger.after(panel)
+  panel.querySelector('img')?.addEventListener('load', positionGroup, { once: true })
+  if (sections[i]) changeView(sections[i][2])
+  positionGroup()
+  if (stackedReview.matches) {
+    panel.scrollIntoView({ block: 'nearest' })
+    panel.querySelector('button')?.focus({ preventScroll: true })
+  }
+}
+function commit(msg) {
+  historyList.push({ snapshot: uncommitted, issue })
+  edit = null
+  insight = msg
+  failure = ''
+  compare = false
+  render()
+}
+function changeView(i) {
+  view = (i + views.length) % views.length
+  updateStage()
+  if (dialog.open && dialog.classList.contains('zoom')) zoom()
+}
+function unique(s) {
+  let n = 1,
+    name = s
+  while (taken(name)) name = s + ' ' + ++n
+  return name
+}
+const clean = s => s.trim().replace(/\s+/g, ' ').normalize().toLowerCase()
+function taken(s) {
+  return [...mine, ...built].find(d => d.id !== form?.target && clean(d.name) === clean(s))
+}
+function saveScreen() {
+  return (
+    header(
+      2,
+      'Review',
+      'review',
+      btn('save', form.target ? 'Save changes' : 'Save design system', 'check', 'solid', 'id="save"'),
+    ) +
+    `<main class="save stack"><h1>${form.target ? 'Save changes' : 'Name your design'}</h1>
+ <div class="canvas">${slide(draft, view)}</div>
+ <div class="row between">${swatches(draft)}<small>Sample content only</small></div>
+ <div class="stack" style="gap:7px"><label for="designName"><strong>Design system name</strong>${form.target ? '' : required}</label>
+ <input required id="designName" value="${esc(form.name)}" ${form.target ? 'readonly' : ''}><div id="nameError" class="error small" role="alert"></div></div>
+ <div class="row muted">${icon('info')}<span>Saved in this browser. Existing presentations stay unchanged.</span></div></main>`
+  )
+}
+function nameOK() {
+  const duplicate = taken(form.name),
+    empty = !form.name.trim()
+  $('#nameError').textContent = duplicate
+    ? '“' + duplicate.name + '” already exists. Choose another name.'
+    : empty
+      ? 'Enter a name.'
+      : ''
+  $('#save').disabled = !!duplicate || empty || blocked()
+  return !$('#save').disabled
+}
+function save() {
+  if (!nameOK()) return
+  const d = copy(draft)
+  d.id = form.target || 'custom' + Date.now()
+  d.name = form.name.trim()
+  d.built = false
+  mine = [d, ...mine.filter(v => v.id !== d.id)]
+  emptyMode = false
+  search = ''
+  sessionOnly = !persist()
+  go('library')
+  modal(
+    'Design system saved',
+    `<div class="canvas">${slide(d)}</div><h3>${esc(d.name)}</h3>
+ <p>${sessionOnly ? 'Browser storage is full or unavailable. This design will last for this tab only.' : 'Ready for your next presentation.'}</p>
+ <div class="row wrap between">${btn('view:' + d.id, 'View design', '', 'border') + btn('use:' + d.id, 'Create presentation', 'plus', 'solid')}</div>`,
+  )
+}
+function deckScreen() {
+  const d = selectedDeck
+  return `<header><div>${btn('home', '<span class="hide-small">Design systems</span>', 'left', '', 'aria-label="Design systems"')}</div><h3>New presentation</h3><div></div></header>
+ <main class="save stack"><h1>Choose a presentation style</h1>
+ <label class="stack" style="gap:7px">Presentation topic${required}<input required id="topic" maxlength="80" value="${esc(deckTopic)}" placeholder="For example, climate change"></label>
+ <div id="deckPreview" class="canvas">${slide(d, 0, deckTopic.trim())}</div>
+ <div class="row between"><h3>${esc(d.name)}</h3>${btn('deckChoose', 'Change style', 'layers', 'border')}</div>
+ <div class="stack line" style="padding-top:15px">${btn('deckDone', 'Preview presentation', 'deck', 'solid', 'id="deckDone" ' + (deckTopic.trim() ? '' : 'disabled'))}</div></main>`
+}
+
+function home() {
+  ++session
+  scenario = 0
+  search = ''
+  go('library')
+}
+function confirmLeave() {
+  if (!form.words && form.files.length === 0 && !form.context.some(s => s.trim()) && !form.from && page === 'setup')
+    return home()
+  modal(
+    'Leave setup?',
+    `<p>This draft has not been saved.</p><div class="row between">${btn('close', 'Keep working', '', 'border') + btn('abandon', 'Discard draft', 'trash', 'delete')}</div>`,
+  )
+}
+function inspect(d) {
+  inspecting = true
+  draft = copy(d)
+  issue = null
+  compare = false
+  edit = null
+  view = 0
+  busy = false
+  go('review')
+}
+function showSamples() {
+  modal(
+    'Try a sample reference',
+    `<p>These example files have preset styles. Nothing will be uploaded.</p>${['Campus research.pptx', 'Fieldmark logo.svg', 'Brand guide.pdf'].map((n, i) => btn('sample:' + i, n, i === 1 ? 'image' : 'file', 'border')).join('')}`,
+  )
+}
+let picking = ''
+function browse(kind = '') {
+  const el = $('#upload')
+  picking = kind
+  el.multiple = !kind
+  el.accept =
+    kind === 'logo'
+      ? '.svg,.png,.jpg,.jpeg,.webp'
+      : kind === 'font'
+        ? '.woff,.woff2,.otf,.ttf'
+        : '.pptx,.pdf,.docx,.txt,.png,.jpg,.jpeg,.webp,.svg,.woff,.woff2,.ttf,.otf'
+  el.click()
+}
+$('#upload').onchange = async e => {
+  const files = [...e.target.files]
+  e.target.value = ''
+  if (!files.length) return
+  if (!picking) return upload(files)
+  const forDraft = draft
+  const f = files[0],
+    kind = picking
+  try {
+    if (f.size > 2000000) throw Error()
+    const src = await fileData(f)
+    if (edit === 5 && kind === 'logo') {
+      const img = new Image()
+      img.src = src
+      await img.decode()
+      if (forDraft !== draft || edit !== 5) return
+      draft.logo = { name: f.name, src }
+    } else if (edit === 1 && kind === 'font') {
+      const face = { id: Date.now(), name: f.name, src }
+      await loadFont(face)
+      if (forDraft !== draft || edit !== 1) return
+      draft.fonts.head = face
+    }
+    render()
+  } catch {
+    toast('Choose a supported file under 2 MB for this demo.')
+  }
+}
+async function handle(el) {
+  const [action, k, j] = el.dataset.a.split(':'),
+    i = Number(k)
+  const d = find(k)
+  if (el.closest('#dialog') && !['prev', 'next'].includes(action)) dismiss()
+  switch (action) {
+    case 'close':
+      break
+    case 'home':
+      home()
+      break
+    case 'fold':
+      fold = !fold
+      render()
+      break
+    case 'dark':
+      dark = !dark
+      document.documentElement.classList.toggle('dark', dark)
+      try {
+        localStorage.setItem(key + '.dark', Number(dark))
+      } catch {}
+      render()
+      break
+    case 'shelf':
+    case 'clear':
+      search = ''
+      emptyMode = false
+      render()
+      break
+    case 'scenarios':
+      controls()
+      break
+    case 'chooseScenario': {
+      scenario = $('#scenario').selectedIndex
+      emptyMode = scenario === 1
+      search = ''
+      if (scenario <= 1) render()
+      else {
+        initial()
+        form.words = 'Use soft greens and large headings.'
+        render()
+      }
+      break
+    }
+    case 'menu':
+      menu(el, d)
+      break
+    case 'view':
+      inspect(d)
+      break
+    case 'edit':
+    case 'from':
+      initial(d, action)
+      break
+    case 'new':
+      initial()
+      break
+    case 'delete':
+      modal(
+        'Delete ' + d.name + '?',
+        `<p>Existing decks keep their style. This removes the design from your library.</p><div class="row between">${btn('close', 'Cancel', '', 'border') + btn('confirmDelete:' + d.id, 'Delete', 'trash', 'delete')}</div>`,
+      )
+      break
+    case 'confirmDelete':
+      mine = mine.filter(v => v.id !== d.id)
+      render()
+      toast(persist() ? 'Design deleted' : 'Removed from this session only')
+      break
+    case 'deckInfo': {
+      const [name, n] = decks[i]
+      modal(
+        name,
+        `<div class="canvas">${slide(defaults[n], 0, name)}</div><p>Start with the theme of this sample deck.</p>${btn('fromDeck:' + i, 'Create from this deck', 'layers', 'solid')}`,
+      )
+      break
+    }
+    case 'fromDeck':
+      initial(defaults[decks[i][1]], 'from', decks[i][0])
+      break
+    case 'start':
+      starting()
+      break
+    case 'base':
+    case 'baseDeck':
+      base = copy(action === 'base' ? d : defaults[decks[i][1]])
+      form.deck = action === 'base' ? '' : decks[i][0]
+      form.from = true
+      render()
+      break
+    case 'example': {
+      const prev = form.style == null ? '' : defaults[form.style].words
+      let s = form.words.trimEnd()
+      if (prev && s.endsWith(prev)) s = s.slice(0, -prev.length).trimEnd()
+      form.style = form.style === i ? null : i
+      form.words = [s, form.style === null ? '' : defaults[i].words].filter(Boolean).join('\n')
+      $('#words').value = form.words
+      document
+        .querySelectorAll('.style-tile')
+        .forEach(t => t.setAttribute('aria-pressed', t.dataset.a === 'example:' + form.style))
+      $('#words').focus({ preventScroll: true })
+      syncForm()
+      break
+    }
+    case 'browse':
+      browse()
+      break
+    case 'demoFile':
+      showSamples()
+      break
+    case 'sample':
+      addSample(i)
+      break
+    case 'removeFile':
+      form.files.splice(i, 1)
+      updateFiles()
+      break
+    case 'leave':
+      confirmLeave()
+      break
+    case 'abandon':
+      ++runID
+      clearTimeout(job)
+      busy = false
+      home()
+      break
+    case 'generate':
+      if (ready()) run()
+      break
+    case 'stop':
+      stop()
+      break
+    case 'backForm':
+      go('setup')
+      break
+    case 'slide':
+      changeView(i)
+      break
+    case 'prev':
+    case 'next':
+      changeView(view + (action === 'prev' ? -1 : 1))
+      break
+    case 'zoom':
+      zoom()
+      break
+    case 'compare':
+      compare = !compare
+      updateStage()
+      break
+    case 'sources':
+      showGroup(el)
+      break
+    case 'collapseGroup':
+      collapseGroup(true)
+      break
+    case 'group':
+      if (inspecting) {
+        showGroup(el, i)
+        break
+      }
+      edit = i
+      uncommitted = copy(draft)
+      compare = false
+      view = sections[i][2]
+      render()
+      if (innerWidth > 900) scrollTo(0, 0)
+      else $('.inspector').scrollIntoView({ block: 'nearest' })
+      break
+    case 'set': {
+      draft[k] = (values[k] || choices[k])[j]
+      view = { chart: 4, table: 5, quote: 6, mode: 3, icons: 3, visual: 2 }[k] ?? view
+      compare = false
+      render()
+      break
+    }
+    case 'pickColor':
+      togglePicker(el, k)
+      break
+    case 'tone':
+      changeColor(k, quickColors[j])
+      break
+    case 'resetColor':
+      changeColor(k, uncommitted[k])
+      break
+    case 'logoFile':
+    case 'fontFile':
+      browse(action === 'logoFile' ? 'logo' : 'font')
+      break
+    case 'sampleLogo':
+      addSample(1)
+      draft.logo = form.files.pop()
+      compare = false
+      render()
+      break
+    case 'noLogo':
+      draft.logo = null
+      draft.corner = ''
+      draft.logoSize = ''
+      render()
+      break
+    case 'addRule':
+      draft.rules.push({ kind: 'Preferred', text: '' })
+      render()
+      $('[data-rule="' + (draft.rules.length - 1) + '"]').focus()
+      break
+    case 'removeRule':
+      draft.rules.splice(i, 1)
+      render()
+      break
+    case 'discard':
+      draft = uncommitted
+      edit = null
+      compare = false
+      render()
+      break
+    case 'apply':
+      commit(sections[edit][0] + ' updated')
+      break
+    case 'resolve':
+      if (busy) break
+      color(draft, 'a', ['#2658c5', '#158264'][i], 'Your choice')
+      issue = null
+      compare = false
+      historyList = []
+      insight = 'Accent color updated'
+      render()
+      break
+    case 'answer':
+      if (answers.trim()) run(true)
+      break
+    case 'refine':
+      if (words.trim() || answers.trim()) run(true)
+      break
+    case 'undo':
+      if (historyList.length) {
+        const prev = historyList.pop()
+        draft = prev.snapshot
+        issue = prev.issue
+        insight = 'Change undone'
+        failure = ''
+        compare = false
+        render()
+      }
+      break
+    case 'continue':
+      if (!blocked() && !busy && edit === null) {
+        go('save')
+        nameOK()
+      }
+      break
+    case 'review':
+      go('review')
+      break
+    case 'save':
+      save()
+      break
+    case 'newDeck':
+    case 'use':
+      deckTopic = ''
+      selectedDeck = d || built[0]
+      go('deck')
+      break
+    case 'deckChoose':
+      modal(
+        'Choose a design system',
+        library()
+          .map(
+            v =>
+              `<button data-a="pickDeck:${v.id}" class="row selectrow" aria-pressed="${v.id === selectedDeck.id}">${slide(v)}<span class="grow ell">${esc(v.name)}</span>${v.id === selectedDeck.id ? icon('check') : ''}</button>`,
+          )
+          .join(''),
+      )
+      break
+    case 'pickDeck':
+      selectedDeck = d
+      render()
+      break
+    case 'deckDone':
+      modal(
+        'Presentation preview',
+        `<div class="canvas">${slide(selectedDeck, 0, deckTopic.trim())}</div><p>“${esc(deckTopic)}” uses ${esc(selectedDeck.name)}. This local demo only previews the cover.</p><div class="row between">${btn('close', 'Back') + btn('home', 'Design systems', 'layers', 'solid')}</div>`,
+        true,
+      )
+      break
+  }
+}
+document.addEventListener('click', e => {
+  const el = e.target.closest('[data-a]'),
+    existing = $('.pop')
+  if (!e.target.closest('#groupDetails, .saved button.fieldrow')) collapseGroup()
+  if (e.target === dialog) {
+    const r = dialog.getBoundingClientRect()
+    if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) dismiss()
+  }
+  if (!el) {
+    removePop()
+    return
+  }
+  if (existing) removePop()
+  if (!el.disabled) handle(el)
+})
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && !dialog.open) {
+    removePop()
+    collapseGroup(true)
+    const expanded = $('.color-row[aria-expanded=true]')
+    if (expanded) {
+      expanded.click()
+      expanded.focus()
+    }
+  }
+  if (dialog.open && !dialog.classList.contains('zoom')) return
+  if (e.target.matches('input,select,textarea,[contenteditable]')) {
+    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+      if (page === 'setup' && ready()) run()
+      else if (e.target.id === 'refine' && words.trim()) run(true)
+    }
+    if (e.key === 'Enter' && e.target.id === 'designName') save()
+    return
+  }
+  if (page === 'review' && !dialog.open && (e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'z') {
+    const undo = $('.previewbar .undo:not(:disabled)')
+    if (undo) {
+      e.preventDefault()
+      undo.click()
+    }
+  }
+  if (page === 'review' && ['ArrowLeft', 'ArrowRight'].includes(e.key)) {
+    e.preventDefault()
+    changeView(view + (e.key === 'ArrowLeft' ? -1 : 1))
+  }
+  if (page === 'library' && e.key === '/') {
+    e.preventDefault()
+    $('#search').focus()
+  }
+})
+app.addEventListener(
+  'toggle',
+  e => {
+    if (e.target.id === 'extra') form.expanded = e.target.open
+  },
+  true,
+)
+app.addEventListener('input', e => {
+  const t = e.target,
+    k = t.dataset.key
+  if (t.id === 'findColor') {
+    $('.saved-palette').innerHTML = paletteList(draft, t.value)
+    $('.group-body').scrollTop = 0
+    positionGroup()
+    return
+  }
+  if (t.id === 'search') {
+    search = t.value
+    $('#collection').innerHTML = collection()
+  }
+  if (t.id === 'words') {
+    form.words = t.value
+    if (form.style != null && !form.words.includes(defaults[form.style].words)) {
+      form.style = null
+      document.querySelectorAll('.style-tile').forEach(tile => tile.setAttribute('aria-pressed', 'false'))
+    }
+    syncForm()
+  }
+  if (t.dataset.context != null) {
+    form.context[t.dataset.context] = t.value
+    syncForm()
+  }
+  if (t.id === 'model') {
+    form.model = t.value
+    syncForm()
+  }
+  if (t.dataset.role != null) {
+    const f = form.files[t.dataset.role]
+    f.role = t.selectedIndex ? t.value : ''
+    f.note = f.role ? 'Ready' : 'Choose how to use this image.'
+    updateFiles()
+  }
+  if (t.id === 'consent') {
+    form.consent = t.checked
+    syncForm()
+  }
+  if (t.id === 'refine') {
+    words = t.value
+    sync()
+  }
+  if (t.id === 'answer') {
+    answers = t.value
+    $('#answerButton').disabled = !answers.trim()
+    sync()
+  }
+  if (t.dataset.rule != null) {
+    draft.rules[t.dataset.rule].text = t.value
+    sync()
+  }
+  if (t.dataset.priority != null) draft.rules[t.dataset.priority].kind = t.value
+  if (t.dataset.tone != null) {
+    const picker = t.closest('.picker')
+    const channels = Array.from(picker.querySelectorAll('input'), input => Number(input.value))
+    changeColor(picker.dataset.roleKey, fromHsl(channels), channels)
+  }
+  if (k) {
+    draft[k] = t.type === 'range' ? Number(t.value) : t.value
+    if (k === 'head' || k === 'body') delete draft.fonts[k]
+    if ($('#val-' + k)) $('#val-' + k).textContent = Math.round(draft[k] * 100) + '%'
+    compare = false
+    updateStage()
+  }
+  if (t.id === 'designName') {
+    form.name = t.value
+    form.named = true
+    nameOK()
+  }
+  if (t.id === 'topic') {
+    deckTopic = t.value
+    $('#deckDone').disabled = !deckTopic.trim()
+    $('#deckPreview').innerHTML = slide(selectedDeck, 0, deckTopic.trim())
+  }
+})
+document.addEventListener('dragover', e => {
+  e.preventDefault()
+  $('#drop')?.classList.add('drag')
+})
+document.addEventListener('dragleave', e => {
+  if (!e.relatedTarget) $('#drop')?.classList.remove('drag')
+})
+document.addEventListener('drop', e => {
+  e.preventDefault()
+  $('#drop')?.classList.remove('drag')
+  if (page === 'setup' && !dialog.open) upload([...e.dataTransfer.files])
+})
+render()
+</script>
+</body>
+</html>

@@ -3,7 +3,7 @@
 // Runs in Vitest and jsdom. MSW replaces only the Host HTTP boundary.
 // Run: corepack pnpm@11.28.5 test:web
 // Expected values source: docs/UCs/design-systems.md (UC-010 steps 3 and 4, UC-010.A2, UC-010.A7, UC-010.A10,
-// FR-096 to FR-096.c, FR-097.b, FR-097.d, FR-096.g, FR-096.h, FR-099.j, FR-169) and the Decisions of docs/build/feature/design-systems/plan/README.md.
+// FR-096 to FR-096.c, FR-097.b, FR-097.d, FR-096.g, FR-096.h, FR-099.j, FR-163, FR-169, FR-171) and apps/web/DESIGN.md.
 import '@testing-library/jest-dom/vitest'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
@@ -213,8 +213,8 @@ it('shows the source of each value and the rules that are not used, and saves wi
   )
   const { user, container } = await review(proposal(), { from: neutral, change: false, chooseStart: false }, onDone)
   expect(screen.getByText('Accent is #F26B1D.')).toBeVisible()
-  expect(screen.getByRole('heading', { name: 'Colors' })).toBeVisible()
-  expect(screen.getByRole('heading', { name: 'Typography' })).toBeVisible()
+  expect(screen.getByRole('button', { name: /Colors/ })).toBeVisible()
+  expect(screen.getByRole('button', { name: /Typography/ })).toBeVisible()
   expect(screen.getByText('Design details and sources').closest('details')).not.toHaveAttribute('open')
   await user.click(screen.getByText('Design details and sources'))
   const accent = within(screen.getByRole('row', { name: /^Accent color / }))
@@ -267,6 +267,92 @@ it('does not save a proposal with an open question', async () => {
   await review(proposal({ review: open }), { from: neutral, change: false, chooseStart: false })
   expect(screen.getByText('You can save when each question has an answer.')).toBeVisible()
   expect(screen.getByRole('button', { name: 'Continue to save' })).toBeDisabled()
+})
+
+it('sends answers with the correct question numbers and keeps the change request separate', async () => {
+  const open = { blocking: [], warnings: [], inheritedRules: [], questions: ['Which color?', 'Which audience?'] }
+  const { user } = await review(proposal({ review: open }), { from: neutral, change: false, chooseStart: false })
+  const requests: unknown[] = []
+  server.use(
+    http.post(`${origin}/api/design-systems/proposals`, async ({ request }) => {
+      requests.push(await request.json())
+      return HttpResponse.json(view('reading', { requestId: 'req-2' }), { status: 202 })
+    }),
+    http.get(`${origin}/api/design-systems/proposals/req-2`, () => HttpResponse.json(view('reading'))),
+  )
+  await user.type(screen.getByRole('textbox', { name: 'Which audience?' }), 'Students')
+  await user.click(screen.getByRole('button', { name: /Colors/ }))
+  await user.click(screen.getAllByRole('button', { name: 'Discard edits' })[0])
+  expect(screen.getByRole('textbox', { name: 'Which audience?' })).toHaveValue('Students')
+  await user.type(screen.getByLabelText('What would you like to change?'), 'Use more space.')
+  await user.click(screen.getByRole('button', { name: 'Update preview' }))
+  await waitFor(() =>
+    expect(requests).toEqual([
+      expect.objectContaining({ previousRequestId: 'req-1', words: 'Q2: Students\nUse more space.' }),
+    ]),
+  )
+})
+
+it('shows suggested colors without codes, and compares the same slide with the starting style', async () => {
+  const draft = proposal({ sources: { ...sources, 'color.accent': 'inferred' } })
+  const { user } = await review(draft, { from: neutral, change: false, chooseStart: false })
+  await user.click(screen.getByText('Design details and sources'))
+  expect(within(screen.getByRole('row', { name: /^Accent color / })).getByText('Model suggestion')).toBeVisible()
+  await user.click(screen.getByRole('button', { name: 'Content' }))
+  await user.click(screen.getByRole('button', { name: 'Compare with starting style' }))
+  const original = screen.getByRole('region', { name: 'Starting style' })
+  expect(within(original).getByText('Audience overview')).toBeVisible()
+  await user.click(screen.getByRole('button', { name: 'Show draft' }))
+  expect(screen.getByRole('button', { name: 'Content' })).toHaveAttribute('aria-pressed', 'true')
+  expect(screen.getByRole('region', { name: 'Draft preview' })).toBeVisible()
+})
+
+it('shows similarly frequent slide colors as samples and keeps other notes and the option to save', async () => {
+  const warnings = [
+    'Observed accent colors are close. Review #CC3300, #0066CC and #118833.',
+    'Observed heading colors are close. Review #FFFFFF and #222222.',
+    'No preferred layout was identified.',
+  ]
+  const draft = proposal({ review: { blocking: [], warnings, inheritedRules: [] } })
+  await review(draft, { from: neutral, change: false, chooseStart: false })
+  const notes = screen.getByRole('complementary', { name: 'Review notes' })
+  expect(notes).toHaveTextContent('No preferred layout. You can still use this design.')
+  expect(notes).not.toHaveTextContent('#CC3300')
+  expect(within(notes).getByText('Heading text')).toBeVisible()
+  expect(within(notes).getByRole('img', { name: '#0066CC' })).toHaveStyle({ backgroundColor: 'rgb(0, 102, 204)' })
+  expect(within(notes).getAllByRole('img')).toHaveLength(5)
+  expect(screen.getByRole('button', { name: 'Continue to save' })).toBeEnabled()
+})
+
+it('uses the cover colors, gradient, frame and alignment from the resolved preview only on the cover', async () => {
+  const cover = { background: '#112233', text: '#FFFFFF', gradient: '#223344', align: 'center', frame: false }
+  const frame = [{ kind: 'rect', x: 0, y: 0, width: 1, height: 0.05, fill: '#123456' }]
+  const content = { theme, brandAssets: [], frame, slideLayout: { cover } }
+  const preview = {
+    content,
+    cover: {
+      ...content,
+      theme: { ...theme, 'color.background': '#112233', 'color.text': '#FFFFFF', 'color.muted': '#FFFFFF' },
+      frame: [],
+      slideLayout: { cover, titleAlign: 'center' },
+    },
+  }
+  const { user, container } = await review(proposal({ ...content, preview }), {
+    from: neutral,
+    change: false,
+    chooseStart: false,
+  })
+  const slide = () => container.querySelector('[data-part="design-sample"]')
+  expect(slide()).toHaveStyle({ backgroundColor: 'rgb(17, 34, 51)' })
+  expect(slide()?.getAttribute('style')).toContain('linear-gradient')
+  expect(slide()?.querySelector('[data-part="sample-title"]')).toHaveStyle({
+    textAlign: 'center',
+    color: 'rgb(255, 255, 255)',
+  })
+  expect(slide()?.querySelector('[data-part="slide-frame"]')).toBeNull()
+  await user.click(screen.getByRole('button', { name: 'Content' }))
+  expect(slide()).toHaveStyle({ backgroundColor: 'rgb(255, 255, 255)' })
+  expect(slide()?.querySelector('[data-part="slide-frame"] rect')).toHaveAttribute('fill', '#123456')
 })
 
 it('names the open items when the Host refuses the save', async () => {
@@ -552,14 +638,13 @@ it('keeps the reviewed style and excludes a detected layout before naming the de
   expect(screen.queryByRole('button', { name: 'Remove cards' })).toBeNull()
   expect(screen.getByText('Use direct labels.')).toBeVisible()
   await user.click(screen.getByRole('button', { name: 'Continue to save' }))
-  expect(screen.getByText('Two columns')).toBeVisible()
-  expect(screen.getByText('Design details and sources').closest('details')).not.toHaveAttribute('open')
+  expect(screen.getByText(/Two columns/)).toBeVisible()
   expect(screen.queryByRole('button', { name: 'Remove two-column' })).toBeNull()
 })
 
 it('Review the proposed design', async () => {
   const { user } = await review(proposal(), { from: neutral, change: false, chooseStart: false })
-  await user.click(screen.getByRole('button', { name: 'Edit design' }))
+  await user.click(screen.getByRole('button', { name: /Colors/ }))
   expect(screen.getByLabelText('Accent color')).toBeVisible()
   expect(screen.getByRole('region', { name: 'Live preview' })).toBeVisible()
 })
@@ -578,13 +663,13 @@ it('previews a direction, applies it to the draft and keeps the review open', as
   )
   const { user } = await review(proposal(), { from: neutral, change: false, chooseStart: false })
   await user.click(screen.getByRole('button', { name: 'Content' }))
-  await user.click(screen.getByRole('button', { name: 'Edit design' }))
+  await user.click(screen.getByRole('button', { name: /Layout & spacing/ }))
   expect(screen.getByRole('button', { name: 'Content' })).toHaveAttribute('aria-pressed', 'true')
   await user.click(screen.getByRole('button', { name: 'Modular' }))
   expect(screen.getByLabelText('Design direction')).toHaveValue('Modular')
   expect(updates).toHaveLength(0)
   await user.click(screen.getByRole('button', { name: 'Apply to draft' }))
-  await screen.findByRole('button', { name: 'Edit design' })
+  await screen.findByRole('button', { name: /Layout & spacing/ })
   expect(screen.getByRole('button', { name: 'Content' })).toHaveAttribute('aria-pressed', 'true')
   expect(updates).toEqual([
     expect.objectContaining({ direction: 'Modular', tokens: expect.objectContaining({ border: 1 }) }),
@@ -602,6 +687,7 @@ it('restores the previous draft if the model fails to revise it', async () => {
   await user.type(screen.getByLabelText('What would you like to change?'), 'Change the gap')
   await user.click(screen.getByRole('button', { name: 'Update preview' }))
   expect(await screen.findByText('The revision failed. Your last draft is still available.')).toBeVisible()
+  expect(screen.getByLabelText('What would you like to change?')).toHaveValue('Change the gap')
   expect(screen.getByRole('button', { name: 'Continue to save' })).toBeEnabled()
 })
 
@@ -622,11 +708,12 @@ it('explains a failed contrast check once and shows the edit action without the 
   expect(screen.getByRole('alert')).toHaveTextContent('The text is hard to read.')
   expect(screen.getByRole('button', { name: 'Continue to save' })).toBeDisabled()
   expect(screen.getByText('Design details and sources').closest('details')).not.toHaveAttribute('open')
-  await user.click(screen.getByRole('button', { name: 'Edit design' }))
+  await user.click(screen.getByRole('button', { name: 'Adjust colors' }))
+  await user.click(screen.getByRole('button', { name: /^Text color/ }))
   expect(screen.getByLabelText('Text color')).toBeVisible()
-  expect(screen.getByLabelText('Grid columns')).not.toBeVisible()
-  expect(screen.queryByRole('button', { name: 'Continue to save' })).toBeNull()
-  await user.click(screen.getByRole('button', { name: 'Discard edits' }))
+  expect(screen.queryByLabelText('Grid columns')).toBeNull()
+  expect(screen.getByRole('button', { name: 'Continue to save' })).toBeDisabled()
+  await user.click(screen.getAllByRole('button', { name: 'Discard edits' })[0])
   expect(screen.getByRole('button', { name: 'Continue to save' })).toBeDisabled()
 })
 

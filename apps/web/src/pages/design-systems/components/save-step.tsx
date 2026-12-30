@@ -1,6 +1,7 @@
 import type { DesignSystemProposal, DesignSystemView, LogoPlacement } from '@deckagent/host-contracts'
-import { ArrowLeft } from 'lucide-react'
+import { ArrowLeft, Check, Info } from 'lucide-react'
 import { useId } from 'react'
+import { DesignSample, Swatches } from '../../../components/design-sample.tsx'
 import { Button } from '../../../components/ui/button.tsx'
 import { cn } from '../../../components/ui/cn.ts'
 import {
@@ -10,7 +11,8 @@ import {
   useSaveDesignSystem,
 } from '../../../hooks/use-design-systems.ts'
 import { designReviewText, designSystemSetupText as text, errorText } from '../../../text.ts'
-import { ProposalBody } from './proposal-body.tsx'
+import { DesignPreview } from './design-preview.tsx'
+import { usePreviewSlide } from './design-workspace.tsx'
 import { field } from './setup-classes.ts'
 import { SetupToolbar } from './setup-toolbar.tsx'
 
@@ -27,6 +29,7 @@ export function SaveStep(props: {
 }) {
   const { proposal } = props
   const id = useId()
+  const [slideId] = usePreviewSlide()
   const { name, onName } = props
   const save = useSaveDesignSystem()
   const target = proposal.target
@@ -36,46 +39,96 @@ export function SaveStep(props: {
       ? errorText[designSystemsError(save.error)]
       : text.nameTaken(designSystemName(takenBy, props.designSystems))
     : undefined
+
+  const isCover = slideId === 'cover'
+  const resolved = proposal.preview?.[isCover ? 'cover' : 'content'] ?? proposal
+  const coverStyle = isCover ? resolved.slideLayout?.cover : undefined
+
+  const handleSave = () => {
+    if ((!target && !name.trim()) || save.isPending) return
+    save.mutate(
+      {
+        requestId: props.requestId,
+        name: target ? null : name,
+        expectedVersion: props.listVersion,
+        ...(proposal.brandAssets.some(asset => asset.kind === 'logo') ? { logoPlacement: props.logoPlacement } : {}),
+      },
+      { onSuccess: props.onDone },
+    )
+  }
+
   return (
     <>
-      <section className="grid gap-4">
+      <div className="mx-auto grid w-full max-w-[604px] gap-5 px-5 py-9">
+        <h1 className="m-0 text-2xl font-semibold tracking-tight">{target ? text.newVersion : text.saveTitle}</h1>
+
+        <div className="overflow-hidden rounded-xl shadow-lift">
+          <DesignSample
+            theme={resolved.theme}
+            size="cover"
+            assets={proposal.brandAssets}
+            frame={resolved.frame}
+            cover={coverStyle}
+          >
+            {isCover ? undefined : <DesignPreview proposal={{ ...proposal, ...resolved }} kind={slideId} />}
+          </DesignSample>
+        </div>
+
+        <div className="flex items-center justify-between gap-2">
+          <Swatches theme={proposal.theme} />
+          <small className="text-xs text-muted-foreground">{text.sampleCaption}</small>
+        </div>
+
+        {target ? (
+          <p className="m-0 text-sm">{text.keepsName(target.name, target.version + 1)}</p>
+        ) : (
+          <div className="grid min-w-0 gap-2">
+            <label htmlFor={`${id}-name`} className="text-sm font-semibold">
+              {text.name}
+            </label>
+            <input
+              id={`${id}-name`}
+              type="text"
+              className={cn(field, 'py-2.5 text-base shadow-lift')}
+              placeholder={text.namePlaceholder}
+              aria-describedby={`${id}-hint`}
+              value={name}
+              onKeyDown={event => {
+                if (event.key === 'Enter') handleSave()
+              }}
+              onChange={event => onName(event.target.value)}
+            />
+            <p id={`${id}-hint`} className="m-0 text-xs text-muted-foreground">
+              {designReviewText.nameDesign}
+            </p>
+          </div>
+        )}
+
         {failure && (
-          <p role="alert" className="m-0 text-(length:--t-sm) text-(--err)">
+          <p role="alert" className="m-0 text-sm text-destructive">
             {failure}
           </p>
         )}
-        <ProposalBody
-          proposal={proposal}
-          naming={
-            target ? (
-              <p className="m-0 text-(length:--t-sm)">{text.keepsName(target.name, target.version + 1)}</p>
-            ) : (
-              <div className="grid min-w-0 gap-2">
-                <label htmlFor={`${id}-name`} className="text-base font-semibold">
-                  {text.name}
-                </label>
-                <input
-                  id={`${id}-name`}
-                  type="text"
-                  className={cn(field, 'py-3 text-base shadow-lift')}
-                  placeholder={text.namePlaceholder}
-                  aria-describedby={`${id}-hint`}
-                  value={name}
-                  onChange={event => onName(event.target.value)}
-                />
-                <p id={`${id}-hint`} className="m-0 text-(length:--t-sm) text-(--mut)">
-                  {designReviewText.nameDesign}
-                </p>
-              </div>
-            )
-          }
-        />
-      </section>
+
+        {!!proposal.profile?.layouts.length && (
+          <p className="m-0 border-t border-border pt-3 text-xs text-muted-foreground wrap-anywhere">
+            <span className="mr-2 font-medium text-foreground">{designReviewText.layoutSummary}</span>
+            {proposal.profile.layouts.map(item => designReviewText.layoutName(item.id)).join(' · ')}
+          </p>
+        )}
+
+        <div className="flex items-center gap-2 text-sm text-muted-foreground">
+          <Info size={16} strokeWidth={1.75} aria-hidden className="shrink-0" />
+          <span>{text.saveNote}</span>
+        </div>
+      </div>
+
       <SetupToolbar
         title={target ? text.newVersion : text.saveTitle}
+        step={2}
         lead={
-          <Button type="button" onClick={props.onBack} disabled={save.isPending}>
-            <ArrowLeft size={14} strokeWidth={1.75} aria-hidden />
+          <Button type="button" variant="ghost" onClick={props.onBack} disabled={save.isPending}>
+            <ArrowLeft size={15} strokeWidth={1.75} aria-hidden />
             {text.reviewBack}
           </Button>
         }
@@ -84,21 +137,10 @@ export function SaveStep(props: {
           type="button"
           variant="primary"
           disabled={(!target && !name.trim()) || save.isPending}
-          onClick={() =>
-            save.mutate(
-              {
-                requestId: props.requestId,
-                name: target ? null : name,
-                expectedVersion: props.listVersion,
-                ...(proposal.brandAssets.some(asset => asset.kind === 'logo')
-                  ? { logoPlacement: props.logoPlacement }
-                  : {}),
-              },
-              { onSuccess: props.onDone },
-            )
-          }
+          onClick={handleSave}
         >
-          {text.save}
+          <Check size={15} strokeWidth={2} aria-hidden />
+          <span>{text.save}</span>
         </Button>
       </SetupToolbar>
     </>

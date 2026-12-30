@@ -234,13 +234,17 @@ The window carries a large soft shadow and an inner top highlight. Popover, menu
 
 ### Design system review
 
-The library and setup use the same system font, window surface, blue actions and light or dark theme as the chat workspace. Keep the desktop navigation in place. On narrow screens, give setup the full height and provide a way back in the toolbar.
+The library, saved view and setup use the same system font, Liquid Glass surfaces (`--content`, `--card`, `--edge`, `--pop`), blue primary actions and light or dark theme as the chat workspace. Keep the desktop navigation in place on the library. When viewing a saved design or running setup, review or save, hide the sidebar (`data-design-fullscreen`) so the studio gets the full window width and provide a way back in the top toolbar.
 
-Keep the request, uploads, model and optional context in a single column. Show the starting design or deck next to it. The user can switch between a cover and a content sample. Label the sample as the starting style until a draft exists. Ask before sending reference images or slide diagrams to the model.
+The library groups designs under **Yours** and **Built-in** with counts, a search input, dashed empty and no-match states, a three-column card grid and a card actions menu (**View design**, **Create from this**, **Pricing slides**, **Edit**, **Delete**).
 
-Use the same preview area for the draft, edits and save. Keep the current draft visible while a revision runs. Keep issues and logo placement visible. Put detailed values and sources in a disclosure. Preserve the draft name when returning to review. Saved designs use the same preview without editing controls. Label automatic file uses and keep the role selector available for each ready image or font.
+Saved design details use an Airbnb-style left inspector listing **Colors**, **Typography**, **Layout & spacing**, **Components**, **Images & icons**, **Logo**, **Design rules** and **Design details and sources**. Clicking a section opens a floating detail popover anchored beside the active row while shifting the preview stage so the popover never covers the slide. Desktop popovers carry no close button (close by toggling the row, clicking outside or pressing `Escape`); narrow stacked layouts (`< 860px`) show a back chevron. Extended palettes include a local search input and independent scrolling.
 
-Show each text file with its kind before the style rules. Show the line above a rule in muted text, because this line can change the meaning of the rule. In the review, each rule has a selector for its kind and a named remove button. A saved design shows the kind as text.
+The setup screen uses a three-step toolbar (**Describe**, **Preview**, **Save**) and a centered single-column layout for the request, starting-style pill (opening a modal picker), six style preset tiles (Calm, Bold, Warm, Minimal, Creative, Academic; appending editable examples without submitting), reference files, optional context and model selector. Explain how to use an unassigned image and ask before sending reference images or slide diagrams to the model.
+
+The preview stage displays six sample slides (**Cover**, **Content**, **Cards**, **Chart**, **Table**, **Quote**) with previous/next controls, keyboard arrow navigation, an enlarge dialog, and a six-tile thumbnail strip. Use the resolved cover and content styles from the Host and keep the selected slide when comparing the draft with the starting style or enlarging the slide.
+
+Review splits into a left overview with section rows that drill down into focused inline editors (Colors with swatches and HSL sliders, Typography, Layout & spacing presets, Components, Visual guidance, Logo placement, Rules) with live preview on the right stage, plus an inline refine bar below the stage. Keep the current draft visible while a revision runs, keep conflicts, blockers, open questions and logo placement visible, put detailed values and sources in a disclosure, and preserve the draft name when returning from Save. Show each text file with its kind before the style rules, show the line above a rule in muted text, and give each rule a priority selector and remove button in review (text only in saved view).
 
 ## Notes
 

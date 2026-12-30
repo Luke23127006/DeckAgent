@@ -12,7 +12,7 @@ import type {
   WebSettings,
 } from '@deckagent/host-contracts'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { createContext, type ReactNode, useCallback, useContext, useRef, useState } from 'react'
+import { createContext, type ReactNode, useCallback, useContext, useMemo, useRef, useState } from 'react'
 import { ApiClientError, CLIENT_ERROR_CODES, type ClientErrorCode } from '../api/client.ts'
 import { changeDeckDesignSystem } from '../api/deck.ts'
 import {
@@ -395,21 +395,28 @@ export function useBrandFiles(setupId: string): BrandFiles {
     )
   }, [setupId])
 
-  return {
-    rows,
-    uploading: pending > 0 || rows.some(row => row.state === 'uploading'),
-    readable: rows.some(row => row.state === 'ready' && row.read),
-    add,
-    remove,
-    setUse,
-    discard,
-  }
+  const uploading = pending > 0 || rows.some(row => row.state === 'uploading')
+  const readable = rows.some(row => row.state === 'ready' && row.read)
+
+  return useMemo(
+    () => ({
+      rows,
+      uploading,
+      readable,
+      add,
+      remove,
+      setUse,
+      discard,
+    }),
+    [add, discard, readable, remove, rows, setUse, uploading],
+  )
 }
 
-export function useDesignReport(id: string, version: number) {
+export function useDesignReport(id: string, version: number, enabled = true) {
   return useQuery({
     queryKey: designSystemKeys.report(id, version),
     queryFn: ({ signal }) => readDesignReport(id, signal),
+    enabled,
   })
 }
 

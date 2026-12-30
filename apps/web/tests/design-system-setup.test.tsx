@@ -3,7 +3,7 @@
 // Runs in Vitest and jsdom. MSW replaces only the Host HTTP boundary.
 // Run: corepack pnpm@11.28.5 test:web
 // Expected values source: docs/UCs/design-systems.md (UC-010 steps 1 to 3, UC-010.A2, UC-010.A5, UC-010.A9, FR-097, FR-135.b, FR-135.c, BR-017.V15, FR-170) and
-// the Decisions of docs/build/feature/design-systems/plan/README.md.
+// apps/web/DESIGN.md (Design system review).
 import '@testing-library/jest-dom/vitest'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, render, screen, waitFor } from '@testing-library/react'
@@ -170,16 +170,16 @@ it('starts from the chosen design system and reads the words with the model of t
   mount({ from: neutral, change: false, chooseStart: true }, '/chats/chat-1')
   expect(screen.getByRole('heading', { name: 'Choose a starting point' })).toBeVisible()
   expect(screen.getByRole('radio', { name: /DeckAgent Neutral/ })).toBeChecked()
-  await user.click(screen.getByRole('radio', { name: /Garden Editorial/ }))
-  await user.click(screen.getByRole('button', { name: 'Continue' }))
-  expect(screen.getByRole('heading', { name: 'New design system' })).toBeVisible()
-  expect(screen.getByText('Starts from Garden Editorial')).toBeVisible()
   expect(screen.getByRole('region', { name: 'Starting style' })).toBeVisible()
   await user.click(screen.getByRole('button', { name: 'Content' }))
   expect(screen.getByRole('button', { name: 'Content' })).toHaveAttribute('aria-pressed', 'true')
   expect(screen.getByText('Audience overview')).toBeVisible()
   await user.click(screen.getByRole('button', { name: 'Cover' }))
   expect(screen.getByRole('button', { name: 'Cover' })).toHaveAttribute('aria-pressed', 'true')
+  await user.click(screen.getByRole('radio', { name: /Garden Editorial/ }))
+  await user.click(screen.getByRole('button', { name: 'Continue' }))
+  expect(screen.getByRole('heading', { name: 'New design system' })).toBeVisible()
+  expect(screen.getByText('Starts from Garden Editorial')).toBeVisible()
   expect(screen.getByRole('textbox', { name: 'Brand and style' })).toBeVisible()
   expect(screen.getByLabelText('Who will see it?')).not.toBeVisible()
   await user.click(screen.getByText('Add purpose, audience or style'))
@@ -200,6 +200,33 @@ it('starts from the chosen design system and reads the words with the model of t
       change: false,
     },
   ])
+})
+
+it('starts with an editable description and keeps the user’s own words when they add an example', async () => {
+  const user = userEvent.setup()
+  const requests: unknown[] = []
+  server.use(
+    http.post(`${origin}/api/design-systems/proposals`, async ({ request }) => {
+      requests.push(await request.json())
+      return HttpResponse.json(view('reading'), { status: 202 })
+    }),
+    http.get(`${origin}/api/design-systems/proposals/req-1`, () => HttpResponse.json(view('reading'))),
+  )
+  mount({ from: neutral, change: false, chooseStart: false })
+  const input = screen.getByRole('textbox', { name: 'Brand and style' })
+  await user.type(input, 'Slide cho lớp học.')
+  await user.click(screen.getByRole('button', { name: 'Calm' }))
+  expect(input).toHaveValue('Slide cho lớp học.\nUse soft greens, a light background and plenty of space.')
+  expect(input).toHaveFocus()
+  await user.type(input, ' Keep titles short.')
+  await user.click(screen.getByRole('button', { name: 'Create preview' }))
+  await waitFor(() =>
+    expect(requests).toEqual([
+      expect.objectContaining({
+        words: 'Slide cho lớp học.\nUse soft greens, a light background and plenty of space. Keep titles short.',
+      }),
+    ]),
+  )
 })
 
 it('cannot read the brand rules without a selectable model', async () => {
@@ -450,6 +477,7 @@ it('updates automatic roles and offers a large image as a reference only', async
   await user.upload(input, new File([new Uint8Array(262145)], 'screen.png'))
   const image = await screen.findByRole('combobox', { name: 'Use of screen.png' })
   expect(Array.from(image.querySelectorAll('option'), o => o.textContent)).toEqual(['Style reference', 'Not used'])
+  expect(screen.getByText(/For a logo, choose a file up to 256 KiB/)).toBeVisible()
   expect(Array.from(logo.querySelectorAll('option'), o => o.textContent)).toContain('Style reference')
 })
 

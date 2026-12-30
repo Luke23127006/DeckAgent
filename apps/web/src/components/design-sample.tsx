@@ -1,5 +1,11 @@
-import type { ReactNode } from 'react'
-import type { BrandAssetView, DesignSystemFrameShape, DesignSystemView, LogoPlacement } from '@deckagent/host-contracts'
+import { memo, type ReactNode } from 'react'
+import type {
+  BrandAssetView,
+  DesignSystemFrameShape,
+  DesignSystemView,
+  LogoPlacement,
+  DesignSystemSlideKindStyle,
+} from '@deckagent/host-contracts'
 import { useBrandAssets } from '../hooks/use-brand-assets.ts'
 import { designSystemsText } from '../text.ts'
 import { cn } from './ui/cn.ts'
@@ -117,6 +123,7 @@ function LogoSlots(props: { readonly placement: LogoPlacement | null; readonly s
 export function DesignSample(props: {
   readonly theme: ThemeValues
   readonly size: 'card' | 'row' | 'cover'
+  readonly cover?: DesignSystemSlideKindStyle | undefined
   readonly children?: ReactNode
   readonly assets?: readonly BrandAssetView[]
   /** Shows the places of the logo in the margins. Only the setup review uses it. */
@@ -124,7 +131,8 @@ export function DesignSample(props: {
   /** The slide frame behind the content of the sample. */
   readonly frame?: readonly DesignSystemFrameShape[]
 }) {
-  const { theme } = props
+  const { theme, cover } = props
+  const illustrated = props.size === 'cover' && !props.frame?.length && !cover
   return (
     <div
       data-part="design-sample"
@@ -133,12 +141,17 @@ export function DesignSample(props: {
         '@container relative aspect-video shrink-0 overflow-hidden rounded-md border border-(--line)',
         props.size === 'row' ? 'w-16' : 'w-full',
       )}
-      style={{ backgroundColor: theme['color.background'] }}
+      style={{
+        backgroundColor: theme['color.background'],
+        backgroundImage: cover?.gradient
+          ? `linear-gradient(135deg, ${theme['color.background']}, ${cover.gradient})`
+          : undefined,
+      }}
     >
       {props.frame && props.frame.length > 0 && <SampleFrame frame={props.frame} />}
       {props.children ?? (
         <>
-          {props.size === 'cover' && !props.frame?.length ? (
+          {illustrated ? (
             <svg aria-hidden className="absolute inset-0 size-full" viewBox="0 0 1280 720">
               <path fill={theme['color.accent']} d="M776 630V342a203 203 0 0 1 406 0v288Z" />
               <path fill={theme['color.accent2']} d="M776 630V405a225 225 0 0 1 225 225Z" />
@@ -152,32 +165,33 @@ export function DesignSample(props: {
               <path fill={theme['color.accent']} d="M96 112h74v14H96z" />
             </svg>
           ) : (
-            <span
-              data-part="sample-accent"
-              className="absolute top-0 left-[7.5%] h-[42%] w-[1%]"
-              style={{ backgroundColor: theme['color.accent'] }}
-            />
+            !cover &&
+            !props.frame?.length && (
+              <span
+                data-part="sample-accent"
+                className="absolute top-0 left-[7.5%] h-[42%] w-[1%]"
+                style={{ backgroundColor: theme['color.accent'] }}
+              />
+            )
           )}
           <p
             data-part="sample-title"
             className={cn(
-              'absolute left-[7.5%] m-0 font-semibold',
-              props.size === 'cover' && !props.frame?.length
+              'absolute left-[7.5%] m-0 font-semibold text-wrap',
+              illustrated
                 ? 'top-[33%] right-[42%] text-[7.4cqw]/[1.02] tracking-tight'
-                : 'top-[46%] right-[9%] truncate text-[9cqw]/[1.1]',
+                : 'top-[39%] right-[7.5%] truncate text-[8cqw]/[1.1]',
             )}
-            style={{ color: theme['color.text'], fontFamily: theme['font.heading'] }}
+            style={{ color: theme['color.text'], fontFamily: theme['font.heading'], textAlign: cover?.align }}
           >
             {designSystemsText.sampleTitle}
           </p>
           <p
             className={cn(
-              'absolute left-[7.5%] m-0 truncate',
-              props.size === 'cover' && !props.frame?.length
-                ? 'top-[69%] right-[42%] text-[3.3cqw]'
-                : 'top-[64%] right-[9%] text-[4.5cqw]',
+              'absolute left-[7.5%] m-0 truncate text-wrap',
+              illustrated ? 'top-[69%] right-[42%] text-[3.3cqw]' : 'top-[60%] right-[7.5%] text-[4cqw]',
             )}
-            style={{ color: theme['color.muted'], fontFamily: theme['font.body'] }}
+            style={{ color: theme['color.muted'], fontFamily: theme['font.body'], textAlign: cover?.align }}
           >
             {designSystemsText.sampleBody}
           </p>
@@ -195,7 +209,7 @@ export function DesignSample(props: {
 }
 
 /** The main colors of a design system, as small circles. */
-export function Swatches(props: { readonly theme: ThemeValues }) {
+export const Swatches = memo(function Swatches(props: { readonly theme: ThemeValues }) {
   return (
     <span aria-hidden className="flex items-center gap-1">
       {swatchRoles.map(role => (
@@ -208,4 +222,4 @@ export function Swatches(props: { readonly theme: ThemeValues }) {
       ))}
     </span>
   )
-}
+})

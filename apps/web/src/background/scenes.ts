@@ -1,4 +1,22 @@
-import { type Env, type Scene, TAU, at, fillVertical, prepare, rgba, rnd } from './kit.ts'
+import { type Env, type Mode, type Scene, TAU, at, fillVertical, prepare, rgba, rnd } from './kit.ts'
+
+function makeSprite(size: number, draw: (ctx: CanvasRenderingContext2D, half: number) => void): HTMLCanvasElement {
+  const canvas = document.createElement('canvas')
+  canvas.width = size
+  canvas.height = size
+  const sctx = canvas.getContext('2d')
+  if (sctx) draw(sctx, size / 2)
+  return canvas
+}
+
+function makeRadialSprite(size: number, stops: ReadonlyArray<readonly [number, string]>): HTMLCanvasElement {
+  return makeSprite(size, (sctx, half) => {
+    const g = sctx.createRadialGradient(half, half, 0, half, half, half)
+    for (const [offset, color] of stops) g.addColorStop(offset, color)
+    sctx.fillStyle = g
+    sctx.fillRect(0, 0, size, size)
+  })
+}
 
 /** Rain on a window: streaks, city bokeh and drops that slide down the glass. */
 export function rainScene(env: Env): Scene {
@@ -30,6 +48,80 @@ export function rainScene(env: Env): Scene {
     night: ['#ffb25e', '#ff6b8a', '#6fb4ff', '#ffe27a', '#7be3c4'],
     day: ['#ffffff', '#eaf2ff', '#fff4e0', '#dfeaf5', '#ffffff'],
   }
+  const bokehSprites: Record<Mode, readonly HTMLCanvasElement[]> = {
+    night: colors.night.map(color =>
+      makeRadialSprite(64, [
+        [0, rgba(color, 0.6)],
+        [0.7, rgba(color, 0.35)],
+        [1, rgba(color, 0)],
+      ]),
+    ),
+    day: colors.day.map(color =>
+      makeRadialSprite(64, [
+        [0, rgba(color, 0.55)],
+        [0.7, rgba(color, 0.3)],
+        [1, rgba(color, 0)],
+      ]),
+    ),
+  }
+  const dropSprites: Record<Mode, HTMLCanvasElement> = {
+    night: makeSprite(40, (sctx, half) => {
+      const r = half * 0.72
+      const g = sctx.createRadialGradient(half, half, r * 0.2, half, half, r * 1.25)
+      g.addColorStop(0, 'rgba(255,255,255,.03)')
+      g.addColorStop(1, 'rgba(255,255,255,.4)')
+      sctx.fillStyle = g
+      sctx.beginPath()
+      sctx.ellipse(half, half, r, r * 1.25, 0, 0, TAU)
+      sctx.fill()
+      sctx.strokeStyle = 'rgba(255,255,255,.28)'
+      sctx.lineWidth = 1.2
+      sctx.stroke()
+      sctx.fillStyle = 'rgba(255,255,255,.85)'
+      sctx.beginPath()
+      sctx.arc(half - r * 0.35, half - r * 0.5, r * 0.2, 0, TAU)
+      sctx.fill()
+    }),
+    day: makeSprite(40, (sctx, half) => {
+      const r = half * 0.72
+      const g = sctx.createRadialGradient(half, half, r * 0.2, half, half, r * 1.25)
+      g.addColorStop(0, 'rgba(255,255,255,.03)')
+      g.addColorStop(1, 'rgba(255,255,255,.7)')
+      sctx.fillStyle = g
+      sctx.beginPath()
+      sctx.ellipse(half, half, r, r * 1.25, 0, 0, TAU)
+      sctx.fill()
+      sctx.strokeStyle = 'rgba(80,110,140,.3)'
+      sctx.lineWidth = 1.2
+      sctx.stroke()
+      sctx.fillStyle = 'rgba(255,255,255,.85)'
+      sctx.beginPath()
+      sctx.arc(half - r * 0.35, half - r * 0.5, r * 0.2, 0, TAU)
+      sctx.fill()
+    }),
+  }
+
+  let cachedMode: Mode | null = null
+  let cachedH = 0
+  let bgGrad: CanvasGradient | null = null
+  const ensureBg = (): CanvasGradient => {
+    if (bgGrad && cachedMode === env.mode && cachedH === env.h) return bgGrad
+    cachedMode = env.mode
+    cachedH = env.h
+    const g = ctx.createLinearGradient(0, 0, 0, env.h)
+    if (env.mode === 'night') {
+      g.addColorStop(0, '#080c1a')
+      g.addColorStop(0.6, '#141d38')
+      g.addColorStop(1, '#22304f')
+    } else {
+      g.addColorStop(0, '#aebdcc')
+      g.addColorStop(0.6, '#cdd8e2')
+      g.addColorStop(1, '#e6ecf1')
+    }
+    bgGrad = g
+    return g
+  }
+
   const streaks: Streak[] = Array.from({ length: 150 }, () => ({
     x: Math.random(),
     y: Math.random(),
@@ -51,7 +143,9 @@ export function rainScene(env: Env): Scene {
   for (let i = 0; i < 34; i++) addDrop(Math.random(), Math.random(), rnd(0.004, 0.012), rnd(1, 9))
 
   return {
-    resize() {},
+    resize() {
+      bgGrad = null
+    },
     update(dt) {
       for (const s of streaks) {
         s.y += s.sp * dt
@@ -94,32 +188,19 @@ export function rainScene(env: Env): Scene {
     draw() {
       prepare(env)
       const night = env.mode === 'night'
-      const palette = colors[env.mode]
-      if (night)
-        fillVertical(env, [
-          [0, '#080c1a'],
-          [0.6, '#141d38'],
-          [1, '#22304f'],
-        ])
-      else
-        fillVertical(env, [
-          [0, '#aebdcc'],
-          [0.6, '#cdd8e2'],
-          [1, '#e6ecf1'],
-        ])
+      ctx.fillStyle = ensureBg()
+      ctx.fillRect(0, 0, env.w, env.h)
+
+      const sprites = bokehSprites[env.mode]
       for (const b of bokeh) {
         const x = b.x * env.w
         const y = b.y * env.h
         const radius = b.r * env.s
-        const pulse = 0.75 + 0.25 * Math.sin(env.t * b.sp + b.ph)
-        const color = at(palette, b.c)
-        const g = ctx.createRadialGradient(x, y, 0, x, y, radius)
-        g.addColorStop(0, rgba(color, (night ? 0.6 : 0.55) * pulse))
-        g.addColorStop(0.7, rgba(color, (night ? 0.35 : 0.3) * pulse))
-        g.addColorStop(1, rgba(color, 0))
-        ctx.fillStyle = g
-        ctx.fillRect(x - radius, y - radius, radius * 2, radius * 2)
+        ctx.globalAlpha = 0.75 + 0.25 * Math.sin(env.t * b.sp + b.ph)
+        ctx.drawImage(at(sprites, b.c), x - radius, y - radius, radius * 2, radius * 2)
       }
+      ctx.globalAlpha = 1
+
       ctx.lineWidth = 1
       ctx.strokeStyle = night ? 'rgba(190,212,255,.3)' : 'rgba(70,100,130,.3)'
       ctx.beginPath()
@@ -131,33 +212,23 @@ export function rainScene(env: Env): Scene {
         ctx.lineTo(sx - l * 0.1, sy + l)
       }
       ctx.stroke()
+
+      const dropSprite = dropSprites[env.mode]
+      ctx.strokeStyle = night ? 'rgba(255,255,255,.14)' : 'rgba(255,255,255,.4)'
+      ctx.lineCap = 'round'
       for (const d of drops) {
         const dx = d.x * env.w
         const dy = d.y * env.h
         const r = d.r * env.s
         if (d.trail > 0.004) {
-          ctx.strokeStyle = night ? 'rgba(255,255,255,.14)' : 'rgba(255,255,255,.4)'
           ctx.lineWidth = Math.max(1, r * 0.55)
-          ctx.lineCap = 'round'
           ctx.beginPath()
           ctx.moveTo(dx, dy - d.trail * env.h)
           ctx.lineTo(dx, dy)
           ctx.stroke()
         }
-        const g = ctx.createRadialGradient(dx, dy, r * 0.2, dx, dy, r * 1.25)
-        g.addColorStop(0, 'rgba(255,255,255,.03)')
-        g.addColorStop(1, night ? 'rgba(255,255,255,.4)' : 'rgba(255,255,255,.7)')
-        ctx.fillStyle = g
-        ctx.beginPath()
-        ctx.ellipse(dx, dy, r, r * 1.25, 0, 0, TAU)
-        ctx.fill()
-        ctx.strokeStyle = night ? 'rgba(255,255,255,.28)' : 'rgba(80,110,140,.3)'
-        ctx.lineWidth = 0.8
-        ctx.stroke()
-        ctx.fillStyle = 'rgba(255,255,255,.85)'
-        ctx.beginPath()
-        ctx.arc(dx - r * 0.35, dy - r * 0.5, Math.max(0.8, r * 0.2), 0, TAU)
-        ctx.fill()
+        const half = r / 0.72
+        ctx.drawImage(dropSprite, dx - half, dy - half, half * 2, half * 2)
       }
     },
   }
@@ -181,6 +252,31 @@ export function forestScene(env: Env): Scene {
     sp: number
     c: { day: string; night: string }
   }
+  const flySprites: Record<Mode, HTMLCanvasElement> = {
+    night: makeSprite(32, (sctx, half) => {
+      const glow = sctx.createRadialGradient(half, half, 0, half, half, half)
+      glow.addColorStop(0, 'rgba(214,255,120,1)')
+      glow.addColorStop(1, 'rgba(214,255,120,0)')
+      sctx.fillStyle = glow
+      sctx.fillRect(0, 0, 32, 32)
+      sctx.fillStyle = 'rgba(255,255,210,1)'
+      sctx.beginPath()
+      sctx.arc(half, half, 2.2, 0, TAU)
+      sctx.fill()
+    }),
+    day: makeSprite(32, (sctx, half) => {
+      const glow = sctx.createRadialGradient(half, half, 0, half, half, half)
+      glow.addColorStop(0, 'rgba(255,238,160,.8)')
+      glow.addColorStop(1, 'rgba(214,255,120,0)')
+      sctx.fillStyle = glow
+      sctx.fillRect(0, 0, 32, 32)
+      sctx.fillStyle = 'rgba(255,255,255,.9)'
+      sctx.beginPath()
+      sctx.arc(half, half, 2.2, 0, TAU)
+      sctx.fill()
+    }),
+  }
+
   const flies: Fly[] = Array.from({ length: 46 }, () => ({
     x: Math.random(),
     y: rnd(0.28, 1),
@@ -271,7 +367,7 @@ export function forestScene(env: Env): Scene {
         ctx.fillStyle = color
         ctx.beginPath()
         ctx.moveTo(0, h)
-        for (let x = 0; x <= w + 10; x += 10) ctx.lineTo(x, hillY(layer, x / w) * h)
+        for (let x = 0; x <= w + 18; x += 18) ctx.lineTo(x, hillY(layer, x / w) * h)
         ctx.lineTo(w, h)
         ctx.closePath()
         ctx.fill()
@@ -290,25 +386,14 @@ export function forestScene(env: Env): Scene {
       })
       ctx.globalCompositeOperation = 'lighter'
       const radius = s * (night ? 0.02 : 0.014)
+      const sprite = flySprites[env.mode]
       for (const f of flies) {
         const x = (f.x + 0.04 * Math.sin(t * f.sp + f.ph)) * w
         const y = (f.y + 0.05 * Math.cos(t * f.sp * 0.8 + f.ph * 2)) * h
-        const blink = 0.5 + 0.5 * Math.sin(t * f.bl + f.ph)
-        const glow = ctx.createRadialGradient(x, y, 0, x, y, radius)
-        glow.addColorStop(
-          0,
-          night ? `rgba(214,255,120,${blink.toFixed(3)})` : `rgba(255,238,160,${(blink * 0.8).toFixed(3)})`,
-        )
-        glow.addColorStop(1, 'rgba(214,255,120,0)')
-        ctx.fillStyle = glow
-        ctx.fillRect(x - radius, y - radius, radius * 2, radius * 2)
-        ctx.fillStyle = night
-          ? `rgba(255,255,210,${blink.toFixed(3)})`
-          : `rgba(255,255,255,${(blink * 0.9).toFixed(3)})`
-        ctx.beginPath()
-        ctx.arc(x, y, 1.5, 0, TAU)
-        ctx.fill()
+        ctx.globalAlpha = 0.5 + 0.5 * Math.sin(t * f.bl + f.ph)
+        ctx.drawImage(sprite, x - radius, y - radius, radius * 2, radius * 2)
       }
+      ctx.globalAlpha = 1
       ctx.globalCompositeOperation = 'source-over'
     },
   }
@@ -338,6 +423,129 @@ export function starsScene(env: Env): Scene {
     w: number
     sp: number
   }
+  const cloudSprite = makeRadialSprite(64, [
+    [0, 'rgba(255,255,255,.5)'],
+    [1, 'rgba(255,255,255,0)'],
+  ])
+  const sparkleSprite = makeSprite(32, (sctx, half) => {
+    const glow = sctx.createRadialGradient(half, half, 0, half, half, half)
+    glow.addColorStop(0, 'rgba(255,250,240,.95)')
+    glow.addColorStop(0.45, 'rgba(255,230,170,.45)')
+    glow.addColorStop(1, 'rgba(255,230,170,0)')
+    sctx.fillStyle = glow
+    sctx.fillRect(0, 0, 32, 32)
+    sctx.fillStyle = '#fffaf0'
+    const size = half * 0.72
+    sctx.beginPath()
+    sctx.moveTo(half, half - size)
+    sctx.quadraticCurveTo(half, half, half + size, half)
+    sctx.quadraticCurveTo(half, half, half, half + size)
+    sctx.quadraticCurveTo(half, half, half - size, half)
+    sctx.quadraticCurveTo(half, half, half, half - size)
+    sctx.closePath()
+    sctx.fill()
+  })
+
+  // Cache static sky, nebulae, sun glow, and moon onto an offscreen canvas rebuilt only on resize or mode change.
+  const staticCanvas = document.createElement('canvas')
+  const staticCtx = staticCanvas.getContext('2d')
+  let staticKey = ''
+
+  function ensureStatic(): void {
+    const key = `${env.mode}:${env.w}x${env.h}:${env.dpr}`
+    if (key === staticKey || !staticCtx) return
+    staticKey = key
+    const cw = Math.max(1, Math.round(env.w * env.dpr))
+    const ch = Math.max(1, Math.round(env.h * env.dpr))
+    staticCanvas.width = cw
+    staticCanvas.height = ch
+    staticCtx.setTransform(env.dpr, 0, 0, env.dpr, 0, 0)
+    const night = env.mode === 'night'
+    const { w, h, s } = env
+    const sky = staticCtx.createLinearGradient(0, 0, 0, h)
+    if (night) {
+      sky.addColorStop(0, '#040816')
+      sky.addColorStop(0.55, '#141238')
+      sky.addColorStop(1, '#2d1f5c')
+    } else {
+      sky.addColorStop(0, '#7f8ff0')
+      sky.addColorStop(0.5, '#d9bdf0')
+      sky.addColorStop(1, '#ffd7b3')
+    }
+    staticCtx.fillStyle = sky
+    staticCtx.fillRect(0, 0, w, h)
+    const nebulae: ReadonlyArray<readonly [number, number, string, number]> = night
+      ? [
+          [0.25, 0.3, '#5b3bd6', 0.28],
+          [0.75, 0.55, '#c0306a', 0.28],
+          [0.5, 0.8, '#2358e0', 0.28],
+        ]
+      : [
+          [0.2, 0.25, '#ffffff', 0.3],
+          [0.78, 0.4, '#ffc6e0', 0.35],
+        ]
+    for (const [fx, fy, color, alpha] of nebulae) {
+      const x = fx * w
+      const y = fy * h
+      const radius = s * 0.5
+      const g = staticCtx.createRadialGradient(x, y, 0, x, y, radius)
+      g.addColorStop(0, rgba(color, alpha))
+      g.addColorStop(1, rgba(color, 0))
+      staticCtx.fillStyle = g
+      staticCtx.fillRect(x - radius, y - radius, radius * 2, radius * 2)
+    }
+    if (night) {
+      const mx = w * 0.82
+      const my = h * 0.17
+      const mr = s * 0.05
+      const glow = staticCtx.createRadialGradient(mx, my, mr * 0.6, mx, my, mr * 2.2)
+      glow.addColorStop(0, 'rgba(255,244,200,.45)')
+      glow.addColorStop(1, 'rgba(255,244,200,0)')
+      staticCtx.fillStyle = glow
+      staticCtx.fillRect(mx - mr * 2.2, my - mr * 2.2, mr * 4.4, mr * 4.4)
+      const moon = staticCtx.createRadialGradient(mx - mr * 0.3, my - mr * 0.3, mr * 0.1, mx, my, mr)
+      moon.addColorStop(0, '#fffbe8')
+      moon.addColorStop(1, '#e8dca8')
+      staticCtx.fillStyle = moon
+      staticCtx.beginPath()
+      staticCtx.arc(mx, my, mr, 0, TAU)
+      staticCtx.fill()
+      staticCtx.fillStyle = 'rgba(150,135,90,.25)'
+      for (const [cx, cy, cr] of [
+        [-0.3, -0.1, 0.2],
+        [0.25, 0.2, 0.16],
+        [0.05, -0.4, 0.1],
+      ] as const) {
+        staticCtx.beginPath()
+        staticCtx.arc(mx + cx * mr, my + cy * mr, cr * mr, 0, TAU)
+        staticCtx.fill()
+      }
+    } else {
+      const sx = w * 0.2
+      const sy = h * 1.02
+      const reach = s * 0.75
+      const sun = staticCtx.createRadialGradient(sx, sy, 0, sx, sy, reach)
+      sun.addColorStop(0, 'rgba(255,240,190,.95)')
+      sun.addColorStop(0.4, 'rgba(255,196,150,.45)')
+      sun.addColorStop(1, 'rgba(255,196,150,0)')
+      staticCtx.fillStyle = sun
+      staticCtx.fillRect(0, 0, w, h)
+      const cx = w * 0.82
+      const cy = h * 0.17
+      const cr = s * 0.052
+      const glow = staticCtx.createRadialGradient(cx, cy, cr * 0.5, cx, cy, cr * 2)
+      glow.addColorStop(0, 'rgba(255,255,255,.55)')
+      glow.addColorStop(1, 'rgba(255,255,255,0)')
+      staticCtx.fillStyle = glow
+      staticCtx.fillRect(cx - cr * 2, cy - cr * 2, cr * 4, cr * 4)
+      staticCtx.fillStyle = '#fffdf6'
+      staticCtx.beginPath()
+      staticCtx.arc(cx, cy, cr, 0, TAU)
+      staticCtx.arc(cx + cr * 0.5, cy - cr * 0.12, cr * 0.86, 0, TAU, true)
+      staticCtx.fill('evenodd')
+    }
+  }
+
   const stars: Star[] = Array.from({ length: 230 }, () => ({
     x: Math.random(),
     y: Math.random() * 0.9,
@@ -357,19 +565,11 @@ export function starsScene(env: Env): Scene {
     const a = rnd(0.45, 0.75)
     meteors.push({ x, y, vx: Math.cos(a) * env.s * 0.9, vy: Math.sin(a) * env.s * 0.9, life: 0, max: rnd(0.7, 1.1) })
   }
-  function sparkle(x: number, y: number, size: number): void {
-    ctx.beginPath()
-    ctx.moveTo(x, y - size)
-    ctx.quadraticCurveTo(x, y, x + size, y)
-    ctx.quadraticCurveTo(x, y, x, y + size)
-    ctx.quadraticCurveTo(x, y, x - size, y)
-    ctx.quadraticCurveTo(x, y, x, y - size)
-    ctx.closePath()
-    ctx.fill()
-  }
 
   return {
-    resize() {},
+    resize() {
+      staticKey = ''
+    },
     update(dt) {
       timer -= dt
       if (timer <= 0) {
@@ -390,107 +590,31 @@ export function starsScene(env: Env): Scene {
     },
     click: meteor,
     draw() {
+      ensureStatic()
       prepare(env)
       const night = env.mode === 'night'
       const { w, h, s, t } = env
-      if (night)
-        fillVertical(env, [
-          [0, '#040816'],
-          [0.55, '#141238'],
-          [1, '#2d1f5c'],
-        ])
-      else
-        fillVertical(env, [
-          [0, '#7f8ff0'],
-          [0.5, '#d9bdf0'],
-          [1, '#ffd7b3'],
-        ])
-      const nebulae: ReadonlyArray<readonly [number, number, string, number]> = night
-        ? [
-            [0.25, 0.3, '#5b3bd6', 0.28],
-            [0.75, 0.55, '#c0306a', 0.28],
-            [0.5, 0.8, '#2358e0', 0.28],
-          ]
-        : [
-            [0.2, 0.25, '#ffffff', 0.3],
-            [0.78, 0.4, '#ffc6e0', 0.35],
-          ]
-      for (const [fx, fy, color, alpha] of nebulae) {
-        const x = fx * w
-        const y = fy * h
-        const radius = s * 0.5
-        const g = ctx.createRadialGradient(x, y, 0, x, y, radius)
-        g.addColorStop(0, rgba(color, alpha))
-        g.addColorStop(1, rgba(color, 0))
-        ctx.fillStyle = g
-        ctx.fillRect(x - radius, y - radius, radius * 2, radius * 2)
-      }
+      ctx.drawImage(staticCanvas, 0, 0, w, h)
       if (night) {
+        ctx.fillStyle = '#ffffff'
         for (const star of stars) {
-          ctx.fillStyle = `rgba(255,255,255,${(0.45 + 0.55 * Math.sin(t * star.sp + star.ph)).toFixed(3)})`
-          ctx.beginPath()
-          ctx.arc(star.x * w, star.y * h, star.r, 0, TAU)
-          ctx.fill()
+          ctx.globalAlpha = 0.45 + 0.55 * Math.sin(t * star.sp + star.ph)
+          ctx.fillRect(star.x * w - star.r, star.y * h - star.r, star.r * 2, star.r * 2)
         }
-        const mx = w * 0.82
-        const my = h * 0.17
-        const mr = s * 0.05
-        ctx.shadowColor = 'rgba(255,244,200,.8)'
-        ctx.shadowBlur = mr * 1.2
-        const moon = ctx.createRadialGradient(mx - mr * 0.3, my - mr * 0.3, mr * 0.1, mx, my, mr)
-        moon.addColorStop(0, '#fffbe8')
-        moon.addColorStop(1, '#e8dca8')
-        ctx.fillStyle = moon
-        ctx.beginPath()
-        ctx.arc(mx, my, mr, 0, TAU)
-        ctx.fill()
-        ctx.shadowBlur = 0
-        ctx.fillStyle = 'rgba(150,135,90,.25)'
-        for (const [cx, cy, cr] of [
-          [-0.3, -0.1, 0.2],
-          [0.25, 0.2, 0.16],
-          [0.05, -0.4, 0.1],
-        ] as const) {
-          ctx.beginPath()
-          ctx.arc(mx + cx * mr, my + cy * mr, cr * mr, 0, TAU)
-          ctx.fill()
-        }
+        ctx.globalAlpha = 1
       } else {
-        const sx = w * 0.2
-        const sy = h * 1.02
-        const reach = s * 0.75
-        const sun = ctx.createRadialGradient(sx, sy, 0, sx, sy, reach)
-        sun.addColorStop(0, 'rgba(255,240,190,.95)')
-        sun.addColorStop(0.4, 'rgba(255,196,150,.45)')
-        sun.addColorStop(1, 'rgba(255,196,150,0)')
-        ctx.fillStyle = sun
-        ctx.fillRect(0, 0, w, h)
-        ctx.shadowColor = 'rgba(255,230,170,.95)'
-        ctx.shadowBlur = 7
         ctx.fillStyle = '#fffaf0'
         for (const star of stars) {
           if (star.y > 0.7) continue
           ctx.globalAlpha = 0.35 + 0.65 * Math.abs(Math.sin(t * star.sp * 0.8 + star.ph))
-          if (star.r > 1.15) sparkle(star.x * w, star.y * h, star.r * 3.4)
-          else {
-            ctx.beginPath()
-            ctx.arc(star.x * w, star.y * h, star.r * 0.9, 0, TAU)
-            ctx.fill()
+          if (star.r > 1.15) {
+            const half = star.r * 4.5
+            ctx.drawImage(sparkleSprite, star.x * w - half, star.y * h - half, half * 2, half * 2)
+          } else {
+            ctx.fillRect(star.x * w - star.r, star.y * h - star.r, star.r * 2, star.r * 2)
           }
         }
         ctx.globalAlpha = 1
-        ctx.shadowBlur = 0
-        const cx = w * 0.82
-        const cy = h * 0.17
-        const cr = s * 0.052
-        ctx.shadowColor = 'rgba(255,255,255,.9)'
-        ctx.shadowBlur = cr * 0.9
-        ctx.fillStyle = '#fffdf6'
-        ctx.beginPath()
-        ctx.arc(cx, cy, cr, 0, TAU)
-        ctx.arc(cx + cr * 0.5, cy - cr * 0.12, cr * 0.86, 0, TAU, true)
-        ctx.fill('evenodd')
-        ctx.shadowBlur = 0
         for (const cloud of clouds) {
           const cxx = cloud.x * w
           const cyy = cloud.y * h
@@ -499,11 +623,7 @@ export function starsScene(env: Env): Scene {
             const qx = cxx + (q - 1) * cw * 0.45
             const qy = cyy + (q === 1 ? -cw * 0.08 : 0)
             const qr = cw * (q === 1 ? 0.5 : 0.4)
-            const g = ctx.createRadialGradient(qx, qy, 0, qx, qy, qr)
-            g.addColorStop(0, 'rgba(255,255,255,.5)')
-            g.addColorStop(1, 'rgba(255,255,255,0)')
-            ctx.fillStyle = g
-            ctx.fillRect(qx - qr, qy - qr, qr * 2, qr * 2)
+            ctx.drawImage(cloudSprite, qx - qr, qy - qr, qr * 2, qr * 2)
           }
         }
       }
@@ -538,6 +658,113 @@ export function sakuraScene(env: Env): Scene {
     sw: number
     sa: number
   }
+  const bokehSprites: Record<Mode, HTMLCanvasElement> = {
+    night: makeRadialSprite(64, [
+      [0, 'rgba(255,150,190,.2)'],
+      [1, 'rgba(255,255,255,0)'],
+    ]),
+    day: makeRadialSprite(64, [
+      [0, 'rgba(255,255,255,.55)'],
+      [1, 'rgba(255,255,255,0)'],
+    ]),
+  }
+  const flowerSprites: Record<Mode, HTMLCanvasElement> = {
+    night: makeSprite(96, (sctx, half) => {
+      const size = half * 0.82
+      sctx.translate(half, half)
+      for (let k = 0; k < 5; k++) {
+        sctx.save()
+        sctx.rotate(k * 1.2566)
+        const g = sctx.createRadialGradient(0, -size * 0.7, 0, 0, -size * 0.7, size * 0.8)
+        g.addColorStop(0, '#ffd3e2')
+        g.addColorStop(1, '#e889ae')
+        sctx.fillStyle = g
+        sctx.beginPath()
+        sctx.arc(0, -size * 0.62, size * 0.5, 0, TAU)
+        sctx.fill()
+        sctx.restore()
+      }
+      sctx.fillStyle = '#e8456f'
+      sctx.beginPath()
+      sctx.arc(0, 0, size * 0.18, 0, TAU)
+      sctx.fill()
+    }),
+    day: makeSprite(96, (sctx, half) => {
+      const size = half * 0.82
+      sctx.translate(half, half)
+      for (let k = 0; k < 5; k++) {
+        sctx.save()
+        sctx.rotate(k * 1.2566)
+        const g = sctx.createRadialGradient(0, -size * 0.7, 0, 0, -size * 0.7, size * 0.8)
+        g.addColorStop(0, '#fff3f7')
+        g.addColorStop(1, '#f7a6c3')
+        sctx.fillStyle = g
+        sctx.beginPath()
+        sctx.arc(0, -size * 0.62, size * 0.5, 0, TAU)
+        sctx.fill()
+        sctx.restore()
+      }
+      sctx.fillStyle = '#e8456f'
+      sctx.beginPath()
+      sctx.arc(0, 0, size * 0.18, 0, TAU)
+      sctx.fill()
+    }),
+  }
+  const petalSprites: Record<Mode, HTMLCanvasElement> = {
+    night: makeSprite(32, (sctx, half) => {
+      const g = sctx.createLinearGradient(0, 0, 32, 0)
+      g.addColorStop(0, '#ff9fc0')
+      g.addColorStop(1, '#ffd8e6')
+      sctx.fillStyle = g
+      sctx.beginPath()
+      sctx.ellipse(half, half, half * 0.9, half * 0.52, 0, 0, TAU)
+      sctx.fill()
+    }),
+    day: makeSprite(32, (sctx, half) => {
+      const g = sctx.createLinearGradient(0, 0, 32, 0)
+      g.addColorStop(0, '#ffb3cb')
+      g.addColorStop(1, '#fff0f5')
+      sctx.fillStyle = g
+      sctx.beginPath()
+      sctx.ellipse(half, half, half * 0.9, half * 0.52, 0, 0, TAU)
+      sctx.fill()
+    }),
+  }
+
+  const staticCanvas = document.createElement('canvas')
+  const staticCtx = staticCanvas.getContext('2d')
+  let staticKey = ''
+
+  function ensureStatic(): void {
+    const key = `${env.mode}:${env.w}x${env.h}:${env.dpr}`
+    if (key === staticKey || !staticCtx) return
+    staticKey = key
+    staticCanvas.width = Math.max(1, Math.round(env.w * env.dpr))
+    staticCanvas.height = Math.max(1, Math.round(env.h * env.dpr))
+    staticCtx.setTransform(env.dpr, 0, 0, env.dpr, 0, 0)
+    const night = env.mode === 'night'
+    const { w, h, s } = env
+    const sky = staticCtx.createLinearGradient(0, 0, 0, h)
+    if (night) {
+      sky.addColorStop(0, '#1a0f2e')
+      sky.addColorStop(0.55, '#3a1a44')
+      sky.addColorStop(1, '#5a2250')
+    } else {
+      sky.addColorStop(0, '#fff3f6')
+      sky.addColorStop(0.5, '#ffd8e4')
+      sky.addColorStop(1, '#e6d3ff')
+    }
+    staticCtx.fillStyle = sky
+    staticCtx.fillRect(0, 0, w, h)
+    staticCtx.strokeStyle = night ? '#1b0f18' : '#6a4638'
+    staticCtx.lineWidth = s * 0.013
+    staticCtx.lineCap = 'round'
+    staticCtx.beginPath()
+    staticCtx.moveTo(w * 1.02, h * 0.05)
+    staticCtx.bezierCurveTo(w * 0.8, h * 0.14, w * 0.7, h * 0.03, w * 0.5, h * 0.13)
+    staticCtx.stroke()
+  }
+
   const petals: Petal[] = Array.from({ length: 44 }, () => ({
     x: Math.random(),
     y: Math.random(),
@@ -564,31 +791,11 @@ export function sakuraScene(env: Env): Scene {
       v * v * v * 0.05 + 3 * v * v * u * 0.14 + 3 * v * u * u * 0.03 + u * u * u * 0.13,
     ]
   }
-  function flower(x: number, y: number, size: number, rotation: number, night: boolean): void {
-    ctx.save()
-    ctx.translate(x, y)
-    ctx.rotate(rotation)
-    for (let k = 0; k < 5; k++) {
-      ctx.save()
-      ctx.rotate(k * 1.2566)
-      const g = ctx.createRadialGradient(0, -size * 0.7, 0, 0, -size * 0.7, size * 0.8)
-      g.addColorStop(0, night ? '#ffd3e2' : '#fff3f7')
-      g.addColorStop(1, night ? '#e889ae' : '#f7a6c3')
-      ctx.fillStyle = g
-      ctx.beginPath()
-      ctx.arc(0, -size * 0.62, size * 0.5, 0, TAU)
-      ctx.fill()
-      ctx.restore()
-    }
-    ctx.fillStyle = '#e8456f'
-    ctx.beginPath()
-    ctx.arc(0, 0, size * 0.18, 0, TAU)
-    ctx.fill()
-    ctx.restore()
-  }
 
   return {
-    resize() {},
+    resize() {
+      staticKey = ''
+    },
     update(dt) {
       gust *= 0.35 ** dt
       for (const p of petals) {
@@ -606,54 +813,34 @@ export function sakuraScene(env: Env): Scene {
       gust = 1.6
     },
     draw() {
+      ensureStatic()
       prepare(env)
-      const night = env.mode === 'night'
       const { w, h, s, t } = env
-      if (night)
-        fillVertical(env, [
-          [0, '#1a0f2e'],
-          [0.55, '#3a1a44'],
-          [1, '#5a2250'],
-        ])
-      else
-        fillVertical(env, [
-          [0, '#fff3f6'],
-          [0.5, '#ffd8e4'],
-          [1, '#e6d3ff'],
-        ])
+      ctx.drawImage(staticCanvas, 0, 0, w, h)
+      const bSprite = bokehSprites[env.mode]
       for (const b of bokeh) {
         const x = (b.x + 0.02 * Math.sin(t * 0.12 + b.ph)) * w
         const y = (b.y + 0.02 * Math.cos(t * 0.1 + b.ph)) * h
         const radius = b.r * s
-        const g = ctx.createRadialGradient(x, y, 0, x, y, radius)
-        g.addColorStop(0, night ? 'rgba(255,150,190,.2)' : 'rgba(255,255,255,.55)')
-        g.addColorStop(1, 'rgba(255,255,255,0)')
-        ctx.fillStyle = g
-        ctx.fillRect(x - radius, y - radius, radius * 2, radius * 2)
+        ctx.drawImage(bSprite, x - radius, y - radius, radius * 2, radius * 2)
       }
-      ctx.strokeStyle = night ? '#1b0f18' : '#6a4638'
-      ctx.lineWidth = s * 0.013
-      ctx.lineCap = 'round'
-      ctx.beginPath()
-      ctx.moveTo(w * 1.02, h * 0.05)
-      ctx.bezierCurveTo(w * 0.8, h * 0.14, w * 0.7, h * 0.03, w * 0.5, h * 0.13)
-      ctx.stroke()
+      const fSprite = flowerSprites[env.mode]
       blossoms.forEach((u, f) => {
         const [bx, by] = branch(u)
-        flower(bx * w, by * h + s * 0.012, s * (0.028 + 0.006 * (f % 3)), f * 0.9 + Math.sin(t * 0.4 + f) * 0.06, night)
+        const size = s * (0.028 + 0.006 * (f % 3)) * 1.22
+        ctx.save()
+        ctx.translate(bx * w, by * h + s * 0.012)
+        ctx.rotate(f * 0.9 + Math.sin(t * 0.4 + f) * 0.06)
+        ctx.drawImage(fSprite, -size, -size, size * 2, size * 2)
+        ctx.restore()
       })
+      const pSprite = petalSprites[env.mode]
+      ctx.globalAlpha = 0.92
       for (const p of petals) {
         ctx.save()
         ctx.translate((p.x + Math.sin(t * 0.8 + p.sw) * p.sa) * w, p.y * h)
         ctx.rotate(p.rot)
-        const g = ctx.createLinearGradient(-p.s, 0, p.s, 0)
-        g.addColorStop(0, night ? '#ff9fc0' : '#ffb3cb')
-        g.addColorStop(1, night ? '#ffd8e6' : '#fff0f5')
-        ctx.fillStyle = g
-        ctx.globalAlpha = 0.92
-        ctx.beginPath()
-        ctx.ellipse(0, 0, p.s, p.s * 0.58, 0, 0, TAU)
-        ctx.fill()
+        ctx.drawImage(pSprite, -p.s, -p.s, p.s * 2, p.s * 2)
         ctx.restore()
       }
       ctx.globalAlpha = 1

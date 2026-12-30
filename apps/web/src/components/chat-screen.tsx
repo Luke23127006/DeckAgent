@@ -555,7 +555,10 @@ export function ChatScreen(props: { readonly initialSessionId?: string; readonly
   return (
     <DesignSystemsContext value={designSystems.data?.designSystems}>
       <main id="app" ref={root} data-nav={collapsed ? 'collapsed' : undefined}>
-        <aside ref={navigation} className="chat-navigation narrow:has-[~_[data-design-setup]]:hidden">
+        <aside
+          ref={navigation}
+          className="chat-navigation narrow:has-[~_[data-design-setup]]:hidden has-[~_[data-design-fullscreen]]:hidden"
+        >
           <div className="nav-top">
             <div className="wordmark">
               <span
@@ -580,8 +583,10 @@ export function ChatScreen(props: { readonly initialSessionId?: string; readonly
           <Button
             type="button"
             variant="ghost"
+            title={conversationText.designSystems}
+            aria-label={conversationText.designSystems}
             className={cn(
-              'flex min-h-9 w-full items-center justify-start gap-2 rounded-lg px-3 text-left text-(length:--t-sm) font-normal text-(--ink) hover:bg-(--selected)',
+              'flex min-h-9 w-full items-center justify-start gap-2 rounded-lg px-3 text-left text-(length:--t-sm) font-normal text-(--ink) hover:bg-(--selected) rail:size-11 rail:w-11 rail:justify-center rail:gap-0 rail:px-0',
               library && 'bg-(--selected)',
             )}
             aria-current={library ? 'page' : undefined}
@@ -594,7 +599,7 @@ export function ChatScreen(props: { readonly initialSessionId?: string; readonly
             }}
           >
             <Palette size={16} strokeWidth={1.75} aria-hidden className="shrink-0" />
-            <span>{conversationText.designSystems}</span>
+            <span className="rail:hidden">{conversationText.designSystems}</span>
           </Button>
           <WorkspaceControls
             busy={conversation.busy}
@@ -622,7 +627,7 @@ export function ChatScreen(props: { readonly initialSessionId?: string; readonly
           aria-orientation="vertical"
           aria-label={conversationText.navigationResizer.label}
           title={conversationText.navigationResizer.title}
-          className="group relative z-20 w-0 shrink-0 cursor-col-resize touch-none outline-none narrow:hidden rail:hidden"
+          className="group relative z-20 w-0 shrink-0 cursor-col-resize touch-none outline-none narrow:hidden rail:hidden has-[~_[data-design-fullscreen]]:hidden"
         >
           <span aria-hidden className="absolute inset-y-0 -left-1 w-2" />
           <span
