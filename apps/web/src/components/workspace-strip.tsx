@@ -1,13 +1,13 @@
 import { Ellipsis, Folder, FolderOpen, House, Plus, TriangleAlert } from 'lucide-react'
 import { useRef } from 'react'
 import { useMenu } from '../hooks/use-menu.ts'
-import { useWorkspaceChats } from '../hooks/use-chats.ts'
-import { ChatButton } from './chat-list.tsx'
+import { useChats, useWorkspaceChats } from '../hooks/use-chats.ts'
+import { ChatRow } from './chat-list.tsx'
 import { cn } from './ui/cn.ts'
 import { WorkspaceActionsMenu } from './workspace-actions-menu.tsx'
-import { menuWidth, needsAttention, rowLabel, rowTitle } from './workspace-rows.tsx'
+import { menuWidth, needsAttention, rowLabel, rowTitle, workspaceActivityStatus } from './workspace-rows.tsx'
 import type { WorkspaceViewProps } from './workspace-rows.tsx'
-import { workspaceText } from '../text.ts'
+import { chatStatusText, workspaceText } from '../text.ts'
 
 const scroll =
   'flex min-w-0 gap-1.5 overflow-x-auto [scrollbar-width:none] [mask-image:linear-gradient(to_right,black_calc(100%-24px),transparent)]'
@@ -20,6 +20,7 @@ export function WorkspaceStrip(props: WorkspaceViewProps) {
   const { list, selected } = props
   const menu = useMenu({ width: menuWidth })
   const chats = useWorkspaceChats(selected?.id ?? '', props.open)
+  const allChats = useChats()
   // The chip of the workspace in use scrolls into the strip once each time the workspace in use changes.
   const shown = useRef<string | undefined>(undefined)
   const showChosen = (node: HTMLDivElement | null) => {
@@ -34,6 +35,7 @@ export function WorkspaceStrip(props: WorkspaceViewProps) {
           {list.workspaces.map(item => {
             const inUse = item.id === selected?.id
             const Icon = item.isDefault ? House : inUse ? FolderOpen : Folder
+            const rollup = workspaceActivityStatus(allChats.data, item.id)
             return (
               <div
                 key={item.id}
@@ -66,6 +68,26 @@ export function WorkspaceStrip(props: WorkspaceViewProps) {
                   >
                     {item.name}
                   </span>
+                  {rollup && (
+                    <span
+                      data-testid="workspace-rollup-badge"
+                      data-status={rollup}
+                      title={rollup === 'waiting_approval' ? chatStatusText.waitingApproval : chatStatusText.working}
+                      className={cn(
+                        'flex shrink-0 items-center',
+                        rollup === 'waiting_approval' ? 'text-destructive' : 'text-primary',
+                      )}
+                    >
+                      {rollup === 'waiting_approval' ? (
+                        <TriangleAlert size={13} strokeWidth={1.75} aria-hidden />
+                      ) : (
+                        <span aria-hidden className="size-2 rounded-full bg-primary motion-safe:animate-pulse" />
+                      )}
+                      <span className="sr-only">
+                        {rollup === 'waiting_approval' ? chatStatusText.waitingApproval : chatStatusText.working}
+                      </span>
+                    </span>
+                  )}
                   {needsAttention(item) && (
                     <TriangleAlert size={14} strokeWidth={1.75} aria-hidden className="shrink-0 text-(--err)" />
                   )}
@@ -101,12 +123,13 @@ export function WorkspaceStrip(props: WorkspaceViewProps) {
       </div>
       <div className={cn(scroll, 'w-full')}>
         {chats?.map(chat => (
-          <ChatButton
+          <ChatRow
             key={chat.sessionId}
             chat={chat}
             current={chat.sessionId === props.open.currentSessionId}
             disabled={props.chatsLocked}
             layout="chip"
+            workspaces={list.workspaces}
             onOpen={props.onOpenChat}
           />
         ))}

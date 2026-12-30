@@ -1,4 +1,4 @@
-import type { WebSession, WorkspaceList, WorkspaceView } from '@deckagent/host-contracts'
+import type { ActiveRequestStatus, WebSession, WorkspaceList, WorkspaceView } from '@deckagent/host-contracts'
 import type { ReactNode } from 'react'
 import { ChevronDown, ChevronRight, Ellipsis, Folder, FolderOpen, House, Plus, TriangleAlert } from 'lucide-react'
 import { useState } from 'react'
@@ -7,7 +7,7 @@ import { useChats } from '../hooks/use-chats.ts'
 import { useMenu } from '../hooks/use-menu.ts'
 import type { Menu } from '../hooks/use-menu.ts'
 import type { OpenChatState } from '../hooks/use-chats.ts'
-import { workspaceText } from '../text.ts'
+import { chatStatusText, workspaceText } from '../text.ts'
 import { WorkspaceChats } from './chat-list.tsx'
 import { cn } from './ui/cn.ts'
 import { WorkspaceActionsMenu } from './workspace-actions-menu.tsx'
@@ -36,6 +36,23 @@ const pathLength = 20
 
 export function needsAttention(item: WorkspaceView): boolean {
   return item.folderStatus === 'unreadable' || item.folderStatus === 'different-folder'
+}
+
+/**
+ * The rollup of the active requests of the chats in one workspace. A chat that waits for approval takes visual
+ * priority over a chat that is only active.
+ */
+export function workspaceActivityStatus(
+  chats: readonly WebSession[] | undefined,
+  workspaceId: string,
+): ActiveRequestStatus | undefined {
+  let active = false
+  for (const chat of chats ?? []) {
+    if (chat.workspaceId !== workspaceId) continue
+    if (chat.activeRequestStatus === 'waiting_approval') return 'waiting_approval'
+    if (chat.activeRequestStatus === 'active' || chat.activeRequestId) active = true
+  }
+  return active ? 'active' : undefined
 }
 
 /** The name with its state, for a screen reader and for a script that reads the list. */
@@ -70,6 +87,8 @@ function Row(props: {
   readonly pickLocked: boolean
   /** The actions menu waits for a workspace write or an open request. */
   readonly menuLocked: boolean
+  /** The active status rollup of the workspace while its chats are collapsed. */
+  readonly rollup?: ActiveRequestStatus | undefined
   readonly menu: Menu
   /** The menu of actions is open for this row. */
   readonly menuOpen: boolean
@@ -119,6 +138,27 @@ function Row(props: {
           <span data-part="name" className="min-w-0 flex-[0_1_auto] truncate text-sm text-(--ink) rail:hidden">
             {item.name}
           </span>
+          {props.rollup && (
+            <span
+              data-testid="workspace-rollup-badge"
+              data-status={props.rollup}
+              title={props.rollup === 'waiting_approval' ? chatStatusText.waitingApproval : chatStatusText.working}
+              className={cn(
+                'flex shrink-0 items-center gap-1',
+                !attention && 'ml-auto',
+                props.rollup === 'waiting_approval' ? 'text-destructive' : 'text-primary',
+              )}
+            >
+              {props.rollup === 'waiting_approval' ? (
+                <TriangleAlert size={13} strokeWidth={1.75} aria-hidden />
+              ) : (
+                <span aria-hidden className="size-2 rounded-full bg-primary motion-safe:animate-pulse" />
+              )}
+              <span className="sr-only">
+                {props.rollup === 'waiting_approval' ? chatStatusText.waitingApproval : chatStatusText.working}
+              </span>
+            </span>
+          )}
           {/* A missing folder shows a drawn mark and a word, never color alone. */}
           {attention && (
             <span className="ml-auto flex shrink-0 items-center gap-1 text-xs text-(--err) rail:absolute rail:top-1 rail:right-1 rail:ml-0">
@@ -192,6 +232,7 @@ export function WorkspaceRows(props: WorkspaceViewProps) {
         {list.workspaces.map(item => {
           const inUse = item.id === selected?.id
           const open = expanded.isOpen(item.id)
+          const rollup = open ? undefined : workspaceActivityStatus(chats.data, item.id)
           return (
             <Row
               key={item.id}
@@ -201,6 +242,7 @@ export function WorkspaceRows(props: WorkspaceViewProps) {
               open={open}
               pickLocked={props.chatsLocked}
               menuLocked={props.locked}
+              rollup={rollup}
               menu={menu}
               menuOpen={target?.id === item.id}
               onMenu={() => setTarget(item)}
@@ -213,6 +255,7 @@ export function WorkspaceRows(props: WorkspaceViewProps) {
               {open && (
                 <WorkspaceChats
                   workspaceId={item.id}
+                  workspaces={list.workspaces}
                   open={props.open}
                   locked={props.chatsLocked}
                   onOpen={props.onOpenChat}

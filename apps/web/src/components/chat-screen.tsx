@@ -26,6 +26,7 @@ import { useWorkspaces } from '../hooks/use-workspaces.ts'
 import { BackgroundControl } from './background-control.tsx'
 import { conversationText, deckText, researchText, shortcutsText, workspacePageText } from '../text.ts'
 import { AttachmentDraft, AttachmentPicker, AttachmentPreviewDialog } from './attachment-draft.tsx'
+import { SidebarChatSearch } from './chat-list.tsx'
 import { ContextMeter } from './context-meter.tsx'
 import { ConversationMessages } from './conversation-messages.tsx'
 import { ComposerMenu } from './composer-menu.tsx'
@@ -43,7 +44,7 @@ import { ThemeControl } from './theme-control.tsx'
 import { Button } from './ui/button.tsx'
 import { cn } from './ui/cn.ts'
 import { WorkspaceControls } from './workspace-controls.tsx'
-import { WorkspaceRecents, WorkspaceTitle } from './workspace-page.tsx'
+import { WorkspaceFilesPanel, WorkspaceRecents, WorkspaceTitle } from './workspace-page.tsx'
 
 /** Opens the chat and reports a failure in the conversation. Resolves to true when the chat is open afterwards. */
 async function openChat(conversation: Conversation<DeckScreens>, chat: WebSession): Promise<boolean> {
@@ -402,6 +403,7 @@ export function ChatScreen(props: { readonly initialSessionId?: string; readonly
   const research = useRef<ResearchDialogHandle>(null)
   const [collapsed, setCollapsed] = useState(readCollapsed)
   const [navigationWidth] = useState(readNavigationWidth)
+  const [chatSearch, setChatSearch] = useState('')
   const { container: navigation, divider } = usePanelResizer({
     initial: navigationWidth,
     save: saveNavigationWidth,
@@ -532,14 +534,28 @@ export function ChatScreen(props: { readonly initialSessionId?: string; readonly
             <PanelLeft size={17} strokeWidth={1.75} aria-hidden />
           </button>
         </div>
-        <WorkspaceControls
-          busy={conversation.busy}
-          chats={{
-            open: openState,
-            onOpen: chat => openChat(conversation, chat),
-            onNewChat: () => startChat(conversation),
+        <SidebarChatSearch
+          query={chatSearch}
+          onQueryChange={setChatSearch}
+          locked={conversation.locked}
+          onOpen={chat => {
+            setChatSearch('')
+            void openChat(conversation, chat)
           }}
         />
+        {chatSearch.trim() === '' && (
+          <>
+            <WorkspaceControls
+              busy={conversation.busy}
+              chats={{
+                open: openState,
+                onOpen: chat => openChat(conversation, chat),
+                onNewChat: () => startChat(conversation),
+              }}
+            />
+            {workspace && <WorkspaceFilesPanel workspace={workspace} />}
+          </>
+        )}
         <AccountMenu
           onModelSettings={() => conversation.run(conversation.openSettings())}
           onResearch={() => conversation.run(conversation.openSettings('research'))}
