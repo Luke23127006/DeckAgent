@@ -104,100 +104,6 @@
       "status": "installed"
     },
     {
-      "name": "diagnosing-bugs",
-      "source_repository": "https://github.com/mattpocock/skills",
-      "source_path": "skills/engineering/diagnosing-bugs",
-      "source_commit": "74ca5fe077456a0b3b2f5310cf9430999fd0b5fd",
-      "installed_path": ".agents/skills/diagnosing-bugs",
-      "license": "MIT",
-      "license_source": "https://github.com/mattpocock/skills/blob/74ca5fe077456a0b3b2f5310cf9430999fd0b5fd/LICENSE",
-      "license_copy": ".agents/skills/diagnosing-bugs/LICENSE",
-      "decision": "Adjust",
-      "reason": "Require reproducible evidence before diagnosing defects, regressions or export failures. Adopted with the compatibility adaptations listed below.",
-      "compatibility": "Compatible after listed local adaptations; AGENTS.md remains authoritative.",
-      "dependencies": [
-        "Optional Bash for scripts/hitl-loop.template.sh; no package dependencies."
-      ],
-      "reviewed_resources": [
-        "LICENSE",
-        "SKILL.md",
-        "agents/openai.yaml",
-        "scripts/hitl-loop.template.sh"
-      ],
-      "local_adaptations": [
-        "Add project precedence note.",
-        "Make Bash template optional and allow structured manual/native reproduction on Windows.",
-        "Include upstream MIT license."
-      ],
-      "status": "installed"
-    },
-    {
-      "name": "mermaid-diagram",
-      "source_repository": "repository-local",
-      "source_path": ".claude/skills/mermaid-diagram",
-      "installed_path": ".agents/skills/mermaid-diagram",
-      "decision": "Promote",
-      "reason": "Make the existing standalone Mermaid workflow available to Claude, Codex, and other agents from one canonical source.",
-      "compatibility": "Removed Claude-only allowed-tools metadata; workflow behavior is preserved in tool-neutral instructions.",
-      "dependencies": [
-        "Optional Mermaid CLI for syntax and render verification."
-      ],
-      "reviewed_resources": [
-        "SKILL.md"
-      ],
-      "status": "installed"
-    },
-    {
-      "name": "mermaid-markdown",
-      "source_repository": "repository-local",
-      "source_path": ".claude/skills/mermaid-markdown",
-      "installed_path": ".agents/skills/mermaid-markdown",
-      "decision": "Promote",
-      "reason": "Make the existing repository Markdown Mermaid workflow available to every supported agent.",
-      "compatibility": "Removed Claude-only allowed-tools metadata; workflow behavior is preserved in tool-neutral instructions.",
-      "dependencies": [
-        "Optional repository documentation renderer or Mermaid CLI for verification."
-      ],
-      "reviewed_resources": [
-        "SKILL.md"
-      ],
-      "status": "installed"
-    },
-    {
-      "name": "open-code-review-delegate",
-      "source_repository": "https://github.com/alibaba/open-code-review",
-      "source_path": "skills/open-code-review-delegate",
-      "source_commit": "85cecfe5f935da2b2aae8f91ce4fee8ed343a681",
-      "source_version": "v1.12.7",
-      "installed_path": ".agents/skills/open-code-review-delegate",
-      "license": "Apache-2.0",
-      "license_source": "https://github.com/alibaba/open-code-review/blob/v1.12.7/LICENSE",
-      "license_copy": ".agents/skills/open-code-review-delegate/LICENSE",
-      "decision": "Adjust",
-      "reason": "Use OCR's deterministic file selection and rule resolution while the active coding agent performs the review without a separate OCR LLM endpoint.",
-      "compatibility": "Compatible after replacing global CLI installation with the pinned repository-local pnpm workspace dependency and supported frontmatter.",
-      "dependencies": [
-        "Git >= 2.41",
-        "Node.js matching package.json engines",
-        "pnpm 11.28.5 (package.json packageManager)",
-        "Workspace dev dependency @alibaba-group/open-code-review 1.12.7"
-      ],
-      "reviewed_resources": [
-        "SKILL.md",
-        "LICENSE",
-        "package.json",
-        ".opencodereview/rule.json"
-      ],
-      "local_adaptations": [
-        "Invoke the CLI through repository pnpm scripts instead of a global installation.",
-        "Remove unsupported compatibility frontmatter and retain compatibility guidance in the skill body.",
-        "Require pnpm install --frozen-lockfile when the local binary is missing; the skill may not install or upgrade packages during review.",
-        "Use delegation mode only, so OCR does not require a separate LLM configuration.",
-        "Apply DeckAgent-specific review filters and rules from .opencodereview/rule.json."
-      ],
-      "status": "installed"
-    },
-    {
       "name": "spec-authoring",
       "source_repository": "repository-local",
       "source_path": null,
@@ -220,8 +126,8 @@
       "source_path": null,
       "installed_path": ".agents/skills/commit",
       "decision": "Create",
-      "reason": "Self-contained commit workflow: stages and commits with a conventional message and a CHANGELOG.md entry, without pushing.",
-      "compatibility": "Uses Bash(git:*) for git operations.",
+      "reason": "Atomic Conventional Commits (50/72, no AI attribution, no CHANGELOG.md edits) workflow synced from global skill.",
+      "compatibility": "Cross-shell git workflow (PowerShell and Bash).",
       "dependencies": [
         "Git >= 2.41"
       ],
@@ -236,8 +142,8 @@
       "source_path": null,
       "installed_path": ".agents/skills/commit-push",
       "decision": "Create",
-      "reason": "Self-contained commit-and-push workflow. Stages, commits with a conventional message, updates the changelog, and pushes to the remote.",
-      "compatibility": "Uses Bash(git:*) for git operations.",
+      "reason": "Atomic Conventional Commits (50/72, no AI attribution, no CHANGELOG.md edits) and safe push workflow synced from global skill.",
+      "compatibility": "Cross-shell git workflow (PowerShell and Bash).",
       "dependencies": [
         "Git >= 2.41"
       ],

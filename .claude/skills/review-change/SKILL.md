@@ -17,7 +17,7 @@ The agent that made a change also believes it. A reviewer with a new context has
    - The evidence that you have for your claims: commands that you ran and their results, and the faults or mutants that made a test fail. Give the facts, not your reasons for the change.
    - The checklist below, and the output format.
 3. Do not change files during the review. When the subagent reports, fix each finding that it reports, or tell the user why you keep it.
-4. If one finding can happen again, run the `correct` skill for its class. A check stops the next one. A comment in a review does not.
+4. If one finding can happen again, add a check (type, lint, or test) for its class, or record a lesson in `LESSONS.md`. A check stops the next one. A comment in a review does not.
 
 ## Checklist for the reviewer
 

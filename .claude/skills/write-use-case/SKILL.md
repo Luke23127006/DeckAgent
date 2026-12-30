@@ -95,7 +95,7 @@ Take the item IDs and levels from the original text of the standard, not from a 
 
 ### 9. Check the result
 
-Run `corepack pnpm@11.28.5 check:docs`. Fix each problem as its message says. Then do a review with the skill `open-code-review-delegate`. The review finds what the check cannot find, for example a rule that says two things or a fact in the wrong folder.
+Run `corepack pnpm@11.28.5 check:docs`. Fix each problem as its message says. Then do a review with the skill `review-change`. The review finds what the check cannot find, for example a rule that says two things or a fact in the wrong folder.
 
 ### 10. Report
 

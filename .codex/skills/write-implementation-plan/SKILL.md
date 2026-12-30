@@ -1,319 +1,241 @@
 ---
 name: write-implementation-plan
-description: Use when a spec or a set of approved decisions must become a task-by-task implementation plan, before any code changes. Writes the plan so that a small model (for example DeepSeek V4.1 Flash) can execute each task alone, without decisions of its own.
+description: Use when a spec or a set of approved decisions must become a task-by-task implementation plan, before any code changes. Writes a big-picture plan README plus right-sized, contract-first task files so an executor model (for example DeepSeek V4.1 Flash) can implement and test each task cleanly without making design decisions of its own.
 ---
 
 # Write Implementation Plan
 
 ## Overview
 
-The executor of the plan is a small model. It reads one task and the Global Constraints. It does not read the other tasks. It does not load skills by itself. It does not make good decisions where the plan leaves a choice. So the plan makes every design decision: names, files, interfaces, order, values and the rules that sort items.
+A good plan separates **looking ahead** from **execution**:
 
-The executor can find facts. It can read code, run commands, count results and fill tables. So the plan does not contain facts that the executor can find. Examples are line numbers, line counts, grep output and the list of call sites. To write such facts, you must do the work of the task yourself. That costs tokens two times, and the facts become wrong when an earlier task changes the files.
+- **The planner** owns the whole architecture, module boundaries, contracts, invariants, dependency order, and every design decision. Put the big picture in `README.md` before writing any task.
+- **The executor** (for example `DeepSeek-V4.1-Flash` at `effort: "high"`) reads `README.md` and one task file. It can read code, grep call sites, write idiomatic implementation and test code from clear contracts, and run verification commands. It should not have to guess design decisions, file ownership, error semantics, or edge-case behavior.
 
-Do not run a task to learn its output before you give the task to the executor. The STOP conditions and the review of the task report catch errors in the plan.
+Do not paste facts the executor can find directly (line numbers, line counts, grep dumps, full call-site lists), and do not dump verbatim boilerplate code or full test files into the plan. That wastes tokens, bloats the plan, and goes stale as earlier tasks edit files.
 
-This skill keeps the structure of the superpowers `writing-plans` skill (see `UPSTREAM.md`): DRY, YAGNI, TDD, small tasks, exact files, exact interfaces and exact commands. It adds the rules in [Small-model rules](#small-model-rules).
+This skill keeps the core principles of `writing-plans` (see `UPSTREAM.md`): DRY, YAGNI, TDD, cohesive tasks, exact files, exact interfaces, and exact verification commands — tuned for strong coding executors without artificial byte or line limits.
 
-Write the plan in English. Apply `asd-ste100` in strict mode (`.agents/skills/asd-ste100/SKILL.md`). Run the linter on each file of the plan before you finish:
-
-```bash
-python -I .agents/skills/asd-ste100/scripts/ste-lint.py <plan-folder>/*.md
-```
+Write the plan in clear, unambiguous English. Follow the style principles of `asd-ste100` (`.agents/skills/asd-ste100/SKILL.md`): active voice, one term per concept, concrete criteria, no hedged words. Running `ste-lint.py` is optional, not a required gate.
 
 ## Where the plan goes
 
-A plan is a folder, not one file. Create the folder at this path:
+A plan is a folder, not a single file:
 
 ```text
 docs/build/<workstream>/<topic>/plan/
 ```
 
-`<workstream>` tells which kind of change the plan makes. Use one value from this table:
+`<workstream>` states the kind of change:
 
 | Workstream | The plan changes | User-visible behavior |
 | --- | --- | --- |
-| `feature` | Product code, to add or extend behavior that a use case in `docs/UCs/` specifies | Changes |
-| `fix` | Product code, to make it obey behavior that is already specified | Changes back to the specified behavior |
-| `refactor` | Code structure, documents, rules or checks | Does not change |
-| `ops` | Build, CI, packaging, release or the runtime environment | Does not change |
+| `feature` | Product code to add or extend behavior specified in `docs/UCs/` | Changes |
+| `fix` | Product code to restore specified behavior | Restores specified behavior |
+| `refactor` | Code structure, documents, rules, or checks | Does not change |
+| `ops` | Build, CI, packaging, release, or runtime environment | Does not change |
 
-`<topic>` tells which part of the repository the plan changes. Use the rule for the workstream:
+`<topic>` is a short kebab-case slug for the area being changed:
+- For `feature`: match the use case file name in `docs/UCs/` without `.md` (for example `upload` for `docs/UCs/upload.md`).
+- For `fix`: use `issue-<number>` when a GitHub Issue exists, or a short kebab-case bug slug.
+- For `refactor` and `ops`: use a descriptive kebab-case slug (for example `boundaries`, `web-react`, `ci`, `runtime`).
 
-| Workstream | Topic rule | Topic values |
-| --- | --- | --- |
-| `feature` | The file name of the use case in `docs/UCs/`, without `.md` | For `docs/UCs/upload.md`, the topic is `upload` |
-| `fix` | `issue-<number>` of the GitHub Issue | `issue-58` |
-| `refactor` | One value from the next column | `rules`: conventions and the checks that enforce them. `boundaries`: source ownership, contracts, and dependency boundaries. `module-design`: internal module shape, code hygiene, testware alignment, and flow lookup maps. `docs`: structure of the documents in `docs/`. `UCs`: migration and structure of the use case files in `docs/UCs/`. `naming-and-grouping`: symbol names, one name for each concept, and the grouping of code inside the modules of `apps/host/src/`. `web-react`: the move of the Browser in `apps/web/` to React, with its layout, conventions and folder rules. `code-layout`: blank lines and the order of statements inside source files, and the tool that enforces them |
-| `ops` | One value from the next column | `ci`: CI workflows. `release`: versions and packages. `runtime`: the runtime environment and its provisioning |
+Ask the user before creating files only when the request mixes unrelated workstreams or lacks an agreed spec/goal. When a plan for the same workstream and topic already exists, add new tasks to it as a new revision rather than creating a duplicate folder.
 
-Get the workstream and the topic from the user request and from these tables. Ask the user before you write files in these cases:
-
-- The change fits two workstreams. For example, the plan adds behavior and also changes CI.
-- No table row gives the topic. For example, a `refactor` plan changes a part of the repository that `rules`, `boundaries`, `module-design` and `docs` do not include.
-- A `feature` plan has no use case file in `docs/UCs/`.
-- A `fix` plan has no GitHub Issue.
-
-Do not add a new workstream or a new topic value without approval from the user. When the user approves a new value, add it to the tables in this skill. Do not create a plan in the repository root or in another folder.
-
-When a plan with the same workstream and topic already exists, do not create a second folder. Add the new tasks to the existing plan as a new revision.
-
-The folder contains these files:
+The plan folder contains:
 
 | File | Content |
 | --- | --- |
-| `README.md` | The plan header, Decisions, Global Constraints, Review Focus, the Tasks table and Next revision. See [Plan README](#plan-readme). |
-| `task-NN-<slug>.md` | One task. `NN` is the task number with two digits (`01`, `02`). `<slug>` is the task name in kebab-case. See [Task file](#task-file). |
+| `README.md` | Big-picture architecture, ownership map, decisions, cross-task invariants, global constraints, task protocol, and ordered task table. |
+| `task-NN-<slug>.md` | One cohesive task (`NN` = two digits: `01`, `02`, ...; `<slug>` in kebab-case). |
 
-Task reports go in the sibling folder `docs/build/<workstream>/<topic>/reports/`:
+After creating the plan folder, add a link to `<topic>/plan/README.md` in `docs/build/README.md` so `check:docs` passes.
 
-| File | Content |
-| --- | --- |
-| `README.md` | Index table of all task reports for the plan. |
-| `task-NN-<slug>.md` | Execution report written after Task `NN` finishes. |
-
-After you create the folder, add a link to `<topic>/plan/README.md` in `docs/build/README.md`. Each file in `docs/` must have a link from the nearest `README.md`.
+Persisted report files (`../reports/task-NN-<slug>.md` and `../reports/README.md`) are **optional**. In normal delegated execution (for example via River/subagents), the executor returns changed files, command results, and open issues directly in its reply. Create `../reports/` only when the user or workstream explicitly asks for a committed audit trail.
 
 ## Before you write tasks
 
-1. Read the spec or the decision record. The plan gets its requirements from it. Put its path in the plan README.
-2. Find every open choice in the spec: "if X, use Y", "choose", "when stable", "TBD". Resolve each open choice before you write tasks:
-   - When the user can decide, ask the user.
-   - When a measurement can decide, write an investigation task. The task gives the measurement and the pass criteria, and it ends with STOP. Do not write the tasks that use the result. Write them in a later revision of the plan.
-3. Map the files. List each file that the plan creates or changes, and its one responsibility. Follow the patterns of the existing codebase.
-4. Read the repository rules: `AGENTS.md`, `docs/conventions/` and `LESSONS.md`. The executor does not read `AGENTS.md` by itself, so copy each rule that the executor needs. Put a rule in Global Constraints only when two or more tasks need it. Put a rule that one task needs in that task file. Do not copy a rule that no task needs.
+1. **Read the spec or decision record.** Capture every requirement and link its path in `README.md`.
+2. **Resolve open choices up front.** Look for "if X, use Y", "choose", "TBD", or unspecified edge cases:
+   - If the user should decide, ask before writing tasks.
+   - If a measurement or codebase unknown must decide, create an `Investigation` task that states the measurement, pass criteria, and STOP — defer dependent tasks to the next revision.
+3. **Design the whole change first ("look ahead").** Before splitting into tasks, sketch in `README.md`:
+   - The data/control flow across modules.
+   - The module/file ownership map (every file created or modified and its single responsibility).
+   - Cross-task invariants (contracts, ordering guarantees, error semantics, boundaries that no task may break).
+   - The dependency order so every task leaves the build and tests green.
+4. **Pull only the needed repository rules.** Read `AGENTS.md`, relevant `docs/conventions/`, and `LESSONS.md`. Put rules shared by multiple tasks into `Global Constraints` in `README.md`; put single-task rules in that task file.
 
-## Small-model rules
+## Plan and task rules
 
-Every task must obey all eleven rules.
-
-1. **Self-contained.** The task and Global Constraints contain all the information that the executor needs. Do not write "as in Task 2" or "see above". Repeat the exact name, path or value. The [Task protocol](#plan-readme) in Global Constraints is part of each task, so do not repeat it in the task file.
-2. **Read first.** Each task starts with a `Read first` block. The block lists the files to read, as paths from the repository root. For a long file, name the symbol or the heading to read (for example "the function `createRuntimeLayer`"). Do not give line ranges. Include each skill that the task needs (see [Skill map](#skill-map)).
-3. **Exact files and interfaces.** Give the exact path of each file to create or change. For a change, name the symbol or the section that changes. Give the exact signature of each function and the exact name of each export that the task produces or uses.
-4. **No open choices.** A task does not contain "choose", "decide", "appropriate", "as needed" or "handle edge cases". A task does not contain a condition that selects between two designs. If a step needs a decision, make the decision in the plan, or move the decision to an investigation task that ends with STOP.
-5. **Tests as code.** A test step contains the complete test code with the exact values. A code step contains the signature and the values. Write a function body only for an algorithm that the signature and the tests do not determine.
-6. **Exact commands, criteria as Expected.** Each verification step gives the exact command for Git Bash on Windows, from the repository root. `Expected` is a criterion that you can write without running the command. Use one of these criteria:
-   - an exit code, or a fixed marker such as `# fail 0`.
-   - "no line", for a search that must find nothing.
-   - a pattern that each line must match, for example "each line starts with `apps/host/src/modules/`".
-   - a count or a value that an earlier task or a decision in the plan fixed.
-
-   Do not copy command output into `Expected`. Do not put line numbers, line counts or lists of search results into `Expected`, unless an earlier task or a decision fixed them.
-7. **STOP conditions.** The default STOP conditions are in the Task protocol. A task lists only the STOP conditions that are special to the task.
-8. **Forbidden list.** The default forbidden actions are in the Task protocol. A task lists only the forbidden actions that are special to the task.
-9. **Decision tables for judgment.** When a task needs judgment (for example, to sort comments or to rename symbols), give a decision table: `Signal | Action`. Each row has one signal that the executor can see in the file, and one action. The last row is always: `No row matches | Add the item to the report. Do not change it.`
-10. **Fixed report file.** Each task ends with the step `Write the report file and stop`. The Task protocol gives the contents of that step. The task is complete only when each command in the report has the expected output and the report file exists.
-11. **Size.** The executor reads the plan README, the task file and each file in `Read first` before it starts. All of this text uses the context of the executor. So obey these limits:
-    - A task file has a maximum of 15,000 bytes and approximately 150 lines.
-    - The plan README has a maximum of 15,000 bytes.
-    - In `Read first`, for a file or a skill longer than 10,000 bytes, name the heading or the symbol to read.
-
-    When a task file is longer, first remove the facts that the executor can find. If the task file is still longer, divide it into two tasks. When the plan README is longer, see [Size of the plan README](#size-of-the-plan-readme).
+1. **Big picture in `README.md`, execution focus in tasks.** `README.md` gives the executor enough architectural context to see where its task fits and what later tasks depend on. Each task file stays focused on its own deliverable.
+2. **Cohesive task sizing (no arbitrary byte/line caps).** Size each task around **one cohesive, independently verifiable deliverable** (typically 1–5 files, reviewable in one clean diff). Split a task when it mixes unrelated concerns, spans multiple architectural layers without a seam, or introduces a risky jump — never split solely to hit a line or byte number. For a **single-task plan**, use the compact format: omit multi-task sections that add no value (`Cross-Task Invariants`, `Next Revision`, `Depends on`) so plan length stays proportional to the change.
+3. **Self-contained tasks.** A task file plus `README.md` contains everything the executor needs. Never write "as in Task 2" or "see above"; restate the exact symbol name, file path, or contract in `Interfaces`.
+4. **Read first.** List the exact files (and key symbols or headings for large files) the executor must read before editing, plus any needed skill from [Skill map](#skill-map). Do not hardcode fragile line ranges.
+5. **Exact files and contracts.** Name every file to create or modify, the symbols/sections touched, and exact public signatures, types, exports, and error modes.
+6. **No open choices.** Never leave words like "choose", "decide", "appropriate", "as needed", or "handle edge cases" unresolved. When a task requires classification or judgment, provide a `Signal | Action` decision table with a final fallback row: `No row matches | Report the item without changing it.`
+7. **Behavior-first test specs (not verbatim code dumps).** Specify the target test file and a clear list/table of test cases (`Scenario / input -> Expected observable behavior`), covering happy paths, key invariants, and failure/edge cases. Describe **observable outcomes, not internal mechanisms**; if an outcome is hard to observe (such as listener or timer cleanup), state the allowed observation method or drop the mechanism constraint. Only include a code snippet when a subtle schema, wire payload, or fixture would otherwise be ambiguous. Do not paste boilerplate function bodies unless an algorithm is not determined by the contract and tests.
+8. **Real repository commands, prerequisites, and objective criteria.** Use the repo's real scripts with the available package manager (`pnpm <script>`, or `corepack pnpm@11.28.5 <script>` when `corepack` is installed) in shell-neutral form — do not assume Git Bash or hardcode `corepack`. Include any **fresh-worktree build prerequisites** (for example running `pnpm build` once before tests that import built workspace packages). **Keep machine-specific settings out of the plan** (for example `--maxWorkers=2`, memory caps, or local paths); pass those in the executor prompt when dispatching, never in tracked plan files. State `Expected` as an objective criterion (exit code 0, `# fail 0`, specific test names passing, or zero matches), never pasted log output.
+9. **Explicit STOP and Forbidden boundaries.** Put default STOP and Forbidden rules once in `README.md`'s Task protocol; add only task-specific rules in individual task files.
 
 ## Task types
 
-Each task has one type. The type tells what the plan gives and what the executor finds.
-
-| Type | The plan gives | The plan does not give |
+| Type | The plan gives | The executor provides |
 | --- | --- | --- |
-| Code | Signatures, the complete test code, the commands | Function bodies, except for an algorithm that the signature and the tests do not determine |
-| Move or rename | The mapping from the old path or name to the new one, and the checks that no old path or name stays | The list of each import site or each use |
-| Diagnosis | The questions, the columns of each report table, the places to search, the commands, and decision tables to sort the items | The answers, line numbers, line counts and search results |
-| Investigation | The measurement, the pass criteria and STOP | The result of the measurement |
-
-A diagnosis task records facts before a later revision of the plan makes decisions. Its value comes from the facts that the executor finds. If you already know the facts, you do not need the diagnosis task.
+| `Code` | Files, interfaces/contracts, invariants, edge cases, behavioral test cases, verification commands | Idiomatic implementation and tests following TDD and repo conventions |
+| `Move or rename` | Old-to-new path/symbol mapping and zero-remaining-reference checks | Finding and updating all import/call sites |
+| `Diagnosis` | Questions, search scope, report columns, and decision tables | Findings, counts, and classified tables |
+| `Investigation` | Measurement procedure, pass criteria, and STOP | Measured result for the next plan revision |
 
 ## Skill map
 
-Add a skill to `Read first` when the task matches the condition.
+Include a skill in `Read first` when the task matches:
 
-| Condition | Skill file |
+| Condition | Skill or convention file |
 | --- | --- |
-| The task writes or changes code | `.agents/skills/tdd/SKILL.md` |
-| The task changes a module boundary or a public interface | `.agents/skills/codebase-design/SKILL.md` |
-| The task writes English text that an agent or a tool reads (skill, lint message, error message) | `.agents/skills/asd-ste100/SKILL.md` |
-| The task writes Vietnamese text that an agent reads (`docs/conventions/`, `AGENTS.md`) | `.agents/skills/ste-vi/SKILL.md` |
-| The task writes or changes a file in `docs/` | `docs/conventions/docs.md` |
-| The task writes a Mermaid diagram in Markdown | `.agents/skills/mermaid-markdown/SKILL.md` |
+| Writes or changes production code or tests | `.agents/skills/tdd/SKILL.md` |
+| Changes a module boundary or public interface | `.agents/skills/codebase-design/SKILL.md` |
+| Writes English text read by agents or tools (skills, lint/error messages) | `.agents/skills/asd-ste100/SKILL.md` |
+| Writes Vietnamese text read by agents (`docs/conventions/`, `AGENTS.md`) | `.agents/skills/ste-vi/SKILL.md` |
+| Writes or changes documentation in `docs/` | `docs/conventions/docs.md` |
 
-## Plan README
-
-The `README.md` of the plan folder has this structure:
+## Plan README template
 
 ```markdown
 # <Feature Name> Implementation Plan
 
-Read this file to learn the goal, the decisions, the global constraints and the task order of <feature>.
+Read this file to learn the architecture, decisions, constraints, and task order for <feature>.
 
-> **For executors:** Do one task at a time, in the order of the [Tasks](#tasks) table. Read Global Constraints in this file and your task file only. Do every step in order. When you complete a step, change its `- [ ]` to `- [x]` in the task file. After all checks of a task pass, mark the task `Done` in this file and write the task report file in `../reports/`. When a STOP condition occurs, stop and send the report. Do not start the next task until a person approves the report.
+> **For executors:** Read this file and your assigned task file before editing. Execute one task at a time in order, follow TDD, run the listed verification commands, and report changed files, command results, and any open issues or STOP triggers.
 
 **Goal:** <one sentence>
 
-**Approach:** <two or three sentences>
+**Spec:** <path to spec, UC, or decision record>
 
-**Tech stack:** <key tools and versions>
+## Architecture & Flow
 
-**Spec:** <path to the spec or decision record>
+<Concise explanation or Mermaid diagram showing how components interact, data/control flow, and where boundaries sit.>
+
+## Module & File Ownership
+
+| Path | Responsibility | Tasks |
+| --- | --- | --- |
+| `<path>` | <single responsibility> | Task 1, Task 2 |
 
 ## Decisions
 
-<A table `Topic | Decision` with each decision that the tasks use. Add other sections (for example a scope table) when more than one task uses the same rule.>
+| Topic | Decision | Rationale |
+| --- | --- | --- |
+| <topic> | <chosen design/value> | <why; prevents executor second-guessing> |
+
+## Cross-Task Invariants
+
+- <Invariant that every task must preserve, e.g. schema compatibility, boundary rule, error contract.>
 
 ## Global Constraints
 
-<One line for each project rule that every task must obey, with exact values: shell, Node version, package manager, language of text, forbidden actions for all tasks.>
+- <Only project rules needed by 2+ tasks: package manager (`pnpm` or `corepack pnpm@11.28.5` if installed), fresh-worktree build prerequisites (e.g., `pnpm build` before web tests), language, formatting, forbidden patterns. Do not put machine-specific flags like `--maxWorkers=2` here.>
 
-### Task protocol
-
-Each task obeys this protocol. A task file adds only its special conditions and actions.
+### Task Protocol
 
 **STOP when:**
-
-- The output of a command does not match `Expected`.
-- A file is different from the description in the task.
-- The task needs a decision that the task does not contain.
-- The same step failed two times.
+- A verification command fails after two fix attempts or contradicts the spec.
+- Existing code differs materially from the task's stated interfaces or assumptions.
+- A design decision is missing and cannot be inferred from `Decisions` or `Cross-Task Invariants`.
 
 **Forbidden:**
+- Modifying files outside the task's `Files` scope (except justified imports/barrel updates noted in the task).
+- Deleting, skipping, or weakening existing tests or checks.
+- Adding lint-disable directives or `@ts-expect-error`.
+- Committing or pushing changes.
 
-- Change a file that is not in the `Files` block of the task.
-- Delete, skip or weaken a test or a check.
-- Add a comment, a lint-disable directive or `@ts-expect-error`.
-- Commit or push.
-
-**Files of each task:** in addition to the `Files` block, each task changes `plan/README.md`, its own task file and `../reports/README.md`, and it creates `../reports/task-NN-<slug>.md`.
-
-**Step `Write the report file and stop`:**
-
-1. Mark the other steps as `- [x]` in the task file. Change the row of the task in this file to `Done` and link `../reports/task-NN-<slug>.md`.
-2. Create `../reports/task-NN-<slug>.md` with:
-   - One-sentence purpose line after H1 (`Read this file to ...`)
-   - Files changed
-   - Commands run, with the exit code of each command. For a failed command, copy only the failure lines. For a passed command, copy only the summary line. Do not copy a full log.
-   - The tables that the task asks for
-   - Items that a decision table sent to the report
-   - Each STOP and each retry, with the step and the cause. Write `none` when no STOP or retry occurred.
-   - What the commands do not prove
-3. Add a row for the task in `../reports/README.md` and run `corepack pnpm@11.28.5 check:docs`.
-4. Mark this step as `- [x]`, stop, and send the report summary.
+**Task completion:**
+- All listed verification commands pass with their expected criteria.
+- Mark the task `Done` in the `Tasks` table (and check off steps in the task file if tracking progress in-repo).
+- Return a concise summary: changed files, commands run with pass/fail results, and any open issues or unverified risks.
 
 ## Review Focus
 
-<The five inputs or failure modes that the spec implies, that no test covers yet, and that most probably cause a defect. One line each. Each line names the test and links to the task file that owns the test.>
+<Top 3–5 failure modes or subtle invariants reviewers must check across the diff, each linked to the owning task.>
 
 ## Tasks
 
-| Task | Status | File |
-| --- | --- | --- |
-| 1 | Pending | [<Component name>](task-01-<slug>.md) |
+| Task | Depends on | Status | Deliverable | File |
+| --- | --- | --- | --- | --- |
+| 1 | — | Pending | <short outcome> | [<Title>](task-01-<slug>.md) |
 
-## Next revision
+## Next Revision
 
-<The tasks that wait for the result of an investigation task. One line each. Leave out this section when no task waits.>
+<Optional: tasks deferred pending an Investigation task. Omit if none.>
 ```
 
-### Size of the plan README
+## Task file template
 
-Each executor reads the full plan README for each task. So the plan README contains only the text that a `Pending` task uses. When the plan README is longer than 15,000 bytes, do these steps in this order:
+```markdown
+# Task N: <Cohesive Deliverable Title>
 
-1. Move each decision and each constraint that only one task uses into that task file.
-2. Remove each decision and each constraint that no `Pending` task uses. The Git history and the task reports keep the removed text.
-3. Replace long text with a reference to a heading in a convention file, and add that heading to `Read first` of each task that uses it.
-
-When you add a revision to a plan, do these steps before you add the new tasks.
-
-To change a file that exists, edit only the sections that change. Do not write the full file again. Each full write of a plan file costs output tokens for all of its text.
-
-## Task file
-
-Each task is one file `task-NN-<slug>.md`. The executor reads only this file and Global Constraints in `README.md`. A task file does not link to another task file. When a task uses a name from an earlier task, write the name again in the `Interfaces` block.
-
-````markdown
-# Task N: <Component name>
-
-Read this file to learn the steps of Task N, which <one verb phrase>.
+Read this file to implement and verify <one verb phrase>.
 
 **Type:** <Code | Move or rename | Diagnosis | Investigation>
 
+**Context:** <1–2 sentences: where this task sits in the architecture and what later tasks rely on.>
+
 **Read first:**
-- [Global Constraints and Task protocol](README.md#global-constraints) in `README.md`
-- `<path>` (the function `<name>`)
+- `README.md` (Architecture, Decisions, Cross-Task Invariants, Global Constraints)
+- `<repo/path>` (`<symbol or section>`)
 - `.agents/skills/<skill>/SKILL.md`
 
 **Files:**
 - Create: `<exact/path>`
-- Change: `<exact/path>` (the function `<name>`)
+- Modify: `<exact/path>` (`<symbol or section>`)
 - Test: `<exact/path>`
 
-**Interfaces:**
-- Uses: <exact names and signatures from earlier tasks>
-- Produces: <exact names and signatures that later tasks use>
+**Interfaces & Contract:**
+- Uses: `<exact names/signatures from existing code or earlier tasks>`
+- Produces: `<exact exported signatures, types, and error semantics>`
+- Invariants / Edge cases:
+  - <concrete rule or edge-case behavior>
 
-**STOP when:** <only the conditions for this task, or `Task protocol only`>
+**STOP when:** <task-specific triggers, or `Task protocol only`>
 
-**Forbidden:** <only the actions for this task, or `Task protocol only`>
+**Forbidden:** <task-specific prohibitions, or `Task protocol only`>
 
-- [ ] **Step 1: Write the failing test**
+## Test Specification
 
-```js
-<complete test code>
+Target: `<exact/test/path>`
+
+| Case | Scenario / Input | Expected Observable Behavior |
+| --- | --- | --- |
+| 1 | <input or state> | <exact return value, state change, or error> |
+
+<Optional: short snippet only when a fixture, schema, or wire payload would otherwise be ambiguous.>
+
+## Implementation Steps
+
+1. Write failing tests in `<exact/test/path>` covering the cases above and confirm they fail for the expected reason.
+2. Implement `<symbols>` in `<exact/path>` to satisfy the contract and pass all tests.
+3. Refactor for clarity while keeping module boundaries and invariants intact.
+
+## Verification
+
+- `<exact repo command, e.g. pnpm test:...>` — Expected: exit code 0, all new and existing tests pass.
+- `<pnpm typecheck>` — Expected: exit code 0.
+- `<pnpm lint>` — Expected: exit code 0.
 ```
 
-- [ ] **Step 2: Run the test and make sure that it fails**
-
-Run: `node --test <path>`
-Expected: FAIL. The output contains `<exact text>`.
-
-- [ ] **Step 3: Implement `<signature>` in `<path>`**
-
-<one line about the approach, only when the signature and the test leave a choice>
-
-- [ ] **Step 4: Run the test and make sure that it passes**
-
-Run: `node --test <path>`
-Expected: PASS. The output contains `# fail 0`.
-
-- [ ] **Step 5: Write the report file and stop**
-
-Do the step `Write the report file and stop` of the Task protocol.
-````
-
-A diagnosis task replaces Steps 1 to 4 with steps of this shape:
-
-````markdown
-- [ ] **Step 2: Record the callers of `<name>`**
-
-Run: `git grep -n -E "<pattern>" -- <paths>`
-
-Expected: PASS. Exit code 0 and one or more lines. FAIL: no line.
-
-Read each line and the declaration of the receiver. Write the table `Callers` with the columns `<A> | <B> | <C>`. Use this table for `<C>`:
-
-| Signal | <C> |
-| --- | --- |
-| <signal that the executor can see> | <value> |
-| No row matches | Write `unknown` and add the line to `Open items` in the report. |
-````
+For a `Diagnosis` task, replace `Test Specification` and `Implementation Steps` with the search commands, required output table columns, and any `Signal | Action` decision tables.
 
 ## Self-review
 
-After you write the complete plan, do these checks:
+Before handing the plan to the user, verify:
 
-1. **Spec coverage.** For each requirement in the spec, find the task that implements it. Add a task for each gap.
-2. **Open choices.** Search the plan for `choose`, `decide`, `appropriate`, `as needed`, `TBD` and `handle`. Each match must be a decision that the plan already made, or a STOP condition.
-3. **Self-contained tasks.** Read each task file alone. Each name, path and value that the task uses must be in the task file or in Global Constraints. A task file has no link to another task file.
-4. **Name consistency.** A name in a later task must be the same as the name that an earlier task produces.
-5. **Review Focus.** Each line has a test in the task that owns the code.
-6. **Proportion.** If code blocks are most of the plan, replace function bodies with signatures and tests.
-7. **Facts and size.** Search each task for line numbers, line ranges and copied command output. Each match must be a value that an earlier task or a decision fixed. Then measure the size of each file:
+1. **Spec coverage:** Every requirement in the spec maps to a task.
+2. **Big picture & code accuracy:** `README.md` makes the end-to-end architecture, ownership, invariants, and task dependency order clear, and every factual claim about existing code (symbol names, loop/controller counts, file ownership) is verified against the real files.
+3. **No open choices:** Search for `choose`, `decide`, `appropriate`, `as needed`, `TBD`, and `handle edge cases` — resolve each or turn it into a STOP/decision table.
+4. **Cohesive sizing:** Each task is a meaningful, independently verifiable increment (neither a monolith nor artificially fragmented).
+5. **Self-contained & consistent:** Every task stands alone with `README.md`; exported names/signatures produced by earlier tasks match what later tasks consume.
+6. **Signal-to-noise:** No pasted boilerplate code/test dumps, no fragile line numbers, no copied command logs.
+7. **Real checks & prerequisites:** Every verification command is a real repository command with objective pass criteria, fresh-worktree build prerequisites (such as `pnpm build`) are stated, and no machine-specific flags (such as `--maxWorkers=2`) or unavailable command wrappers are hardcoded in the plan.
+8. **Docs compliance:** Plan lives under `docs/build/<workstream>/<topic>/plan/`, `docs/build/README.md` links to it, and `pnpm check:docs` passes.
 
-   ```bash
-   wc -c <plan-folder>/*.md
-   ```
-
-   Expected: each value is 15000 or less. Each task file also has a maximum of approximately 150 lines (rule 11).
-8. **Language.** The linter command in [Overview](#overview) exits with code 0.
-9. **Location.** The plan is in `docs/build/<workstream>/<topic>/plan/`. The Tasks table links each task file. `docs/build/README.md` links the plan README.
-10. **Task protocol.** The plan README has the section `Task protocol`. Each task has a `Type` line and ends with the step `Write the report file and stop`.
-
-Fix each problem in the plan. Then give the user the path of the plan and ask the user to review it.
+Fix any issues found, then present the plan path to the user for review.
