@@ -1,10 +1,24 @@
 import { ChevronRight, CircleAlert, Plus, X } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { useEffect, useLayoutEffect, useState } from 'react'
-import type { ProviderSettings, ProviderTemplate } from '@deckagent/host-contracts'
+import type {
+  ModelDescriptor,
+  ProviderCatalogRequest,
+  ProviderSettings,
+  ProviderTemplate,
+  ProviderTestRequest,
+  ProviderTestResponse,
+} from '@deckagent/host-contracts'
 import { providerProtocols } from '@deckagent/host-contracts'
-import { useProviderCatalog, useProviderMutation, settingsError } from '../../../hooks/use-settings.ts'
-import { settingsText as text, errorText } from '../../../text.ts'
+import { Button } from '../../../components/ui/button.tsx'
+import {
+  settingsError,
+  settingsErrorDetail,
+  useDraftProviderCatalog,
+  useProviderConnectionTest,
+  useProviderMutation,
+} from '../../../hooks/use-settings.ts'
+import { providerTestText, settingsErrorText, settingsText as text } from '../../../text.ts'
 
 /** The state of a key: available, saved but not usable, or not set. */
 export type KeyState = 'ok' | 'bad' | 'none'
@@ -32,6 +46,12 @@ const keyErrors = new Set([
 /** The model IDs without blanks and without repeats, in the order of entry. */
 function uniqueModels(models: readonly string[]): string[] {
   return [...new Set(models.map(model => model.trim()).filter(Boolean))]
+}
+
+/** Whether a catalog entry matches the typed filter by ID or label. */
+function matchesCatalogFilter(model: ModelDescriptor, query: string): boolean {
+  if (!query) return true
+  return model.id.toLowerCase().includes(query) || (model.label?.toLowerCase().includes(query) ?? false)
 }
 
 export function ProviderForm({
@@ -64,13 +84,25 @@ export function ProviderForm({
   const [removeKey, setRemoveKey] = useState(false)
   const [models, setModels] = useState<string[]>(() => [...(saved?.models ?? [])])
   const [typed, setTyped] = useState('')
+  const [catalogSearch, setCatalogSearch] = useState('')
+  const [testResult, setTestResult] = useState<ProviderTestResponse | null>(null)
   const [baselineVersion] = useState(version)
   const [failure, setFailure] = useState<unknown>(null)
   const mutation = useProviderMutation()
-  const catalog = useProviderCatalog()
-  const busy = mutation.isPending || catalog.isPending
+  const catalog = useDraftProviderCatalog()
+  const test = useProviderConnectionTest()
+  const busy = mutation.isPending || catalog.isPending || test.isPending
   // A new provider of a custom API shows its connection at once; the other providers keep it in a disclosure.
   const newCustom = !saved && !template
+  const dirty =
+    name !== (saved?.displayName ?? template?.displayName ?? '') ||
+    url !== (saved?.baseUrl ?? template?.baseUrl ?? '') ||
+    id !== (saved?.id ?? template?.id ?? '') ||
+    protocol !== (saved?.protocol ?? template?.protocol ?? 'chat-completions') ||
+    models.join('\n') !== (saved?.models.join('\n') ?? '') ||
+    typed.trim() !== '' ||
+    key !== '' ||
+    removeKey
 
   useEffect(() => {
     onBusy(busy)
@@ -78,33 +110,78 @@ export function ProviderForm({
   }, [busy, onBusy])
 
   useLayoutEffect(() => {
-    const changed =
-      name !== (saved?.displayName ?? template?.displayName ?? '') ||
-      url !== (saved?.baseUrl ?? template?.baseUrl ?? '') ||
-      id !== (saved?.id ?? template?.id ?? '') ||
-      protocol !== (saved?.protocol ?? template?.protocol ?? 'chat-completions') ||
-      models.join('\n') !== (saved?.models.join('\n') ?? '') ||
-      typed.trim() !== '' ||
-      key !== '' ||
-      removeKey
-    onDirty(changed)
-  }, [id, name, protocol, url, models, typed, key, removeKey, saved, template, onDirty])
+    onDirty(dirty)
+  }, [dirty, onDirty])
 
   const error = failure ?? catalog.error
+  const detail = error ? settingsErrorDetail(error) : {}
   const code = error ? settingsError(error) : undefined
   const keyError = code && keyErrors.has(code) ? code : undefined
   const formError = code && !keyError ? code : undefined
   const keyHelp = saved ? text.keyHelp : undefined
+  const catalogModels = catalog.data?.models ?? []
+  const catalogQuery = catalogSearch.trim().toLowerCase()
+  const visibleCatalog = catalogModels.filter(
+    model => !models.includes(model.id) && matchesCatalogFilter(model, catalogQuery),
+  )
+  const hasUrl = url.trim().length > 0
+
+  function clearChecks(clearCatalog: boolean) {
+    if (testResult !== null || test.error) {
+      setTestResult(null)
+      test.reset()
+    }
+    if (clearCatalog && (catalog.data || catalog.error)) {
+      catalog.reset()
+      setCatalogSearch('')
+    }
+  }
 
   function addTyped() {
     if (!typed.trim()) return
     setModels(current => uniqueModels([...current, typed]))
     setTyped('')
+    clearChecks(false)
   }
 
   function fail(cause: unknown) {
     setFailure(cause)
     if (settingsError(cause) === 'PROVIDERS_STALE') onStale()
+  }
+
+  function loadCatalog() {
+    if (busy || !hasUrl) return
+    const request: ProviderCatalogRequest =
+      saved && !dirty
+        ? { providerId: saved.id }
+        : {
+            protocol,
+            baseUrl: url.trim(),
+            ...(key.trim() ? { key: key.trim() } : {}),
+          }
+    setFailure(null)
+    setTestResult(null)
+    setCatalogSearch('')
+    catalog.reset()
+    catalog.mutate(request)
+  }
+
+  function testConnection() {
+    if (busy || !hasUrl) return
+    const firstModel = uniqueModels([...models, typed])[0]
+    const request: ProviderTestRequest =
+      saved && !dirty
+        ? { providerId: saved.id, ...(firstModel ? { model: firstModel } : {}) }
+        : {
+            protocol,
+            baseUrl: url.trim(),
+            ...(key.trim() ? { key: key.trim() } : {}),
+            ...(firstModel ? { model: firstModel } : {}),
+          }
+    setFailure(null)
+    setTestResult(null)
+    test.reset()
+    test.mutate(request, { onSuccess: result => setTestResult(result) })
   }
 
   const connection = (
@@ -130,7 +207,10 @@ export function ProviderForm({
             value={protocol}
             onChange={event => {
               const next = providerProtocols.find(item => item === event.target.value)
-              if (next) setProtocol(next)
+              if (next) {
+                setProtocol(next)
+                clearChecks(true)
+              }
             }}
           >
             {providerProtocols.map(value => (
@@ -149,7 +229,10 @@ export function ProviderForm({
             required
             disabled={!!template}
             value={url}
-            onChange={event => setUrl(event.target.value)}
+            onChange={event => {
+              setUrl(event.target.value)
+              clearChecks(true)
+            }}
           />
         </label>
       </div>
@@ -159,7 +242,10 @@ export function ProviderForm({
   return (
     <form
       className="settings-form"
-      onChange={() => onDirty(true)}
+      onChange={() => {
+        onDirty(true)
+        clearChecks(false)
+      }}
       // A field that the browser refuses can be in the closed Connection disclosure. Open it so the field shows.
       onInvalidCapture={event => {
         const disclosure = event.target instanceof Element ? event.target.closest('details') : null
@@ -171,10 +257,11 @@ export function ProviderForm({
 
         const credential = key
         const list = uniqueModels([...models, typed])
-        setKey('')
         setModels(list)
         setTyped('')
         setFailure(null)
+        setTestResult(null)
+        test.reset()
 
         mutation.mutate(
           {
@@ -189,7 +276,15 @@ export function ProviderForm({
               ...(saved ? {} : { new: true }),
             },
           },
-          { onSuccess: () => onSaved(id), onError: fail, onSettled: () => mutation.reset() },
+          {
+            onSuccess: () => {
+              // Keep the key in the field while a failed save can still be corrected and sent again.
+              setKey('')
+              onSaved(id)
+            },
+            onError: fail,
+            onSettled: () => mutation.reset(),
+          },
         )
       }}
     >
@@ -230,14 +325,15 @@ export function ProviderForm({
                 aria-invalid={!!keyError}
                 aria-describedby={keyError ? 'provider-key-error' : keyHelp ? 'provider-key-help' : undefined}
                 value={key}
-                onChange={event => setKey(event.target.value)}
+                onChange={event => {
+                  setKey(event.target.value)
+                  clearChecks(true)
+                }}
               />
               {keyError ? (
                 <p className="settings-error" id="provider-key-error" role="alert">
                   <CircleAlert size={14} strokeWidth={1.5} aria-hidden />
-                  {keyError === 'PROVIDER_KEY_REFUSED'
-                    ? `${errorText[keyError]}. ${text.keyRetry}`
-                    : errorText[keyError]}
+                  {settingsErrorText(keyError, detail)}
                 </p>
               ) : (
                 keyHelp && (
@@ -259,9 +355,9 @@ export function ProviderForm({
                 <button
                   type="button"
                   className="settings-link"
-                  disabled={!saved}
-                  title={saved ? undefined : text.saveFirst}
-                  onClick={() => catalog.mutate(id)}
+                  disabled={!hasUrl}
+                  title={hasUrl ? undefined : text.catalogNeedsUrl}
+                  onClick={loadCatalog}
                 >
                   {text.catalog}
                 </button>
@@ -274,7 +370,10 @@ export function ProviderForm({
                       type="button"
                       aria-label={text.removeModel(model)}
                       title={text.removeModel(model)}
-                      onClick={() => setModels(current => current.filter(item => item !== model))}
+                      onClick={() => {
+                        setModels(current => current.filter(item => item !== model))
+                        clearChecks(false)
+                      }}
                     >
                       <X size={12} strokeWidth={1.5} aria-hidden />
                     </button>
@@ -298,23 +397,68 @@ export function ProviderForm({
                   {text.addModel}
                 </button>
               </div>
+              <div className="settings-inline">
+                <Button
+                  type="button"
+                  variant="default"
+                  size="compact"
+                  disabled={!hasUrl}
+                  title={hasUrl ? undefined : text.testNeedsUrl}
+                  onClick={testConnection}
+                >
+                  {text.testConnection}
+                </Button>
+                {testResult &&
+                  (testResult.ok ? (
+                    <p className="settings-help" role="status">
+                      {providerTestText.connected(testResult.latencyMs)}
+                    </p>
+                  ) : (
+                    <p className="settings-error" role="alert">
+                      <CircleAlert size={14} strokeWidth={1.5} aria-hidden />
+                      <span>
+                        {providerTestText.failed(providerTestText.kinds[testResult.kind], testResult.latencyMs)}
+                        {testResult.detail && (
+                          <>
+                            <br />
+                            {providerTestText.detail(testResult.detail)}
+                          </>
+                        )}
+                      </span>
+                    </p>
+                  ))}
+                {test.error && (
+                  <p className="settings-error" role="alert">
+                    <CircleAlert size={14} strokeWidth={1.5} aria-hidden />
+                    {settingsErrorText(settingsError(test.error), settingsErrorDetail(test.error))}
+                  </p>
+                )}
+              </div>
               {catalog.data && (
                 <div className="model-catalog">
                   <p className="settings-help">{text.catalogHelp}</p>
+                  <input
+                    type="search"
+                    aria-label={text.catalogSearch}
+                    placeholder={text.catalogSearch}
+                    value={catalogSearch}
+                    onChange={event => setCatalogSearch(event.target.value)}
+                  />
                   <div className="model-chips">
-                    {catalog.data
-                      .filter(model => !models.includes(model))
-                      .map(model => (
-                        <button
-                          type="button"
-                          key={model}
-                          onClick={() => setModels(current => uniqueModels([...current, model]))}
-                        >
-                          <Plus size={12} strokeWidth={1.5} aria-hidden />
-                          {model}
-                        </button>
-                      ))}
+                    {visibleCatalog.map(model => (
+                      <button
+                        type="button"
+                        key={model.id}
+                        title={model.id}
+                        onClick={() => setModels(current => uniqueModels([...current, model.id]))}
+                      >
+                        <Plus size={12} strokeWidth={1.5} aria-hidden />
+                        <span>{model.id}</span>
+                        {model.label && model.label !== model.id && <span>{model.label}</span>}
+                      </button>
+                    ))}
                   </div>
+                  {!visibleCatalog.length && <p className="settings-help">{text.catalogEmpty}</p>}
                 </div>
               )}
             </div>
@@ -346,7 +490,11 @@ export function ProviderForm({
               {text.remove}
             </button>
           )}
-          {formError ? <p role="alert">{errorText[formError]}</p> : <span className="settings-spacer" />}
+          {formError ? (
+            <p role="alert">{settingsErrorText(formError, detail)}</p>
+          ) : (
+            <span className="settings-spacer" />
+          )}
           <button type="submit" className="settings-button settings-primary">
             {text.save}
           </button>

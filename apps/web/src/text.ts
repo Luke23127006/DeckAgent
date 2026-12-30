@@ -1,3 +1,4 @@
+import type { ProviderTestKind, ReasoningEffort } from '@deckagent/host-contracts'
 import type { ClientErrorCode } from './api/client.ts'
 
 /** Shell copy of the React app. Every user-visible string of new React code lives here. */
@@ -128,6 +129,58 @@ export function formatClientError(code: ClientErrorCode): string {
   return errorText[code]
 }
 
+const savedKeyUnavailable = 'The saved key cannot be used'
+
+const providerDetailReasons: Readonly<Record<string, string>> = {
+  'rate-limit': 'The provider rate limit is reached. Wait, then try again.',
+  certificate: 'DeckAgent cannot verify the TLS certificate of the provider. Check the Base URL and the certificate.',
+  protocol: 'The provider reply does not match the API protocol. Check the API protocol and the Base URL.',
+  refused: 'The provider refused the key. Check the key, then try again.',
+  'no-answer': 'The provider did not answer. Check the Base URL and the connection.',
+  unusable: 'The provider catalog cannot be read. Check the Base URL, the key and the API protocol.',
+}
+
+/** The cause text of a Host failure detail, or nothing when the detail has no known reason. */
+export function settingsErrorDetailText(detail: Readonly<Record<string, string | boolean>>): string | undefined {
+  const reason = detail.reason
+  if (typeof reason !== 'string') return undefined
+  if (/^http-\d{3}$/.test(reason))
+    return `The provider answered with HTTP ${reason.slice(5)}. Check the Base URL, the key and the model.`
+  if (reason === 'http-0') return 'The provider did not send an HTTP status. Check the Base URL and the provider.'
+  return providerDetailReasons[reason]
+}
+
+/** The user-facing text of a settings failure, with the mapped cause when the Host sends a reason. */
+export function settingsErrorText(
+  code: ClientErrorCode,
+  detail: Readonly<Record<string, string | boolean>> = {},
+): string {
+  const reason = settingsErrorDetailText(detail)
+  if (reason) return reason
+  if (code === 'PROVIDER_KEY_REFUSED') return `${errorText[code]}. ${settingsText.keyRetry}`
+  return errorText[code]
+}
+
+/** Outcome text of an inline provider connection test. */
+export const providerTestText = {
+  connected: (latencyMs: number) => `Connected (${Math.round(latencyMs)} ms)`,
+  failed: (guidance: string, latencyMs: number) => `${guidance} (${Math.round(latencyMs)} ms)`,
+  detail: (detail: string) => `Provider detail: ${detail}`,
+  kinds: {
+    ok: 'Connected',
+    auth_failed: 'The provider refused the key or the model. Check the API key and the model.',
+    forbidden: 'The provider refused access. Check the account permissions and the model.',
+    model_not_found: 'The provider did not find the model. Check the model ID.',
+    rate_limited: 'The provider rate limit is reached. Wait, then try again.',
+    quota_exceeded: 'The provider account quota is used. Check the account quota, then try again.',
+    network_error: 'DeckAgent cannot reach the provider. Check the Base URL and the connection.',
+    tls_error: 'DeckAgent cannot verify the TLS certificate of the provider. Check the Base URL and the certificate.',
+    timeout: 'The provider took too long to answer. Check the connection, then try again.',
+    protocol_error: 'The provider reply does not match the API protocol. Check the API protocol and the Base URL.',
+    upstream_error: 'The provider sent an HTTP error. Check the Base URL, the key and the model.',
+  } satisfies Readonly<Record<ProviderTestKind, string>>,
+} as const
+
 export const settingsText = {
   protocols: {
     'chat-completions': 'OpenAI Chat Completions',
@@ -156,8 +209,15 @@ export const settingsText = {
   save: 'Save provider',
   remove: 'Delete configuration',
   catalog: 'Get model catalog',
+  catalogSearch: 'Search models',
+  catalogEmpty: 'No models match the search',
+  /** Why Get model catalog is off before the provider has a Base URL. */
+  catalogNeedsUrl: 'Type a Base URL first',
   /** Why Get model catalog is off on a provider that is not saved. */
   saveFirst: 'Save the provider first',
+  testConnection: 'Test connection',
+  /** Why Test connection is off before the provider has a Base URL. */
+  testNeedsUrl: 'Type a Base URL first',
   /** The label of the disclosure that holds Provider ID, API protocol and Base URL. */
   connection: 'Connection',
   /** Adds the typed model ID to the list. */
@@ -172,7 +232,7 @@ export const settingsText = {
   saved: 'The configuration is saved. Select a model in the chat to use it.',
   keyHelp: 'Leave this empty to keep the saved key. DeckAgent does not show the key again after you save it.',
   keyAvailable: 'Key available',
-  keyUnavailable: 'The saved key cannot be used',
+  keyUnavailable: savedKeyUnavailable,
   noKey: 'No key',
   noKeyStore: 'This computer has no protected key store. You can use providers that do not need a key.',
   discard: 'Discard the unsaved changes?',
@@ -763,6 +823,18 @@ export const shortcutsText = {
   ],
 } as const
 
+function compactCount(value: number): string {
+  const rounded = Number(value.toFixed(1))
+  return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1)
+}
+
+/** The context window as a short badge, for example 200K. */
+function contextSizeText(tokens: number): string {
+  if (tokens >= 1_000_000) return `${compactCount(tokens / 1_000_000)}M`
+  if (tokens >= 1_000) return `${compactCount(tokens / 1_000)}K`
+  return String(tokens)
+}
+
 export const modelPickerText = {
   choose: 'Select model',
   none: 'No model',
@@ -772,6 +844,25 @@ export const modelPickerText = {
   providers: 'Providers',
   manage: 'Model settings',
   add: 'Add provider',
+  search: 'Search models',
+  noMatches: 'No models match the search.',
+  reasoningEffort: 'Reasoning effort',
+  reasoningEfforts: {
+    default: 'Default',
+    off: 'Off',
+    minimal: 'Minimal',
+    low: 'Low',
+    medium: 'Medium',
+    high: 'High',
+    xhigh: 'Extra high',
+  } as Readonly<Record<ReasoningEffort, string>>,
+  capabilities: {
+    context: contextSizeText,
+    vision: 'Vision',
+    reasoning: 'Reasoning',
+  },
+  keyUnavailable: savedKeyUnavailable,
+  fixKey: 'Fix key',
   running: 'The running request keeps the old model. The new selection applies to the next request.',
   noModelForProvider: 'This provider has no models. Open Settings to add a model ID.',
   noProvider: 'There are no providers. Click + to add a configuration.',
