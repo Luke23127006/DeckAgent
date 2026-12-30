@@ -1,7 +1,8 @@
 import { useEffect, useRef } from 'react'
 import type { MouseEvent, RefObject } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { getPreferences, preferencesKeys, saveBackground, saveTheme } from '../api/preferences.ts'
+import { getPreferences, preferencesKeys, saveBackground, savePreferences, saveTheme } from '../api/preferences.ts'
+import type { PreferencesChange } from '../api/preferences.ts'
 import type { BackgroundId, WebPreferences } from '@deckagent/host-contracts'
 import { createBackdrop } from '../background/backdrop.ts'
 
@@ -111,6 +112,36 @@ export function useBackgroundMutation() {
       const previous = cache.getQueryData<WebPreferences>(preferencesKeys.all)
       if (previous) cache.setQueryData<WebPreferences>(preferencesKeys.all, { ...previous, background })
       return { previous }
+    },
+    onError: (_error, _change, context) => {
+      if (context?.previous) cache.setQueryData(preferencesKeys.all, context.previous)
+    },
+    onSettled: async () => {
+      await Promise.all([
+        cache.invalidateQueries({ queryKey: preferencesKeys.all }),
+        cache.invalidateQueries({ queryKey: ['settings'] }),
+      ])
+    },
+  })
+}
+
+/**
+ * Saves one or more preferences with the read version. The new values show at once; when the Host refuses the write,
+ * the previous values show again and the query is read again.
+ */
+export function usePreferencesMutation() {
+  const cache = useQueryClient()
+  return useMutation({
+    mutationFn: ({ change, version }: { change: PreferencesChange; version: number }) =>
+      savePreferences(change, version),
+    onMutate: async ({ change }) => {
+      await cache.cancelQueries({ queryKey: preferencesKeys.all })
+      const previous = cache.getQueryData<WebPreferences>(preferencesKeys.all)
+      if (previous) cache.setQueryData<WebPreferences>(preferencesKeys.all, { ...previous, ...change })
+      return { previous }
+    },
+    onSuccess: data => {
+      cache.setQueryData<WebPreferences>(preferencesKeys.all, data)
     },
     onError: (_error, _change, context) => {
       if (context?.previous) cache.setQueryData(preferencesKeys.all, context.previous)

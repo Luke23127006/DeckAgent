@@ -60,11 +60,11 @@ afterEach(() => {
 
 afterAll(() => server.close())
 
-function mount(state?: unknown) {
+function mount(state?: unknown, path = '/settings/models') {
   configureApiClient({ origin, token: 'test-token' })
   return render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <MemoryRouter initialEntries={[{ pathname: '/settings', state }]}>
+      <MemoryRouter initialEntries={[{ pathname: path, state }]}>
         <SettingsDialog />
       </MemoryRouter>
     </QueryClientProvider>,
@@ -615,7 +615,7 @@ const research = (configured: boolean, environmentKey = false) => ({
 })
 
 it('opens at the Tavily key when a chat asks to set up public sources, and lists Tavily with the providers', async () => {
-  mount({ section: 'research' })
+  mount(undefined, '/settings/search')
   expect(await screen.findByRole('heading', { name: 'Public sources - Tavily' })).toBeVisible()
   const item = screen.getByRole('button', { name: /^Tavily/ })
   expect(item).toHaveAttribute('aria-pressed', 'true')
@@ -639,7 +639,7 @@ it('checks and saves the Tavily key like a provider key, with the read version, 
   mount()
   const user = userEvent.setup()
   await user.click(await screen.findByRole('button', { name: /^Tavily/ }))
-  const key = screen.getByLabelText('Tavily API key')
+  const key = await screen.findByLabelText('Tavily API key')
   await user.type(key, 'tvly-private')
   await user.click(screen.getByRole('button', { name: 'Check and save the key' }))
   await waitFor(() => expect(body).toEqual({ key: 'tvly-private', expectedVersion: 2 }))
@@ -667,7 +667,7 @@ it('uses the key of the environment, and removes the configuration after a confi
     }),
   )
   const nativeConfirm = vi.spyOn(window, 'confirm')
-  mount({ section: 'research' })
+  mount(undefined, '/settings/search')
   const user = userEvent.setup()
   expect(screen.queryByRole('button', { name: 'Remove the research configuration' })).toBeNull()
   await user.click(await screen.findByRole('button', { name: 'Check the key from .env' }))
@@ -688,7 +688,7 @@ it('says that the settings changed in a different place, reads them again and ne
       return HttpResponse.json({ error: { code: 'PREFERENCES_STALE' } }, { status: 409 })
     }),
   )
-  mount({ section: 'research' })
+  mount(undefined, '/settings/search')
   const user = userEvent.setup()
   await user.type(await screen.findByLabelText('Tavily API key'), 'tvly-private')
   await user.click(screen.getByRole('button', { name: 'Check and save the key' }))

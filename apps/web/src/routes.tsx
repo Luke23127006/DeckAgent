@@ -6,12 +6,13 @@ import { HomePage } from './pages/home/home-page.tsx'
 import { SettingsDialog, settingsBackground } from './pages/settings/settings-page.tsx'
 
 /**
- * The declarative route tree of the Browser. `/settings` is a dialog: the screen that opened it stays mounted behind
- * it, so its chat and draft are not opened again. A reload of `/settings` shows the screen of the saved history state.
+ * The declarative route tree of the Browser. `/settings` and `/settings/:section` are one dialog: the screen that
+ * opened it stays mounted behind it, so its chat and draft are not opened again. A reload shows the screen of the
+ * saved history state.
  */
 export function AppRoutes() {
   const location = useLocation()
-  const settings = location.pathname === '/settings'
+  const settings = /^\/settings(?:\/[^/]+)?$/.test(location.pathname)
   const behind: Location = settings
     ? { ...location, pathname: settingsBackground(location.state), state: null }
     : location

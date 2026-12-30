@@ -3,7 +3,9 @@ import {
   AlignLeft,
   ArrowUp,
   ChevronUp,
+  Cpu,
   History,
+  Info,
   Keyboard,
   PanelLeft,
   SlidersHorizontal,
@@ -23,8 +25,7 @@ import { useMenu } from '../hooks/use-menu.ts'
 import { useMotion } from '../hooks/use-motion.ts'
 import { requestNotificationPermissionOnce } from '../hooks/use-run-notifications.ts'
 import { useWorkspaces } from '../hooks/use-workspaces.ts'
-import { BackgroundControl } from './background-control.tsx'
-import { conversationText, deckText, researchText, shortcutsText, workspacePageText } from '../text.ts'
+import { conversationText, deckText, requestsUnavailableText, settingsShellText, workspacePageText } from '../text.ts'
 import { AttachmentDraft, AttachmentPicker, AttachmentPreviewDialog } from './attachment-draft.tsx'
 import { ContextMeter } from './context-meter.tsx'
 import { ConversationMessages } from './conversation-messages.tsx'
@@ -39,7 +40,6 @@ import { ReconnectBanner } from './reconnect-banner.tsx'
 import { ResearchDialog } from './research-controls.tsx'
 import type { ResearchDialogHandle } from './research-controls.tsx'
 import { SampleDeck } from './sample-deck.tsx'
-import { ThemeControl } from './theme-control.tsx'
 import { Button } from './ui/button.tsx'
 import { cn } from './ui/cn.ts'
 import { WorkspaceControls } from './workspace-controls.tsx'
@@ -109,10 +109,9 @@ function navigationBounds(): PanelBounds {
   return { minimum: navigationMinimum, maximum: Math.max(navigationMinimum, Math.min(navigationMaximum, room)) }
 }
 
-/** The settings menu of the navigation, with menu semantics and arrow-key movement through its items. */
+/** The quick settings launcher of the navigation, with menu semantics and arrow-key movement through its items. */
 function AccountMenu(props: {
-  readonly onModelSettings: () => void
-  readonly onResearch: () => void
+  readonly onOpenSettings: (section: 'general' | 'models' | 'diagnostics') => void
   readonly onReconnect: () => void
 }) {
   const [shortcutsOpen, setShortcutsOpen] = useState(false)
@@ -160,30 +159,39 @@ function AccountMenu(props: {
           variant="menu"
           role="menuitem"
           className="settings-open"
-          title={conversationText.modelSettings}
-          onClick={choose(props.onModelSettings)}
+          title={settingsShellText.accountMenu.general}
+          onClick={choose(() => props.onOpenSettings('general'))}
         >
           <SlidersHorizontal size={18} strokeWidth={1.75} aria-hidden />
-          {conversationText.modelSettings}
+          {settingsShellText.accountMenu.general}
         </Button>
-        <div className="menu-section">
-          <span>{conversationText.theme}</span>
-          <ThemeControl />
-        </div>
-        <div className="menu-section">
-          <span>{conversationText.background}</span>
-          <BackgroundControl />
-        </div>
-        <Button type="button" variant="menu" role="menuitem" onClick={choose(props.onResearch)}>
-          {researchText.settings}
+        <Button
+          type="button"
+          variant="menu"
+          role="menuitem"
+          title={settingsShellText.accountMenu.models}
+          onClick={choose(() => props.onOpenSettings('models'))}
+        >
+          <Cpu size={18} strokeWidth={1.75} aria-hidden />
+          {settingsShellText.accountMenu.models}
+        </Button>
+        <Button
+          type="button"
+          variant="menu"
+          role="menuitem"
+          title={settingsShellText.accountMenu.diagnostics}
+          onClick={choose(() => props.onOpenSettings('diagnostics'))}
+        >
+          <Info size={18} strokeWidth={1.75} aria-hidden />
+          {settingsShellText.accountMenu.diagnostics}
         </Button>
         <Button type="button" variant="menu" role="menuitem" onClick={choose(() => setShortcutsOpen(true))}>
           <Keyboard size={18} strokeWidth={1.75} aria-hidden className="shrink-0" />
-          {shortcutsText.open}
+          {settingsShellText.accountMenu.shortcuts}
         </Button>
         <Button type="button" variant="menu" role="menuitem" id="reconnect" onClick={choose(props.onReconnect)}>
           <History size={18} strokeWidth={1.75} aria-hidden />
-          {conversationText.reconnect}
+          {settingsShellText.accountMenu.reconnect}
         </Button>
       </div>
       <KeyboardShortcutsDialog open={shortcutsOpen} onClose={closeShortcuts} />
@@ -203,6 +211,8 @@ function Composer(props: {
   readonly workspaceName?: string | undefined
 }) {
   const { conversation, deck } = props
+  const navigate = useNavigate()
+  const location = useLocation()
   const input = useRef<HTMLTextAreaElement>(null)
   const form = useRef<HTMLFormElement>(null)
   const current = conversation.current
@@ -272,6 +282,21 @@ function Composer(props: {
       <p className="requests-unavailable" role="note" hidden={!blocked || !!activeId}>
         <TriangleAlert size={16} strokeWidth={1.75} aria-hidden className="inline shrink-0 align-text-bottom mr-1.5" />
         {blocked ?? ''}
+        {blocked && !activeId && (
+          <Button
+            type="button"
+            variant="link"
+            size="compact"
+            className="ml-1.5 align-baseline"
+            onClick={() => {
+              const pathname = settings.runtime.available ? '/settings/models' : '/settings/diagnostics'
+              const background = /^\/(chats\/[^/?#]+)?$/.test(location.pathname) ? location.pathname : '/'
+              navigate({ pathname, hash: location.hash }, { state: { background } })
+            }}
+          >
+            {settings.runtime.available ? requestsUnavailableText.openModels : requestsUnavailableText.checkRuntime}
+          </Button>
+        )}
       </p>
       {props.markedRegions.length > 0 && (
         <div
@@ -416,8 +441,11 @@ export function ChatScreen(props: { readonly initialSessionId?: string; readonly
     // The settings open as a dialog over this screen, which stays mounted behind it (see AppRoutes).
     openSettings: (_sessionId, section) =>
       navigate(
-        { pathname: '/settings', hash: place.current.hash },
-        { state: { background: place.current.pathname, ...(section ? { section } : {}) } },
+        {
+          pathname: section === 'research' ? '/settings/search' : '/settings/models',
+          hash: place.current.hash,
+        },
+        { state: { background: place.current.pathname } },
       ),
     missingChat: () => props.onMissingChat?.(),
     navigateToChat: sessionId =>
@@ -541,8 +569,12 @@ export function ChatScreen(props: { readonly initialSessionId?: string; readonly
           }}
         />
         <AccountMenu
-          onModelSettings={() => conversation.run(conversation.openSettings())}
-          onResearch={() => conversation.run(conversation.openSettings('research'))}
+          onOpenSettings={section =>
+            navigate(
+              { pathname: `/settings/${section}`, hash: place.current.hash },
+              { state: { background: place.current.pathname } },
+            )
+          }
           onReconnect={() => conversation.run(conversation.reconnect())}
         />
       </aside>
@@ -601,7 +633,9 @@ export function ChatScreen(props: { readonly initialSessionId?: string; readonly
           providerRetry={conversation.providerRetry}
           onReconnect={() => conversation.reconnectStream()}
         />
-        {onPage && workspace && <WorkspaceTitle workspace={workspace} />}
+        {onPage && workspace && (
+          <WorkspaceTitle workspace={workspace} onStarterPrompt={prompt => conversation.retry(prompt)} />
+        )}
         <ConversationMessages
           records={conversation}
           hidden={!welcomeHidden}

@@ -1544,3 +1544,147 @@ export const deckText = {
     } as Readonly<Record<string, string>>,
   },
 } as const
+
+/** The unified Settings shell: its section names and dialog controls. */
+export const settingsShellText = {
+  title: 'Settings',
+  sectionsLabel: 'Settings sections',
+  closeLabel: settingsText.back,
+  fullscreen: 'Fullscreen',
+  restore: 'Restore',
+  sections: {
+    general: 'General',
+    models: 'Models & Runtimes',
+    search: 'Search & Sources',
+    shortcuts: 'Shortcuts',
+    diagnostics: 'About & Diagnostics',
+  } as const,
+  accountMenu: {
+    general: 'General settings',
+    models: 'Models & Runtimes',
+    diagnostics: 'About & Diagnostics',
+    shortcuts: 'Keyboard shortcuts',
+    reconnect: 'Connect again / read history',
+  },
+} as const
+
+/** The General pane of Settings: appearance, default model, send key and notifications. */
+export const generalSettingsText = {
+  heading: 'General',
+  appearance: 'Appearance',
+  theme: 'Theme',
+  background: 'Background',
+  defaultModel: {
+    heading: 'Default model',
+    label: 'Default model',
+    none: 'No default model',
+    clear: 'Clear default',
+    help: 'New chats start with this model when it is available.',
+  },
+  sendKey: {
+    heading: 'Composer',
+    label: 'Send key',
+    enter: 'Enter',
+    modEnter: 'Ctrl/Cmd+Enter',
+    help: 'Choose which key sends a message from the composer.',
+  },
+  notifications: {
+    heading: 'Notifications',
+    desktop: 'Desktop notifications',
+    sound: 'Notification sound',
+    help: 'DeckAgent asks this browser for permission the first time that you turn on desktop notifications.',
+  },
+  saveFailed: 'The preference was not saved. Try again.',
+  loading: 'Reading the preferences…',
+} as const
+
+/** The About & Diagnostics pane of Settings. */
+export const diagnosticsSettingsText = {
+  heading: 'About & Diagnostics',
+  about: 'About this app',
+  appVersion: 'App version',
+  nodeVersion: 'Node version',
+  platform: 'OS platform',
+  dataRoot: 'Data folder',
+  copyPath: 'Copy path',
+  copySuccess: 'The data folder path was copied.',
+  copyFailed: 'The data folder path was not copied.',
+  storage: 'Storage',
+  storageLabels: {
+    databases: 'Databases',
+    attachments: 'Attachments',
+    decks: 'Decks',
+    runtime: 'Runtime',
+    total: 'Total',
+  } as const,
+  runtime: {
+    heading: 'Runtime process',
+    available: 'Runtime available',
+    unavailable: 'Runtime unavailable',
+    executablePath: 'Executable path',
+    version: 'Version',
+    searchedLocations: 'Searched locations',
+    fixHint: 'Fix hint',
+    rescan: 'Rescan runtime',
+    rescanning: 'Rescanning runtime…',
+    rescanFailed: 'The runtime check failed. Try again.',
+  },
+  export: {
+    label: 'Export diagnostics (.zip)',
+    busy: 'Preparing diagnostics…',
+    success: 'The diagnostics bundle was downloaded.',
+    failed: 'The diagnostics bundle was not downloaded.',
+  },
+  loading: 'Reading the diagnostics…',
+  loadFailed: 'The diagnostics information could not be read.',
+  retry: 'Try again',
+} as const
+
+/** The first-run onboarding checklist and workspace zero-state starter prompts. */
+export const onboardingText = {
+  heading: 'Set up DeckAgent',
+  intro: 'Finish these steps to send your first request.',
+  steps: {
+    runtime: {
+      label: 'Agent runtime ready',
+      ready: 'Ready',
+      pending: 'Not available',
+    },
+    provider: {
+      label: 'Model provider configured',
+      ready: 'Configured',
+      pending: 'Not configured',
+    },
+    workspace: {
+      label: 'Workspace folder attached (optional)',
+      ready: 'Folder attached',
+      pending: 'No folder attached',
+    },
+  } as const,
+  checkRuntime: 'Check runtime',
+  rescanRuntime: 'Rescan runtime',
+  addProvider: 'Add provider',
+  chooseFolder: 'Choose folder',
+  dismiss: 'Dismiss',
+  dismissFailed: 'The onboarding state was not saved. Try again.',
+  startersHeading: 'Starter prompts',
+  starterPrompts: [
+    'Outline a 10-slide pitch deck',
+    'Summarize notes from my workspace',
+    'Review a draft slide structure',
+    'Turn a report into executive takeaways',
+  ] as const,
+  chooseFolderHeading: 'Add a workspace folder',
+  folderLabel: 'Folder path',
+  folderPlaceholder: 'C:\\Users\\name\\Documents\\project',
+  addFolder: 'Add workspace',
+  cancel: 'Cancel',
+  close: 'Close',
+  folderFailed: 'The workspace was not added. Check the folder path, then try again.',
+} as const
+
+/** Actionable buttons inside the `requests-unavailable` banner of the composer. */
+export const requestsUnavailableText = {
+  openModels: 'Open Models & Runtimes',
+  checkRuntime: 'Check Runtime',
+} as const

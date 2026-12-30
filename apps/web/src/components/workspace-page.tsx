@@ -5,6 +5,7 @@ import type { OpenChatState } from '../hooks/use-chats.ts'
 import { chatListText, workspacePageText } from '../text.ts'
 import { cn } from './ui/cn.ts'
 import { chatName } from './chat-list.tsx'
+import { OnboardingCard } from './onboarding-card.tsx'
 import { needsAttention, shortPath } from './workspace-rows.tsx'
 
 /** The side padding of the conversation column: 20 pixels, and more when the window is wider than 760 pixels. */
@@ -24,7 +25,11 @@ function shortDate(iso: string): string {
 }
 
 /** The name of the workspace, and its folder in small type, above the composer of a new chat. */
-export function WorkspaceTitle(props: { readonly workspace: WorkspaceView }) {
+export function WorkspaceTitle(props: {
+  readonly workspace: WorkspaceView
+  /** When given, the workspace page also mounts the first-run onboarding card and its starter prompts. */
+  readonly onStarterPrompt?: (prompt: string) => void
+}) {
   const { workspace } = props
   return (
     <div className={cn('workspace-page-title order-1 w-full shrink-0 pt-14 pb-7', column)}>
@@ -44,6 +49,7 @@ export function WorkspaceTitle(props: { readonly workspace: WorkspaceView }) {
           {workspacePageText.missingFolder}
         </p>
       )}
+      {props.onStarterPrompt && <OnboardingCard onStarterPrompt={props.onStarterPrompt} />}
     </div>
   )
 }
