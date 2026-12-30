@@ -1,4 +1,5 @@
 import { decodeAttachmentUpload, decodeChatDraft, decodePreviewText } from '@deckagent/host-contracts'
+import type { MarkedSlideRegion } from '@deckagent/host-contracts'
 import { ApiClientError, apiFetch, apiJson, readApiError } from './client.ts'
 
 function draftPath(sessionId: string, part: string): string {
@@ -10,12 +11,21 @@ export function readDraft(sessionId: string) {
   return apiJson(draftPath(sessionId, 'draft'), value => decodeChatDraft(value, sessionId))
 }
 
-/** Saves the draft text. A changed revision gets `DRAFT_CONFLICT`. */
-export function saveDraft(sessionId: string, text: string, expectedRevision: number) {
+/** Saves the draft text and marked regions. A changed revision gets `DRAFT_CONFLICT`. */
+export function saveDraft(
+  sessionId: string,
+  text: string,
+  expectedRevision: number,
+  markedRegions?: readonly MarkedSlideRegion[],
+) {
   return apiJson(draftPath(sessionId, 'draft'), value => decodeChatDraft(value, sessionId), {
     method: 'PUT',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ text, expectedRevision }),
+    body: JSON.stringify({
+      text,
+      expectedRevision,
+      ...(markedRegions === undefined ? {} : { markedRegions }),
+    }),
   })
 }
 

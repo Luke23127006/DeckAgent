@@ -6,6 +6,7 @@ import type {
   DeckRequest,
   DeckSnapshot,
   HistoryMessage,
+  MarkedSlideRegion,
   ModelSelection,
   OutlineProposal,
   OutlineSnapshot,
@@ -87,6 +88,8 @@ export interface ConversationOptions {
   /** Opens the settings; `research` opens them at the key of public sources, `add` at a new provider. */
   readonly openSettings: (sessionId?: string, section?: 'research' | 'add') => void
   readonly missingChat: () => void
+  /** Moves the URL to a chat that this screen created for the first persistent action. */
+  readonly navigateToChat?: (sessionId: string) => void
 }
 
 function emptySettings(): WebSettings {
@@ -132,6 +135,15 @@ export class Conversation<D extends ConversationDeck = ConversationDeck> {
   input: HTMLTextAreaElement | null = null
   currentId: string | undefined
   private chatEntry: WebSession | undefined
+  private draftWorkspaceId: string | undefined
+  private unsentText = ''
+  private draftModelSelection: ModelSelection | undefined
+  private draftResearch = false
+  private unsentMarked: readonly MarkedSlideRegion[] = []
+  private readonly localMarked = new Map<string, readonly MarkedSlideRegion[]>()
+  private freshSessionId: string | undefined
+  private pendingDeckCommand: DeckRequest | undefined
+  private hasPendingDeckCommand = false
   activeRequestId: string | undefined
   private readonly endedRequests = new Set<string>()
   history: readonly HistoryMessage[] = []
@@ -230,8 +242,27 @@ export class Conversation<D extends ConversationDeck = ConversationDeck> {
     return this.activeRequestId ? { ...rest, activeRequestId: this.activeRequestId } : rest
   }
 
+  /** True while the screen shows the unsent page of a workspace and has no chat on the Host yet. */
+  isUnsent(): boolean {
+    return this.currentId === undefined && this.draftWorkspaceId !== undefined
+  }
+
+  get workspaceId(): string | undefined {
+    if (this.currentId)
+      return this.current?.workspaceId ?? this.chatEntry?.workspaceId ?? this.workspaces?.selectedId ?? 'default'
+    return this.draftWorkspaceId
+  }
+
+  /** The model that the composer shows: the saved choice of the chat, or the local choice of an unsent page. */
+  get selectedModel(): ModelSelection | undefined {
+    if (this.isUnsent()) return this.draftModelSelection
+    const current = this.current
+    return current?.selectable ? current.selection : undefined
+  }
+
   get text(): string {
-    return this.input?.value ?? ''
+    if (this.input) return this.input.value
+    return this.isUnsent() ? this.unsentText : ''
   }
 
   /** The latest usage of the open chat, preferring the active request and then the newest saved request. */
@@ -312,6 +343,7 @@ export class Conversation<D extends ConversationDeck = ConversationDeck> {
 
   private setText(value: string): void {
     if (this.input && this.input.value !== value) this.input.value = value
+    if (this.isUnsent()) this.unsentText = value
   }
 
   setStatus(status: ConversationStatus | undefined): void {
@@ -353,17 +385,93 @@ export class Conversation<D extends ConversationDeck = ConversationDeck> {
     return this.currentId ? this.draftStates.get(this.currentId) : undefined
   }
 
+  /** The marked regions of the open chat or of the unsent page. */
+  markedRegions(): readonly MarkedSlideRegion[] {
+    if (this.isUnsent()) return this.unsentMarked
+    if (!this.currentId) return []
+    return this.localMarked.get(this.currentId) ?? this.draftStates.get(this.currentId)?.markedRegions ?? []
+  }
+
+  private sameMarkedRegions(left: readonly MarkedSlideRegion[], right: readonly MarkedSlideRegion[]): boolean {
+    if (left.length !== right.length) return false
+    return left.every((item, index) => {
+      const other = right[index]
+      return (
+        other !== undefined &&
+        item.slideId === other.slideId &&
+        item.nodeId === other.nodeId &&
+        item.subPath === other.subPath &&
+        item.label === other.label
+      )
+    })
+  }
+
+  private setMarkedRegions(next: readonly MarkedSlideRegion[]): void {
+    if (this.isUnsent()) {
+      this.unsentMarked = next
+      this.changed()
+      return
+    }
+    const id = this.currentId
+    if (!id) return
+    this.localMarked.set(id, next)
+    const text = this.input ? this.input.value : (this.drafts.get(id) ?? this.draftStates.get(id)?.text ?? '')
+    this.saveDraft(text)
+    this.changed()
+  }
+
+  toggleMarkedRegion(region: MarkedSlideRegion): void {
+    const current = this.markedRegions()
+    const exists = current.some(
+      item => item.slideId === region.slideId && item.nodeId === region.nodeId && item.subPath === region.subPath,
+    )
+    this.setMarkedRegions(
+      exists
+        ? current.filter(
+            item =>
+              !(item.slideId === region.slideId && item.nodeId === region.nodeId && item.subPath === region.subPath),
+          )
+        : [...current, region],
+    )
+  }
+
+  removeMarkedRegion(region: MarkedSlideRegion): void {
+    const current = this.markedRegions()
+    const next = current.filter(
+      item => !(item.slideId === region.slideId && item.nodeId === region.nodeId && item.subPath === region.subPath),
+    )
+    if (next.length !== current.length) this.setMarkedRegions(next)
+  }
+
+  private clearMarkedRegions(id: string, expected: readonly MarkedSlideRegion[]): void {
+    const current = this.localMarked.get(id) ?? this.draftStates.get(id)?.markedRegions ?? []
+    if (!this.sameMarkedRegions(current, expected)) return
+    this.localMarked.set(id, [])
+    const draft = this.draftStates.get(id)
+    if (draft?.markedRegions?.length) {
+      const { markedRegions: _marked, ...rest } = draft
+      this.draftStates.set(id, rest)
+    }
+  }
+
   attachmentsBusy(): boolean {
-    return !!this.currentId && this.attachmentBusy.has(this.currentId)
+    if (this.currentId) return this.attachmentBusy.has(this.currentId)
+    return this.isUnsent() && this.creating
   }
 
   researchEnabled(): boolean {
-    return !!this.currentId && this.research.get(this.currentId) === true
+    if (this.currentId) return this.research.get(this.currentId) === true
+    return this.isUnsent() && this.draftResearch
   }
 
   setResearch(enabled: boolean): void {
-    if (!this.currentId) return
-    this.research.set(this.currentId, enabled)
+    if (this.currentId) {
+      this.research.set(this.currentId, enabled)
+      this.changed()
+      return
+    }
+    if (!this.isUnsent()) return
+    this.draftResearch = enabled
     this.changed()
   }
 
@@ -373,12 +481,11 @@ export class Conversation<D extends ConversationDeck = ConversationDeck> {
     const draft = this.draft()
     return (
       !!sendBlocked(current, this.settings) ||
-      !current ||
+      (!current && !this.isUnsent()) ||
       this.creating ||
       this.reconnecting ||
       this.opening !== undefined ||
-      this.sending.has(current.sessionId) ||
-      this.selecting.has(current.sessionId) ||
+      (!!this.currentId && (this.sending.has(this.currentId) || this.selecting.has(this.currentId))) ||
       this.attachmentsBusy() ||
       (draft?.attachments?.some(item => item.state !== 'ready') ?? false) ||
       !!this.activeRequestId
@@ -552,6 +659,14 @@ export class Conversation<D extends ConversationDeck = ConversationDeck> {
     ])
     if (this.generation !== previousGeneration || (switching && this.switchingBlocked())) return
 
+    this.draftWorkspaceId = undefined
+    this.unsentText = ''
+    this.draftModelSelection = undefined
+    this.draftResearch = false
+    this.unsentMarked = []
+    this.freshSessionId = undefined
+    this.pendingDeckCommand = undefined
+    this.hasPendingDeckCommand = false
     this.setText(text)
     this.generation++
     if (switching) this.resetRecords()
@@ -582,28 +697,54 @@ export class Conversation<D extends ConversationDeck = ConversationDeck> {
     this.changed()
   }
 
+  private enterUnsent(workspaceId: string): void {
+    this.closePreview()
+    this.generation++
+    this.currentId = undefined
+    this.chatEntry = undefined
+    this.draftWorkspaceId = workspaceId
+    this.unsentText = ''
+    this.draftModelSelection = undefined
+    this.draftResearch = false
+    this.unsentMarked = []
+    this.freshSessionId = undefined
+    this.pendingDeckCommand = undefined
+    this.hasPendingDeckCommand = false
+    this.activeRequestId = undefined
+    this.status = undefined
+    this.opening = undefined
+    this.resetRecords()
+    this.historyPresent = false
+    this.chatTitle = conversationText.newChat
+    if (this.input) this.input.value = ''
+
+    try {
+      sessionStorage.removeItem('deckagent-session')
+    } catch {
+      /* The list stays available. */
+    }
+
+    this.changed()
+  }
+
   async newChat(): Promise<void> {
     if (this.switchingBlocked() || this.creating) return
+    const selected = this.workspaces?.selectedId ?? 'default'
 
-    // An empty current chat of the workspace in use is reused; a new chat always joins the workspace in use.
-    const current = this.current
-    if (current && !this.historyPresent && current.workspaceId === (this.workspaces?.selectedId ?? 'default')) {
-      this.input?.focus()
+    if (this.isUnsent()) {
+      if (this.draftWorkspaceId === selected) {
+        this.input?.focus()
+        return
+      }
+      this.enterUnsent(selected)
       return
     }
 
-    this.creating = true
-    this.changed()
-
-    try {
-      // FR-053: the Host gives the new chat the most recent model choice of any chat, when still selectable.
-      const created = await createChat()
-      await this.refresh()
-      await this.open(created)
-    } finally {
-      this.creating = false
-      this.changed()
+    if (this.currentId) {
+      this.saveDraft()
+      if (!(await this.flushDraft(this.currentId))) return
     }
+    this.enterUnsent(selected)
   }
 
   /** Opens the chat of the URL, or the remembered chat, or starts a new chat. */
@@ -632,7 +773,7 @@ export class Conversation<D extends ConversationDeck = ConversationDeck> {
 
     const previous = this.chats.find(chat => chat.sessionId === remembered)
     if (previous) await this.open(previous)
-    else await this.newChat()
+    else this.enterUnsent(this.workspaces?.selectedId ?? 'default')
   }
 
   async reconnect(): Promise<void> {
@@ -660,6 +801,11 @@ export class Conversation<D extends ConversationDeck = ConversationDeck> {
   }
 
   async chooseModel(selection: ModelSelection): Promise<void> {
+    if (this.isUnsent()) {
+      this.draftModelSelection = selection
+      this.changed()
+      return
+    }
     const id = this.currentId
     if (!id || this.selecting.has(id)) return
     this.selecting.add(id)
@@ -763,7 +909,90 @@ export class Conversation<D extends ConversationDeck = ConversationDeck> {
 
   // Sending.
 
+  private adoptCreated(created: WebSession): void {
+    const id = created.sessionId
+    const localSelection = this.draftModelSelection
+    const markedRegions = this.unsentMarked
+    const research = this.draftResearch
+    const entry: WebSession = localSelection
+      ? { ...created, selection: created.selection ?? localSelection, selectable: true }
+      : created
+
+    this.generation++
+    this.currentId = id
+    this.chatEntry = entry
+    this.draftWorkspaceId = undefined
+    this.unsentText = ''
+    this.draftModelSelection = undefined
+    this.draftResearch = false
+    this.unsentMarked = []
+    this.freshSessionId = id
+    this.activeRequestId = undefined
+    this.resetRecords()
+    this.historyPresent = false
+    this.chatTitle = conversationText.newChat
+    this.status = undefined
+    this.opening = undefined
+    this.localMarked.set(id, markedRegions)
+    this.draftStates.set(id, { sessionId: id, text: '', revision: 0, attachmentIds: [], attachments: [] })
+    if (research) this.research.set(id, true)
+
+    try {
+      sessionStorage.setItem('deckagent-session', id)
+    } catch {
+      /* The chat can still be selected from the list. */
+    }
+
+    this.changed()
+  }
+
+  private async createFromUnsent(): Promise<WebSession | undefined> {
+    if (!this.isUnsent() || this.creating) return undefined
+    const generation = this.generation
+    this.creating = true
+    this.changed()
+
+    try {
+      const created = await createChat(this.draftModelSelection)
+      if (this.disposed || this.generation !== generation || !this.isUnsent()) return undefined
+      this.adoptCreated(created)
+      return created
+    } finally {
+      this.creating = false
+      this.changed()
+    }
+  }
+
+  private deckCommandForUnsent(skip: boolean): DeckRequest | undefined {
+    try {
+      return this.deck.command(skip, undefined)
+    } catch {
+      return undefined
+    }
+  }
+
+  private async submitFromUnsent(text: string, skip: boolean, continueDeck: boolean): Promise<void> {
+    if (this.creating || sendBlocked(undefined, this.settings)) return
+    const answers = !skip && !continueDeck && this.deck.hasAnswers()
+    if (!text.trim() && !answers) return
+    if ([...text].length > requestLimit) {
+      this.setStatus({ text: conversationText.tooLong, kind: 'error' })
+      return
+    }
+
+    this.pendingDeckCommand = continueDeck ? undefined : this.deckCommandForUnsent(skip)
+    this.hasPendingDeckCommand = !continueDeck
+    const created = await this.createFromUnsent()
+    if (!created) {
+      this.pendingDeckCommand = undefined
+      this.hasPendingDeckCommand = false
+      return
+    }
+    await this.submit(text, skip, continueDeck)
+  }
+
   async submit(text: string, skip = false, continueDeck = false): Promise<void> {
+    if (this.isUnsent()) return this.submitFromUnsent(text, skip, continueDeck)
     const current = this.current
     if (!current || (continueDeck ? this.continueDisabled() : this.submitDisabled())) return
 
@@ -783,8 +1012,15 @@ export class Conversation<D extends ConversationDeck = ConversationDeck> {
     }
 
     const expected = this.generation
-    const command = continueDeck ? undefined : this.deck.command(skip, this.currentProposal())
+    const command = continueDeck
+      ? undefined
+      : this.hasPendingDeckCommand
+        ? this.pendingDeckCommand
+        : this.freshSessionId === id
+          ? undefined
+          : this.deck.command(skip, this.currentProposal())
     const publicResearch = command?.sourceChoice?.publicResearch ?? this.research.get(id) === true
+    const markedRegions = this.markedRegions()
     this.sending.add(id)
     this.status = { text: conversationText.sending, kind: 'sending' }
     this.changed()
@@ -795,13 +1031,17 @@ export class Conversation<D extends ConversationDeck = ConversationDeck> {
       const accepted = await this.enqueueDraft(id, async () => {
         const draft = this.draftStates.get(id)
         const draftRevision = draft?.revision
-        const consumesDraft = draftRevision !== undefined && (!continueDeck || draft?.text === text)
+        const draftMatches = draft?.text === text
+        const draftHasContent =
+          draftMatches || (draft?.attachmentIds?.length ?? 0) > 0 || (draft?.markedRegions?.length ?? 0) > 0
+        const consumesDraft = draftRevision !== undefined && (continueDeck ? draftMatches : draftHasContent)
         const reply = await sendRequest({
           sessionId: id,
           input: text,
           ...(continueDeck ? { continueDeck: true as const } : {}),
           publicResearch,
           ...(command ? { deck: command } : {}),
+          ...(markedRegions.length ? { markedRegions } : {}),
           ...(consumesDraft ? { draftRevision, attachmentIds: draft?.attachmentIds ?? [] } : {}),
         })
 
@@ -819,10 +1059,16 @@ export class Conversation<D extends ConversationDeck = ConversationDeck> {
           this.setText('')
           this.drafts.set(id, '')
         }
+        this.clearMarkedRegions(id, markedRegions)
+        const createdOnDemand = this.freshSessionId === id
+        this.freshSessionId = undefined
+        this.pendingDeckCommand = undefined
+        this.hasPendingDeckCommand = false
         this.activeRequestId = accepted.requestId
         this.snapshot(accepted)
         this.status = undefined
         this.changed()
+        if (createdOnDemand) this.options.navigateToChat?.(id)
       }
       await Promise.all([this.refresh(), this.showHistory(id, expected), this.showActivities(id, expected)])
     } finally {
@@ -1074,6 +1320,7 @@ export class Conversation<D extends ConversationDeck = ConversationDeck> {
       return known && known.state !== 'preparing' && item.state === 'preparing' ? known : item
     })
     this.draftStates.set(draft.sessionId, { ...draft, ...(attachments ? { attachments } : {}) })
+    if (!this.pendingDrafts.has(draft.sessionId)) this.localMarked.set(draft.sessionId, draft.markedRegions ?? [])
     if (this.currentId === draft.sessionId) this.changed()
   }
 
@@ -1104,10 +1351,13 @@ export class Conversation<D extends ConversationDeck = ConversationDeck> {
   }
 
   /** Keeps the typed text and saves it after a short pause. */
-  saveDraft(): void {
+  saveDraft(value: string = this.text): void {
+    if (!this.currentId) {
+      if (this.isUnsent()) this.unsentText = value
+      return
+    }
     const id = this.currentId
-    if (!id) return
-    this.drafts.set(id, this.text)
+    this.drafts.set(id, value)
     clearTimeout(this.pendingDrafts.get(id))
     this.pendingDrafts.set(
       id,
@@ -1128,10 +1378,11 @@ export class Conversation<D extends ConversationDeck = ConversationDeck> {
       this.pendingDrafts.delete(id)
       try {
         const text = this.drafts.get(id) ?? ''
+        const markedRegions = this.localMarked.get(id) ?? this.draftStates.get(id)?.markedRegions ?? []
         await this.enqueueDraft(id, async () => {
           const revision = this.draftStates.get(id)?.revision
           if (revision === undefined) throw new Error('DRAFT_CONFLICT')
-          this.receiveDraft(await drafts.saveDraft(id, text, revision), true)
+          this.receiveDraft(await drafts.saveDraft(id, text, revision, markedRegions), true)
         })
         return true
       } catch (error) {
@@ -1151,16 +1402,13 @@ export class Conversation<D extends ConversationDeck = ConversationDeck> {
     const draft = await drafts.readDraft(id)
     this.receiveDraft(draft, true)
     this.drafts.set(id, draft.text)
+    this.localMarked.set(id, draft.markedRegions ?? [])
     return draft.text
   }
 
-  async uploadAttachments(files: readonly File[]): Promise<void> {
-    const id = this.currentId
-    if (!id || this.attachmentBusy.has(id)) return
-    this.attachmentBusy.add(id)
-    this.changed()
+  private async performUpload(id: string, files: readonly File[]): Promise<boolean> {
     try {
-      if (!(await this.flushDraft(id))) return
+      if (!(await this.flushDraft(id))) return false
       for (const file of files)
         await this.enqueueDraft(id, async () => {
           const revision = this.draftStates.get(id)?.revision
@@ -1168,14 +1416,44 @@ export class Conversation<D extends ConversationDeck = ConversationDeck> {
           this.receiveDraft((await drafts.uploadAttachment(id, file, revision)).draft)
         })
       await this.refresh()
+      return true
     } catch (error) {
-      this.receiveDraft(await drafts.readDraft(id))
+      const draft = await drafts.readDraft(id).catch(() => undefined)
+      if (draft) this.receiveDraft(draft)
       throw error
     } finally {
       this.attachmentBusy.delete(id)
       this.changed()
       this.drainPendingNotice(id)
     }
+  }
+
+  private async uploadFromUnsent(files: readonly File[]): Promise<void> {
+    if (this.creating) return
+    const localText = this.text
+    const created = await this.createFromUnsent()
+    if (!created) return
+    const id = created.sessionId
+    if (localText.trim() || this.markedRegions().length > 0) this.saveDraft(localText)
+    this.attachmentBusy.add(id)
+    this.changed()
+
+    const uploaded = await this.performUpload(id, files)
+    if (uploaded && this.currentId === id) this.options.navigateToChat?.(id)
+  }
+
+  async uploadAttachments(files: readonly File[]): Promise<void> {
+    if (files.length === 0) return
+    if (!this.currentId) {
+      if (!this.isUnsent() || this.creating) return
+      await this.uploadFromUnsent(files)
+      return
+    }
+    const id = this.currentId
+    if (this.attachmentBusy.has(id)) return
+    this.attachmentBusy.add(id)
+    this.changed()
+    await this.performUpload(id, files)
   }
 
   async removeAttachment(attachmentId: string): Promise<void> {
@@ -1254,9 +1532,12 @@ export class Conversation<D extends ConversationDeck = ConversationDeck> {
 
   /** Saves the typed draft when the page goes away. */
   leave(): void {
-    if (!this.currentId) return
+    const id = this.currentId
+    if (!id) return
+    const draft = this.draftStates.get(id)
+    if (!this.pendingDrafts.has(id) && this.text === (draft?.text ?? '')) return
     this.saveDraft()
-    void this.flushDraft(this.currentId)
+    void this.flushDraft(id)
   }
 
   /** Starts or restarts the object after a mount. */

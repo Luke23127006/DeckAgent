@@ -54,6 +54,13 @@ export function ChatButton(props: {
       onClick={() => props.onOpen(chat)}
     >
       <strong className="truncate text-sm font-normal">{name}</strong>
+      {chat.activeRequestId && (
+        <span
+          aria-hidden
+          data-testid="chat-active-indicator"
+          className="ml-auto size-2 shrink-0 rounded-full bg-primary motion-safe:animate-pulse"
+        />
+      )}
       <time className="sr-only" dateTime={chat.updatedAt}>
         {updated}
       </time>

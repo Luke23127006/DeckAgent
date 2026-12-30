@@ -238,7 +238,6 @@ function Composer(props: {
   readonly deck: DeckScreens
   readonly markedRegions: readonly MarkedSlideRegion[]
   readonly onRemoveMarkedRegion: (region: MarkedSlideRegion) => void
-  readonly onClearMarkedRegions: () => void
   readonly onResearchInfo: () => void
   readonly onResearchSources: () => void
   /** The workspace of the page that shows this composer. A new chat says in its placeholder where it starts. */
@@ -296,8 +295,9 @@ function Composer(props: {
   }, [conversation])
 
   const busy = conversation.working() || conversation.busy
+  const unsent = conversation.isUnsent()
   const researchDisabled =
-    !current || !!activeId || (settings.research?.configured !== true && !conversation.researchEnabled())
+    (!current && !unsent) || !!activeId || (settings.research?.configured !== true && !conversation.researchEnabled())
   return (
     <form
       ref={form}
@@ -306,11 +306,7 @@ function Composer(props: {
       data-slot="request"
       onSubmit={event => {
         event.preventDefault()
-        const prefix = props.markedRegions.length
-          ? `${props.markedRegions.map(r => `[${r.slideId}/${r.label}]`).join(' ')}\n`
-          : ''
-        props.onClearMarkedRegions()
-        conversation.run(conversation.submit(`${prefix}${conversation.text}`))
+        conversation.run(conversation.submit(conversation.text))
       }}
     >
       <p className="requests-unavailable" role="note" hidden={!blocked || !!activeId}>
@@ -369,7 +365,7 @@ function Composer(props: {
             proposal={conversation.currentProposal()}
             busy={busy}
             files={{
-              disabled: !draft || conversation.attachmentsBusy(),
+              disabled: (!current && !unsent) || conversation.attachmentsBusy() || conversation.creating,
               onAdd: () => document.getElementById(pickerId)?.click(),
             }}
             research={{
@@ -388,10 +384,10 @@ function Composer(props: {
         <div className="composer-primary">
           <ModelPicker
             settings={settings}
-            selection={current?.selectable ? current.selection : undefined}
+            selection={conversation.selectedModel}
             disabled={
-              !current ||
-              conversation.selecting.has(current.sessionId) ||
+              (!current && !unsent) ||
+              (!!current && conversation.selecting.has(current.sessionId)) ||
               conversation.opening !== undefined ||
               conversation.creating
             }
@@ -455,21 +451,6 @@ export function ChatScreen(props: { readonly initialSessionId?: string; readonly
     bounds: navigationBounds,
     disabled: collapsed,
   })
-  const [markedRegions, setMarkedRegions] = useState<readonly MarkedSlideRegion[]>([])
-
-  const toggleMarkedRegion = (region: MarkedSlideRegion) => {
-    setMarkedRegions(prev => {
-      const exists = prev.some(
-        item => item.slideId === region.slideId && item.nodeId === region.nodeId && item.subPath === region.subPath,
-      )
-      return exists
-        ? prev.filter(
-            item =>
-              !(item.slideId === region.slideId && item.nodeId === region.nodeId && item.subPath === region.subPath),
-          )
-        : [...prev, region]
-    })
-  }
   const conversation = useConversation<DeckScreens>(owner => new DeckScreens(() => owner.changed()), {
     ...(props.initialSessionId === undefined ? {} : { initialSessionId: props.initialSessionId }),
     // The settings open as a dialog over this screen, which stays mounted behind it (see AppRoutes).
@@ -479,6 +460,7 @@ export function ChatScreen(props: { readonly initialSessionId?: string; readonly
         { state: { background: place.current.pathname, ...(section ? { section } : {}) } },
       ),
     missingChat: () => props.onMissingChat?.(),
+    navigateToChat: sessionId => navigate(`/chats/${encodeURIComponent(sessionId)}`, { replace: true }),
   })
   const deck = useDeckScreens(conversation.deck)
 
@@ -508,9 +490,10 @@ export function ChatScreen(props: { readonly initialSessionId?: string; readonly
   const activeId = conversation.activeRequestId
   const working = conversation.working()
   const opening = conversation.opening !== undefined
-  const welcomeHidden = conversation.historyPresent || working || !current || opening
+  const unsent = conversation.isUnsent()
+  const welcomeHidden = conversation.historyPresent || working || opening || (!current && !unsent)
   const workspaces = useWorkspaces()
-  const workspace = workspaces.data?.workspaces.find(item => item.id === current?.workspaceId)
+  const workspace = workspaces.data?.workspaces.find(item => item.id === conversation.workspaceId)
   // A new chat with nothing in it shows the page of its workspace, like a project of Claude Desktop.
   const onPage = !welcomeHidden && !!workspace
   const openState = {
@@ -520,7 +503,8 @@ export function ChatScreen(props: { readonly initialSessionId?: string; readonly
     onPage,
   }
   const saved = deck.deck
-  const ownDeck = saved?.sessionId === current?.sessionId
+  const ownDeck = !!current && saved?.sessionId === current.sessionId
+  const markedRegions = conversation.markedRegions()
   const openDeckHidden = (!conversation.outlines?.confirmedId && !(ownDeck && saved?.outlineId)) || deck.publishedOpen
   const outlineActions: OutlineActions = {
     busy: working,
@@ -672,8 +656,7 @@ export function ChatScreen(props: { readonly initialSessionId?: string; readonly
             deck={deck}
             onResearchInfo={() => conversation.run(conversation.openSettings('research'))}
             markedRegions={markedRegions}
-            onRemoveMarkedRegion={toggleMarkedRegion}
-            onClearMarkedRegions={() => setMarkedRegions([])}
+            onRemoveMarkedRegion={region => conversation.removeMarkedRegion(region)}
             onResearchSources={() => research.current?.openSources()}
             workspaceName={onPage ? workspace?.name : undefined}
           />
@@ -694,7 +677,7 @@ export function ChatScreen(props: { readonly initialSessionId?: string; readonly
         open={deck.publishedOpen}
         onClose={() => deck.setPublishedOpen(false)}
         markedRegions={markedRegions}
-        onToggleMark={toggleMarkedRegion}
+        onToggleMark={region => conversation.toggleMarkedRegion(region)}
       />
       <ResearchDialog ref={research} chatId={conversation.currentId} />
       {conversation.preview && (

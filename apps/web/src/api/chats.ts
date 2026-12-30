@@ -38,12 +38,15 @@ export function listChats(signal?: AbortSignal) {
   return apiJson('/api/sessions', decodeChatList, { signal: signal ?? null })
 }
 
-/** Creates an empty chat in the workspace in use. The Host gives it the most recent model choice (FR-053). */
-export function createChat() {
+/**
+ * Creates an empty chat in the workspace in use. The Host gives it the most recent model choice (FR-053) unless
+ * `selection` is given.
+ */
+export function createChat(selection?: ModelSelection) {
   return apiJson('/api/sessions', decodeChat, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: '{}',
+    body: JSON.stringify(selection === undefined ? {} : { selection }),
   })
 }
 

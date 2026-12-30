@@ -12,7 +12,7 @@ import type { ReactNode } from 'react'
 import { useLayoutEffect, useRef } from 'react'
 import { FileText } from 'lucide-react'
 import type { ToolLoopWarning } from '../hooks/use-request-stream.ts'
-import { attachmentText, conversationText } from '../text.ts'
+import { attachmentText, conversationText, deckText } from '../text.ts'
 import { Button } from './ui/button.tsx'
 import { MessageContent } from './message-content.tsx'
 import { OutlineCard } from './outline-card.tsx'
@@ -60,6 +60,22 @@ function Message(props: {
       aria-label={value.role === 'assistant' ? conversationText.assistant : conversationText.user}
       data-interrupted={value.interrupted ? 'true' : undefined}
     >
+      {value.role === 'user' && !!value.markedRegions?.length && (
+        <div
+          className="message-marked-regions flex flex-wrap items-center gap-1.5 text-xs"
+          aria-label={deckText.editor.markedRegionsLabel}
+        >
+          {value.markedRegions.map((region, index) => (
+            <span
+              key={`${region.slideId}:${region.nodeId}:${region.subPath ?? ''}:${index}`}
+              data-marked-region={`${region.slideId}:${region.nodeId}`}
+              className="inline-flex items-center rounded-full bg-accent px-2 py-0.5 text-accent-foreground"
+            >
+              {region.label}
+            </span>
+          ))}
+        </div>
+      )}
       {value.role === 'assistant' ? <MessageContent text={value.content} /> : <p>{value.content}</p>}
       {value.role === 'user' && !!value.attachments?.length && (
         <div className="message-attachments">
