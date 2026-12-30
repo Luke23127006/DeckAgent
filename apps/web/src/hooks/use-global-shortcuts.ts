@@ -225,7 +225,7 @@ export function useDiagnosticsExport(): () => Promise<void> {
   const toast = useToast()
   return useCallback(async () => {
     try {
-      const response = await apiFetch('/api/diagnostics/export', { method: 'POST' })
+      const response = await apiFetch('/api/diagnostics/export', { method: 'GET' })
       if (!response.ok) throw new Error('DIAGNOSTICS_EXPORT_FAILED')
       const bundle = await response.blob()
       const url = URL.createObjectURL(bundle)

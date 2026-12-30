@@ -554,8 +554,9 @@ describe('Shortcuts and AccountMenu', () => {
     expect(menu).toBeVisible()
     const items = within(menu).getAllByRole('menuitem')
     expect(items.map(item => item.textContent)).toEqual([
-      'Model settings',
-      'Search settings',
+      'General settings',
+      'Models & Runtimes',
+      'About & Diagnostics',
       'Keyboard shortcuts',
       'Connect again / read history',
     ])
@@ -566,7 +567,7 @@ describe('Shortcuts and AccountMenu', () => {
     expect(items[2]).toHaveFocus()
     await user.keyboard('{ArrowUp}')
     expect(items[1]).toHaveFocus()
-    await user.click(items[2])
+    await user.click(items[3])
     const dialog = await screen.findByRole('dialog', { name: 'Keyboard shortcuts' })
     const terms = within(dialog).getAllByRole('term')
     expect(terms).toHaveLength(SHORTCUT_REGISTRY.length)
