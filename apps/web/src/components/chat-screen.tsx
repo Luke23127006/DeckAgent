@@ -22,9 +22,10 @@ import { NEW_CHAT_EVENT, STOP_RUN_EVENT, TOGGLE_SIDEBAR_EVENT } from '../hooks/u
 import { useMenu } from '../hooks/use-menu.ts'
 import { useMotion } from '../hooks/use-motion.ts'
 import { requestNotificationPermissionOnce } from '../hooks/use-run-notifications.ts'
+import { maxQueuedRequests, useRunQueue } from '../hooks/use-run-queue.ts'
 import { useWorkspaces } from '../hooks/use-workspaces.ts'
 import { BackgroundControl } from './background-control.tsx'
-import { conversationText, deckText, researchText, shortcutsText, workspacePageText } from '../text.ts'
+import { conversationText, deckText, queueText, researchText, shortcutsText, workspacePageText } from '../text.ts'
 import { AttachmentDraft, AttachmentPicker, AttachmentPreviewDialog } from './attachment-draft.tsx'
 import { ContextMeter } from './context-meter.tsx'
 import { ConversationMessages } from './conversation-messages.tsx'
@@ -35,6 +36,7 @@ import { ModelPicker } from './model-picker.tsx'
 import { OutlineDock } from './outline-card.tsx'
 import type { OutlineActions } from './outline-card.tsx'
 import { PublishedDeck } from './published-deck.tsx'
+import { QueuedSendStack } from './queued-send-stack.tsx'
 import { ReconnectBanner } from './reconnect-banner.tsx'
 import { ResearchDialog } from './research-controls.tsx'
 import type { ResearchDialogHandle } from './research-controls.tsx'
@@ -201,6 +203,8 @@ function Composer(props: {
   readonly onResearchSources: () => void
   /** The workspace of the page that shows this composer. A new chat says in its placeholder where it starts. */
   readonly workspaceName?: string | undefined
+  /** The number of queued turns that the Browser read for the open chat. */
+  readonly queueCount: number
 }) {
   const { conversation, deck } = props
   const input = useRef<HTMLTextAreaElement>(null)
@@ -210,7 +214,8 @@ function Composer(props: {
   const blocked = sendBlocked(current, settings, conversation.selectedModel)
   const draft = conversation.draft()
   const activeId = conversation.activeRequestId
-  const disabled = conversation.submitDisabled()
+  const queueFull = !!activeId && props.queueCount >= maxQueuedRequests
+  const disabled = conversation.submitDisabled() || queueFull
   const text = conversation.text
   // Selected interview answers can be sent without typed text.
   const ariaDisabled =
@@ -272,6 +277,10 @@ function Composer(props: {
       <p className="requests-unavailable" role="note" hidden={!blocked || !!activeId}>
         <TriangleAlert size={16} strokeWidth={1.75} aria-hidden className="inline shrink-0 align-text-bottom mr-1.5" />
         {blocked ?? ''}
+      </p>
+      <p className="requests-unavailable" role="note" hidden={!queueFull}>
+        <TriangleAlert size={16} strokeWidth={1.75} aria-hidden className="inline shrink-0 align-text-bottom mr-1.5" />
+        {queueText.full}
       </p>
       {props.markedRegions.length > 0 && (
         <div
@@ -361,10 +370,9 @@ function Composer(props: {
             type="submit"
             className="send-action"
             aria-label={conversationText.send}
-            title={conversationText.sendTitle}
+            title={activeId ? queueText.sendQueuedTitle : conversationText.sendTitle}
             disabled={disabled}
             aria-disabled={ariaDisabled ? 'true' : 'false'}
-            hidden={!!activeId}
           >
             <ArrowUp size={15} strokeWidth={1.75} aria-hidden />
           </button>
@@ -467,7 +475,14 @@ export function ChatScreen(props: { readonly initialSessionId?: string; readonly
   }, [navigation])
 
   const current = conversation.current
+  const currentId = conversation.currentId
   const activeId = conversation.activeRequestId
+  const queueEnabled = !!currentId && (!!activeId || (current?.queuedCount ?? 0) > 0)
+  const queue = useRunQueue(currentId, {
+    enabled: queueEnabled,
+    onSendNow: value => conversation.adoptQueuedStart(value),
+  })
+  const queueCount = activeId ? queue.items.length : 0
   const working = conversation.working()
   const opening = conversation.opening !== undefined
   const unsent = conversation.isUnsent()
@@ -631,6 +646,7 @@ export function ChatScreen(props: { readonly initialSessionId?: string; readonly
               />
             </div>
           )}
+          {currentId && queueEnabled && <QueuedSendStack queue={queue} />}
           <Composer
             conversation={conversation}
             deck={deck}
@@ -639,6 +655,7 @@ export function ChatScreen(props: { readonly initialSessionId?: string; readonly
             onRemoveMarkedRegion={region => conversation.removeMarkedRegion(region)}
             onResearchSources={() => research.current?.openSources()}
             workspaceName={onPage ? workspace?.name : undefined}
+            queueCount={queueCount}
           />
         </div>
         {onPage && interviewCard}

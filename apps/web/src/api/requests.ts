@@ -1,10 +1,101 @@
-import { decodeApprovalView, decodeRequestSnapshot, requestEvent } from '@deckagent/host-contracts'
-import type { AgentRequest, RequestEvent, RequestSnapshot, RequestStatus } from '@deckagent/host-contracts'
+import {
+  decodeApprovalView,
+  decodeQueueListResponse,
+  decodeRequestSnapshot,
+  requestEvent,
+} from '@deckagent/host-contracts'
+import type {
+  AgentRequest,
+  QueueListResponse,
+  QueuedRequestView,
+  RequestEvent,
+  RequestSnapshot,
+  RequestStatus,
+} from '@deckagent/host-contracts'
 import { ApiClientError, apiFetch, apiJson, readApiError, readSseFrames } from './client.ts'
+
+/** The maximum number of queued turns that a chat keeps. */
+export const maxQueuedRequests = 10
+
+/** Keys of the request and queue queries. Each key starts with `requests`. */
+export const requestsKeys = {
+  all: ['requests'] as const,
+  queue: (sessionId: string) => ['requests', 'queue', sessionId] as const,
+}
 
 /** Whether a request still holds the one active slot of its chat. */
 export function isActive(status: RequestStatus): boolean {
   return status === 'active' || status === 'waiting_approval'
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function queuedPath(sessionId: string, part = ''): string {
+  return `/api/sessions/${encodeURIComponent(sessionId)}/queue${part}`
+}
+
+function decodeQueuedRequest(sessionId: string): (value: unknown) => QueuedRequestView {
+  return value => {
+    const decoded = decodeQueueListResponse({ sessionId, items: [value] })
+    const item = decoded.items[0]
+    if (!item) throw new Error('INVALID_RESPONSE')
+    return item
+  }
+}
+
+function decodeQueueRemoved(value: unknown): { readonly deleted: true; readonly requestId: string } {
+  if (!isRecord(value) || value.deleted !== true || typeof value.requestId !== 'string' || !value.requestId)
+    throw new Error('INVALID_RESPONSE')
+  return { deleted: true, requestId: value.requestId }
+}
+
+/** Reads the queued turns of one chat. */
+export function listQueue(sessionId: string): Promise<QueueListResponse> {
+  return apiJson(queuedPath(sessionId), decodeQueueListResponse)
+}
+
+/** Queues a turn for one chat. */
+export function enqueueRequest(sessionId: string, request: AgentRequest): Promise<QueuedRequestView> {
+  return apiJson(queuedPath(sessionId), decodeQueuedRequest(sessionId), {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ ...request, sessionId }),
+  })
+}
+
+/** Changes the input of a queued turn. */
+export function updateQueuedRequest(sessionId: string, requestId: string, input: string): Promise<QueuedRequestView> {
+  return apiJson(queuedPath(sessionId, `/${encodeURIComponent(requestId)}`), decodeQueuedRequest(sessionId), {
+    method: 'PATCH',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ input }),
+  })
+}
+
+/** Saves the order of the queued turns of one chat. */
+export function reorderQueue(sessionId: string, requestIds: readonly string[]): Promise<QueueListResponse> {
+  return apiJson(queuedPath(sessionId, '/order'), decodeQueueListResponse, {
+    method: 'PUT',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ requestIds }),
+  })
+}
+
+/** Removes one queued turn. */
+export function removeQueuedRequest(
+  sessionId: string,
+  requestId: string,
+): Promise<{ readonly deleted: true; readonly requestId: string }> {
+  return apiJson(queuedPath(sessionId, `/${encodeURIComponent(requestId)}`), decodeQueueRemoved, { method: 'DELETE' })
+}
+
+/** Stops the active turn and starts the queued turn now. */
+export function sendQueuedNow(sessionId: string, requestId: string): Promise<RequestSnapshot> {
+  return apiJson(queuedPath(sessionId, `/${encodeURIComponent(requestId)}/send-now`), decodeRequestSnapshot, {
+    method: 'POST',
+  })
 }
 
 /** Starts a request with `POST /api/requests`. */

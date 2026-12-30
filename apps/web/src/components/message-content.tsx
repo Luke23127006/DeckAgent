@@ -1,130 +1,85 @@
-import type { ReactNode } from 'react'
+import type { Components } from 'react-markdown'
+import Markdown from 'react-markdown'
+import remarkGfm from 'remark-gfm'
+import { CodeBlock } from './code-block.tsx'
 
-const inlineTokens = /`[^`\n]+`|\*\*[^*\n]+\*\*|\[[^\]\n]+\]\([^\s)]+\)/g
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
 
-function safeUrl(value: string): string | undefined {
+function readText(value: unknown): string {
+  if (!isRecord(value)) return ''
+  if (typeof value.value === 'string') return value.value
+  const children = value.children
+  return Array.isArray(children) ? children.map(readText).join('') : ''
+}
+
+function readLanguage(value: unknown): string | undefined {
+  if (!isRecord(value) || !isRecord(value.properties)) return undefined
+  const className = value.properties.className
+  const names = Array.isArray(className) ? className : typeof className === 'string' ? className.split(/\s+/) : []
+  for (const name of names) {
+    if (typeof name === 'string' && name.startsWith('language-')) return name.slice('language-'.length)
+  }
+  return undefined
+}
+
+function fencedCode(node: unknown): { readonly code: string; readonly language?: string } | undefined {
+  if (!isRecord(node) || !Array.isArray(node.children)) return undefined
+  const codeNode = node.children.find(child => isRecord(child) && child.tagName === 'code')
+  if (!isRecord(codeNode)) return undefined
+  const code = readText(codeNode)
+  const language = readLanguage(codeNode)
+  return language === undefined ? { code } : { code, language }
+}
+
+function safeHref(value: unknown): string | undefined {
+  if (typeof value !== 'string' || !value) return undefined
   try {
     const url = new URL(value)
-    if (['http:', 'https:'].includes(url.protocol) && !url.username && !url.password) return url.href
+    if ((url.protocol === 'http:' || url.protocol === 'https:') && !url.username && !url.password) return url.href
   } catch {
     // An incomplete or unsupported reference stays readable text.
   }
   return undefined
 }
 
-function inline(text: string): ReactNode[] {
-  const nodes: ReactNode[] = []
-  let offset = 0
-  for (const match of text.matchAll(inlineTokens)) {
-    nodes.push(text.slice(offset, match.index))
-    const value = match[0]
-    const key = `${match.index}`
-    if (value.startsWith('[') && text[match.index - 1] === '!') nodes.push(value)
-    else if (value.startsWith('`')) nodes.push(<code key={key}>{value.slice(1, -1)}</code>)
-    else if (value.startsWith('**')) nodes.push(<strong key={key}>{value.slice(2, -2)}</strong>)
-    else {
-      const end = value.indexOf('](')
-      const href = safeUrl(value.slice(end + 2, -1))
-      nodes.push(
-        href ? (
-          <a key={key} href={href} target="_blank" rel="noopener noreferrer">
-            {value.slice(1, end)}
-          </a>
-        ) : (
-          value
-        ),
-      )
-    }
-    offset = match.index + value.length
-  }
-  nodes.push(text.slice(offset))
-  return nodes
+const components: Components = {
+  a: ({ href, children }) => {
+    const safe = safeHref(href)
+    return safe ? (
+      <a href={safe} target="_blank" rel="noreferrer noopener">
+        {children}
+      </a>
+    ) : (
+      <span>{children}</span>
+    )
+  },
+  pre: ({ node, children }) => {
+    const fenced = fencedCode(node)
+    if (fenced)
+      return <CodeBlock code={fenced.code} {...(fenced.language === undefined ? {} : { language: fenced.language })} />
+    return <pre>{children}</pre>
+  },
+  code: ({ children }) => <code className="rounded-sm bg-muted px-1 py-0.5 font-mono text-xs">{children}</code>,
+  table: ({ children }) => (
+    <div className="max-w-full overflow-x-auto">
+      <table className="w-full border-collapse text-sm">{children}</table>
+    </div>
+  ),
+  blockquote: ({ children }) => (
+    <blockquote className="border-l-2 border-border pl-3 text-muted-foreground">{children}</blockquote>
+  ),
+  img: ({ alt }) => <span>{alt ?? ''}</span>,
 }
 
-function parseFence(line: string): string | undefined {
-  return /^ {0,3}(`{3,}|~{3,})/.exec(line)?.[1]
-}
-
-function parseHeading(line: string): { readonly level: number; readonly text: string } | undefined {
-  const match = /^ {0,3}(#{1,6})\s+(.+)$/.exec(line)
-  const marker = match?.[1]
-  const text = match?.[2]
-  return marker === undefined || text === undefined ? undefined : { level: marker.length, text }
-}
-
-function parseListItem(
-  line: string,
-): { readonly ordered: boolean; readonly start?: string; readonly text: string } | undefined {
-  const match = /^ {0,3}(?:([-*+])|([0-9]{1,9})[.)])\s+(.+)$/.exec(line)
-  const text = match?.[3]
-  if (text === undefined) return undefined
-  const start = match?.[2]
-  return start === undefined ? { ordered: false, text } : { ordered: true, start, text }
-}
-
-/** A small text-only subset of Markdown. Raw HTML and images never become application DOM. */
+/** GFM Markdown with safe http(s) links and React-rendered, CSP-safe syntax highlighting. */
 export function MessageContent(props: { readonly text: string }) {
-  const lines = props.text.replace(/\r\n?/g, '\n').split('\n')
-  const blocks: ReactNode[] = []
-  let index = 0
-  while (index < lines.length) {
-    const key = String(index)
-    const line = lines[index++]
-    if (line === undefined) break
-    if (!line.trim()) continue
-    const fence = parseFence(line)
-    if (fence) {
-      const body: string[] = []
-      while (index < lines.length) {
-        const next = lines[index++]
-        if (next === undefined) break
-        const closing = parseFence(next)
-        if (closing && closing[0] === fence[0] && closing.length >= fence.length && next.trim() === closing) break
-        body.push(next)
-      }
-      blocks.push(
-        <pre key={key}>
-          <code>{body.join('\n')}</code>
-        </pre>,
-      )
-      continue
-    }
-    const title = parseHeading(line)
-    if (title) {
-      blocks.push(title.level <= 2 ? <h2 key={key}>{inline(title.text)}</h2> : <h3 key={key}>{inline(title.text)}</h3>)
-      continue
-    }
-    const item = parseListItem(line)
-    if (item) {
-      const items: ReactNode[] = []
-      let current = item
-      for (;;) {
-        items.push(<li key={items.length}>{inline(current.text)}</li>)
-        const peek = lines[index]
-        const next = peek === undefined ? undefined : parseListItem(peek)
-        if (!next || next.ordered !== item.ordered) break
-        current = next
-        index++
-      }
-      blocks.push(
-        item.ordered ? (
-          <ol key={key} start={item.start === undefined ? undefined : Number(item.start)}>
-            {items}
-          </ol>
-        ) : (
-          <ul key={key}>{items}</ul>
-        ),
-      )
-      continue
-    }
-    const paragraph = [line]
-    while (index < lines.length) {
-      const next = lines[index]
-      if (next === undefined || !next.trim() || parseHeading(next) || parseFence(next) || parseListItem(next)) break
-      paragraph.push(next)
-      index++
-    }
-    blocks.push(<p key={key}>{inline(paragraph.join('\n'))}</p>)
-  }
-  return <div className="message-content">{blocks}</div>
+  return (
+    <div className="message-content">
+      <Markdown remarkPlugins={[remarkGfm]} components={components}>
+        {props.text}
+      </Markdown>
+    </div>
+  )
 }
