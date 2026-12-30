@@ -11,6 +11,12 @@ export function createSettingsRoutes(settings: SettingsService): Router {
       json(res, 200, await settings.read())
     }),
   )
+  router.post(
+    '/api/settings/runtime/check',
+    route(async (_req, res) => {
+      json(res, 200, await settings.checkRuntime())
+    }),
+  )
   router.get(
     '/api/preferences',
     route(async (_req, res) => {

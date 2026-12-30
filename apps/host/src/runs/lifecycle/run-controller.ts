@@ -7,6 +7,7 @@ import type {
   ProviderResolver,
   ProviderRunSettings,
   RunBudgetLimits,
+  RunBudgetReason,
   RunContribution,
   RunEvent,
   RunFinishMeta,
@@ -22,10 +23,13 @@ import type {
   RunStore,
   RunTools,
   RunUsage,
+  RuntimeRegistry,
   ToolResult,
 } from '../ports.ts'
 import { RunFailure, runOwnerKey } from '../ports.ts'
 import { prepareRunInput } from '../preparation/index.ts'
+import { abortableDelay, decideSafeRetry } from './retry-policy.ts'
+import { canonicalJson, createToolLoopGuard, type ToolLoopGuard, type ToolLoopDecision } from './tool-loop-guard.ts'
 
 interface Execution {
   readonly requestId: string
@@ -38,16 +42,31 @@ interface Execution {
   toolQueue: Promise<void>
   waiting?: { readonly approvalId: string; readonly resolve: (allowed: boolean) => void }
   readonly waitListeners: Set<(waiting: boolean) => void>
+  budgetExceededReason?: RunBudgetReason
+  loopHalted: boolean
+  hadUserVisibleOutput: boolean
+  hadToolCall: boolean
+  hadApproval: boolean
+  lastUsageKey?: string
 }
 
 export interface RunControllerOptions {
   readonly store: RunStore
   readonly admit?: (input: Parameters<RunStore['admit']>[0], persist: RunStore['admit']) => RunRecord
-  readonly runtime: AgentRuntime
+  readonly runtime?: AgentRuntime
+  readonly runtimes?: RuntimeRegistry
   readonly providers: ProviderResolver
   readonly contributions?: readonly RunContribution[]
   readonly budget?: RunBudgetLimits
   readonly hasTools?: boolean
+  readonly retryDelayMs?: number
+  readonly maxRetries?: number
+}
+
+interface ToolCapabilityOptions {
+  readonly secrets: readonly (string | undefined)[]
+  readonly loopGuard: ToolLoopGuard
+  readonly latestUsage: () => RunUsage
 }
 
 /** How long a new run waits for a stopped execution to release its owner. */
@@ -75,6 +94,78 @@ function mapAdmitError(error: unknown): RunFailure {
   if (code === 'REQUEST_ACTIVE' || code === 'RUN_OWNER_BUSY') return new RunFailure('RUN_OWNER_BUSY')
   if (code && admitPassthroughCodes.has(code)) return new RunFailure(code)
   return new RunFailure('REQUEST_NOT_SAVED')
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+const secretPatterns: readonly RegExp[] = [
+  /Bearer\s+[A-Za-z0-9._~+/=-]{6,}/gi,
+  /sk-ant-[A-Za-z0-9_-]{12,}/g,
+  /sk-[A-Za-z0-9_-]{12,}/g,
+  /AIza[A-Za-z0-9_-]{20,}/g,
+  /(?:authorization|x-api-key)["']?\s*[:=]\s*["']?(?:(?:bearer|basic)\s+)?(?:\[REDACTED\]|[^\s,;'"}\]]+)/gi,
+]
+
+/** Removes credential shapes and the active provider key from tool previews. */
+export function redactToolText(text: string, secrets: readonly (string | undefined)[]): string {
+  let redacted = text
+  const values = secrets
+    .filter((secret): secret is string => typeof secret === 'string' && secret.length >= 6)
+    .toSorted((left, right) => right.length - left.length)
+  for (const secret of values) redacted = redacted.split(secret).join('[REDACTED]')
+  for (const pattern of secretPatterns) redacted = redacted.replace(pattern, '[REDACTED]')
+  return redacted
+}
+
+const summaryKeys = ['path', 'query', 'attachmentId', 'slideId', 'sourceId', 'label', 'target'] as const
+
+function summarizeToolArgs(args: unknown, secrets: readonly (string | undefined)[]): string | undefined {
+  if (!isRecord(args)) return undefined
+  const record = args
+  let candidate: string | undefined
+  for (const key of summaryKeys) {
+    const value = record[key]
+    if (typeof value === 'string' && value.length > 0) {
+      candidate = value
+      break
+    }
+  }
+  if (candidate === undefined) {
+    for (const value of Object.values(record)) {
+      if (typeof value !== 'string' || value.length === 0) continue
+      if (value.length <= 200) {
+        candidate = value
+        break
+      }
+      candidate ??= value
+    }
+  }
+  if (candidate === undefined) return undefined
+  return redactToolText(candidate, secrets).slice(0, 200)
+}
+
+function previewToolInput(args: unknown, secrets: readonly (string | undefined)[]): string {
+  return redactToolText(canonicalJson(args), secrets).slice(0, 2048)
+}
+
+function previewToolOutput(result: ToolResult, secrets: readonly (string | undefined)[]): string {
+  const text = result.content
+    .filter(item => item.type === 'text')
+    .map(item => item.text)
+    .join('\n')
+  return redactToolText(text, secrets).slice(0, 4096)
+}
+
+function commitResult(result: RunResult): void {
+  if (!('commit' in result)) return
+  const commit = result.commit
+  if (typeof commit === 'function') commit()
+}
+
+function providerSecrets(provider: ProviderRunSettings | undefined): readonly (string | undefined)[] {
+  return [provider?.key, provider?.auth?.kind === 'api-key' ? provider.auth.key : undefined]
 }
 
 /**
@@ -118,7 +209,8 @@ export class RunController {
       if (this.busy.has(key)) throw new RunFailure('RUN_OWNER_BUSY')
       if (this.options.store.activeFor(plan.owner)) throw new RunFailure('RUN_OWNER_BUSY')
       if (this.busy.size >= maxBusyOwners) throw new RunFailure('HOST_BUSY')
-      const runtime = options?.runtime ?? this.options.runtime
+      const runtime = options?.runtime ?? this.options.runtimes?.get(plan.selection.runtimeId) ?? this.options.runtime
+      if (!runtime) throw new RunFailure('RUNTIME_UNAVAILABLE')
       let provider: ProviderRunSettings | undefined
       if (!plan.skipRuntime) {
         const availability = await runtime.availability()
@@ -161,6 +253,10 @@ export class RunController {
         work: Promise.resolve(),
         toolQueue: Promise.resolve(),
         waitListeners: new Set(),
+        loopHalted: false,
+        hadUserVisibleOutput: false,
+        hadToolCall: false,
+        hadApproval: false,
       }
       this.executions.set(requestId, execution)
       this.busy.set(key, execution)
@@ -186,12 +282,29 @@ export class RunController {
       owner: request.owner,
       status: request.status,
       ...(request.errorCode ? { errorCode: request.errorCode } : {}),
+      ...(request.stopReason ? { stopReason: request.stopReason } : {}),
+      ...(request.errorDetail ? { errorDetail: request.errorDetail } : {}),
+      ...(request.usage ? { usage: request.usage } : {}),
       text: this.options.store.text(requestId),
       sequence: request.lastSequence,
       ...(this.options.hasTools === true
         ? { pendingApproval: this.options.store.approvals?.pending(requestId) ?? null }
         : {}),
     }
+  }
+
+  activeSnapshot(requestId: string): RunSnapshot {
+    return this.get(requestId)
+  }
+
+  selectionOf(requestId: string): RunRecord['selection'] | undefined {
+    return this.options.store.get(requestId)?.selection
+  }
+
+  wait(requestId: string): Promise<RunSnapshot> {
+    const execution = this.executions.get(requestId)
+    if (!execution) return Promise.resolve(this.get(requestId))
+    return execution.work.then(() => this.get(requestId))
   }
 
   decide(requestId: string, approvalId: string, decision: 'allow-once' | 'refuse'): ApprovalView {
@@ -266,14 +379,22 @@ export class RunController {
     runtime: AgentRuntime,
     provider: ProviderRunSettings | undefined,
   ): Promise<void> {
-    const budget = createRunBudget(this.options.budget, () => execution.abort.abort())
+    const budget = createRunBudget(this.options.budget, () => {
+      execution.budgetExceededReason = budget.exceeded() ?? 'model-calls'
+      execution.abort.abort()
+    })
+    const loopGuard = createToolLoopGuard()
+    const contextWindow = provider?.capabilities?.contextWindow
     let result: RunResult = { status: 'completed', usage: budget.latest() }
 
     try {
       let current = plan
       for (;;) {
+        execution.hadUserVisibleOutput = false
+        execution.hadToolCall = false
+        execution.hadApproval = false
         await current.beforeRun?.(this.lifecycleContext(execution))
-        if (execution.ended) break
+        if (execution.ended || execution.budgetExceededReason) break
         if (!current.skipRuntime) {
           const prepared = await prepareRunInput({
             plan: current,
@@ -289,13 +410,25 @@ export class RunController {
             },
           })
           const input: RunInput = prepared.tools
-            ? { ...prepared, tools: this.toolCapability(execution, prepared.tools) }
+            ? {
+                ...prepared,
+                tools: this.toolCapability(execution, prepared.tools, {
+                  secrets: providerSecrets(prepared.provider),
+                  loopGuard,
+                  latestUsage: () => budget.latest(),
+                }),
+              }
             : prepared
-          result = await runtime.run(input, this.sink(execution, budget.record))
+          result = await this.runWithRetry(
+            execution,
+            runtime,
+            input,
+            this.sink(execution, budget.record, contextWindow),
+          )
         } else {
           result = { status: 'completed', usage: budget.latest() }
         }
-        if (execution.ended || result.status !== 'completed') break
+        if (execution.ended || execution.budgetExceededReason || result.status !== 'completed') break
         const next = await current.next?.(result, this.lifecycleContext(execution))
         if (!next) break
         current = next
@@ -313,19 +446,24 @@ export class RunController {
 
     if (!execution.ended) {
       let saved: boolean
-      if (result.status === 'completed') saved = this.end(execution, 'completed')
-      else if (result.status === 'paused')
-        saved = this.end(execution, 'paused', undefined, { stopReason: result.reason })
-      else
-        saved = this.end(
-          execution,
-          'failed',
-          result.error.code,
-          result.error.detail === undefined ? undefined : { errorDetail: result.error.detail },
-        )
-      if (saved && result.status !== 'failed') {
+      if (execution.budgetExceededReason) {
+        saved = this.end(execution, 'paused', undefined, {
+          stopReason: 'budget-exceeded',
+          usage: budget.latest(),
+        })
+      } else if (result.status === 'completed') {
+        saved = this.end(execution, 'completed', undefined, { usage: result.usage })
+      } else if (result.status === 'paused') {
+        saved = this.end(execution, 'paused', undefined, { stopReason: result.reason, usage: result.usage })
+      } else {
+        saved = this.end(execution, 'failed', result.error.code, {
+          usage: result.usage,
+          ...(result.error.detail === undefined ? {} : { errorDetail: result.error.detail }),
+        })
+      }
+      if (saved && (execution.budgetExceededReason !== undefined || result.status !== 'failed')) {
         try {
-          result.commit?.()
+          commitResult(result)
         } catch {
           /* The native session is not kept; the next run starts a new one. */
         }
@@ -345,10 +483,60 @@ export class RunController {
       }
   }
 
-  private sink(execution: Execution, record: (total: RunUsage) => void): RunSink {
+  private async runWithRetry(
+    execution: Execution,
+    runtime: AgentRuntime,
+    input: RunInput,
+    sink: RunSink,
+  ): Promise<RunResult> {
+    const maxRetries = this.options.maxRetries ?? 2
+    let attempt = 0
+    for (;;) {
+      const result = await runtime.run(input, sink)
+      if (execution.ended || execution.abort.signal.aborted || execution.budgetExceededReason) return result
+      if (result.status !== 'failed') return result
+
+      const decision = decideSafeRetry({
+        error: result.error,
+        attempt,
+        maxRetries,
+        hadUserVisibleOutput: execution.hadUserVisibleOutput,
+        hadToolCall: execution.hadToolCall,
+        hadApproval: execution.hadApproval,
+      })
+      if (!decision.retry) return result
+
+      const delayMs = this.options.retryDelayMs ?? decision.delayMs
+      try {
+        await this.writeEvent(execution, {
+          kind: 'notice',
+          code: 'PROVIDER_RETRYING',
+          detail: { attempt: attempt + 1, maxRetries, delayMs },
+        })
+      } catch {
+        return result
+      }
+
+      const completed = await abortableDelay(delayMs, execution.abort.signal)
+      if (!completed || execution.ended || execution.abort.signal.aborted || execution.budgetExceededReason)
+        return result
+      attempt += 1
+    }
+  }
+
+  private sink(execution: Execution, record: (total: RunUsage) => void, contextWindow?: number): RunSink {
     return {
       emit: event => this.writeEvent(execution, event),
-      usage: total => record(total),
+      usage: total => {
+        record(total)
+        const usage = { ...total, ...(contextWindow === undefined ? {} : { contextWindow }) }
+        const key = canonicalJson(usage)
+        if (execution.lastUsageKey === key) return
+        execution.lastUsageKey = key
+        void this.writeEvent(execution, { kind: 'usage', usage }).catch(() => {
+          /* A refused or failed write already ended the request; usage is informational after that. */
+        })
+      },
     }
   }
 
@@ -414,6 +602,7 @@ export class RunController {
 
   private async writeEvent(execution: Execution, event: RunEvent): Promise<void> {
     if (execution.ended) throw new Error('Request ended')
+    if (event.kind === 'text' || event.kind === 'thinking') execution.hadUserVisibleOutput = true
     let saved: RequestEvent
     try {
       saved = this.options.store.append(execution.requestId, event)
@@ -438,6 +627,7 @@ export class RunController {
       throw new RunFailure('REQUEST_NOT_SAVED')
     }
 
+    execution.hadApproval = true
     if (change.approval.state === 'refused') return false
 
     const allowed = new Promise<boolean>(resolve => {
@@ -450,8 +640,28 @@ export class RunController {
     return allowed
   }
 
-  private toolCapability(execution: Execution, tools: RunTools): RunTools {
+  private toolCapability(execution: Execution, tools: RunTools, options: ToolCapabilityOptions): RunTools {
     const failure = (code: string): ToolResult => ({ isError: true, content: [{ type: 'text', text: code }] })
+
+    const applyLoopDecision = async (decision: ToolLoopDecision, toolName: string): Promise<ToolResult | undefined> => {
+      if (decision.action === 'warn')
+        try {
+          await this.writeEvent(execution, {
+            kind: 'notice',
+            code: 'TOOL_LOOP_WARNING',
+            detail: { tool: toolName, count: decision.count },
+          })
+          return undefined
+        } catch {
+          return failure('REQUEST_NOT_SAVED')
+        }
+      if (decision.action !== 'halt') return undefined
+      execution.loopHalted = true
+      this.end(execution, 'failed', 'TOOL_LOOP_HALTED', { usage: options.latestUsage() })
+      execution.abort.abort()
+      return failure('TOOL_LOOP_HALTED')
+    }
+
     return {
       context: tools.context,
       manifest: tools.manifest,
@@ -461,24 +671,46 @@ export class RunController {
           if (execution.ended || execution.abort.signal.aborted) return failure('REQUEST_CLOSED')
           if (!tools.schemas.some(tool => tool.name === name)) return failure('TOOL_NOT_ALLOWED')
           const activityId = `tool-${randomUUID()}`
-          const emit = (status: 'running' | 'completed' | 'failed') => {
+          const startedAt = new Date().toISOString()
+          const summary = summarizeToolArgs(args, options.secrets)
+          const inputPreview = previewToolInput(args, options.secrets)
+          const emit = (
+            status: 'running' | 'completed' | 'failed',
+            details: {
+              readonly endedAt?: string
+              readonly outputPreview?: string
+              readonly errorDetail?: string
+            } = {},
+          ) => {
             if (execution.ended) return
             this.publish(
               this.options.store.append(execution.requestId, {
                 kind: 'activity',
                 id: activityId,
-                label: name,
+                label: name.slice(0, 100),
                 type: 'tool',
                 status,
+                startedAt,
+                ...(details.endedAt === undefined ? {} : { endedAt: details.endedAt }),
+                ...(summary === undefined ? {} : { summary }),
+                inputPreview,
+                ...(details.outputPreview === undefined ? {} : { outputPreview: details.outputPreview }),
+                ...(details.errorDetail === undefined ? {} : { errorDetail: details.errorDetail }),
               }),
             )
           }
+
           try {
             emit('running')
-            const result = await tools.call(name, args)
-            if (execution.ended || execution.abort.signal.aborted) return failure('REQUEST_CLOSED')
-            emit(result.isError ? 'failed' : 'completed')
-            return result
+          } catch {
+            if (!execution.ended) this.end(execution, 'failed', 'REQUEST_NOT_SAVED')
+            return failure('REQUEST_NOT_SAVED')
+          }
+
+          execution.hadToolCall = true
+          let result: ToolResult
+          try {
+            result = await tools.call(name, args)
           } catch (error) {
             if (execution.ended || execution.abort.signal.aborted) return failure('REQUEST_CLOSED')
             const code = errorCodeOf(error)
@@ -486,13 +718,35 @@ export class RunController {
               this.end(execution, 'failed', 'REQUEST_NOT_SAVED')
               return failure('REQUEST_NOT_SAVED')
             }
+            const endedAt = new Date().toISOString()
+            const message = error instanceof Error ? error.message : String(error)
+            const errorDetail = redactToolText(message, options.secrets).slice(0, 4096)
             try {
-              emit('failed')
+              emit('failed', { endedAt, errorDetail })
             } catch {
-              this.end(execution, 'failed', 'REQUEST_NOT_SAVED')
+              if (!execution.ended) this.end(execution, 'failed', 'REQUEST_NOT_SAVED')
+              return failure('REQUEST_NOT_SAVED')
             }
+            const halted = await applyLoopDecision(options.loopGuard.record(name, args, true), name)
+            if (halted) return halted
             return failure(code && /^SOURCE_[A-Z_]+$/.test(code) ? code : 'TOOL_FAILED')
           }
+
+          if (execution.ended || execution.abort.signal.aborted) return failure('REQUEST_CLOSED')
+          const endedAt = new Date().toISOString()
+          const preview = previewToolOutput(result, options.secrets)
+          try {
+            emit(
+              result.isError ? 'failed' : 'completed',
+              result.isError ? { endedAt, errorDetail: preview } : { endedAt, outputPreview: preview },
+            )
+          } catch {
+            if (!execution.ended) this.end(execution, 'failed', 'REQUEST_NOT_SAVED')
+            return failure('REQUEST_NOT_SAVED')
+          }
+          const halted = await applyLoopDecision(options.loopGuard.record(name, args, result.isError), name)
+          if (halted) return halted
+          return result
         })
         execution.toolQueue = work.then(
           () => {},

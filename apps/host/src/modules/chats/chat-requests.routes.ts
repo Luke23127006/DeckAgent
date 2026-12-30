@@ -109,6 +109,24 @@ export function createChatRequestRoutes(
     }),
   )
 
+  router.post(
+    '/api/requests/:requestId/continue',
+    request,
+    route(async (req, res) => {
+      if (!requests) throw new HttpError(404, 'REQUEST_NOT_FOUND')
+      json(res, 202, await requests.continue(param(req, 'requestId')))
+    }),
+  )
+
+  router.post(
+    '/api/sessions/:sessionId/compact',
+    params({ sessionId: WORD_ID }),
+    route(async (req, res) => {
+      if (!requests) throw new HttpError(404, 'SESSION_NOT_FOUND')
+      json(res, 200, await requests.compact(param(req, 'sessionId')))
+    }),
+  )
+
   router.get(
     '/api/requests/:requestId',
     request,

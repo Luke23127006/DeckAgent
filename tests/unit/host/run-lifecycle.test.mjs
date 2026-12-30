@@ -168,11 +168,14 @@ function createRunStore() {
       if (event.kind === 'text') texts.set(requestId, texts.get(requestId) + event.text)
       return saved
     },
-    finish(requestId, status, errorCode) {
+    finish(requestId, status, errorCode, meta) {
       const record = recordOf(requestId)
       record.status = status
       if (errorCode === undefined) delete record.errorCode
       else record.errorCode = errorCode
+      if (meta?.stopReason !== undefined) record.stopReason = meta.stopReason
+      if (meta?.errorDetail !== undefined) record.errorDetail = meta.errorDetail
+      if (meta?.usage !== undefined) record.usage = meta.usage
       return []
     },
     get(requestId) {
@@ -381,8 +384,9 @@ test('RunController aborts the run signal when the budget is exceeded', async ()
   await waitFor(() => controller.get(snapshot.requestId).status !== 'active')
 
   assert.equal(aborted, true)
-  assert.equal(controller.get(snapshot.requestId).status, 'failed')
-  assert.equal(controller.get(snapshot.requestId).errorCode, 'STOPPED')
+  assert.equal(controller.get(snapshot.requestId).status, 'paused')
+  assert.equal(controller.get(snapshot.requestId).stopReason, 'budget-exceeded')
+  assert.equal(controller.get(snapshot.requestId).errorCode, undefined)
   await controller.close()
 })
 

@@ -73,7 +73,13 @@ import {
   createWorkspaceRoutes,
   mapWorkspaceError,
 } from './modules/workspaces/index.ts'
-import { RunController, createRuntimeRegistry, type PreparationContext, type RuntimeRegistry } from './runs/index.ts'
+import {
+  RunController,
+  createRuntimeRegistry,
+  type PreparationContext,
+  type RunBudgetLimits,
+  type RuntimeRegistry,
+} from './runs/index.ts'
 import { OpenCodeAgentRuntime, findExecutable, type OpenCodeOptions } from './runtimes/opencode/index.ts'
 import {
   StorageError,
@@ -119,6 +125,8 @@ export interface LocalWebOptions {
   readonly providerAccess?: Pick<ProviderServiceOptions, 'check' | 'catalog' | 'catalogDescriptors' | 'test'>
   /** Controlled HTTP seam for research tests. Production always uses fixed Tavily endpoints. */
   readonly researchAccess?: { readonly fetch: typeof fetch; readonly key?: string }
+  /** Resource limits for one run. Defaults to 60 model calls and 200,000 output tokens. */
+  readonly budget?: RunBudgetLimits
 }
 
 /** Wires the shared ChatDatabase with chat, attachment and run stores for atomic admission and settlement. */
@@ -335,6 +343,7 @@ async function createRuntimeLayer(
       return research.settings()
     },
     runtimeAvailability: () => defaultRuntime().availability(),
+    rescanRuntime: () => openCode.rescan(),
   })
   const chats = new ChatService(sessions.chats, sessions.runs, registry, settings, chatMarks(decks, drafts))
 
@@ -445,7 +454,8 @@ function createHostOptions(
   const runs = new RunController({
     store: sessions.runs,
     admit: (input, persist) => runtime.inputs.admitDraft({ ...input, sessionId: input.owner.id }, persist),
-    runtime: agentRuntime,
+    runtimes: runtime.runtimes,
+    budget: options.budget ?? { modelCalls: 60, outputTokens: 200_000 },
     providers: {
       resolve: async selected => {
         if (

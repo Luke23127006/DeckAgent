@@ -72,6 +72,9 @@ export interface RunSnapshot {
   readonly owner: RunOwner
   readonly status: RequestStatus
   readonly errorCode?: string
+  readonly stopReason?: RunStopReason
+  readonly errorDetail?: RunErrorDetail
+  readonly usage?: RunUsageView
   readonly text: string
   readonly sequence: number
   readonly pendingApproval?: ApprovalView | null
@@ -291,6 +294,9 @@ export interface RunRecord {
   readonly startedAt: string
   readonly endedAt?: string
   readonly errorCode?: string
+  readonly stopReason?: RunStopReason
+  readonly errorDetail?: RunErrorDetail
+  readonly usage?: RunUsageView
   readonly lastSequence: number
   readonly summarized?: true
 }

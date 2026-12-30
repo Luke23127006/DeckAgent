@@ -14,6 +14,7 @@ export interface SettingsServiceDependencies {
   readonly providers: SettingsProviders
   readResearch(): NonNullable<WebSettings['research']>
   runtimeAvailability(): Promise<RuntimeAvailability>
+  rescanRuntime?: () => Promise<RuntimeAvailability>
 }
 
 /** Owns Host settings projection, Browser preferences and last selectable model choice. */
@@ -58,7 +59,16 @@ export class SettingsService {
       preferencesVersion: this.store.preferencesVersion(),
       persistentKeys: this.deps.providers.persistentKeys,
       builtIns: this.deps.providers.builtIns,
-      runtime: availability.available ? { available: true } : { available: false, reason: availability.code },
+      runtime: runtimeView(availability),
     }
   }
+
+  async checkRuntime(): Promise<WebSettings['runtime']> {
+    const availability = await (this.deps.rescanRuntime ?? this.deps.runtimeAvailability)()
+    return runtimeView(availability)
+  }
+}
+
+function runtimeView(availability: RuntimeAvailability): WebSettings['runtime'] {
+  return availability.available ? { available: true } : { available: false, reason: availability.code }
 }
