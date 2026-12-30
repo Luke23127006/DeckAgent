@@ -711,7 +711,7 @@
     },
     {
       "files": [
-        "**/apps/web/src/{pages,components,layouts,contexts,hooks,api,editor,styles}/**/*.{ts,tsx,mts,cts,js,mjs,cjs}",
+        "**/apps/web/src/{pages,components,layouts,contexts,hooks,api,editor,background,styles}/**/*.{ts,tsx,mts,cts,js,mjs,cjs}",
         "**/apps/web/src/routes.{ts,tsx,mts,cts,js,mjs,cjs}",
         "**/apps/web/src/text.{ts,tsx,mts,cts,js,mjs,cjs}"
       ],
@@ -1093,6 +1093,97 @@
                   "@/api/*"
                 ],
                 "message": "src/editor/ must not call the Host. A page sends editor writes through a mutation hook."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "**/apps/web/src/background/**/*.{ts,tsx,mts,cts,js,mjs,cjs}"
+      ],
+      "rules": {
+        "eslint/no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": [
+                  "@deckagent/*/src/*",
+                  "@deckagent/*/lib/*",
+                  "**/packages/*/*/src/*",
+                  "**/packages/*/*/lib/*",
+                  "**/apps/*/src/*",
+                  "**/apps/*/lib/*"
+                ],
+                "message": "Import another package through its public exports only."
+              },
+              {
+                "group": [
+                  "node:*",
+                  "node:*/*"
+                ],
+                "message": "Browser code must not import Node-only modules."
+              },
+              {
+                "group": [
+                  "@deckagent/*",
+                  "!@deckagent/host-contracts"
+                ],
+                "message": "Browser code imports only @deckagent/host-contracts from the workspace."
+              },
+              {
+                "group": [
+                  "**/mocks",
+                  "**/mocks/**",
+                  "msw",
+                  "msw/*"
+                ],
+                "message": "Product code must not import development mocks or MSW. Only src/main.tsx starts the mocks."
+              },
+              {
+                "group": [
+                  "react",
+                  "react/*",
+                  "react-dom",
+                  "react-dom/*",
+                  "@tanstack/*"
+                ],
+                "message": "src/background/ must not import React or TanStack Query. Keep it free of UI code."
+              },
+              {
+                "group": [
+                  "**/pages/**",
+                  "**/components/**",
+                  "**/layouts/**",
+                  "**/hooks/**",
+                  "**/contexts/**",
+                  "@/pages/*",
+                  "@/components/*",
+                  "@/layouts/*",
+                  "@/hooks/*",
+                  "@/contexts/*"
+                ],
+                "message": "src/background/ must not import UI code."
+              },
+              {
+                "group": [
+                  "**/api",
+                  "**/api/**",
+                  "@/api",
+                  "@/api/*"
+                ],
+                "message": "src/background/ must not access src/api/. Keep Host calls in src/api/ and hooks."
+              },
+              {
+                "group": [
+                  "**/editor",
+                  "**/editor/**",
+                  "@/editor",
+                  "@/editor/*"
+                ],
+                "message": "src/background/ must not import the canvas editor core."
               }
             ]
           }

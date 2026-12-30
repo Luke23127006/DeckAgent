@@ -30,15 +30,19 @@ const BROWSER_DIRECTORIES = ['apps/web/src', 'packages/client/runtime/src']
 
 const DOMAIN_DIRECTORIES = ['packages/presentation']
 
-const FORMAT_ADAPTER_DIRECTORIES = ['packages/presentation/html', 'packages/presentation/pptx']
+const HOST_LAYER_FOLDERS = new Set(['db', 'http', 'modules', 'runs', 'runtimes', 'storage', 'tools'])
 
-const CONCRETE_ADAPTER_PACKAGES = new Set(['@deckagent/html-format', '@deckagent/pptx-format'])
+const WEB_LAYER_FOLDERS = new Set(['api', 'background', 'components', 'contexts', 'editor', 'hooks', 'layouts', 'pages', 'styles'])
+
+const NON_ADAPTER_PRESENTATION_DIRS = new Set([
+  'packages/presentation/design',
+  'packages/presentation/document',
+  'packages/presentation/deck',
+])
 
 const RUNTIME_PACKAGES = new Set(['@deckagent/host', '@deckagent/browser-runtime'])
 
 const LIFECYCLE_DIRECTORIES = ['apps/host/src/runs']
-
-const ROLE_FILE_MODULES = ['chats', 'attachments', 'workspaces', 'providers', 'research', 'deck', 'settings']
 
 const ROLE_FILE_EXPORTS = {
   service: [
@@ -249,7 +253,19 @@ export const checkBoundaries = snapshot => {
   const packageEdges = []
   const featureEdges = []
   const moduleEdges = []
-  const roleFileModules = new Set(snapshot.roleFileModules ?? ROLE_FILE_MODULES)
+  const roleFileModules =
+    snapshot.roleFileModules == null ? null : new Set(snapshot.roleFileModules)
+  const allowedLayers = {
+    host: new Set(snapshot.allowedLayers?.host ?? HOST_LAYER_FOLDERS),
+    web: new Set(snapshot.allowedLayers?.web ?? WEB_LAYER_FOLDERS),
+  }
+  const formatAdapterWorkspaces = workspaces.filter(
+    workspace =>
+      /^packages\/presentation\/[^/]+$/.test(workspace.dir) && !NON_ADAPTER_PRESENTATION_DIRS.has(workspace.dir),
+  )
+  const formatAdapterDirectories = formatAdapterWorkspaces.map(workspace => workspace.dir)
+  const concreteAdapterPackages = new Set(formatAdapterWorkspaces.map(workspace => workspace.name))
+  const unknownLayerFolders = new Set()
 
   for (const file of files) {
     const declarations = extractDeclarations(file.path, file.content)
@@ -268,7 +284,25 @@ export const checkBoundaries = snapshot => {
     const sourceIntegration = productionSource ? integrationOfPath(file.path) : null
     const sourceRuntime = productionSource ? runtimeOfPath(file.path) : null
     const sourceModule = productionSource ? moduleOfPath(file.path) : null
-    if (sourceModule !== null && roleFileModules.has(sourceModule)) {
+    if (productionSource) {
+      const layerMatch = /^apps\/(host|web)\/src\/([^/]+)\//.exec(file.path)
+      if (layerMatch !== null) {
+        const [, app, folder] = layerMatch
+        if (!allowedLayers[app].has(folder)) {
+          const folderPath = `apps/${app}/src/${folder}`
+          if (!unknownLayerFolders.has(folderPath)) {
+            unknownLayerFolders.add(folderPath)
+            add(
+              folderPath,
+              1,
+              'unknown-layer-folder',
+              `Unknown top-level layer folder "${folderPath}". Place code in an existing owner, or propose adding this layer to docs/conventions/project-structure.md, .oxlintrc.json, and scripts/check-boundaries.mjs with the user.`,
+            )
+          }
+        }
+      }
+    }
+    if (sourceModule !== null && (roleFileModules === null || roleFileModules.has(sourceModule))) {
       const role = roleOfPath(file.path)
       for (const expected of ROLE_FILE_EXPORTS[role] ?? []) {
         if (!declarations[expected.kind].some(item => expected.pattern.test(item.name))) {
@@ -389,7 +423,7 @@ export const checkBoundaries = snapshot => {
       }
 
       if (isUnder(file.path, 'packages/presentation/deck') && targetWorkspace !== undefined) {
-        if (CONCRETE_ADAPTER_PACKAGES.has(targetWorkspace.name)) {
+        if (concreteAdapterPackages.has(targetWorkspace.name)) {
           add(
             file.path,
             line,
@@ -400,7 +434,7 @@ export const checkBoundaries = snapshot => {
       }
 
       if (
-        FORMAT_ADAPTER_DIRECTORIES.some(directory => isUnder(file.path, directory)) &&
+        formatAdapterDirectories.some(directory => isUnder(file.path, directory)) &&
         targetWorkspace !== undefined
       ) {
         if (!CONTRACTS_ALLOWED_PACKAGES.has(targetWorkspace.name)) {
