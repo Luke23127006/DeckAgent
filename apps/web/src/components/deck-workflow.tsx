@@ -1,9 +1,18 @@
-import { answerTopics } from '@deckagent/host-contracts'
-import type { AnswerTopic, InterviewView, OutlineProposal } from '@deckagent/host-contracts'
-import { Check, ChevronLeft, ChevronRight, MessageSquare, Presentation, TriangleAlert } from 'lucide-react'
+import { answerTopics, composerModes } from '@deckagent/host-contracts'
+import type { AnswerTopic, ComposerMode, InterviewView, OutlineProposal } from '@deckagent/host-contracts'
+import {
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  Globe,
+  Lightbulb,
+  MessageSquare,
+  Presentation,
+  TriangleAlert,
+} from 'lucide-react'
 import { useId, useState } from 'react'
 import type { DeckScreens } from '../hooks/use-deck-screens.ts'
-import { deckText } from '../text.ts'
+import { composerModeText, deckText } from '../text.ts'
 import { BriefRows } from './brief-details.tsx'
 import { ChipMenu } from './chip.tsx'
 import type { ChipOption } from './chip.tsx'
@@ -12,27 +21,55 @@ import { Button } from './ui/button.tsx'
 const text = deckText.workflow
 
 const modeOptions: readonly ChipOption[] = [
-  { value: 'chat', label: text.chatMode, description: text.chatModeHint, icon: MessageSquare },
-  { value: 'deck', label: text.deckMode, description: text.deckModeHint, icon: Presentation },
+  {
+    value: 'chat',
+    label: composerModeText.modes.chat.label,
+    description: composerModeText.modes.chat.hint,
+    icon: MessageSquare,
+  },
+  {
+    value: 'deck',
+    label: composerModeText.modes.deck.label,
+    description: composerModeText.modes.deck.hint,
+    icon: Presentation,
+  },
+  {
+    value: 'plan',
+    label: composerModeText.modes.plan.label,
+    description: composerModeText.modes.plan.hint,
+    icon: Lightbulb,
+  },
+  {
+    value: 'research',
+    label: composerModeText.modes.research.label,
+    description: composerModeText.modes.research.hint,
+    icon: Globe,
+  },
 ]
 
 /**
- * The mode of the conversation, in the bar of the composer: a normal chat, or the preparation of a deck. The choice
- * does not send a request.
+ * The mode of the conversation, in the bar of the composer: chat, deck preparation, read-only planning or research.
+ * The choice does not send a request.
  */
-export function ModeChip(props: { readonly deck: DeckScreens; readonly busy: boolean }) {
-  const { deck } = props
-  const value = deck.active ? 'deck' : 'chat'
+export function ModeChip(props: {
+  readonly mode: ComposerMode
+  readonly onModeChange: (mode: ComposerMode) => void
+  readonly busy: boolean
+  readonly disabled?: boolean
+}) {
   return (
     <ChipMenu
       name="mode"
-      label={text.mode}
-      value={value}
+      label={composerModeText.label}
+      value={props.mode}
       options={modeOptions}
-      tinted={deck.active}
-      disabled={props.busy || !deck.interview}
-      width={320}
-      onChoose={choice => deck.setMode(choice === 'deck')}
+      tinted={props.mode !== 'chat'}
+      disabled={props.busy || props.disabled === true}
+      width={340}
+      onChoose={choice => {
+        const next = composerModes.find(item => item === choice)
+        if (next) props.onModeChange(next)
+      }}
     />
   )
 }

@@ -9,6 +9,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type {
   BriefRecord,
   BriefView,
+  ComposerMode,
   DeckChange,
   DeckSnapshot,
   InterviewState,
@@ -19,7 +20,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import userEvent from '@testing-library/user-event'
 import { HttpResponse, http } from 'msw'
 import { setupServer } from 'msw/node'
-import { useEffect, useReducer } from 'react'
+import { useEffect, useReducer, useState } from 'react'
 import { afterAll, afterEach, beforeAll, expect, it, vi } from 'vitest'
 import { configureApiClient } from '../../src/api/client.ts'
 import { ComposerMenu } from '../../src/components/composer-menu.tsx'
@@ -114,6 +115,7 @@ function mountWorkflow(
   const research = { checked: false }
   function Harness() {
     const [, force] = useReducer((n: number) => n + 1, 0)
+    const [mode, setMode] = useState<ComposerMode>('chat')
     useEffect(() => {
       rerender = force
     }, [])
@@ -137,7 +139,14 @@ function mountWorkflow(
             onSources: () => {},
           }}
         >
-          <ModeChip deck={deck} busy={false} />
+          <ModeChip
+            mode={deck.active ? 'deck' : mode}
+            onModeChange={next => {
+              setMode(next)
+              deck.setMode(next === 'deck')
+            }}
+            busy={false}
+          />
         </ComposerMenu>
         <DeckWorkflow
           deck={deck}
@@ -151,7 +160,12 @@ function mountWorkflow(
       </>
     )
   }
-  const { container } = render(<Harness />)
+  server.use(http.get(`${origin}/api/mcp/servers`, () => HttpResponse.json({ servers: [], version: 0 })))
+  const { container } = render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <Harness />
+    </QueryClientProvider>,
+  )
   return {
     deck,
     onWrite,

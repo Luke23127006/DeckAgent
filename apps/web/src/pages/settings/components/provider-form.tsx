@@ -19,7 +19,7 @@ import {
   useProviderConnectionTest,
   useProviderMutation,
 } from '../../../hooks/use-settings.ts'
-import { providerTestText, settingsErrorText, settingsText as text } from '../../../text.ts'
+import { modelPickerText, providerTestText, settingsErrorText, settingsText as text } from '../../../text.ts'
 
 /** The state of a key: available, saved but not usable, or not set. */
 export type KeyState = 'ok' | 'bad' | 'none'
@@ -56,10 +56,48 @@ function uniqueModels(models: readonly string[]): string[] {
   return [...new Set(models.map(model => model.trim()).filter(Boolean))]
 }
 
+const builtInDefaultBaseUrls: Readonly<Record<string, string>> = {
+  openai: 'https://api.openai.com/v1',
+  anthropic: 'https://api.anthropic.com/v1',
+  google: 'https://generativelanguage.googleapis.com/v1beta',
+  deepseek: 'https://api.deepseek.com',
+  openrouter: 'https://openrouter.ai/api/v1',
+  azure: 'https://your-resource.openai.azure.com/openai',
+  ollama: 'http://127.0.0.1:11434/v1',
+  lmstudio: 'http://127.0.0.1:1234/v1',
+  vllm: 'http://127.0.0.1:8000/v1',
+  xai: 'https://api.x.ai/v1',
+  mistral: 'https://api.mistral.ai/v1',
+  groq: 'https://api.groq.com/openai/v1',
+}
+
 /** Whether a catalog entry matches the typed filter by ID or label. */
 function matchesCatalogFilter(model: ModelDescriptor, query: string): boolean {
   if (!query) return true
   return model.id.toLowerCase().includes(query) || (model.label?.toLowerCase().includes(query) ?? false)
+}
+
+function CatalogCapabilities({ descriptor }: { readonly descriptor: ModelDescriptor }) {
+  const capabilities = descriptor.capabilities
+  if (!capabilities) return null
+  const badges: string[] = []
+  if (capabilities.contextWindow !== undefined)
+    badges.push(modelPickerText.capabilities.context(capabilities.contextWindow))
+  if (capabilities.supportsVision === true) badges.push(modelPickerText.capabilities.vision)
+  if (capabilities.supportsReasoning === true) badges.push(modelPickerText.capabilities.reasoning)
+  if (!badges.length) return null
+  return (
+    <span className="ml-1 inline-flex flex-wrap items-center gap-1">
+      {badges.map(badge => (
+        <span
+          key={badge}
+          className="rounded-full border border-border bg-muted px-1.5 py-0.5 text-xs text-muted-foreground"
+        >
+          {badge}
+        </span>
+      ))}
+    </span>
+  )
 }
 
 export function ProviderForm({
@@ -84,15 +122,20 @@ export function ProviderForm({
   onSaved: (id: string) => void
   onStale: () => void
 }) {
+  const initialProtocol = saved?.protocol ?? template?.protocol ?? 'chat-completions'
+  const initialApiVersion =
+    saved?.apiVersion ?? template?.apiVersion ?? (initialProtocol === 'azure' ? text.apiVersionDefault : '')
   const [id, setId] = useState(saved?.id ?? template?.id ?? '')
   const [name, setName] = useState(saved?.displayName ?? template?.displayName ?? '')
-  const [protocol, setProtocol] = useState(saved?.protocol ?? template?.protocol ?? 'chat-completions')
+  const [protocol, setProtocol] = useState(initialProtocol)
   const [url, setUrl] = useState(saved?.baseUrl ?? template?.baseUrl ?? '')
+  const [apiVersion, setApiVersion] = useState(initialApiVersion)
   const [key, setKey] = useState('')
   const [removeKey, setRemoveKey] = useState(false)
   const [models, setModels] = useState<string[]>(() => [...(saved?.models ?? [])])
   const [typed, setTyped] = useState('')
   const [catalogSearch, setCatalogSearch] = useState('')
+  const [connectionOpen, setConnectionOpen] = useState(initialProtocol === 'azure')
   const [testResult, setTestResult] = useState<ProviderTestResponse | null>(null)
   const [baselineVersion] = useState(version)
   const [failure, setFailure] = useState<unknown>(null)
@@ -103,11 +146,21 @@ export function ProviderForm({
   const busy = mutation.isPending || catalog.isPending || test.isPending
   // A new provider of a custom API shows its connection at once; the other providers keep it in a disclosure.
   const newCustom = !saved && !template
+  const defaultBaseUrl =
+    saved?.defaultBaseUrl ??
+    template?.baseUrl ??
+    (saved?.builtIn === true ? builtInDefaultBaseUrls[saved.id] : undefined)
+  const isOpenAi = (saved?.builtIn === true && saved.id === 'openai') || template?.id === 'openai'
+  const protocolLocked = saved ? saved.builtIn && saved.id !== 'openai' : !!template && template.id !== 'openai'
+  const protocolChoices = isOpenAi
+    ? providerProtocols.filter(item => item === 'chat-completions' || item === 'responses')
+    : providerProtocols
   const dirty =
     name !== (saved?.displayName ?? template?.displayName ?? '') ||
     url !== (saved?.baseUrl ?? template?.baseUrl ?? '') ||
     id !== (saved?.id ?? template?.id ?? '') ||
     protocol !== (saved?.protocol ?? template?.protocol ?? 'chat-completions') ||
+    apiVersion !== (saved?.apiVersion ?? template?.apiVersion ?? '') ||
     models.join('\n') !== (saved?.models.join('\n') ?? '') ||
     typed.trim() !== '' ||
     key !== '' ||
@@ -173,15 +226,22 @@ export function ProviderForm({
     )
   }
 
+  function azureVersion(): string | undefined {
+    if (protocol !== 'azure') return undefined
+    return apiVersion.trim() || text.apiVersionDefault
+  }
+
   function loadCatalog() {
     if (busy || !hasUrl) return
     const inlineKey = sanitizeKey(key)
+    const version = azureVersion()
     const request: ProviderCatalogRequest =
       saved && !dirty
         ? { providerId: saved.id }
         : {
             protocol,
             baseUrl: url.trim(),
+            ...(version === undefined ? {} : { apiVersion: version }),
             ...(inlineKey ? { key: inlineKey } : {}),
           }
     setFailure(null)
@@ -195,12 +255,14 @@ export function ProviderForm({
     if (busy || !hasUrl) return
     const firstModel = uniqueModels([...models, typed])[0]
     const inlineKey = sanitizeKey(key)
+    const version = azureVersion()
     const request: ProviderTestRequest =
       saved && !dirty
         ? { providerId: saved.id, ...(firstModel ? { model: firstModel } : {}) }
         : {
             protocol,
             baseUrl: url.trim(),
+            ...(version === undefined ? {} : { apiVersion: version }),
             ...(inlineKey ? { key: inlineKey } : {}),
             ...(firstModel ? { model: firstModel } : {}),
           }
@@ -229,17 +291,18 @@ export function ProviderForm({
         <label className="settings-field">
           <span className="settings-label">{text.protocol}</span>
           <select
-            disabled={!!saved || !!template}
+            disabled={protocolLocked}
             value={protocol}
             onChange={event => {
               const next = providerProtocols.find(item => item === event.target.value)
               if (next) {
                 setProtocol(next)
+                if (next === 'azure' && !apiVersion.trim()) setApiVersion(text.apiVersionDefault)
                 clearChecks(true)
               }
             }}
           >
-            {providerProtocols.map(value => (
+            {protocolChoices.map(value => (
               <option key={value} value={value}>
                 {text.protocols[value]}
               </option>
@@ -253,15 +316,45 @@ export function ProviderForm({
             className="settings-mono"
             type="url"
             required
-            disabled={!!template}
             value={url}
             onChange={event => {
               setUrl(event.target.value)
               clearChecks(true)
             }}
           />
+          {defaultBaseUrl !== undefined && url !== defaultBaseUrl && (
+            <div>
+              <Button
+                type="button"
+                variant="ghost"
+                size="compact"
+                onClick={() => {
+                  setUrl(defaultBaseUrl)
+                  clearChecks(true)
+                }}
+              >
+                {text.resetDefault}
+              </Button>
+            </div>
+          )}
         </label>
       </div>
+      {protocol === 'azure' && (
+        <label className="settings-field">
+          <span className="settings-label">{text.apiVersion}</span>
+          <input
+            aria-label={text.apiVersion}
+            className="settings-mono"
+            maxLength={40}
+            required
+            value={apiVersion}
+            onChange={event => {
+              setApiVersion(event.target.value)
+              clearChecks(true)
+            }}
+          />
+        </label>
+      )}
     </div>
   )
 
@@ -283,6 +376,7 @@ export function ProviderForm({
 
         const credential = sanitizeKey(key)
         const list = uniqueModels([...models, typed])
+        const version = azureVersion()
         setModels(list)
         setTyped('')
         setFailure(null)
@@ -297,6 +391,7 @@ export function ProviderForm({
               displayName: name,
               protocol,
               baseUrl: url,
+              ...(version === undefined ? {} : { apiVersion: version }),
               models: list,
               ...(removeKey ? { key: '' } : credential ? { key: credential } : {}),
               ...(saved ? {} : { new: true }),
@@ -481,6 +576,7 @@ export function ProviderForm({
                         <Plus size={12} strokeWidth={1.5} aria-hidden />
                         <span>{model.id}</span>
                         {model.label && model.label !== model.id && <span>{model.label}</span>}
+                        <CatalogCapabilities descriptor={model} />
                       </button>
                     ))}
                   </div>
@@ -489,7 +585,11 @@ export function ProviderForm({
               )}
             </div>
             {!newCustom && (
-              <details className="settings-connection">
+              <details
+                className="settings-connection"
+                open={connectionOpen}
+                onToggle={event => setConnectionOpen(event.currentTarget.open)}
+              >
                 <summary>
                   <ChevronRight size={16} strokeWidth={1.5} aria-hidden />
                   {text.connection}

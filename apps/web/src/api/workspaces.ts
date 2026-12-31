@@ -10,14 +10,41 @@ import type {
   WorkspaceFileListBody,
   WorkspaceFilePreviewBody,
   WorkspaceFileSearchBody,
+  WorkspaceGrantView,
 } from '@deckagent/host-contracts'
+import { approvalOperations } from '@deckagent/host-contracts'
 import { apiJson } from './client.ts'
 
 export const workspacesKeys = {
   all: ['workspaces'] as const,
-  fileList: (workspaceId: string, path?: string) => ['workspaces', workspaceId, 'files', 'list', path ?? ''] as const,
-  fileSearch: (workspaceId: string, query: string) => ['workspaces', workspaceId, 'files', 'search', query] as const,
-  filePreview: (workspaceId: string, path: string) => ['workspaces', workspaceId, 'files', 'preview', path] as const,
+  grants: (workspaceId: string) => ['workspaces', workspaceId, 'grants'] as const,
+  fileList: (workspaceId: string, path?: string, linkedFolderId?: string) =>
+    [
+      'workspaces',
+      workspaceId,
+      'files',
+      'list',
+      path ?? '',
+      ...(linkedFolderId === undefined ? [] : [linkedFolderId]),
+    ] as const,
+  fileSearch: (workspaceId: string, query: string, linkedFolderId?: string) =>
+    [
+      'workspaces',
+      workspaceId,
+      'files',
+      'search',
+      query,
+      ...(linkedFolderId === undefined ? [] : [linkedFolderId]),
+    ] as const,
+  filePreview: (workspaceId: string, path: string, linkedFolderId?: string) =>
+    [
+      'workspaces',
+      workspaceId,
+      'files',
+      'preview',
+      path,
+      ...(linkedFolderId === undefined ? [] : [linkedFolderId]),
+    ] as const,
 }
 
 /** One write to the workspace list. Each write sends the list version that the client read. */
@@ -50,6 +77,28 @@ function decodeRevealed(value: unknown): { readonly revealed: true } {
   if (typeof value !== 'object' || value === null || !('revealed' in value) || value.revealed !== true)
     throw new Error('INVALID_RESPONSE')
   return { revealed: true }
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function decodeWorkspaceGrants(value: unknown): { readonly grants: readonly WorkspaceGrantView[] } {
+  if (!isRecord(value) || !Array.isArray(value.grants)) throw new Error('INVALID_RESPONSE')
+  const grants = value.grants.map(item => {
+    if (!isRecord(item)) throw new Error('INVALID_RESPONSE')
+    if (typeof item.id !== 'string' || typeof item.scopeKey !== 'string' || typeof item.createdAt !== 'string')
+      throw new Error('INVALID_RESPONSE')
+    const operation = approvalOperations.find(operation => operation === item.operation)
+    if (!operation) throw new Error('INVALID_RESPONSE')
+    return { id: item.id, operation, scopeKey: item.scopeKey, createdAt: item.createdAt }
+  })
+  return { grants }
+}
+
+function decodeDeleted(value: unknown, id: string): { readonly deleted: true; readonly id: string } {
+  if (!isRecord(value) || value.deleted !== true || value.id !== id) throw new Error('INVALID_RESPONSE')
+  return { deleted: true, id }
 }
 
 export function getWorkspaces(signal?: AbortSignal) {
@@ -87,6 +136,46 @@ export function pickWorkspaceFolder() {
 /** Opens a workspace folder in Windows Explorer through the Host. */
 export function revealWorkspaceFolder(id: string) {
   return apiJson(workspacePath(id, 'reveal'), decodeRevealed, { method: 'POST' })
+}
+
+/** Adds one linked folder to a workspace. */
+export function addLinkedFolder(workspaceId: string, folder: string, expectedVersion: number) {
+  return apiJson(workspacePath(workspaceId, 'linked-folders'), decodeWorkspaceList, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ folder, expectedVersion }),
+  })
+}
+
+/** Removes one linked folder from a workspace. */
+export function removeLinkedFolder(workspaceId: string, linkedFolderId: string, expectedVersion: number) {
+  return apiJson(
+    workspacePath(workspaceId, `linked-folders/${encodeURIComponent(linkedFolderId)}`),
+    decodeWorkspaceList,
+    {
+      method: 'DELETE',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ expectedVersion }),
+    },
+  )
+}
+
+/** Lists the saved approval grants of one workspace. */
+export function listWorkspaceGrants(workspaceId: string, signal?: AbortSignal) {
+  return apiJson(workspacePath(workspaceId, 'grants'), decodeWorkspaceGrants, { signal: signal ?? null })
+}
+
+/** Revokes one saved approval grant of a workspace. */
+export function revokeWorkspaceGrant(workspaceId: string, grantId: string, expectedVersion?: number) {
+  return apiJson(
+    workspacePath(workspaceId, `grants/${encodeURIComponent(grantId)}`),
+    value => decodeDeleted(value, grantId),
+    {
+      method: 'DELETE',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(expectedVersion === undefined ? {} : { expectedVersion }),
+    },
+  )
 }
 
 /** Lists one directory of a workspace folder. */

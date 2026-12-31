@@ -1,11 +1,11 @@
 import type { WorkspaceView } from '@deckagent/host-contracts'
-import { Copy, FolderInput, FolderOpen, Pencil, Trash2 } from 'lucide-react'
+import { Copy, FolderInput, FolderOpen, FolderPlus, Pencil, Trash2 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import type { KeyboardEvent } from 'react'
 import { useToast } from '../contexts/toast-context.tsx'
 import type { Menu } from '../hooks/use-menu.ts'
 import { useRevealWorkspaceFolder, workspaceFailure } from '../hooks/use-workspaces.ts'
-import { errorText, workspaceMenuText, workspaceText } from '../text.ts'
+import { errorText, linkedFoldersText, workspaceMenuText, workspaceText } from '../text.ts'
 import { Button } from './ui/button.tsx'
 import { cn } from './ui/cn.ts'
 
@@ -52,6 +52,7 @@ export function WorkspaceActionsMenu(props: {
   readonly onRename: () => void
   readonly onRelink: () => void
   readonly onRemove: () => void
+  readonly onLinkedFolders?: (() => void) | undefined
 }) {
   const { menu, selected } = props
   const toast = useToast()
@@ -183,6 +184,13 @@ export function WorkspaceActionsMenu(props: {
           title={!selected?.folder ? workspaceMenuText.copyPathDisabled : undefined}
           disabled={!selected?.folder}
           onSelect={choose(() => void copyPath())}
+        />
+        <MenuItem
+          action="linked-folders"
+          icon={FolderPlus}
+          label={linkedFoldersText.heading}
+          disabled={!selected || !props.onLinkedFolders}
+          onSelect={choose(props.onLinkedFolders ?? (() => {}))}
         />
       </div>
     </div>

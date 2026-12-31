@@ -1,4 +1,5 @@
 import type {
+  ApprovalDecisionBody,
   ApprovalView,
   HistoryMessage,
   RequestSnapshot,
@@ -8,9 +9,10 @@ import type {
   StoredRequest,
 } from '@deckagent/host-contracts'
 import { useEffect, useState } from 'react'
-import { TriangleAlert } from 'lucide-react'
+import { Check, TriangleAlert } from 'lucide-react'
 import type { ToolLoopWarning } from '../hooks/use-request-stream.ts'
-import { failureFeedback, formatDuration, requestText, runPausedText } from '../text.ts'
+import { approvalScopeText, failureFeedback, formatDuration, requestText, runPausedText } from '../text.ts'
+import { Button } from './ui/button.tsx'
 import { MessageContent } from './message-content.tsx'
 import { RunErrorCard, RunPausedCard } from './run-error-card.tsx'
 import { ThinkingBlock } from './thinking-block.tsx'
@@ -75,38 +77,157 @@ export interface RequestRowActions {
   readonly retry: (text: string) => void
   readonly settings: () => void
   readonly draft: () => string
-  readonly approve: (requestId: string, approvalId: string, decision: 'allow-once' | 'refuse') => Promise<void>
+  readonly approve?: (requestId: string, approvalId: string, body: ApprovalDecisionBody) => Promise<void> | void
   readonly retryNow?: (requestId: string) => void
   readonly continueRequest?: (requestId: string) => void
   readonly editPrompt?: (text: string) => void
 }
 
-function ApprovalCard(props: { readonly pending: ApprovalView; readonly actions: RequestRowActions }) {
-  const { pending, actions } = props
+type ApproveRequest = (requestId: string, approvalId: string, body: ApprovalDecisionBody) => Promise<void> | void
+
+function ApprovalCard(props: {
+  readonly pending: ApprovalView
+  readonly approve: (body: ApprovalDecisionBody) => Promise<void> | void
+}) {
+  const { pending, approve } = props
   const [busy, setBusy] = useState(false)
   const [feedback, setFeedback] = useState('')
-  const decide = async (decision: 'allow-once' | 'refuse') => {
+  const [guidance, setGuidance] = useState('')
+  const tooLong = guidance.length > 500
+  const operationLabel = approvalScopeText.operations[pending.operation] ?? requestText.approvalTitle
+  const metadata = pending.metadata
+  const readOnly = metadata?.readOnlyHint === true
+  const decide = async (body: ApprovalDecisionBody) => {
+    if (busy) return
+    if (body.guidance !== undefined && body.guidance.length > 500) {
+      setFeedback(approvalScopeText.guidanceTooLong)
+      return
+    }
     setBusy(true)
     setFeedback(requestText.approvalSaving)
     try {
-      await actions.approve(pending.requestId, pending.approvalId, decision)
+      await approve(body)
     } catch {
       setFeedback(requestText.approvalFailed)
       setBusy(false)
     }
   }
+  const refuse = () => {
+    const trimmed = guidance.trim()
+    void decide({ decision: 'refuse', ...(trimmed ? { guidance: trimmed } : {}) })
+  }
+  const mcpServer = metadata?.serverId ?? pending.target.split('/')[0] ?? ''
+  const mcpTool = metadata?.toolName ?? pending.target.split('/').slice(1).join('/') ?? ''
   return (
-    <section className="step-approval" aria-label={requestText.approvalLabel} data-approval-id={pending.approvalId}>
-      <strong>{requestText.approvalTitle}</strong>
-      <p>{requestText.approvalStep}</p>
-      <p className="approval-target">{pending.target}</p>
+    <section
+      className="step-approval"
+      aria-label={requestText.approvalLabel}
+      data-approval-id={pending.approvalId}
+      data-approval-operation={pending.operation}
+    >
+      <strong>{operationLabel}</strong>
+      <p className="text-xs text-muted-foreground">{requestText.approvalTitle}</p>
+      {pending.operation === 'read-file' && (
+        <>
+          <p className="approval-target font-mono text-xs">{pending.target}</p>
+          {metadata?.folderPath && (
+            <p className="m-0 text-xs text-muted-foreground">
+              <span>{approvalScopeText.folderPath}: </span>
+              <span className="font-mono" title={metadata.folderPath}>
+                {metadata.folderPath}
+              </span>
+            </p>
+          )}
+        </>
+      )}
+      {pending.operation === 'mcp-tool-call' && (
+        <>
+          <p className="approval-target font-mono text-xs">{approvalScopeText.serverTool(mcpServer, mcpTool)}</p>
+          <p
+            className={
+              readOnly
+                ? 'm-0 inline-flex items-center gap-1 text-xs text-(--ok)'
+                : 'm-0 inline-flex items-center gap-1 text-xs text-destructive'
+            }
+            data-approval-badge={readOnly ? 'read-only' : 'may-modify'}
+          >
+            {readOnly ? (
+              <Check size={13} strokeWidth={1.75} aria-hidden className="shrink-0" />
+            ) : (
+              <TriangleAlert size={13} strokeWidth={1.75} aria-hidden className="shrink-0" />
+            )}
+            <span>{readOnly ? approvalScopeText.readOnly : approvalScopeText.mayModify}</span>
+          </p>
+        </>
+      )}
+      {pending.operation === 'web-fetch' && (
+        <>
+          <p className="approval-target font-mono text-xs break-all">{metadata?.url ?? pending.target}</p>
+          {metadata?.host && (
+            <p className="m-0 text-xs text-muted-foreground">{approvalScopeText.host(metadata.host)}</p>
+          )}
+        </>
+      )}
       <p>{pending.reason}</p>
-      <button type="button" disabled={busy} onClick={() => void decide('allow-once')}>
-        {requestText.allowOnce}
-      </button>
-      <button type="button" disabled={busy} onClick={() => void decide('refuse')}>
-        {requestText.refuse}
-      </button>
+      <label className="grid gap-1">
+        <span className="text-xs text-muted-foreground">{approvalScopeText.guidanceLabel}</span>
+        <textarea
+          aria-label={approvalScopeText.guidanceLabel}
+          className="box-border min-h-16 w-full min-w-0 rounded-lg border border-border bg-card p-2 text-sm text-foreground"
+          rows={2}
+          maxLength={500}
+          placeholder={approvalScopeText.guidancePlaceholder}
+          value={guidance}
+          disabled={busy}
+          onChange={event => setGuidance(event.target.value)}
+        />
+        <span className="text-xs text-muted-foreground">
+          {tooLong ? approvalScopeText.guidanceTooLong : approvalScopeText.guidanceHelp}
+        </span>
+      </label>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button
+          type="button"
+          variant="primary"
+          size="compact"
+          disabled={busy}
+          onClick={() => void decide({ decision: 'allow-once' })}
+        >
+          {approvalScopeText.allowOnce}
+        </Button>
+        <Button
+          type="button"
+          variant="default"
+          size="compact"
+          disabled={busy}
+          onClick={() => void decide({ decision: 'allow-chat' })}
+        >
+          {approvalScopeText.allowChat}
+        </Button>
+        <Button
+          type="button"
+          variant="default"
+          size="compact"
+          disabled={busy}
+          onClick={() => void decide({ decision: 'allow-workspace' })}
+        >
+          {approvalScopeText.allowWorkspace}
+        </Button>
+        {pending.operation === 'read-file' && metadata?.folderPath && (
+          <Button
+            type="button"
+            variant="default"
+            size="compact"
+            disabled={busy}
+            onClick={() => void decide({ decision: 'link-folder' })}
+          >
+            {approvalScopeText.linkFolder}
+          </Button>
+        )}
+        <Button type="button" variant="destructive" size="compact" disabled={busy} onClick={refuse}>
+          {approvalScopeText.refuse}
+        </Button>
+      </div>
       <p role="status">{feedback}</p>
     </section>
   )
@@ -135,6 +256,7 @@ export function RequestRow(props: {
   /** False for an older request that a newer request superseded: its Retry now and Continue actions are unavailable. */
   readonly isLatestRequest?: boolean
   readonly actions: RequestRowActions
+  readonly onApprove?: ApproveRequest | undefined
   readonly thinkingText?: string
   readonly thinkingActive?: boolean
   readonly hasFinalText?: boolean
@@ -174,6 +296,7 @@ export function RequestRow(props: {
   const stopReason = terminalLive?.stopReason ?? stored?.stopReason ?? live?.stopReason
   const feedback = requestFeedback(state, errorCode, records, props.disconnected, stopReason)
   const pending = active && live?.pendingApproval?.state === 'pending' ? live.pendingApproval : undefined
+  const approveAction = props.onApprove ?? actions.approve
   const failed = state === 'failed' || state === 'interrupted'
   const paused = state === 'paused'
   const originalText = props.original?.role === 'user' ? props.original.content : ''
@@ -247,7 +370,11 @@ export function RequestRow(props: {
           {feedback.detail}
         </p>
         {pending ? (
-          <ApprovalCard key={pending.approvalId} pending={pending} actions={actions} />
+          <ApprovalCard
+            key={pending.approvalId}
+            pending={pending}
+            approve={body => approveAction?.(pending.requestId, pending.approvalId, body)}
+          />
         ) : (
           <section className="step-approval" aria-label={requestText.approvalLabel} hidden />
         )}

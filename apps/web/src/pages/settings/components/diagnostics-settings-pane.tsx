@@ -1,8 +1,10 @@
-import { Check, Copy, Download, RefreshCw, TriangleAlert } from 'lucide-react'
+import { Check, CircleHelp, CircleX, Copy, Download, KeyRound, RefreshCw, TriangleAlert } from 'lucide-react'
 import { Button } from '../../../components/ui/button.tsx'
 import { useToast } from '../../../contexts/toast-context.tsx'
 import { useExportDiagnostics, useRuntimeCheck, useSystemInfo } from '../../../hooks/use-diagnostics.ts'
-import { diagnosticsSettingsText as text, failureFeedback } from '../../../text.ts'
+import { useSettings } from '../../../hooks/use-settings.ts'
+import { diagnosticsSettingsText as text, failureFeedback, runtimesText } from '../../../text.ts'
+import { runtimeCardState } from './runtimes-panel.tsx'
 
 /** Bytes as a short KB or MB value. */
 export function formatStorageBytes(bytes: number): string {
@@ -14,11 +16,17 @@ export function formatStorageBytes(bytes: number): string {
 /** The About & Diagnostics pane: app information, storage, runtime status and the support bundle export. */
 export function DiagnosticsSettingsPane() {
   const info = useSystemInfo()
+  const settings = useSettings()
   const check = useRuntimeCheck()
   const exportBundle = useExportDiagnostics()
   const toast = useToast()
   const data = info.data
-  const runtime = check.data ?? data?.runtime
+  const runtime = check.data?.runtime ?? data?.runtime
+  const runtimeList = check.data?.runtimes.length
+    ? check.data.runtimes
+    : settings.data?.runtimes && settings.data.runtimes.length > 0
+      ? settings.data.runtimes
+      : undefined
 
   async function copyPath() {
     if (!data) return
@@ -116,56 +124,99 @@ export function DiagnosticsSettingsPane() {
               }
             >
               <RefreshCw size={14} strokeWidth={1.75} aria-hidden />
-              {check.isPending ? text.runtime.rescanning : text.runtime.rescan}
+              {check.isPending ? text.runtime.rescanning : runtimeList ? runtimesText.rescanAll : text.runtime.rescan}
             </Button>
           </div>
-          {runtime && (
-            <div
-              className="settings-note grid gap-2"
-              data-runtime-status={runtime.available ? 'available' : 'unavailable'}
-            >
-              <p className="m-0 flex items-center gap-2 font-medium">
-                {runtime.available ? (
-                  <Check size={15} strokeWidth={1.75} aria-hidden className="shrink-0 text-(--ok)" />
-                ) : (
-                  <TriangleAlert size={15} strokeWidth={1.75} aria-hidden className="shrink-0 text-destructive" />
+          {runtimeList ? (
+            <ul className="m-0 grid list-none gap-2 p-0" aria-label={runtimesText.listLabel}>
+              {runtimeList.map(runtime => {
+                const status = runtimeCardState(runtime)
+                return (
+                  <li key={runtime.id} data-diagnostics-runtime={runtime.id} className="settings-note grid gap-1.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-medium">{runtime.label}</span>
+                      <span className="inline-flex items-center gap-1 text-xs" data-runtime-state={status.state}>
+                        {status.state === 'ready' ? (
+                          <Check size={14} strokeWidth={1.75} aria-hidden className="text-(--ok)" />
+                        ) : status.state === 'sign-in' ? (
+                          <KeyRound size={14} strokeWidth={1.75} aria-hidden className="text-destructive" />
+                        ) : status.state === 'not-installed' ? (
+                          <CircleX size={14} strokeWidth={1.75} aria-hidden className="text-destructive" />
+                        ) : (
+                          <CircleHelp size={14} strokeWidth={1.75} aria-hidden className="text-muted-foreground" />
+                        )}
+                        {status.label}
+                      </span>
+                    </div>
+                    {runtime.detail?.executablePath && (
+                      <p className="m-0 text-xs break-all">
+                        <span className="text-muted-foreground">{text.runtime.executablePath}: </span>
+                        <span className="font-mono">{runtime.detail.executablePath}</span>
+                      </p>
+                    )}
+                    {runtime.detail?.version && (
+                      <p className="m-0 text-xs">
+                        <span className="text-muted-foreground">{text.runtime.version}: </span>
+                        <span className="font-mono">{runtime.detail.version}</span>
+                      </p>
+                    )}
+                    {runtime.authHint && <p className="m-0 text-xs text-muted-foreground">{runtime.authHint}</p>}
+                    {runtime.detail?.fixHint && runtime.detail.fixHint !== runtime.authHint && (
+                      <p className="m-0 text-xs text-muted-foreground">{runtime.detail.fixHint}</p>
+                    )}
+                  </li>
+                )
+              })}
+            </ul>
+          ) : (
+            runtime && (
+              <div
+                className="settings-note grid gap-2"
+                data-runtime-status={runtime.available ? 'available' : 'unavailable'}
+              >
+                <p className="m-0 flex items-center gap-2 font-medium">
+                  {runtime.available ? (
+                    <Check size={15} strokeWidth={1.75} aria-hidden className="shrink-0 text-(--ok)" />
+                  ) : (
+                    <TriangleAlert size={15} strokeWidth={1.75} aria-hidden className="shrink-0 text-destructive" />
+                  )}
+                  <span>{runtime.available ? text.runtime.available : text.runtime.unavailable}</span>
+                </p>
+                {!runtime.available && runtime.reason && (
+                  <p className="m-0 text-xs text-muted-foreground">{failureFeedback(runtime.reason).label}</p>
                 )}
-                <span>{runtime.available ? text.runtime.available : text.runtime.unavailable}</span>
-              </p>
-              {!runtime.available && runtime.reason && (
-                <p className="m-0 text-xs text-muted-foreground">{failureFeedback(runtime.reason).label}</p>
-              )}
-              {runtime.detail?.executablePath && (
-                <p className="m-0 text-xs break-all">
-                  <span className="text-muted-foreground">{text.runtime.executablePath}: </span>
-                  <span className="font-mono">{runtime.detail.executablePath}</span>
-                </p>
-              )}
-              {runtime.detail?.version && (
-                <p className="m-0 text-xs">
-                  <span className="text-muted-foreground">{text.runtime.version}: </span>
-                  <span className="font-mono">{runtime.detail.version}</span>
-                </p>
-              )}
-              {runtime.detail?.searchedLocations && runtime.detail.searchedLocations.length > 0 && (
-                <div className="grid gap-1 text-xs">
-                  <span className="text-muted-foreground">{text.runtime.searchedLocations}</span>
-                  <ul className="m-0 grid gap-0.5 pl-4 font-mono">
-                    {runtime.detail.searchedLocations.map(location => (
-                      <li key={location} className="break-all">
-                        {location}
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-              {runtime.detail?.fixHint && (
-                <p className="m-0 text-xs">
-                  <span className="text-muted-foreground">{text.runtime.fixHint}: </span>
-                  {runtime.detail.fixHint}
-                </p>
-              )}
-            </div>
+                {runtime.detail?.executablePath && (
+                  <p className="m-0 text-xs break-all">
+                    <span className="text-muted-foreground">{text.runtime.executablePath}: </span>
+                    <span className="font-mono">{runtime.detail.executablePath}</span>
+                  </p>
+                )}
+                {runtime.detail?.version && (
+                  <p className="m-0 text-xs">
+                    <span className="text-muted-foreground">{text.runtime.version}: </span>
+                    <span className="font-mono">{runtime.detail.version}</span>
+                  </p>
+                )}
+                {runtime.detail?.searchedLocations && runtime.detail.searchedLocations.length > 0 && (
+                  <div className="grid gap-1 text-xs">
+                    <span className="text-muted-foreground">{text.runtime.searchedLocations}</span>
+                    <ul className="m-0 grid gap-0.5 pl-4 font-mono">
+                      {runtime.detail.searchedLocations.map(location => (
+                        <li key={location} className="break-all">
+                          {location}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+                {runtime.detail?.fixHint && (
+                  <p className="m-0 text-xs">
+                    <span className="text-muted-foreground">{text.runtime.fixHint}: </span>
+                    {runtime.detail.fixHint}
+                  </p>
+                )}
+              </div>
+            )
           )}
         </section>
         <section className="settings-field">

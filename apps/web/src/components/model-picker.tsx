@@ -4,18 +4,30 @@ import type {
   ModelSelection,
   ProviderSettings,
   ReasoningEffort,
+  RuntimeStatusView,
   WebSettings,
 } from '@deckagent/host-contracts'
+import { QueryClientContext } from '@tanstack/react-query'
 import type { CSSProperties, KeyboardEvent } from 'react'
-import { useEffect, useRef, useState } from 'react'
+import { useContext, useEffect, useRef, useState } from 'react'
 import { modelPickerText } from '../text.ts'
-import { ChevronUp, Plus, SlidersHorizontal, TriangleAlert } from 'lucide-react'
+import { ChevronUp, Plus, SlidersHorizontal, Star, TriangleAlert } from 'lucide-react'
+import { usePreferences, usePreferencesMutation } from '../hooks/use-preferences.ts'
 import { Button } from './ui/button.tsx'
 
 const defaultReasoningOptions: readonly ReasoningEffort[] = ['default', 'low', 'medium', 'high']
 
-function optionValue(provider: string, model: string): string {
-  return JSON.stringify({ provider, model })
+function optionValue(runtimeId: string | undefined, provider: string, model: string): string {
+  return JSON.stringify({
+    ...(runtimeId === undefined ? {} : { runtimeId }),
+    provider,
+    model,
+  })
+}
+
+function selectionValue(selection: ModelSelection | undefined): string {
+  if (!selection) return ''
+  return optionValue(selection.runtimeId, selection.provider, selection.model)
 }
 
 function descriptorFor(provider: ProviderSettings | undefined, model: string | undefined): ModelDescriptor | undefined {
@@ -23,8 +35,23 @@ function descriptorFor(provider: ProviderSettings | undefined, model: string | u
   return provider.modelDescriptors?.find(item => item.id === model)
 }
 
+function runtimeDescriptorFor(
+  runtime: RuntimeStatusView | undefined,
+  model: string | undefined,
+): ModelDescriptor | undefined {
+  if (!runtime || !model) return undefined
+  return runtime.models?.find(item => item.id === model)
+}
+
 function hasReasoning(descriptor: ModelDescriptor | undefined): boolean {
   return descriptor?.capabilities?.supportsReasoning === true
+}
+
+function sameModel(
+  left: { readonly runtimeId?: string; readonly provider: string; readonly model: string },
+  right: { readonly runtimeId?: string; readonly provider: string; readonly model: string },
+): boolean {
+  return (left.runtimeId ?? left.provider) === (right.runtimeId ?? right.provider) && left.model === right.model
 }
 
 function selectionWithoutEffort(selection: ModelSelection): ModelSelection {
@@ -63,16 +90,17 @@ function CapabilityPills({ capabilities }: { readonly capabilities: ModelCapabil
 }
 
 interface ModelOption {
-  readonly provider: ProviderSettings
+  readonly runtimeId: string | undefined
+  readonly providerId: string
+  readonly providerName: string
+  readonly subscription: boolean
   readonly model: string
   readonly descriptor: ModelDescriptor | undefined
+  readonly favorite: boolean
+  readonly disabled: boolean
 }
 
-/**
- * The provider and model popover of the composer. The hidden `select` keeps the saved choice of the chat. A choice
- * saves the model of the chat and never sends a request.
- */
-export function ModelPicker(props: {
+type ModelPickerProps = {
   readonly settings: WebSettings
   readonly selection: ModelSelection | undefined
   readonly disabled: boolean
@@ -82,29 +110,152 @@ export function ModelPicker(props: {
   readonly onManage: () => void
   /** Opens the settings at a new provider. */
   readonly onAdd: () => void
-}) {
-  const { settings, selection, disabled } = props
+}
+
+interface ModelPickerViewProps extends ModelPickerProps {
+  readonly favorites: readonly ModelSelection[]
+  readonly onToggleFavorite: ((option: ModelOption) => void) | undefined
+  readonly favoritePending: boolean
+}
+
+function cliRuntimes(settings: WebSettings): readonly RuntimeStatusView[] {
+  return (settings.runtimes ?? []).filter(runtime => runtime.kind === 'cli-subscription')
+}
+
+function providerOptions(
+  providers: readonly ProviderSettings[],
+  favorites: readonly ModelSelection[],
+): readonly ModelOption[] {
+  return providers.flatMap(provider =>
+    provider.models.map(model => ({
+      runtimeId: undefined,
+      providerId: provider.id,
+      providerName: provider.displayName,
+      subscription: false,
+      model,
+      descriptor: descriptorFor(provider, model),
+      favorite: favorites.some(
+        item => item.runtimeId === undefined && item.provider === provider.id && item.model === model,
+      ),
+      disabled: false,
+    })),
+  )
+}
+
+function runtimeOptions(settings: WebSettings, favorites: readonly ModelSelection[]): readonly ModelOption[] {
+  return cliRuntimes(settings).flatMap(runtime => {
+    const unavailable = !runtime.available || runtime.authStatus === 'missing'
+    return (runtime.models ?? []).map(model => ({
+      runtimeId: runtime.id,
+      providerId: runtime.id,
+      providerName: runtime.label,
+      subscription: true,
+      model: model.id,
+      descriptor: model,
+      favorite: favorites.some(item => (item.runtimeId ?? item.provider) === runtime.id && item.model === model.id),
+      disabled: unavailable,
+    }))
+  })
+}
+
+function matchesSearch(option: ModelOption, query: string): boolean {
+  if (!query) return true
+  return (
+    option.model.toLowerCase().includes(query) ||
+    option.descriptor?.label?.toLowerCase().includes(query) === true ||
+    option.providerName.toLowerCase().includes(query)
+  )
+}
+
+function favoriteOptions(
+  favorites: readonly ModelSelection[],
+  allOptions: readonly ModelOption[],
+): readonly ModelOption[] {
+  const result: ModelOption[] = []
+  for (const favorite of favorites) {
+    const option = allOptions.find(
+      item =>
+        !item.disabled &&
+        (item.runtimeId ?? item.providerId) === (favorite.runtimeId ?? favorite.provider) &&
+        item.model === favorite.model,
+    )
+    if (
+      option &&
+      !result.some(
+        item =>
+          (item.runtimeId ?? item.providerId) === (option.runtimeId ?? option.providerId) &&
+          item.model === option.model,
+      )
+    )
+      result.push(option)
+  }
+  return result
+}
+
+/**
+ * The provider and model popover of the composer. The hidden `select` keeps the saved choice of the chat. A choice
+ * saves the model of the chat and never sends a request. Favorites are saved through the preferences mutation.
+ */
+export function ModelPicker(props: ModelPickerProps) {
+  const client = useContext(QueryClientContext)
+  if (!client) return <ModelPickerView {...props} favorites={[]} onToggleFavorite={undefined} favoritePending={false} />
+  return <ConnectedModelPicker {...props} />
+}
+
+function ConnectedModelPicker(props: ModelPickerProps) {
+  const preferences = usePreferences()
+  const mutation = usePreferencesMutation()
+  const favorites = preferences.data?.favoriteModels ?? []
+
+  function toggleFavorite(option: ModelOption) {
+    if (!preferences.data) return
+    const selection: ModelSelection = {
+      ...(option.runtimeId === undefined ? {} : { runtimeId: option.runtimeId }),
+      provider: option.providerId,
+      model: option.model,
+    }
+    const exists = favorites.some(item => sameModel(item, selection))
+    const next = exists
+      ? favorites.filter(item => !sameModel(item, selection))
+      : favorites.length >= 50
+        ? favorites
+        : [...favorites, selection]
+    mutation.mutate({ change: { favoriteModels: next }, version: preferences.data.version })
+  }
+
+  return (
+    <ModelPickerView
+      {...props}
+      favorites={favorites}
+      favoritePending={mutation.isPending || !preferences.data}
+      onToggleFavorite={toggleFavorite}
+    />
+  )
+}
+
+function ModelPickerView(props: ModelPickerViewProps) {
+  const { settings, selection, disabled, favorites } = props
   const providers = settings.providers
-  const value = selection ? optionValue(selection.provider, selection.model) : ''
+  const runtimes = cliRuntimes(settings)
+  const value = selectionValue(selection)
   // The popover belongs to the chat that was open when it opened; another chat closes it.
   const [openFor, setOpenFor] = useState<string | false>(false)
   const chatKey = props.chatId ?? ''
   const open = openFor === chatKey
-  const [tab, setTab] = useState('')
   const [search, setSearch] = useState('')
   const [position, setPosition] = useState<CSSProperties>({})
   const node = useRef<HTMLDivElement>(null)
   const trigger = useRef<HTMLButtonElement>(null)
   const options = useRef<HTMLDivElement>(null)
-  const tabs = useRef<HTMLDivElement>(null)
   const selectedProvider = providers.find(provider =>
-    provider.models.some(model => optionValue(provider.id, model) === value),
+    provider.models.some(model => optionValue(undefined, provider.id, model) === value),
   )
-  const active = providers.some(provider => provider.id === tab)
-    ? tab
-    : (selectedProvider?.id ?? providers[0]?.id ?? '')
-  const selectedModel = selectedProvider ? selection?.model : undefined
-  const selectedDescriptor = descriptorFor(selectedProvider, selectedModel)
+  const selectedRuntime = runtimes.find(runtime =>
+    (runtime.models ?? []).some(model => optionValue(runtime.id, runtime.id, model.id) === value),
+  )
+  const selectedModel = selection?.model
+  const selectedDescriptor =
+    descriptorFor(selectedProvider, selectedModel) ?? runtimeDescriptorFor(selectedRuntime, selectedModel)
   const query = search.trim().toLowerCase()
   const searching = query.length > 0
   const reasoningOptions = [
@@ -114,22 +265,21 @@ export function ModelPicker(props: {
         : defaultReasoningOptions,
     ),
   ]
-  const results: readonly ModelOption[] = searching
-    ? providers.flatMap(provider =>
-        provider.models
-          .map(model => ({ provider, model, descriptor: descriptorFor(provider, model) }))
-          .filter(
-            option =>
-              option.descriptor?.label?.toLowerCase().includes(query) === true ||
-              option.model.toLowerCase().includes(query),
-          ),
-      )
-    : providers
-        .filter(provider => provider.id === active)
-        .flatMap(provider =>
-          provider.models.map(model => ({ provider, model, descriptor: descriptorFor(provider, model) })),
-        )
+  const allOptions = [...runtimeOptions(settings, favorites), ...providerOptions(providers, favorites)]
+  const favoritesSelectable = favoriteOptions(favorites, allOptions)
+  const favoriteKeys = new Set(
+    favoritesSelectable.map(item => `${item.runtimeId ?? item.providerId}\u0000${item.model}`),
+  )
+  const notFavorite = (option: ModelOption) =>
+    !favoriteKeys.has(`${option.runtimeId ?? option.providerId}\u0000${option.model}`)
+  const visible = allOptions.filter(option => matchesSearch(option, query))
+  const visibleFavorites = favoritesSelectable.filter(option => matchesSearch(option, query))
+  const visibleRuntimeOptions = visible.filter(option => option.subscription && notFavorite(option))
+  const visibleProviderOptions = visible.filter(option => !option.subscription && notFavorite(option))
+  const favoriteOnlyVisible = visibleFavorites
   const unavailableProviders = providers.filter(provider => provider.hasKey && !provider.keyAvailable)
+  const noResults =
+    visibleFavorites.length === 0 && visibleRuntimeOptions.length === 0 && visibleProviderOptions.length === 0
 
   const close = (focus: boolean) => {
     setOpenFor(false)
@@ -185,14 +335,15 @@ export function ModelPicker(props: {
   }
 
   const chooseModel = (option: ModelOption) => {
-    if (disabled) return
+    if (disabled || option.disabled) return
     close(true)
     const reasoning = hasReasoning(option.descriptor)
     const previous = reasoning ? selection?.reasoningEffort : undefined
     const allowedOptions = option.descriptor?.capabilities?.reasoningOptions
     const keepEffort = previous !== undefined && (allowedOptions === undefined || allowedOptions.includes(previous))
     props.onChoose({
-      provider: option.provider.id,
+      ...(option.runtimeId === undefined ? {} : { runtimeId: option.runtimeId }),
+      provider: option.providerId,
       model: option.model,
       ...(keepEffort && previous !== undefined ? { reasoningEffort: previous } : {}),
     })
@@ -221,8 +372,7 @@ export function ModelPicker(props: {
       return
     }
 
-    const inTabs = !!tabs.current?.contains(document.activeElement)
-    const list = (inTabs ? tabs.current : options.current)?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)')
+    const list = options.current?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)')
     const items = [...(list ?? [])]
     const current = document.activeElement
     if (!(current instanceof HTMLButtonElement)) return
@@ -237,8 +387,65 @@ export function ModelPicker(props: {
         : event.key === 'End'
           ? items.length - 1
           : (index + (event.key === 'ArrowUp' || event.key === 'ArrowLeft' ? -1 : 1) + items.length) % items.length
-    if (inTabs) items[next]?.click()
-    else items[next]?.focus()
+    items[next]?.focus()
+  }
+
+  const optionRow = (option: ModelOption, key: string) => {
+    const selected =
+      (option.runtimeId === undefined
+        ? optionValue(undefined, option.providerId, option.model)
+        : optionValue(option.runtimeId, option.providerId, option.model)) === value
+    const favorite = option.favorite
+    return (
+      <div key={key} className="flex items-center gap-1 pr-1">
+        <Button
+          type="button"
+          variant="ghost"
+          disabled={disabled || option.disabled}
+          aria-pressed={selected ? 'true' : 'false'}
+          title={option.model}
+          className="min-w-0 flex-1 justify-start rounded-sm px-2 py-1.5 text-left text-sm font-normal whitespace-normal"
+          onClick={() => chooseModel(option)}
+        >
+          <span className="flex min-w-0 flex-col items-start gap-0.5">
+            <span className="flex flex-wrap items-center gap-1">
+              <span>{option.model}</span>
+              {option.subscription && (
+                <span className="rounded-full border border-border bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
+                  {modelPickerText.subscription}
+                </span>
+              )}
+            </span>
+            {option.descriptor?.label && option.descriptor.label !== option.model && (
+              <span className="text-xs text-muted-foreground">{option.descriptor.label}</span>
+            )}
+            {searching && <span className="text-xs text-muted-foreground">{option.providerName}</span>}
+            <CapabilityPills capabilities={option.descriptor?.capabilities} />
+          </span>
+        </Button>
+        {props.onToggleFavorite && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            aria-label={
+              favorite ? modelPickerText.removeFavorite(option.model) : modelPickerText.addFavorite(option.model)
+            }
+            aria-pressed={favorite ? 'true' : 'false'}
+            title={favorite ? modelPickerText.removeFavorite(option.model) : modelPickerText.addFavorite(option.model)}
+            disabled={props.favoritePending}
+            onClick={() => props.onToggleFavorite?.(option)}
+          >
+            <Star
+              size={14}
+              strokeWidth={1.75}
+              aria-hidden
+              className={favorite ? 'fill-current text-accent-foreground' : 'text-muted-foreground'}
+            />
+          </Button>
+        )}
+      </div>
+    )
   }
 
   return (
@@ -257,7 +464,7 @@ export function ModelPicker(props: {
         {(props.chatId ? providers : []).map(provider => (
           <optgroup key={provider.id} label={provider.displayName}>
             {provider.models.map(model => (
-              <option key={model} value={optionValue(provider.id, model)}>
+              <option key={model} value={optionValue(undefined, provider.id, model)}>
                 {model}
               </option>
             ))}
@@ -276,7 +483,10 @@ export function ModelPicker(props: {
         onClick={() => (open ? close(true) : show())}
       >
         {selectedModel ??
-          (providers.some(provider => provider.models.length) ? modelPickerText.choose : modelPickerText.none)}
+          (providers.some(provider => provider.models.length) ||
+          runtimes.some(runtime => (runtime.models?.length ?? 0) > 0)
+            ? modelPickerText.choose
+            : modelPickerText.none)}
         <ChevronUp size={12} strokeWidth={1.75} aria-hidden className="ml-1 shrink-0" />
       </button>
       {selection && selectedModel && hasReasoning(selectedDescriptor) && (
@@ -313,25 +523,7 @@ export function ModelPicker(props: {
           />
         </div>
         <header>
-          <div ref={tabs} className="model-tabs" role="tablist" aria-label={modelPickerText.providers}>
-            {providers.map(provider => (
-              <button
-                key={provider.id}
-                id={`model-tab-${provider.id}`}
-                type="button"
-                role="tab"
-                aria-controls="model-options"
-                aria-selected={provider.id === active ? 'true' : 'false'}
-                tabIndex={provider.id === active ? 0 : -1}
-                onClick={() => {
-                  setTab(provider.id)
-                  setSearch('')
-                }}
-              >
-                {provider.displayName}
-              </button>
-            ))}
-          </div>
+          <div className="flex-1" />
           <button
             type="button"
             aria-label={modelPickerText.add}
@@ -390,33 +582,82 @@ export function ModelPicker(props: {
           ref={options}
           id="model-options"
           className="model-options"
-          role="tabpanel"
-          aria-labelledby={`model-tab-${active}`}
+          role="region"
+          aria-label={modelPickerText.providers}
         >
-          {results.map(option => (
-            <button
-              key={`${option.provider.id}:${option.model}`}
-              type="button"
-              disabled={disabled}
-              aria-pressed={optionValue(option.provider.id, option.model) === value ? 'true' : 'false'}
-              title={option.model}
-              onClick={() => chooseModel(option)}
-            >
-              <span className="flex flex-col items-start gap-0.5">
-                <span>{option.model}</span>
-                {option.descriptor?.label && option.descriptor.label !== option.model && (
-                  <span className="text-xs text-muted-foreground">{option.descriptor.label}</span>
-                )}
-                {searching && <span className="text-xs text-muted-foreground">{option.provider.displayName}</span>}
-                <CapabilityPills capabilities={option.descriptor?.capabilities} />
-              </span>
-            </button>
-          ))}
-          {!results.length && (
-            <p>
+          {visibleFavorites.length > 0 && (
+            <section aria-label={modelPickerText.favorites} className="grid gap-0.5">
+              <p className="m-0 px-2 py-1 text-xs font-semibold text-muted-foreground">{modelPickerText.favorites}</p>
+              {favoriteOnlyVisible.map(option =>
+                optionRow(option, `favorite:${option.runtimeId ?? option.providerId}:${option.model}`),
+              )}
+            </section>
+          )}
+          {runtimes.length > 0 && (
+            <section aria-label={modelPickerText.subscriptionRuntimes} className="grid gap-0.5">
+              <p className="m-0 px-2 py-1 text-xs font-semibold text-muted-foreground">
+                {modelPickerText.subscriptionRuntimes}
+              </p>
+              {runtimes.map(runtime => {
+                const runtimeVisible = visibleRuntimeOptions.filter(option => option.runtimeId === runtime.id)
+                const allRuntimeVisible = runtimeVisible
+                const runtimeWarning =
+                  runtime.authStatus === 'missing'
+                    ? modelPickerText.signInRequired
+                    : !runtime.available
+                      ? modelPickerText.notInstalled
+                      : undefined
+                if (searching && allRuntimeVisible.length === 0 && !runtimeWarning) return null
+                return (
+                  <div key={runtime.id} className="grid gap-0.5" data-runtime-group={runtime.id}>
+                    <div className="flex flex-wrap items-center justify-between gap-1 px-2">
+                      <span className="text-xs font-medium">{runtime.label}</span>
+                      {runtimeWarning && (
+                        <span className="inline-flex items-center gap-1 text-xs text-muted-foreground" role="note">
+                          <TriangleAlert size={12} strokeWidth={1.75} aria-hidden />
+                          {runtimeWarning}
+                          <Button
+                            type="button"
+                            variant="link"
+                            size="compact"
+                            onClick={() => {
+                              close(false)
+                              props.onManage()
+                            }}
+                          >
+                            {modelPickerText.openSettings}
+                          </Button>
+                        </span>
+                      )}
+                    </div>
+                    {allRuntimeVisible.map(option => optionRow(option, `runtime:${runtime.id}:${option.model}`))}
+                  </div>
+                )
+              })}
+            </section>
+          )}
+          {providers.length > 0 && (
+            <section aria-label={modelPickerText.apiProviders} className="grid gap-0.5">
+              <p className="m-0 px-2 py-1 text-xs font-semibold text-muted-foreground">
+                {modelPickerText.apiProviders}
+              </p>
+              {providers.map(provider => {
+                const providerVisible = visibleProviderOptions.filter(option => option.providerId === provider.id)
+                if (searching && providerVisible.length === 0) return null
+                return (
+                  <div key={provider.id} className="grid gap-0.5" data-provider-group={provider.id}>
+                    <p className="m-0 px-2 text-xs font-medium text-muted-foreground">{provider.displayName}</p>
+                    {providerVisible.map(option => optionRow(option, `provider:${provider.id}:${option.model}`))}
+                  </div>
+                )
+              })}
+            </section>
+          )}
+          {noResults && (
+            <p className="m-0 px-2 py-2 text-sm text-muted-foreground">
               {searching
                 ? modelPickerText.noMatches
-                : providers.length
+                : providers.length || runtimes.length
                   ? modelPickerText.noModelForProvider
                   : modelPickerText.noProvider}
             </p>

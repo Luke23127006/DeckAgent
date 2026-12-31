@@ -20,6 +20,7 @@ export interface ProviderDraft {
   displayName: string
   protocol: ProviderProtocol
   baseUrl: string
+  apiVersion?: string
   models: readonly string[]
   key?: string
   new?: boolean

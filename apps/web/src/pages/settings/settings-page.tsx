@@ -5,6 +5,7 @@ import {
   Keyboard,
   Maximize2,
   Minimize2,
+  Plug,
   Plus,
   Search,
   SlidersHorizontal,
@@ -19,19 +20,28 @@ import { cn } from '../../components/ui/cn.ts'
 import { Dialog } from '../../components/ui/dialog.tsx'
 import { ConfirmDialogProvider, useConfirmDialog } from '../../contexts/confirm-dialog-context.tsx'
 import { SHORTCUT_REGISTRY } from '../../hooks/use-global-shortcuts.ts'
+import { usePreferences, usePreferencesMutation } from '../../hooks/use-preferences.ts'
 import { useSettings, settingsError } from '../../hooks/use-settings.ts'
 import { useSettingsNavigation } from '../../hooks/use-settings-navigation.ts'
-import { diagnosticsSettingsText, errorText, settingsShellText, settingsText as text } from '../../text.ts'
+import {
+  diagnosticsSettingsText,
+  errorText,
+  searchProviderText,
+  settingsShellText,
+  settingsText as text,
+} from '../../text.ts'
 import { DiagnosticsSettingsPane } from './components/diagnostics-settings-pane.tsx'
 import { GeneralSettingsPane } from './components/general-settings-pane.tsx'
+import { McpSettingsPane } from './components/mcp-settings-pane.tsx'
 import { KeyMark, ProviderForm, providerKey } from './components/provider-form.tsx'
 import { ResearchForm, researchStatus } from './components/research-form.tsx'
+import { RuntimesPanel } from './components/runtimes-panel.tsx'
 
 /** The settings as the Browser reads them. */
 type Settings = NonNullable<ReturnType<typeof useSettings>['data']>
 
 /** The sections of the unified Settings dialog. Wave 3–4 append new entries to this list. */
-export const settingsSections = ['general', 'models', 'search', 'shortcuts', 'diagnostics'] as const
+export const settingsSections = ['general', 'models', 'search', 'mcp', 'shortcuts', 'diagnostics'] as const
 
 export type SettingsSection = (typeof settingsSections)[number]
 
@@ -40,6 +50,7 @@ const sectionRegistry: readonly { readonly id: SettingsSection; readonly label: 
     { id: 'general', label: settingsShellText.sections.general, icon: SlidersHorizontal },
     { id: 'models', label: settingsShellText.sections.models, icon: Cpu },
     { id: 'search', label: settingsShellText.sections.search, icon: Search },
+    { id: 'mcp', label: settingsShellText.sections.mcp, icon: Plug },
     { id: 'shortcuts', label: settingsShellText.sections.shortcuts, icon: Keyboard },
     { id: 'diagnostics', label: settingsShellText.sections.diagnostics, icon: Info },
   ]
@@ -200,6 +211,7 @@ function SettingsDialogContent() {
           {section === 'general' && <GeneralSettingsPane />}
           {section === 'models' && modelsPane(data)}
           {section === 'search' && searchPane(data)}
+          {section === 'mcp' && <McpSettingsPane onDirty={setDirty} onBusy={setBusy} />}
           {section === 'shortcuts' && shortcutsPane()}
           {section === 'diagnostics' && <DiagnosticsSettingsPane />}
         </div>
@@ -228,66 +240,87 @@ function SettingsDialogContent() {
         </p>
       </>
     )
-    if (selectedItem === startItem)
-      return (
+    const availableBuiltIns = current.builtIns.filter(
+      item => !current.providers.some(provider => provider.id === item.id),
+    )
+    const remoteBuiltIns = availableBuiltIns.filter(item => item.keyless !== true)
+    const localBuiltIns = availableBuiltIns.filter(item => item.keyless === true)
+    const content =
+      selectedItem === startItem ? (
         <Start
           settings={current}
           onChoose={id => void chooseProvider(`new:${id}`)}
           onResearch={() => void chooseSection('search')}
         />
+      ) : (
+        <div className="settings-layout">
+          <nav className="settings-nav" aria-label={text.title}>
+            {current.providers.length > 0 && <h3 className="settings-group">{text.savedProviders}</h3>}
+            {current.providers.map(provider => {
+              const key = providerKey(provider)
+              return (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  className="settings-row"
+                  key={provider.id}
+                  aria-pressed={selectedItem === provider.id}
+                  disabled={busy}
+                  onClick={() => void chooseProvider(provider.id)}
+                >
+                  <KeyMark state={key.state} />
+                  {provider.displayName}
+                  <small>{key.label}</small>
+                </Button>
+              )
+            })}
+            <h3 className="settings-group">{text.addProvider}</h3>
+            {remoteBuiltIns.map(item => addRow(item.id, item.displayName, selectedItem === `new:${item.id}`))}
+            {localBuiltIns.length > 0 && (
+              <>
+                <h3 className="settings-group">{text.localPresets}</h3>
+                {localBuiltIns.map(item =>
+                  addRow(item.id, item.displayName, selectedItem === `new:${item.id}`, text.local),
+                )}
+              </>
+            )}
+            {addRow('custom', text.custom, selectedItem === 'new:custom')}
+          </nav>
+          <ProviderForm
+            key={`${selectedItem}:${revision}`}
+            saved={saved}
+            template={template}
+            version={current.providersVersion}
+            notes={notes}
+            onSaved={id => {
+              setChosen(id)
+              setRevision(value => value + 1)
+              setDirty(false)
+              setNotice(text.saved)
+            }}
+            onStale={() => {
+              setRevision(value => value + 1)
+              setDirty(false)
+              setNotice(errorText.PROVIDERS_STALE)
+            }}
+            onDirty={setDirty}
+            onBusy={setBusy}
+            onRemoved={() => {
+              setChosen(current.providers.find(provider => provider.id !== saved?.id)?.id ?? startItem)
+              setDirty(false)
+            }}
+          />
+        </div>
       )
     return (
-      <div className="settings-layout">
-        <nav className="settings-nav" aria-label={text.title}>
-          {current.providers.length > 0 && <h3 className="settings-group">{text.savedProviders}</h3>}
-          {current.providers.map(provider => {
-            const key = providerKey(provider)
-            return (
-              <Button
-                type="button"
-                variant="ghost"
-                className="settings-row"
-                key={provider.id}
-                aria-pressed={selectedItem === provider.id}
-                disabled={busy}
-                onClick={() => void chooseProvider(provider.id)}
-              >
-                <KeyMark state={key.state} />
-                {provider.displayName}
-                <small>{key.label}</small>
-              </Button>
-            )
-          })}
-          <h3 className="settings-group">{text.addProvider}</h3>
-          {current.builtIns
-            .filter(item => !current.providers.some(provider => provider.id === item.id))
-            .map(item => addRow(item.id, item.displayName, selectedItem === `new:${item.id}`))}
-          {addRow('custom', text.custom, selectedItem === 'new:custom')}
-        </nav>
-        <ProviderForm
-          key={`${selectedItem}:${revision}`}
-          saved={saved}
-          template={template}
-          version={current.providersVersion}
-          notes={notes}
-          onSaved={id => {
-            setChosen(id)
-            setRevision(value => value + 1)
-            setDirty(false)
-            setNotice(text.saved)
-          }}
-          onStale={() => {
-            setRevision(value => value + 1)
-            setDirty(false)
-            setNotice(errorText.PROVIDERS_STALE)
-          }}
-          onDirty={setDirty}
-          onBusy={setBusy}
-          onRemoved={() => {
-            setChosen(current.providers.find(provider => provider.id !== saved?.id)?.id ?? startItem)
-            setDirty(false)
-          }}
-        />
+      <div className="grid min-h-0 min-w-0 grid-rows-[auto_minmax(0,1fr)_auto]">
+        {current.runtimes && current.runtimes.length > 0 && (
+          <div className="max-h-56 overflow-auto border-b border-border px-5 py-3">
+            <RuntimesPanel runtimes={current.runtimes} />
+          </div>
+        )}
+        <div className="grid min-h-0 min-w-0 grid-rows-[minmax(0,1fr)]">{content}</div>
+        <AllowedHostsCard settings={current} />
       </div>
     )
   }
@@ -305,7 +338,7 @@ function SettingsDialogContent() {
             disabled={busy}
           >
             <KeyMark state={current.research?.configured ? 'ok' : 'none'} />
-            {text.tavily}
+            {searchProviderText.providers[current.research?.provider ?? 'tavily'] ?? text.tavily}
             <small>{researchStatus(current.research)}</small>
           </Button>
         </nav>
@@ -320,7 +353,7 @@ function SettingsDialogContent() {
     )
   }
 
-  function addRow(id: string, label: string, pressed: boolean) {
+  function addRow(id: string, label: string, pressed: boolean, badge?: string) {
     return (
       <Button
         type="button"
@@ -334,6 +367,7 @@ function SettingsDialogContent() {
       >
         <Plus size={16} strokeWidth={1.5} aria-hidden />
         {label}
+        {badge && <small>{badge}</small>}
       </Button>
     )
   }
@@ -397,6 +431,141 @@ function SettingsDialogContent() {
   )
 }
 
+/** Whether a typed host is an exact hostname or IPv4/IPv6 literal without a scheme, port or path. */
+function isAllowedHostInput(value: string): boolean {
+  if (value.length === 0 || value.length > 253 || /\s/.test(value) || value.includes('*') || /[/\\?#@]/.test(value))
+    return false
+  if (value.startsWith('[')) {
+    if (!value.endsWith(']') || !value.slice(1, -1).includes(':')) return false
+    try {
+      return new URL(`http://${value}/`).hostname.length > 2
+    } catch {
+      return false
+    }
+  }
+  if (value.includes('[') || value.includes(']')) return false
+  if (value.includes(':')) {
+    if (!/^[0-9a-fA-F:.]+$/.test(value)) return false
+    try {
+      return new URL(`http://[${value}]/`).hostname.length > 2
+    } catch {
+      return false
+    }
+  }
+  if (/^\d+(?:\.\d+){3}$/.test(value))
+    return value.split('.').every(part => /^(0|[1-9]\d{0,2})$/.test(part) && Number(part) <= 255)
+  if (/^\d+$/.test(value)) return false
+  return /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$/i.test(
+    value,
+  )
+}
+
+/** The compact Allowed LAN hosts card at the bottom of Models & Runtimes. */
+function AllowedHostsCard({ settings }: { readonly settings: Settings }) {
+  const preferences = usePreferences()
+  const mutation = usePreferencesMutation()
+  const [typed, setTyped] = useState('')
+  const [error, setError] = useState('')
+  const hosts = preferences.data?.allowedLocalHosts ?? settings.allowedLocalHosts ?? []
+  const labels = text.allowedHosts
+
+  function save(next: readonly string[], done?: () => void) {
+    if (!preferences.data) return
+    setError('')
+    mutation.mutate(
+      { change: { allowedLocalHosts: next }, version: preferences.data.version },
+      { onSuccess: () => done?.(), onError: () => setError(labels.saveFailed) },
+    )
+  }
+
+  function addHost() {
+    const value = typed.trim()
+    if (!value) return
+    if (!isAllowedHostInput(value)) {
+      setError(labels.invalid)
+      return
+    }
+    if (hosts.some(host => host.toLowerCase() === value.toLowerCase())) {
+      setError(labels.duplicate)
+      return
+    }
+    if (hosts.length >= 20) {
+      setError(labels.limit)
+      return
+    }
+    save([...hosts, value], () => setTyped(''))
+  }
+
+  return (
+    <section
+      aria-label={labels.heading}
+      className="flex flex-wrap items-center gap-2 border-t border-border bg-card px-5 py-2.5"
+    >
+      <div className="grid min-w-0 flex-1 gap-1">
+        <h4 className="m-0 text-xs font-semibold">{labels.heading}</h4>
+        <p className="m-0 text-xs text-muted-foreground">{labels.hint}</p>
+        {hosts.length > 0 && (
+          <ul className="m-0 flex flex-wrap gap-1.5 p-0" aria-label={labels.heading}>
+            {hosts.map(host => (
+              <li
+                key={host}
+                className="inline-flex items-center gap-1 rounded-full border border-border bg-muted py-0.5 pr-1 pl-2 font-mono text-xs"
+              >
+                <span>{host}</span>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="compact"
+                  aria-label={labels.removeLabel(host)}
+                  disabled={mutation.isPending}
+                  onClick={() => save(hosts.filter(item => item !== host))}
+                >
+                  {labels.remove}
+                </Button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+      <form
+        className="flex min-w-0 flex-wrap items-end gap-1.5"
+        onSubmit={event => {
+          event.preventDefault()
+          addHost()
+        }}
+      >
+        <label className="grid gap-1">
+          <span className="sr-only">{labels.inputLabel}</span>
+          <input
+            aria-label={labels.inputLabel}
+            className="settings-mono"
+            placeholder={labels.placeholder}
+            value={typed}
+            disabled={mutation.isPending}
+            onChange={event => {
+              setTyped(event.target.value)
+              setError('')
+            }}
+          />
+        </label>
+        <Button type="submit" variant="default" size="compact" disabled={!preferences.data || mutation.isPending}>
+          {labels.add}
+        </Button>
+      </form>
+      {!preferences.data && (
+        <p className="m-0 basis-full text-xs text-muted-foreground" role="status">
+          {labels.loading}
+        </p>
+      )}
+      {error && (
+        <p className="m-0 basis-full text-xs text-destructive" role="alert">
+          {error}
+        </p>
+      )}
+    </section>
+  )
+}
+
 function shortcutsPane() {
   return (
     <div className="settings-scroll">
@@ -451,25 +620,49 @@ function Start({
       <h3>{text.addProvider}</h3>
       <p>{text.start}</p>
       <div className="settings-choices">
-        {settings.builtIns.map(item => (
-          <Button
-            type="button"
-            variant="ghost"
-            className="settings-choice"
-            key={item.id}
-            onClick={() => onChoose(item.id)}
-          >
-            <span>{item.displayName}</span>
-            <small>{text.protocols[item.protocol]}</small>
-            <ChevronRight size={16} strokeWidth={1.5} aria-hidden />
-          </Button>
-        ))}
+        {settings.builtIns
+          .filter(item => item.keyless !== true)
+          .map(item => (
+            <Button
+              type="button"
+              variant="ghost"
+              className="settings-choice"
+              key={item.id}
+              onClick={() => onChoose(item.id)}
+            >
+              <span>{item.displayName}</span>
+              <small>{text.protocols[item.protocol]}</small>
+              <ChevronRight size={16} strokeWidth={1.5} aria-hidden />
+            </Button>
+          ))}
         <Button type="button" variant="ghost" className="settings-choice" onClick={() => onChoose('custom')}>
           <span>{text.custom}</span>
           <small />
           <ChevronRight size={16} strokeWidth={1.5} aria-hidden />
         </Button>
       </div>
+      {settings.builtIns.some(item => item.keyless === true) && (
+        <>
+          <h4 className="settings-group">{text.localPresets}</h4>
+          <div className="settings-choices">
+            {settings.builtIns
+              .filter(item => item.keyless === true)
+              .map(item => (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  className="settings-choice"
+                  key={item.id}
+                  onClick={() => onChoose(item.id)}
+                >
+                  <span>{item.displayName}</span>
+                  <small>{text.local}</small>
+                  <ChevronRight size={16} strokeWidth={1.5} aria-hidden />
+                </Button>
+              ))}
+          </div>
+        </>
+      )}
       <h4 className="settings-group">{text.publicSources}</h4>
       <div className="settings-choices">
         <Button

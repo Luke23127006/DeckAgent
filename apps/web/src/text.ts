@@ -108,6 +108,20 @@ export const errorText: Readonly<Record<ClientErrorCode, string>> = {
   INVALID_PROVIDER: 'The provider configuration is not valid',
   INVALID_REQUEST: 'The request is not valid',
   INVALID_RESPONSE: 'The data from the Host cannot be read',
+  MCP_AUTH_REQUIRED: 'The MCP server needs sign-in. Connect it in MCP settings, then try again',
+  MCP_CONNECTION_FAILED: 'DeckAgent cannot connect to the MCP server. Check the URL or command, then try again',
+  MCP_CREDENTIAL_STORE_UNAVAILABLE: 'The key store did not open. DeckAgent did not save the MCP credential',
+  MCP_CREDENTIAL_UNAVAILABLE: 'The saved MCP credential cannot be read. Save the credential again in MCP settings',
+  MCP_INVALID_CONFIG: 'The MCP server configuration is not valid. Check the URL, command and fields, then try again',
+  MCP_OAUTH_FAILED: 'The MCP server sign-in failed. Start sign-in again from MCP settings',
+  MCP_OAUTH_INVALID_STATE: 'This MCP sign-in request is no longer valid. Start sign-in again from MCP settings',
+  MCP_OAUTH_UNAVAILABLE: 'This MCP server cannot use OAuth sign-in. Check the auth mode and server URL',
+  MCP_SERVER_LIMIT_EXCEEDED: 'The MCP server limit is reached. Remove one server before you add another',
+  MCP_SERVER_NOT_FOUND: 'This MCP server was not found. Reload MCP settings, then try again',
+  MCP_STALE: 'The MCP server list changed. Reload MCP settings, then try again',
+  MCP_STORAGE: 'The MCP server configuration was not saved. Check the data folder, then try again',
+  MCP_TIMEOUT: 'The MCP server took too long to answer. Check the server, then try again',
+  MCP_TOOL_FAILED: 'The MCP tool failed. Check the tool input and server status, then try again',
   MODEL_NOT_SELECTABLE: 'This model is no longer available',
   MODEL_NOT_SELECTED: 'This chat has no selected model',
   NEW_ENDPOINT_REQUIRES_KEY: 'A new endpoint needs a key',
@@ -118,6 +132,7 @@ export const errorText: Readonly<Record<ClientErrorCode, string>> = {
   PARSING_LIMIT_EXCEEDED: 'The file is larger than the safe read limit',
   PICKER_BUSY: 'A folder picker is already open',
   PICKER_UNAVAILABLE: 'This computer does not provide a folder picker',
+  PLAN_MODE_READ_ONLY: 'Plan mode does not change files. Switch the mode before you ask for an edit',
   PREFERENCES_STALE: 'The display settings changed',
   PROTOCOL_IMMUTABLE: 'You cannot change the protocol of a saved provider',
   PROVIDER_AUTH: 'The model provider refused the key or the model',
@@ -175,7 +190,17 @@ export const errorText: Readonly<Record<ClientErrorCode, string>> = {
   SOURCE_CHANGED: 'The source changed',
   SOURCE_UNAVAILABLE: 'The source cannot be read',
   TOOL_LOOP_HALTED: 'DeckAgent stopped a repeated tool loop',
+  TOOL_NAME_CONFLICT: 'A tool name conflicts with another tool. Disable one of the conflicting MCP servers',
   UPLOAD_CANCELLED: 'The file upload stopped',
+  URL_BLOCKED: 'DeckAgent blocked this URL for security reasons. Use a public HTTPS URL',
+  URL_FETCH_FAILED: 'DeckAgent cannot fetch this URL. Check the address and connection, then try again',
+  URL_FETCH_LIMIT_EXCEEDED: 'This request reached its URL fetch limit. Remove a URL or send a new request',
+  URL_HTTP_ERROR: 'The website returned an HTTP error. Check the URL, then try again',
+  URL_INVALID: 'The URL is not valid. Type a full HTTPS URL, for example https://example.com/page',
+  URL_REDIRECT_LIMIT: 'The website redirected too many times. Use the final page URL',
+  URL_TIMEOUT: 'The website took too long to answer. Try again or use a different URL',
+  URL_TOO_LARGE: 'The page is larger than the safe fetch limit. Use a smaller page',
+  URL_UNSUPPORTED_TYPE: 'This URL is not an HTML or text page. Use a public web page',
   WORKSPACES_STALE: 'The workspace list changed',
   WORKSPACE_DEFAULT: 'You cannot remove the default workspace',
   WORKSPACE_FILE_FORBIDDEN: 'The file cannot be opened for security reasons',
@@ -186,6 +211,11 @@ export const errorText: Readonly<Record<ClientErrorCode, string>> = {
   WORKSPACE_FOLDER_REFUSED: 'No permission to read the workspace folder',
   WORKSPACE_FOLDER_REQUIRED: 'No workspace folder is selected',
   WORKSPACE_FOLDER_UNREADABLE: 'The workspace folder cannot be read',
+  WORKSPACE_GRANT_NOT_FOUND: 'This saved permission was not found. Reload the permissions, then try again',
+  WORKSPACE_LINKED_FOLDER_DUPLICATE: 'This linked folder is already in the workspace. Select a different folder',
+  WORKSPACE_LINKED_FOLDER_LIMIT:
+    'This workspace has the maximum number of linked folders. Remove one folder, then try again',
+  WORKSPACE_LINKED_FOLDER_NOT_FOUND: 'This linked folder was not found. Reload the workspace, then try again',
   WORKSPACE_NAME_EMPTY: 'The workspace name is empty',
   WORKSPACE_NAME_TOO_LONG: 'The workspace name is too long',
   WORKSPACE_NOT_FOUND: 'The workspace was not found',
@@ -316,6 +346,26 @@ export const settingsText = {
   dark: 'Dark',
   system: 'System',
   catalogHelp: 'The catalog does not guarantee access or compatibility. You can type a model ID manually.',
+  apiVersion: 'API version',
+  apiVersionDefault: '2024-10-21',
+  resetDefault: 'Reset default',
+  local: 'Local',
+  localPresets: 'Local model servers',
+  allowedHosts: {
+    heading: 'Allowed LAN hosts',
+    hint: 'Allow plain HTTP connections to exact LAN host names or IP addresses for model servers, MCP servers, search and URL fetches. A URL scheme or path is not accepted.',
+    inputLabel: 'Host name or IP address',
+    placeholder: '192.168.1.10',
+    add: 'Add host',
+    remove: 'Remove',
+    removeLabel: (host: string) => `Remove ${host}`,
+    limit: 'A maximum of 20 LAN hosts is allowed.',
+    duplicate: 'This host is already in the list.',
+    invalid: 'Type an exact host name or IP address, without a URL scheme, port or path.',
+    saved: 'The allowed LAN hosts are saved.',
+    saveFailed: 'The allowed LAN hosts were not saved. Try again.',
+    loading: 'Reading allowed LAN hosts…',
+  },
 } as const
 
 /** The count and the noun, with the plural form when the count is not 1. */
@@ -890,6 +940,8 @@ export const toolText = {
   output: 'Output',
   error: 'Error',
   noDetails: 'No details recorded.',
+  fetchUrl: 'Fetch web page',
+  mcpTool: (server: string, tool: string) => `${server}: ${tool}`,
 } as const
 
 /** A short duration for a tool step or a request turn, for example 450ms, 1.2s or 1m 12s. */
@@ -1074,6 +1126,292 @@ export const contextMeterText = {
   compacting: 'Compacting…',
 } as const
 
+/** The runtime cards of Models & Runtimes, the About & Diagnostics list and the onboarding checklist. */
+export const runtimesText = {
+  heading: 'Runtimes',
+  listLabel: 'Agent runtimes',
+  rescan: 'Rescan',
+  rescanning: 'Rescanning…',
+  rescanAll: 'Rescan all',
+  rescanFailed: 'The runtime check failed. Try again.',
+  version: 'Version',
+  executablePath: 'Executable path',
+  authHint: 'Sign-in help',
+  fixHint: 'How to fix',
+  subscription: 'Subscription',
+  statuses: {
+    ready: 'Ready',
+    signInRequired: 'Sign-in required',
+    notInstalled: 'Not installed',
+    unknown: 'Unknown',
+  },
+  authMissingBlock: (label: string, hint?: string) =>
+    `${label} needs sign-in. ${hint ? `${hint} ` : 'Sign in in a terminal, then click Rescan in Models & Runtimes.'} DeckAgent keeps the draft.`,
+  unavailableBlock: (label: string, fixHint?: string) =>
+    `${label} is not available. ${fixHint ? `${fixHint} ` : 'Install it or check its path, then click Rescan in Models & Runtimes.'} DeckAgent keeps the draft.`,
+} as const
+
+/** The MCP server section of Settings. */
+export const mcpSettingsText = {
+  heading: 'MCP servers',
+  listLabel: 'MCP servers',
+  add: 'Add MCP server',
+  custom: 'Custom MCP server',
+  templates: 'Templates',
+  templateCategories: {
+    docs: 'Docs',
+    design: 'Design',
+    issues: 'Issues',
+    code: 'Code',
+    web: 'Web',
+    local: 'Local',
+  } as Readonly<Record<string, string>>,
+  transports: {
+    stdio: 'Local command (stdio)',
+    http: 'Remote HTTP',
+    sse: 'Remote SSE',
+  } as Readonly<Record<string, string>>,
+  authModes: {
+    none: 'No authentication',
+    oauth: 'OAuth sign-in',
+  } as Readonly<Record<string, string>>,
+  oauthStatuses: {
+    'not-required': 'No sign-in needed',
+    disconnected: 'Not signed in',
+    connected: 'Signed in',
+    expired: 'Sign-in expired',
+    error: 'Sign-in failed',
+  } as Readonly<Record<string, string>>,
+  labels: {
+    serverId: 'Server ID',
+    name: 'Display name',
+    transport: 'Transport',
+    command: 'Command',
+    args: 'Arguments',
+    url: 'Server URL',
+    authMode: 'Authentication',
+    headers: 'Headers',
+    enabled: 'Enabled',
+    timeoutMs: 'Timeout (ms)',
+    timeoutSeconds: 'Timeout (seconds)',
+    env: 'Environment variables',
+    secret: 'Secret',
+  },
+  enabledState: (enabled: boolean) => (enabled ? 'Enabled' : 'Disabled'),
+  templatesHeading: 'Add from template',
+  transportPills: { stdio: 'stdio', http: 'http', sse: 'sse' } as Readonly<Record<string, string>>,
+  authModeLabels: { none: 'None', oauth: 'OAuth 2.1' } as Readonly<Record<string, string>>,
+  oauthBadges: {
+    'not-required': 'No auth',
+    disconnected: 'Not connected',
+    connected: 'Connected',
+    expired: 'Expired',
+    error: 'Sign-in failed',
+  } as Readonly<Record<string, string>>,
+  actions: {
+    save: 'Save server',
+    test: 'Test & List Tools',
+    testing: 'Testing…',
+    remove: 'Delete',
+    connect: 'Connect',
+    disconnect: 'Disconnect',
+    complete: 'Complete sign-in',
+    cancel: 'Cancel',
+    add: 'Add server',
+    addRow: 'Add row',
+    removeRow: 'Remove row',
+  },
+  savedSecretPlaceholder: 'Saved (leave blank to keep)',
+  timeoutHint: 'Between 5 and 300 seconds. Default 60.',
+  invalidTimeout: 'Type a timeout from 5 to 300 seconds.',
+  manualCode: 'Manual code paste-back',
+  connectFailed: 'The sign-in could not start. Try again.',
+  completeFailed: 'The sign-in did not complete. Check the code and try again.',
+  testNeedsSave: 'Save the server first.',
+  readOnly: 'Read-only',
+  argsHelp: 'One argument for each line.',
+  testOk: (latencyMs: number, toolCount: number) =>
+    `Connected (${Math.round(latencyMs)} ms, ${toolCount} ${toolCount === 1 ? 'tool' : 'tools'})`,
+  testFailed: (latencyMs: number, message: string) => `${message} (${Math.round(latencyMs)} ms)`,
+  testFailedFallback: 'The MCP server did not answer.',
+  authRequired: 'This server needs sign-in before DeckAgent can use its tools.',
+  oauthIntro: 'Open the sign-in page, then paste the code from the callback page here.',
+  oauthAuthorize: 'Open sign-in page',
+  oauthCode: 'Authorization code',
+  oauthState: 'State',
+  noServers: 'No MCP servers are configured.',
+  loading: 'Reading MCP servers…',
+  loadFailed: 'The MCP servers could not be read.',
+  removeConfirmTitle: 'Remove this MCP server?',
+  removeConfirmDescription:
+    'DeckAgent removes the server configuration and its saved credentials. Chats keep their history.',
+  removeConfirmLabel: 'Remove server',
+  saved: 'The MCP server configuration is saved.',
+  savedFailed: 'The MCP server was not saved. Check the configuration and try again.',
+  toolCount: (count: number) => `${count} ${count === 1 ? 'tool' : 'tools'}`,
+  lastTested: (when: string) => `Last tested: ${when}`,
+} as const
+
+/** The approval scope choices and refusal guidance of a step that waits for permission. */
+export const approvalScopeText = {
+  heading: 'Give permission',
+  answerLabel: 'Decision',
+  allowOnce: 'Allow once',
+  allowChat: 'Allow in chat',
+  allowWorkspace: 'Allow in workspace',
+  linkFolder: 'Link folder',
+  refuse: 'Refuse',
+  operations: {
+    'read-file': 'Read external file',
+    'mcp-tool-call': 'External MCP tool',
+    'web-fetch': 'Fetch web page',
+  } as Readonly<Record<string, string>>,
+  readOnly: 'Read-only',
+  mayModify: 'May modify data',
+  serverTool: (server: string, tool: string) => `${server} / ${tool}`,
+  host: (host: string) => `Host: ${host}`,
+  folderPath: 'Folder',
+  guidanceLabel: 'Message for the agent (optional)',
+  guidancePlaceholder: 'Say what to do instead…',
+  guidanceHelp: 'The message goes to the model with the refusal. Maximum 500 characters.',
+  guidanceTooLong: 'The message can have a maximum of 500 characters.',
+  saving: 'Saving the decision…',
+  scopes: {
+    'allow-once': 'Use this permission for this step only.',
+    'allow-chat': 'Use this permission for the same target in this chat.',
+    'allow-workspace': 'Use this permission for the same target in this workspace.',
+    'link-folder': 'Add this folder as a linked folder of the workspace, then allow it.',
+    refuse: 'Do not run this step. You can give the agent a message.',
+  } as Readonly<Record<string, string>>,
+} as const
+
+/** The permission mode chips of a chat. */
+export const permissionModeText = {
+  label: 'Permission mode',
+  short: { ask: 'Ask', 'auto-read': 'Auto-read' } as Readonly<Record<string, string>>,
+  modes: {
+    ask: {
+      label: 'Ask first',
+      hint: 'DeckAgent asks before it reads files outside the workspace, calls MCP tools or fetches URLs.',
+    },
+    'auto-read': {
+      label: 'Auto-approve reads',
+      hint: 'DeckAgent runs read-only file, MCP and URL steps without a question. Other steps still ask.',
+    },
+  } as const,
+  planBadge: 'Plan · Read-only',
+  planHint: 'Plan mode blocks tools that modify data.',
+  grants: 'Grants',
+  chatGrants: 'Chat grants',
+  workspaceGrants: 'Workspace grants',
+  noGrants: 'No saved permissions.',
+  loadingGrants: 'Reading permissions…',
+  revoke: 'Revoke',
+  saveFailed: 'The permission mode was not saved. Try again.',
+} as const
+
+/** The conversation mode selector of the composer. */
+export const composerModeText = {
+  label: 'Conversation mode',
+  modes: {
+    chat: { label: 'Chat', hint: 'Ask, write and discuss' },
+    deck: { label: 'Deck', hint: 'Answer questions, review the outline, build slides' },
+    plan: { label: 'Plan', hint: 'Read-only planning' },
+    research: { label: 'Research', hint: 'Web search & URL fetch' },
+  } as const,
+  readOnlyPlan: 'Plan mode does not change files.',
+} as const
+
+/** The linked folders section of a workspace. */
+export const linkedFoldersText = {
+  heading: 'Linked folders',
+  label: 'Linked folders of this workspace',
+  add: 'Link folder',
+  addHeading: 'Link another folder to this workspace',
+  folderLabel: 'Folder path',
+  folderPlaceholder: 'C:\\Users\\name\\Documents\\shared',
+  browse: 'Browse...',
+  primary: 'Primary folder',
+  rootsLabel: 'File folders',
+  statuses: {
+    none: 'No folder',
+    available: 'Available',
+    unreadable: 'Unreadable',
+    'different-folder': 'Different folder',
+  } as Readonly<Record<string, string>>,
+  remove: 'Remove link',
+  removeLabel: (name: string) => `Remove linked folder ${name}`,
+  limit: 'A workspace can have a maximum of 10 linked folders.',
+  duplicate: 'This folder is already linked to the workspace.',
+  notFound: 'This linked folder was not found. Reload the workspace, then try again.',
+  unreadable: (name: string) =>
+    `DeckAgent cannot read the linked folder “${name}”. Check the folder path and access permission.`,
+  differentFolder: (name: string) =>
+    `A different folder is now at the location of the linked folder “${name}”. DeckAgent does not read files in that folder.`,
+  added: 'The folder is linked to the workspace.',
+  removed: 'The link is removed. The files on disk stay.',
+  loading: 'Reading linked folders…',
+  empty: 'This workspace has no linked folders.',
+} as const
+
+/** Search provider names, fields and test results in Search & Sources. */
+export const searchProviderText = {
+  heading: 'Search & Sources',
+  providerLabel: 'Search provider',
+  providers: {
+    tavily: 'Tavily',
+    brave: 'Brave Search',
+    exa: 'Exa',
+    searxng: 'SearXNG',
+  } as Readonly<Record<string, string>>,
+  keyLabels: {
+    tavily: 'Tavily API key',
+    brave: 'Brave Search API key',
+    exa: 'Exa API key',
+    searxng: 'SearXNG API key (optional)',
+  } as Readonly<Record<string, string>>,
+  baseUrl: 'Base URL',
+  baseUrlPlaceholder: 'http://127.0.0.1:8888',
+  freeOnly: 'Restrict to free Researcher plan only',
+  freeOnlyHelp: 'DeckAgent uses only the free Researcher quota. Turn off PAYG in the Tavily dashboard.',
+  searxngHelp: 'Type the Base URL of your SearXNG instance. The API key is optional.',
+  test: 'Test search',
+  testing: 'Testing…',
+  save: 'Save search settings',
+  remove: 'Remove search provider',
+  saved: (provider: string) => `DeckAgent saved the ${provider} configuration.`,
+  testOk: (latencyMs: number) => `Search connection works (${Math.round(latencyMs)} ms)`,
+  testFailed: (latencyMs: number, message: string) => `${message} (${Math.round(latencyMs)} ms)`,
+  testFailedFallback: 'The search connection failed. Check the provider settings and the network.',
+  testRequiresConfig: 'Type the key or Base URL before you test the search connection.',
+  loadFailed:
+    'DeckAgent cannot connect to the search provider. Check the network, then try again. DeckAgent keeps the old configuration.',
+} as const
+
+/** The URL context reference field of the composer. */
+export const urlRefText = {
+  title: 'Add web URL',
+  label: 'Add URL reference',
+  placeholder: 'https://example.com/page',
+  labelField: 'Label (optional)',
+  labelPlaceholder: 'Reference name',
+  add: 'Add URL',
+  cancel: 'Cancel',
+  invalid: 'Type a full HTTPS URL without a user name or password.',
+  max: 'A request can reference a maximum of 5 URLs.',
+  remove: 'Remove URL reference',
+  hint: 'DeckAgent fetches the page when the model uses this reference. Only public HTTPS URLs are accepted.',
+} as const
+
+/** The Utility / Small model section of General settings. */
+export const utilityModelText = {
+  heading: 'Utility / Small model',
+  label: 'Utility / Small model',
+  sameAsChat: 'Same as chat model',
+  help: 'The OpenCode runtime uses this model for conversation summaries and small helper tasks. It uses a BYOK provider.',
+  clear: 'Use the chat model',
+} as const
+
 export const modelPickerText = {
   choose: 'Select model',
   none: 'No model',
@@ -1105,6 +1443,18 @@ export const modelPickerText = {
   running: 'The running request keeps the old model. The new selection applies to the next request.',
   noModelForProvider: 'This provider has no models. Open Settings to add a model ID.',
   noProvider: 'There are no providers. Click + to add a configuration.',
+  favorites: 'Favorites',
+  subscriptionRuntimes: 'Subscription Runtimes',
+  apiProviders: 'API Providers (OpenCode)',
+  subscription: 'Subscription',
+  signInRequired: 'Sign in required',
+  notInstalled: 'Not installed',
+  openSettings: 'Open settings',
+  addFavorite: (model: string) => `Add ${model} to favorites`,
+  removeFavorite: (model: string) => `Remove ${model} from favorites`,
+  favoriteLimit: 'You can keep a maximum of 50 favorite models.',
+  runtimeUnavailable: (label: string) => `${label} is not available.`,
+  runtimeSignIn: (label: string, hint?: string) => `${label}: sign in required.${hint ? ` ${hint}` : ''}`,
 } as const
 
 export const attachmentText = {
@@ -1223,6 +1573,13 @@ export const researchText = {
   reading: 'Reading the sources of the chat…',
   found:
     'These are the actual passages that DeckAgent received. They are not full pages and do not confirm that the source is correct.',
+  sourceProviders: {
+    tavily: 'Tavily',
+    brave: 'Brave',
+    exa: 'Exa',
+    searxng: 'SearXNG',
+    'web-fetch': 'Web page',
+  } as Readonly<Record<string, string>>,
   none: 'This chat has no saved research sources.',
   failed:
     'DeckAgent cannot connect to Tavily. Check the network, then try again. DeckAgent keeps the old configuration.',
@@ -1245,6 +1602,15 @@ export const composerMenuText = {
   open: 'Add files and options',
   label: 'Files and options',
   files: 'Add files',
+  addUrl: 'Add web URL',
+  mcpServers: 'MCP servers',
+  configureMcp: 'Configure MCP...',
+  researchChip: 'Public search',
+  mcpToggle: (name: string) => `Use ${name} in this chat`,
+  mcpChip: (count: number) => `${count} MCP`,
+  mcpPillLabel: (count: number) => `${count} MCP server${count === 1 ? '' : 's'} selected. Press to change`,
+  urlChip: (count: number) => `${count} URL${count === 1 ? '' : 's'}`,
+  urlPillLabel: (count: number) => `${count} URL reference${count === 1 ? '' : 's'}. Press to add another`,
   setUp: 'Set up public sources',
   setUpShort: 'Set up',
   back: 'Back',
@@ -1608,6 +1974,7 @@ export const settingsShellText = {
     general: 'General',
     models: 'Models & Runtimes',
     search: 'Search & Sources',
+    mcp: 'MCP servers',
     shortcuts: 'Shortcuts',
     diagnostics: 'About & Diagnostics',
   } as const,
@@ -1632,6 +1999,7 @@ export const generalSettingsText = {
     none: 'No default model',
     clear: 'Clear default',
     help: 'New chats start with this model when it is available.',
+    byokGroup: 'API Providers (OpenCode)',
   },
   sendKey: {
     heading: 'Composer',

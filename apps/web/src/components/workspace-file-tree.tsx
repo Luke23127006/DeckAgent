@@ -3,7 +3,8 @@ import { BookOpenCheck, ChevronDown, ChevronRight, FileImage, FileText, Folder, 
 import { useState } from 'react'
 import { useToast } from '../contexts/toast-context.tsx'
 import { useWorkspaceFileList, useWorkspaceFilePreview, useWorkspaceFileSearch } from '../hooks/use-workspace-files.ts'
-import { workspaceFileText } from '../text.ts'
+import { useWorkspaces } from '../hooks/use-workspaces.ts'
+import { linkedFoldersText, workspaceFileText } from '../text.ts'
 import { Button } from './ui/button.tsx'
 import { Dialog } from './ui/dialog.tsx'
 
@@ -106,13 +107,14 @@ function EntryRow(props: {
 
 function DirectoryBranch(props: {
   readonly workspaceId: string
+  readonly linkedFolderId?: string | undefined
   readonly path: string
   readonly depth: number
   readonly expanded: ReadonlySet<string>
   readonly onToggle: (path: string) => void
   readonly onPreview: (path: string) => void
 }) {
-  const query = useWorkspaceFileList(props.workspaceId, props.path)
+  const query = useWorkspaceFileList(props.workspaceId, props.path, props.linkedFolderId)
   if (query.isPending)
     return (
       <p
@@ -146,6 +148,7 @@ function DirectoryBranch(props: {
   return (
     <FileEntries
       workspaceId={props.workspaceId}
+      linkedFolderId={props.linkedFolderId}
       entries={query.data.entries}
       depth={props.depth}
       expanded={props.expanded}
@@ -158,6 +161,7 @@ function DirectoryBranch(props: {
 
 function FileEntries(props: {
   readonly workspaceId: string
+  readonly linkedFolderId?: string | undefined
   readonly entries: readonly WorkspaceFileEntry[]
   readonly depth: number
   readonly expanded: ReadonlySet<string>
@@ -180,6 +184,7 @@ function FileEntries(props: {
             {entry.kind === 'directory' && props.expanded.has(entry.path) && (
               <DirectoryBranch
                 workspaceId={props.workspaceId}
+                linkedFolderId={props.linkedFolderId}
                 path={entry.path}
                 depth={props.depth + 1}
                 expanded={props.expanded}
@@ -218,10 +223,11 @@ function PreviewNotices(props: { readonly truncated: boolean; readonly omitted?:
 
 function FilePreviewDialog(props: {
   readonly workspaceId: string
+  readonly linkedFolderId?: string | undefined
   readonly path: string
   readonly onClose: () => void
 }) {
-  const query = useWorkspaceFilePreview(props.workspaceId, props.path)
+  const query = useWorkspaceFilePreview(props.workspaceId, props.path, props.linkedFolderId)
   const toast = useToast()
   const name = fileName(props.path)
 
@@ -304,12 +310,25 @@ function FilePreviewDialog(props: {
 
 /** The read-only workspace file tree with lazy directory loading, filename search and a preview dialog. */
 export function WorkspaceFileTree(props: { readonly workspaceId: string }) {
+  const workspaces = useWorkspaces()
+  const workspace = workspaces.data?.workspaces.find(item => item.id === props.workspaceId)
+  const linkedFolders = workspace?.linkedFolders ?? []
+  const availableLinked = linkedFolders.filter(folder => folder.folderStatus === 'available')
+  const primaryAvailable =
+    workspace === undefined || (workspace.folder !== null && workspace.folderStatus === 'available')
   const [filter, setFilter] = useState('')
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set())
   const [previewPath, setPreviewPath] = useState<string | undefined>()
+  const [linkedFolderId, setLinkedFolderId] = useState<string | undefined>()
+  const chosenLinkedFolderId =
+    linkedFolderId !== undefined && availableLinked.some(folder => folder.id === linkedFolderId)
+      ? linkedFolderId
+      : undefined
+  const activeLinkedFolderId =
+    chosenLinkedFolderId ?? (workspace !== undefined && !primaryAvailable ? availableLinked[0]?.id : undefined)
   const words = filter.trim()
-  const root = useWorkspaceFileList(props.workspaceId, undefined)
-  const search = useWorkspaceFileSearch(props.workspaceId, words)
+  const root = useWorkspaceFileList(props.workspaceId, undefined, activeLinkedFolderId)
+  const search = useWorkspaceFileSearch(props.workspaceId, words, true, activeLinkedFolderId)
 
   function toggle(path: string) {
     setExpanded(previous => {
@@ -320,6 +339,14 @@ export function WorkspaceFileTree(props: { readonly workspaceId: string }) {
     })
   }
 
+  function chooseRoot(next: string | undefined) {
+    if (next === activeLinkedFolderId) return
+    setLinkedFolderId(next)
+    setExpanded(new Set())
+    setPreviewPath(undefined)
+    setFilter('')
+  }
+
   const list = words ? search.data : root.data
   const loading = words ? search.isPending : root.isPending
   const failed = words ? search.isError : root.isError
@@ -327,6 +354,36 @@ export function WorkspaceFileTree(props: { readonly workspaceId: string }) {
 
   return (
     <section aria-label={workspaceFileText.panelLabel} className="grid min-h-0 min-w-0 gap-1.5">
+      {availableLinked.length > 0 && (
+        <div role="group" aria-label={linkedFoldersText.rootsLabel} className="flex flex-wrap gap-1">
+          {primaryAvailable && (
+            <Button
+              type="button"
+              variant={activeLinkedFolderId === undefined ? 'chipActive' : 'chip'}
+              size="chip"
+              aria-pressed={activeLinkedFolderId === undefined}
+              title={workspace?.folder ?? undefined}
+              onClick={() => chooseRoot(undefined)}
+            >
+              {linkedFoldersText.primary}
+            </Button>
+          )}
+          {availableLinked.map(folder => (
+            <Button
+              key={folder.id}
+              type="button"
+              variant={activeLinkedFolderId === folder.id ? 'chipActive' : 'chip'}
+              size="chip"
+              data-linked-folder-root={folder.id}
+              aria-pressed={activeLinkedFolderId === folder.id}
+              title={folder.folder}
+              onClick={() => chooseRoot(folder.id)}
+            >
+              {folder.name}
+            </Button>
+          ))}
+        </div>
+      )}
       <input
         type="search"
         value={filter}
@@ -368,6 +425,7 @@ export function WorkspaceFileTree(props: { readonly workspaceId: string }) {
           ) : (
             <FileEntries
               workspaceId={props.workspaceId}
+              linkedFolderId={activeLinkedFolderId}
               entries={list.entries}
               depth={0}
               expanded={expanded}
@@ -385,8 +443,9 @@ export function WorkspaceFileTree(props: { readonly workspaceId: string }) {
       )}
       {previewPath && (
         <FilePreviewDialog
-          key={previewPath}
+          key={`${activeLinkedFolderId ?? 'primary'}:${previewPath}`}
           workspaceId={props.workspaceId}
+          linkedFolderId={activeLinkedFolderId}
           path={previewPath}
           onClose={() => setPreviewPath(undefined)}
         />

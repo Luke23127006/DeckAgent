@@ -1,4 +1,4 @@
-import type { OutlineProposal } from '@deckagent/host-contracts'
+import type { McpServerView, OutlineProposal } from '@deckagent/host-contracts'
 import {
   BookOpen,
   Check,
@@ -9,17 +9,22 @@ import {
   Image,
   LayoutTemplate,
   Lightbulb,
+  Link2,
   Paperclip,
   Pencil,
+  Plug,
   Plus,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
-import { useId, useState } from 'react'
+import { useCallback, useEffect, useId, useState } from 'react'
 import type { ReactNode } from 'react'
 import type { DeckScreens, WorkflowChoices } from '../hooks/use-deck-screens.ts'
 import { focusMenuItem, useMenu } from '../hooks/use-menu.ts'
-import { composerMenuText, deckText, researchText } from '../text.ts'
+import { useMcpServers } from '../hooks/use-mcp.ts'
+import { composerMenuText, deckText, mcpSettingsText, researchText } from '../text.ts'
+import { Button } from './ui/button.tsx'
 import { cn } from './ui/cn.ts'
+import { UrlRefDialog } from './url-ref-dialog.tsx'
 
 const text = deckText.workflow
 
@@ -217,7 +222,73 @@ interface Pill {
   readonly key: string
   readonly icon: LucideIcon
   readonly label: string
+  readonly text: string
   readonly onPress: () => void
+}
+
+function McpServerToggles(props: {
+  readonly serverIds: readonly string[] | undefined
+  readonly disabled: boolean
+  readonly onToggle: (serverId: string) => void
+  readonly onConfigureMcp?: (() => void) | undefined
+  readonly onServers: (servers: readonly McpServerView[]) => void
+  readonly closeMenu: () => void
+}) {
+  const servers = useMcpServers()
+  const { onServers } = props
+
+  useEffect(() => {
+    onServers(servers.data?.servers ?? [])
+  }, [onServers, servers.data])
+
+  const enabled = (servers.data?.servers ?? []).filter(server => server.enabled)
+
+  return (
+    <div data-mcp-section className="grid gap-0.5">
+      <p className="m-0 px-2.5 py-1 text-xs font-medium text-(--mut)">{composerMenuText.mcpServers}</p>
+      {enabled.length === 0 ? (
+        props.onConfigureMcp ? (
+          <Button
+            type="button"
+            variant="menu"
+            role="menuitem"
+            data-menu-item="configure-mcp"
+            onClick={() => {
+              const configure = props.onConfigureMcp
+              props.closeMenu()
+              configure?.()
+            }}
+          >
+            <Plug size={16} strokeWidth={1.75} aria-hidden className="shrink-0 text-(--mut)" />
+            <span>{composerMenuText.configureMcp}</span>
+          </Button>
+        ) : (
+          <Button variant="menu" asChild onClick={props.closeMenu}>
+            <a href="/settings/mcp" role="menuitem" data-menu-item="configure-mcp">
+              <Plug size={16} strokeWidth={1.75} aria-hidden className="shrink-0 text-(--mut)" />
+              <span>{composerMenuText.configureMcp}</span>
+            </a>
+          </Button>
+        )
+      ) : (
+        enabled.map(server => {
+          const checked = props.serverIds === undefined ? true : props.serverIds.includes(server.id)
+          return (
+            <ToggleRow
+              key={server.id}
+              name={`mcp-${server.id}`}
+              icon={Plug}
+              label={server.label}
+              description={mcpSettingsText.transportPills[server.transport] ?? server.transport}
+              checked={checked}
+              disabled={props.disabled}
+              onChange={() => props.onToggle(server.id)}
+            />
+          )
+        })
+      )}
+    </div>
+  )
 }
 
 export interface ComposerFiles {
@@ -247,6 +318,11 @@ export function ComposerMenu(props: {
   readonly busy: boolean
   readonly files: ComposerFiles
   readonly research: ComposerResearch
+  readonly mcpServerIds?: readonly string[] | undefined
+  readonly onToggleMcpServer?: (serverId: string) => void
+  readonly onAddUrlRef?: (url: string, label?: string) => void
+  readonly urlCount?: number
+  readonly onConfigureMcp?: () => void
   /** What sits between the plus button and the pills, such as the mode of the conversation. */
   readonly children?: ReactNode
 }) {
@@ -255,6 +331,9 @@ export function ComposerMenu(props: {
   const [view, setView] = useState<View>('main')
   // Where a list shows beside the menu. Without it, a list takes the place of the menu, as on a narrow screen.
   const [flyout, setFlyout] = useState<{ readonly top: number; readonly side: 'right' | 'left' } | undefined>()
+  const [urlDialogOpen, setUrlDialogOpen] = useState(false)
+  const [knownServers, setKnownServers] = useState<readonly McpServerView[]>([])
+  const rememberServers = useCallback((servers: readonly McpServerView[]) => setKnownServers(servers), [])
   const menuNode = menu.menuProps.ref
   const deckShown = deck.active && !deck.locked
   const disabled = props.busy || deck.locked || !deck.interview
@@ -320,8 +399,32 @@ export function ComposerMenu(props: {
     pills.push({
       key: 'research',
       icon: Globe,
-      label: composerMenuText.turnOff(researchText.choice),
+      text: composerMenuText.researchChip,
+      label: composerMenuText.turnOff(composerMenuText.researchChip),
       onPress: () => research.onChange(false),
+    })
+  const urlCount = props.urlCount ?? 0
+  if (urlCount > 0)
+    pills.push({
+      key: 'url',
+      icon: Link2,
+      text: composerMenuText.urlChip(urlCount),
+      label: composerMenuText.urlPillLabel(urlCount),
+      onPress: () => setUrlDialogOpen(true),
+    })
+  const enabledServers = knownServers.filter(server => server.enabled)
+  const mcpCount = props.mcpServerIds === undefined ? enabledServers.length : props.mcpServerIds.length
+  if (mcpCount > 0)
+    pills.push({
+      key: 'mcp',
+      icon: Plug,
+      text: composerMenuText.mcpChip(mcpCount),
+      label: composerMenuText.mcpPillLabel(mcpCount),
+      onPress: () => {
+        setView('main')
+        setFlyout(undefined)
+        menu.show()
+      },
     })
   if (deckShown) {
     const toggles = [
@@ -329,19 +432,27 @@ export function ComposerMenu(props: {
       ['knowledge', Lightbulb, text.knowledgeChip],
       ['research', Globe, text.researchChip],
     ] as const
-    for (const [name, icon, label] of toggles) {
+    for (const [name, icon, chip] of toggles) {
       const box = deck.controls[name]
       if (box?.checked)
-        pills.push({ key: name, icon, label: composerMenuText.turnOff(label), onPress: () => box.click() })
+        pills.push({
+          key: name,
+          icon,
+          text: chip,
+          label: composerMenuText.turnOff(chip),
+          onPress: () => box.click(),
+        })
     }
     for (const name of listNames) {
       const list = lists[name]
       const value = deck.choices[name]
       if (value === list.initial || (name === 'action' && !props.proposal)) continue
+      const shown = shortOf(list, value)
       pills.push({
         key: name,
         icon: list.icon,
-        label: composerMenuText.change(list.name, shortOf(list, value)),
+        text: shown,
+        label: composerMenuText.change(list.name, shown),
         onPress: () => openAt(name),
       })
     }
@@ -377,21 +488,24 @@ export function ComposerMenu(props: {
       </button>
       {props.children}
       {pills.length > 0 && (
-        <span className="composer-pills inline-flex items-center gap-1">
+        <span className="composer-pills inline-flex flex-wrap items-center gap-1">
           {pills.map(pill => {
             const Icon = pill.icon
             return (
-              <button
+              <Button
                 key={pill.key}
                 type="button"
+                variant="ghost"
+                size="compact"
                 data-pill={pill.key}
                 aria-label={pill.label}
                 title={pill.label}
-                className="grid min-h-[32px]! min-w-[32px]! place-items-center rounded-[10px]! border-transparent! bg-(--accent-soft)! p-0! text-(--accent-text)! shadow-none! hover:brightness-95 narrow:min-h-[44px]! narrow:min-w-[44px]!"
+                className="min-h-8 gap-1.5 rounded-[10px] bg-accent px-2.5 text-accent-foreground shadow-none narrow:min-h-11"
                 onClick={pill.onPress}
               >
-                <Icon size={16} strokeWidth={1.75} aria-hidden />
-              </button>
+                <Icon size={14} strokeWidth={1.75} aria-hidden className="shrink-0" />
+                <span>{pill.text}</span>
+              </Button>
             )
           })}
         </span>
@@ -435,6 +549,24 @@ export function ComposerMenu(props: {
             disabled={props.files.disabled}
             onSelect={close(props.files.onAdd)}
           />
+          <Item
+            name="url"
+            icon={Link2}
+            label={composerMenuText.addUrl}
+            disabled={props.busy}
+            onSelect={close(() => setUrlDialogOpen(true))}
+          />
+          <Separator />
+          {menu.open && (
+            <McpServerToggles
+              serverIds={props.mcpServerIds}
+              disabled={props.busy}
+              onToggle={serverId => props.onToggleMcpServer?.(serverId)}
+              onConfigureMcp={props.onConfigureMcp}
+              onServers={rememberServers}
+              closeMenu={() => menu.close()}
+            />
+          )}
           <Separator />
           <div hidden={deck.preparingDeck}>
             <ToggleRow
@@ -562,6 +694,12 @@ export function ComposerMenu(props: {
           )
         })}
       </div>
+      <UrlRefDialog
+        open={urlDialogOpen}
+        urlCount={urlCount}
+        onClose={() => setUrlDialogOpen(false)}
+        onAdd={reference => props.onAddUrlRef?.(reference.url, reference.label)}
+      />
     </>
   )
 }

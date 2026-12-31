@@ -73,8 +73,14 @@ export function OnboardingCard(props: OnboardingCardProps) {
   if (!current || !web || !list || !chatList) return null
   if (current.onboardingDismissed === true) return null
 
-  const runtimeReady = web.runtime.available
-  const providerReady = web.providers.length > 0
+  const cliReady = (web.runtimes ?? []).some(
+    runtime => runtime.kind === 'cli-subscription' && runtime.available && runtime.authStatus === 'ok',
+  )
+  const byokReady = web.providers.some(
+    provider => provider.models.length > 0 && !(provider.hasKey && !provider.keyAvailable),
+  )
+  const runtimeReady = web.runtime.available || cliReady
+  const providerReady = byokReady || cliReady
   const folderReady = list.workspaces.some(item => item.folder !== null && item.folder !== '')
   const emptyWorkspace = chatList.length === 0
   if (runtimeReady && providerReady && !emptyWorkspace) return null
