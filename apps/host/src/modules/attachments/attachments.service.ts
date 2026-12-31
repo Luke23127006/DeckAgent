@@ -236,6 +236,8 @@ export class AttachmentService implements DeckAttachments {
     const markedRegions = input.markedRegions ?? current.markedRegions
     const contextRefs = input.contextRefs ?? current.contextRefs
     const publicResearch = input.publicResearch ?? current.publicResearch
+    const mode = input.mode ?? current.mode
+    const mcpServerIds = input.mcpServerIds ?? current.mcpServerIds
     try {
       this.drafts.save(
         id,
@@ -245,6 +247,8 @@ export class AttachmentService implements DeckAttachments {
           ...(markedRegions === undefined ? {} : { markedRegions }),
           ...(contextRefs === undefined ? {} : { contextRefs }),
           ...(publicResearch === undefined ? {} : { publicResearch }),
+          ...(mode === undefined ? {} : { mode }),
+          ...(mcpServerIds === undefined ? {} : { mcpServerIds }),
         },
         current.revision,
       )

@@ -5,7 +5,7 @@ import type { GenerationRuntimeOverride, PreparedGenerationRuntime } from './gen
 
 export interface GenerationPreparationDependencies {
   readSelection(sessionId: string): Promise<ModelSelection>
-  runtimeAvailability(): Promise<RuntimeAvailability>
+  runtimeAvailability(selection?: ModelSelection): Promise<RuntimeAvailability>
   preflightResearch(publicResearch: boolean): Promise<void>
   onOverrideSelection?(selection: ModelSelection): void
   readonly generationRuntime?: GenerationRuntimeOverride
@@ -46,7 +46,7 @@ export async function prepareGeneration(
     throw error
   }
 
-  const availability = await deps.runtimeAvailability()
+  const availability = await deps.runtimeAvailability(selected)
   if (!availability.available) throw new RunFailure(availability.code, availability.detail)
 
   await deps.preflightResearch(request.publicResearch === true)

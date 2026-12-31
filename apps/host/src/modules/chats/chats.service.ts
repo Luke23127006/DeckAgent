@@ -9,6 +9,8 @@ import type {
   ChatSearchResponse,
   MarkedSlideRegion,
   ModelSelection,
+  PermissionMode,
+  SessionGrantView,
   StoredActivity,
   StoredRequest,
   TitleSource,
@@ -21,6 +23,9 @@ import type { ChatPatchInput, ChatSearchQuery } from './chats.store.ts'
 
 export interface ChatInfo {
   readonly workspaceId: string
+  readonly selection?: ModelSelection
+  readonly removedSelection?: ModelSelection
+  readonly permissionMode?: PermissionMode
 }
 
 /** One saved chat as the chat store reads it. */
@@ -32,6 +37,7 @@ export interface ChatRecord {
   readonly workspaceId: string
   readonly selection?: ModelSelection
   readonly removedSelection?: ModelSelection
+  readonly permissionMode?: PermissionMode
   readonly title: string
   readonly titleSource?: TitleSource
   readonly pinnedAt?: string | null
@@ -67,6 +73,8 @@ export interface ChatRuns {
   queuedCount?(owner: RunOwner): number
   stopAndWaitIdle?(owner: RunOwner): Promise<void>
   unbind?(ownerKey: string): void
+  listSessionGrants?(sessionId: string): readonly SessionGrantView[]
+  revokeSessionGrant?(sessionId: string, grantId: string): boolean
 }
 
 /** Removes the deck rows and files of a deleted chat. `DeckService` implements it. */
@@ -82,8 +90,9 @@ export interface ChatAttachmentCleanup {
   restoreDeleteChat?(sessionId: string): void
 }
 
-/** Removes the per-chat runtime data of a deleted chat. `OpenCodeAgentRuntime` implements it. */
+/** Removes the per-chat runtime data of a deleted chat. Runtime adapters implement it. */
 export interface ChatRuntimeCleanup {
+  readonly name?: string
   deleteOwnerData(ownerKey: string): Promise<void>
 }
 
@@ -91,12 +100,14 @@ export interface ChatCleanupPorts {
   readonly deck?: ChatDeckCleanup
   readonly attachments?: ChatAttachmentCleanup
   readonly runtime?: ChatRuntimeCleanup
-  reportFailure?(sessionId: string, target: 'attachments' | 'deck' | 'runtime', error: unknown): void
+  readonly runtimes?: readonly ChatRuntimeCleanup[]
+  reportFailure?(sessionId: string, target: 'attachments' | 'deck' | 'runtime', error: unknown, detail?: string): void
 }
 
 /** The model choice rules of the Browser settings. `SettingsService` implements it. */
 export interface ChatModels {
   lastSelection(): ModelSelection | undefined
+  resolveInitialSelection?(): ModelSelection | undefined
   selectable(value: ModelSelection | undefined): boolean
   rememberSelection(value: ModelSelection): void
 }
@@ -222,8 +233,9 @@ export class ChatService implements WorkspaceChats, AttachmentChats, ResearchCha
   }
 
   async create(chosen?: ModelSelection): Promise<WebSession> {
-    // FR-053: without an explicit choice, the most recent model choice in any chat when still selectable.
-    const resolved = chosen === undefined ? this.models.lastSelection() : chosen
+    // FR-053: without an explicit choice, the saved default model wins, then the most recent choice.
+    const resolved =
+      chosen === undefined ? (this.models.resolveInitialSelection?.() ?? this.models.lastSelection()) : chosen
     if (resolved && !this.models.selectable(resolved)) throw new ChatError('MODEL_NOT_SELECTABLE')
     try {
       const created = await this.store.create(this.registry.selectedId(), resolved)
@@ -286,6 +298,27 @@ export class ChatService implements WorkspaceChats, AttachmentChats, ResearchCha
     }
   }
 
+  async listGrants(sessionId: string): Promise<readonly SessionGrantView[]> {
+    try {
+      if (!(await this.store.getInfo(sessionId))) throw new ChatError('SESSION_NOT_FOUND')
+      if (!this.runs.listSessionGrants) throw new ChatError('SESSION_UNAVAILABLE')
+      return this.runs.listSessionGrants(sessionId)
+    } catch (error) {
+      translateChatStoreError(error)
+    }
+  }
+
+  async revokeGrant(sessionId: string, grantId: string): Promise<{ readonly deleted: true; readonly id: string }> {
+    try {
+      if (!(await this.store.getInfo(sessionId))) throw new ChatError('SESSION_NOT_FOUND')
+      if (!this.runs.revokeSessionGrant) throw new ChatError('SESSION_UNAVAILABLE')
+      if (!this.runs.revokeSessionGrant(sessionId, grantId)) throw new ChatError('SESSION_GRANT_NOT_FOUND')
+      return { deleted: true, id: grantId }
+    } catch (error) {
+      translateChatStoreError(error)
+    }
+  }
+
   async delete(sessionId: string): Promise<ChatDeleteResult> {
     const existing = await this.store.getInfo(sessionId)
     if (!existing) throw new ChatError('SESSION_NOT_FOUND')
@@ -314,7 +347,14 @@ export class ChatService implements WorkspaceChats, AttachmentChats, ResearchCha
       this.cleanup.attachments?.finishDeleteChat(sessionId, attachmentIds),
     )
     await this.bestEffortCleanup(sessionId, 'deck', () => this.cleanup.deck?.deleteChat(sessionId))
-    await this.bestEffortCleanup(sessionId, 'runtime', () => this.cleanup.runtime?.deleteOwnerData(`chat:${sessionId}`))
+    const runtimes = this.cleanup.runtimes ?? (this.cleanup.runtime ? [this.cleanup.runtime] : [])
+    for (const runtime of runtimes)
+      await this.bestEffortCleanup(
+        sessionId,
+        'runtime',
+        () => runtime.deleteOwnerData(`chat:${sessionId}`),
+        runtime.name,
+      )
     return { deleted: true, sessionId }
   }
 
@@ -322,12 +362,13 @@ export class ChatService implements WorkspaceChats, AttachmentChats, ResearchCha
     sessionId: string,
     target: 'attachments' | 'deck' | 'runtime',
     operation: () => Promise<void> | void,
+    detail?: string,
   ): Promise<void> {
     try {
       await operation()
     } catch (error) {
       try {
-        this.cleanup.reportFailure?.(sessionId, target, error)
+        this.cleanup.reportFailure?.(sessionId, target, error, detail)
       } catch {
         /* The chat deletion already committed; a reporting failure must not replace its result. */
       }
@@ -347,6 +388,7 @@ export class ChatService implements WorkspaceChats, AttachmentChats, ResearchCha
       ...(chat.titleSource ? { titleSource: chat.titleSource } : {}),
       pinnedAt: chat.pinnedAt ?? null,
       archivedAt: chat.archivedAt ?? null,
+      permissionMode: chat.permissionMode ?? 'ask',
       hasSlides: chat.readable && this.marks.hasSlides(chat.sessionId),
       selectable: this.models.selectable(chat.selection),
       ...(chat.selection ? { selection: chat.selection } : {}),

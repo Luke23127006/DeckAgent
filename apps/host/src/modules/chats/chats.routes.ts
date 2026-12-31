@@ -93,5 +93,21 @@ export function createChatRoutes(chats: ChatService): Router {
     }),
   )
 
+  router.get(
+    '/api/sessions/:sessionId/grants',
+    params({ sessionId: /^[\w-]{1,100}$/ }),
+    route(async (req, res) => {
+      json(res, 200, { grants: await chats.listGrants(param(req, 'sessionId')) })
+    }),
+  )
+
+  router.delete(
+    '/api/sessions/:sessionId/grants/:grantId',
+    params({ sessionId: /^[\w-]{1,100}$/, grantId: /^[\w-]{1,100}$/ }),
+    route(async (req, res) => {
+      json(res, 200, await chats.revokeGrant(param(req, 'sessionId'), param(req, 'grantId')))
+    }),
+  )
+
   return router
 }

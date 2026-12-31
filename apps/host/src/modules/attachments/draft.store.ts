@@ -1,4 +1,4 @@
-import type { ContextRef, MarkedSlideRegion } from '@deckagent/host-contracts'
+import { composerModes, type ComposerMode, type ContextRef, type MarkedSlideRegion } from '@deckagent/host-contracts'
 import { DatabaseError, type ChatDatabase } from '../../db/index.ts'
 import { AttachmentError } from './attachments.errors.ts'
 
@@ -8,6 +8,8 @@ export interface DraftSnapshot {
   readonly markedRegions?: readonly MarkedSlideRegion[]
   readonly contextRefs?: readonly ContextRef[]
   readonly publicResearch?: boolean
+  readonly mode?: ComposerMode
+  readonly mcpServerIds?: readonly string[]
   readonly revision: number
 }
 
@@ -17,6 +19,8 @@ export interface DraftValue {
   readonly markedRegions?: readonly MarkedSlideRegion[]
   readonly contextRefs?: readonly ContextRef[]
   readonly publicResearch?: boolean
+  readonly mode?: ComposerMode
+  readonly mcpServerIds?: readonly string[]
 }
 
 /** The two-counter draft contract shared by the volatile and the SQLite-backed stores. */
@@ -40,9 +44,12 @@ export interface DraftStore {
 const draftLimit = 16_000
 const markedRegionLimit = 20
 const contextRefLimit = 20
+const urlContextRefLimit = 5
+const mcpServerIdLimit = 20
 const attachmentIdPattern = /^att-[a-f0-9-]{36}$/
 const wordPattern = /^[\w-]{1,100}$/
 const subPathPattern = /^[\w.-]{1,100}$/
+const mcpServerIdPattern = /^[a-z0-9][a-z0-9_-]{0,63}$/i
 
 type Fail = (message: string) => never
 
@@ -86,11 +93,52 @@ function normalizeMarkedRegions(value: unknown, fail: Fail): readonly MarkedSlid
   return regions.length ? regions : undefined
 }
 
+function validContextUrl(value: unknown): value is string {
+  if (typeof value !== 'string' || value.length === 0 || value.length > 2048) return false
+  if (
+    value.trim() !== value ||
+    /\s/.test(value) ||
+    value.includes('\\') ||
+    value.includes('\0') ||
+    !value.isWellFormed()
+  )
+    return false
+  try {
+    const url = new URL(value)
+    return url.protocol === 'https:' && !url.username && !url.password && url.hostname.length > 0
+  } catch {
+    return false
+  }
+}
+
+function isComposerMode(value: unknown): value is ComposerMode {
+  return typeof value === 'string' && composerModes.some(mode => mode === value)
+}
+
+function normalizeMcpServerIds(value: unknown, fail: Fail): readonly string[] | undefined {
+  if (value === undefined) return undefined
+  if (
+    !Array.isArray(value) ||
+    value.length > mcpServerIdLimit ||
+    value.some(item => typeof item !== 'string' || !mcpServerIdPattern.test(item))
+  )
+    fail('Invalid draft MCP server references')
+  const seen = new Set<string>()
+  const ids: string[] = []
+  for (const item of value) {
+    if (seen.has(item)) continue
+    seen.add(item)
+    ids.push(item)
+  }
+  return ids
+}
+
 function normalizeContextRefs(value: unknown, fail: Fail): readonly ContextRef[] | undefined {
   if (value === undefined) return undefined
   if (!Array.isArray(value) || value.length > contextRefLimit) fail('Invalid draft context references')
   const seen = new Set<string>()
   const refs: ContextRef[] = []
+  let urlCount = 0
   for (const item of value) {
     if (!isRecord(item) || typeof item.kind !== 'string') fail('Invalid draft context references')
     const label = item.label
@@ -139,6 +187,20 @@ function normalizeContextRefs(value: unknown, fail: Fail): readonly ContextRef[]
       })
       continue
     }
+    if (item.kind === 'url') {
+      if (!validContextUrl(item.url)) fail('Invalid draft context references')
+      const key = `url:${item.url}`
+      if (seen.has(key)) continue
+      urlCount += 1
+      if (urlCount > urlContextRefLimit) fail('Invalid draft context references')
+      seen.add(key)
+      refs.push({
+        kind: 'url',
+        url: item.url,
+        ...(label === undefined ? {} : { label }),
+      })
+      continue
+    }
     fail('Invalid draft context references')
   }
   return refs.length ? refs : undefined
@@ -155,14 +217,18 @@ function validateValue(value: DraftValue, fail: Fail, tooLarge: Fail): DraftValu
     fail('Invalid draft attachment references')
   if (value.publicResearch !== undefined && typeof value.publicResearch !== 'boolean')
     fail('Invalid draft public research flag')
+  if (value.mode !== undefined && !isComposerMode(value.mode)) fail('Invalid draft mode')
   const markedRegions = normalizeMarkedRegions(value.markedRegions, fail)
   const contextRefs = normalizeContextRefs(value.contextRefs, fail)
+  const mcpServerIds = normalizeMcpServerIds(value.mcpServerIds, fail)
   return {
     text: value.text,
     attachmentIds: [...value.attachmentIds],
     ...(markedRegions === undefined ? {} : { markedRegions }),
     ...(contextRefs === undefined ? {} : { contextRefs }),
     ...(value.publicResearch === true ? { publicResearch: true } : {}),
+    ...(value.mode === undefined ? {} : { mode: value.mode }),
+    ...(mcpServerIds === undefined ? {} : { mcpServerIds }),
   }
 }
 
@@ -276,6 +342,8 @@ export class MemoryDraftStore implements DraftStore {
       ...(value.markedRegions === undefined ? {} : { markedRegions: value.markedRegions }),
       ...(value.contextRefs === undefined ? {} : { contextRefs: value.contextRefs }),
       ...(value.publicResearch === true ? { publicResearch: true } : {}),
+      ...(value.mode === undefined ? {} : { mode: value.mode }),
+      ...(value.mcpServerIds === undefined ? {} : { mcpServerIds: value.mcpServerIds }),
       revision,
     }
     this.drafts.set(chatId, next)
@@ -413,6 +481,8 @@ export class SqliteDraftStore implements DraftStore {
         ...(current.markedRegions === undefined ? {} : { markedRegions: current.markedRegions }),
         ...(current.contextRefs === undefined ? {} : { contextRefs: current.contextRefs }),
         ...(current.publicResearch === undefined ? {} : { publicResearch: current.publicResearch }),
+        ...(current.mode === undefined ? {} : { mode: current.mode }),
+        ...(current.mcpServerIds === undefined ? {} : { mcpServerIds: current.mcpServerIds }),
       },
       current.revision,
     )
@@ -423,7 +493,7 @@ export class SqliteDraftStore implements DraftStore {
     return this.sessionDb.run(() => {
       const row = this.db
         .prepare(
-          'SELECT text, attachment_ids, marked_regions, context_refs, public_research, revision FROM drafts WHERE session_id = ?',
+          'SELECT text, attachment_ids, marked_regions, context_refs, public_research, mode, mcp_server_ids, revision FROM drafts WHERE session_id = ?',
         )
         .get(chatId)
       if (!row) return { text: '', attachmentIds: [], revision: 0 }
@@ -441,12 +511,20 @@ export class SqliteDraftStore implements DraftStore {
       )
       const publicResearch = Number(row.public_research)
       if (publicResearch !== 0 && publicResearch !== 1) this.corrupt()
+      const mode =
+        row.mode === null || row.mode === undefined ? undefined : isComposerMode(row.mode) ? row.mode : this.corrupt()
+      const mcpServerIds = normalizeMcpServerIds(
+        parseJsonColumn(row.mcp_server_ids, () => this.corrupt()),
+        () => this.corrupt(),
+      )
       return {
         text: row.text,
         attachmentIds,
         ...(markedRegions === undefined ? {} : { markedRegions }),
         ...(contextRefs === undefined ? {} : { contextRefs }),
         ...(publicResearch === 1 ? { publicResearch: true } : {}),
+        ...(mode === undefined ? {} : { mode }),
+        ...(mcpServerIds === undefined ? {} : { mcpServerIds }),
         revision,
       }
     })
@@ -455,14 +533,16 @@ export class SqliteDraftStore implements DraftStore {
   private write(chatId: string, value: DraftValue, revision: number, updatedAt: string): void {
     this.db
       .prepare(
-        `INSERT INTO drafts (session_id, text, attachment_ids, marked_regions, context_refs, public_research, revision, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        `INSERT INTO drafts (session_id, text, attachment_ids, marked_regions, context_refs, public_research, mode, mcp_server_ids, revision, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(session_id) DO UPDATE SET
            text = excluded.text,
            attachment_ids = excluded.attachment_ids,
            marked_regions = excluded.marked_regions,
            context_refs = excluded.context_refs,
            public_research = excluded.public_research,
+           mode = excluded.mode,
+           mcp_server_ids = excluded.mcp_server_ids,
            revision = excluded.revision,
            updated_at = excluded.updated_at`,
       )
@@ -473,6 +553,8 @@ export class SqliteDraftStore implements DraftStore {
         value.markedRegions === undefined ? null : JSON.stringify(value.markedRegions),
         value.contextRefs === undefined ? null : JSON.stringify(value.contextRefs),
         value.publicResearch === true ? 1 : 0,
+        value.mode ?? null,
+        value.mcpServerIds === undefined ? null : JSON.stringify(value.mcpServerIds),
         revision,
         updatedAt,
       )
@@ -495,6 +577,8 @@ export class SqliteDraftStore implements DraftStore {
         ...(normalized.markedRegions === undefined ? {} : { markedRegions: normalized.markedRegions }),
         ...(normalized.contextRefs === undefined ? {} : { contextRefs: normalized.contextRefs }),
         ...(normalized.publicResearch === true ? { publicResearch: true } : {}),
+        ...(normalized.mode === undefined ? {} : { mode: normalized.mode }),
+        ...(normalized.mcpServerIds === undefined ? {} : { mcpServerIds: normalized.mcpServerIds }),
         revision,
       }
     })

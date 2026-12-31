@@ -16,6 +16,7 @@ export { ChatRequestService } from './chat-requests.service.ts'
 export { createConversationContribution } from './chats.run-contribution.ts'
 
 export {
+  attachedWebPageLimit,
   createContextInjectionContribution,
   inlineMaxBytesPerFile,
   inlineMaxImages,
@@ -28,6 +29,7 @@ export type {
   ContextInjectionOptions,
   ContextInjectionReaders,
   ContextPreparedAttachment,
+  FetchedWebPage,
   SlideContextSummary,
 } from './context-injection.run-contribution.ts'
 

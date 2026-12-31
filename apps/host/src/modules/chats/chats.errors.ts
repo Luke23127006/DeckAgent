@@ -17,6 +17,8 @@ export type ChatErrorCode =
   | 'QUEUE_FULL'
   | 'QUEUED_REQUEST_NOT_FOUND'
   | 'INVALID_REQUEST'
+  | 'PLAN_MODE_READ_ONLY'
+  | 'SESSION_GRANT_NOT_FOUND'
 
 type ChatErrorDetail = Readonly<Record<string, string | boolean>>
 
@@ -47,6 +49,8 @@ const chatStatus: Readonly<Record<ChatErrorCode, number>> = {
   QUEUE_FULL: 409,
   QUEUED_REQUEST_NOT_FOUND: 404,
   INVALID_REQUEST: 400,
+  PLAN_MODE_READ_ONLY: 403,
+  SESSION_GRANT_NOT_FOUND: 404,
 }
 
 export function mapChatError(error: unknown): HttpFailureResponse | undefined {

@@ -4,6 +4,7 @@ import {
   reasoningEfforts,
   type ChatSearchResponse,
   type MarkedSlideRegion,
+  type PermissionMode,
   type ReasoningEffort,
   type TitleSource,
 } from '@deckagent/host-contracts'
@@ -17,6 +18,11 @@ export interface ChatPatchInput {
   readonly pinned?: boolean
   readonly archived?: boolean
   readonly workspaceId?: string
+  readonly permissionMode?: PermissionMode
+}
+
+export interface ChatSessionInfo extends SessionInfo {
+  readonly permissionMode: PermissionMode
 }
 
 export interface ChatSearchQuery {
@@ -25,7 +31,7 @@ export interface ChatSearchQuery {
   readonly includeArchived?: boolean
 }
 
-interface StoredChatRecord extends SessionInfo {
+interface StoredChatRecord extends ChatSessionInfo {
   readonly title: string
   readonly titleSource?: TitleSource
   readonly pinnedAt: string | null
@@ -64,6 +70,11 @@ function readReasoningEffort(value: unknown): ReasoningEffort | undefined {
   if (!isReasoningEffort(value))
     throw new DatabaseError('SESSION_CORRUPT', 'Stored chat has an unknown reasoning effort')
   return value
+}
+
+function readPermissionMode(value: unknown): PermissionMode {
+  if (value === 'ask' || value === 'auto-read') return value
+  throw new DatabaseError('SESSION_CORRUPT', 'Stored chat has an unknown permission mode')
 }
 
 /** Durable SQLite store owning `sessions`, `messages` and `change_versions` for the chats module. */
@@ -147,7 +158,7 @@ export class SqliteChatStore {
     })
   }
 
-  async getInfo(sessionId: string): Promise<SessionInfo | undefined> {
+  async getInfo(sessionId: string): Promise<ChatSessionInfo | undefined> {
     return this.sessionDb.run(() => {
       this.validateId(sessionId)
       return this.info(sessionId)
@@ -266,6 +277,12 @@ export class SqliteChatStore {
         assignments.push('workspace_id = ?')
         values.push(patch.workspaceId)
       }
+      if (patch.permissionMode !== undefined) {
+        if (patch.permissionMode !== 'ask' && patch.permissionMode !== 'auto-read')
+          throw new DatabaseError('INVALID_REQUEST', 'Invalid chat permission mode')
+        assignments.push('permission_mode = ?')
+        values.push(patch.permissionMode)
+      }
       if (!assignments.length) throw new DatabaseError('INVALID_REQUEST', 'Chat patch has no fields')
       this.db.prepare(`UPDATE sessions SET ${assignments.join(', ')} WHERE id = ?`).run(...values, sessionId)
       if (patch.title !== undefined) this.syncSessionFts(sessionId, patch.title.trim())
@@ -302,6 +319,7 @@ export class SqliteChatStore {
     deleteRequests('request_events')
     this.db.prepare("DELETE FROM requests WHERE owner_kind = 'chat' AND owner_id = ?").run(sessionId)
     this.db.prepare('DELETE FROM runtime_bindings WHERE owner_key = ?').run(`chat:${sessionId}`)
+    this.db.prepare('DELETE FROM session_grants WHERE session_id = ?').run(sessionId)
     this.db.prepare('DELETE FROM messages WHERE session_id = ?').run(sessionId)
     this.db.prepare('DELETE FROM sessions WHERE id = ?').run(sessionId)
     this.db.prepare('DELETE FROM sessions_fts WHERE session_id = ?').run(sessionId)
@@ -654,7 +672,7 @@ export class SqliteChatStore {
     if (!this.info(sessionId)) throw new DatabaseError('SESSION_NOT_FOUND', 'Session does not exist')
   }
 
-  private info(sessionId: string): SessionInfo | undefined {
+  private info(sessionId: string): ChatSessionInfo | undefined {
     const row = this.db
       .prepare(`SELECT s.*, (SELECT COUNT(*) FROM messages m WHERE m.session_id = s.id) AS message_count
       FROM sessions s WHERE id = ?`)
@@ -663,7 +681,7 @@ export class SqliteChatStore {
     return this.toInfo(row)
   }
 
-  private toInfo(row: Record<string, unknown>): SessionInfo {
+  private toInfo(row: Record<string, unknown>): ChatSessionInfo {
     const reasoningEffort = readReasoningEffort(row.reasoning_effort)
     const removedReasoningEffort = readReasoningEffort(row.removed_reasoning_effort)
     return {
@@ -672,6 +690,7 @@ export class SqliteChatStore {
       updatedAt: String(row.updated_at),
       messageCount: Number(row.message_count),
       workspaceId: row.workspace_id === null ? defaultWorkspaceId : String(row.workspace_id),
+      permissionMode: readPermissionMode(row.permission_mode),
       ...(row.provider !== null
         ? {
             selection: {

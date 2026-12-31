@@ -19,6 +19,7 @@ import {
   mapAttachmentError,
 } from './modules/attachments/index.ts'
 import {
+  ChatError,
   ChatRequestService,
   ChatService,
   SqliteChatStore,
@@ -55,6 +56,14 @@ import {
   type ProviderServiceOptions,
 } from './modules/providers/index.ts'
 import {
+  McpService,
+  SqliteMcpStore,
+  createMcpContribution,
+  createMcpRoutes,
+  mapMcpError,
+  type McpClientTransportFactory,
+} from './modules/mcp/index.ts'
+import {
   ResearchService,
   SqliteResearchStore,
   TavilyClient,
@@ -72,6 +81,7 @@ import {
 } from './modules/settings/index.ts'
 import {
   SqliteWorkspaceStore,
+  WorkspaceError,
   WorkspaceFileService,
   WorkspaceService,
   createWindowsFolderPicker,
@@ -83,10 +93,14 @@ import {
 import {
   RunController,
   createRuntimeRegistry,
+  type AgentRuntime,
   type PreparationContext,
   type RunBudgetLimits,
+  type RunGrantHooks,
   type RuntimeRegistry,
 } from './runs/index.ts'
+import { ClaudeCodeAgentRuntime, type ClaudeCodeAgentRuntimeOptions } from './runtimes/claude-code/index.ts'
+import { CodexAgentRuntime, type CodexAgentRuntimeOptions } from './runtimes/codex/index.ts'
 import { OpenCodeAgentRuntime, findExecutable, type OpenCodeOptions } from './runtimes/opencode/index.ts'
 import {
   StorageError,
@@ -100,9 +114,11 @@ import {
   AttachmentParser,
   attachmentLimits,
   createSourceToolsContribution,
+  createWebFetcher,
   createWorkspaceFileAccess,
   mapSourceToolFailure,
   prepareSourceTools,
+  type DnsLookup,
 } from './tools/index.ts'
 
 export { StorageError, resolveStorageRoot } from './storage/index.ts'
@@ -127,6 +143,17 @@ export interface LocalWebOptions {
   readonly home?: string
   /** Developer override. Otherwise use DECKAGENT_OPENCODE, app resources, installed runtime, then PATH. */
   readonly openCode?: OpenCodeOptions
+  /** Developer or test override for the Claude Code CLI subscription runtime. */
+  readonly claudeCode?: ClaudeCodeAgentRuntimeOptions
+  /** Developer or test override for the Codex CLI subscription runtime. */
+  readonly codex?: CodexAgentRuntimeOptions
+  /** Controlled MCP transport and OAuth HTTP seams for tests. */
+  readonly mcpAccess?: {
+    readonly fetch?: typeof fetch
+    readonly clientFactory?: McpClientTransportFactory
+  }
+  /** Controlled HTTP and DNS seams for public URL fetch tests. Production pins public DNS addresses. */
+  readonly urlFetch?: { readonly fetch?: typeof fetch; readonly resolve?: DnsLookup }
   /** Defaults to the protected store of this OS. Tests may give their own. */
   readonly credentials?: CredentialStore
   /** Tests replace the provider check and catalog lookup; production calls the provider. */
@@ -207,7 +234,70 @@ interface RuntimeLayer {
   readonly inputs: AttachmentService
   readonly settings: SettingsService
   readonly diagnostics: DiagnosticsService
+  readonly mcp: McpService
+  readonly selectableModel: (selection: ModelSelection | undefined) => boolean
   readonly generationRuntime?: GenerationRuntimeOverride
+}
+
+interface StartupState {
+  hostOrigin: string
+  readonly allowedLocalHosts: string[]
+}
+
+/** Observes runtime probes so CLI subscription model selectability uses the latest availability and catalog. */
+function observeRuntime(
+  delegate: AgentRuntime,
+  onAvailability: (name: string, available: boolean) => void,
+  onModels: (name: string, ids: readonly string[]) => void,
+): AgentRuntime {
+  const rescan = delegate.rescan
+  const listModels = delegate.listModels
+  const authProbe = delegate.authProbe
+  const steer = delegate.steer
+  const deleteOwnerData = delegate.deleteOwnerData
+  const sweepOrphanOwnerDirs = delegate.sweepOrphanOwnerDirs
+  const observed: AgentRuntime = {
+    name: delegate.name,
+    ...(delegate.kind === undefined ? {} : { kind: delegate.kind }),
+    ...(delegate.label === undefined ? {} : { label: delegate.label }),
+    async availability() {
+      const result = await delegate.availability()
+      onAvailability(delegate.name, result.available)
+      return result
+    },
+    run: (input, sink) => delegate.run(input, sink),
+  }
+  if (rescan !== undefined)
+    observed.rescan = async () => {
+      const result = await rescan.call(delegate)
+      onAvailability(delegate.name, result.available)
+      if (listModels !== undefined) {
+        try {
+          onModels(
+            delegate.name,
+            (await listModels.call(delegate)).map(model => model.id),
+          )
+        } catch {
+          // The catalog stays as last read when the model probe fails.
+        }
+      }
+      return result
+    }
+  if (authProbe !== undefined) observed.authProbe = () => authProbe.call(delegate)
+  if (listModels !== undefined)
+    observed.listModels = async () => {
+      const models = await listModels.call(delegate)
+      onModels(
+        delegate.name,
+        models.map(model => model.id),
+      )
+      return models
+    }
+  if (steer !== undefined) observed.steer = (requestId, text) => steer.call(delegate, requestId, text)
+  if (deleteOwnerData !== undefined) observed.deleteOwnerData = ownerKey => deleteOwnerData.call(delegate, ownerKey)
+  if (sweepOrphanOwnerDirs !== undefined)
+    observed.sweepOrphanOwnerDirs = activeOwnerKeys => sweepOrphanOwnerDirs.call(delegate, activeOwnerKeys)
+  return observed
 }
 
 interface LateRuntimePorts {
@@ -236,6 +326,7 @@ async function openStorageLayer(
   commonsImages: CommonsImages,
   getAttachments: () => AttachmentService | undefined,
   changeFeed: ChangeFeed,
+  onPreferencesChanged?: () => void,
 ): Promise<StorageLayer> {
   const initial = options.selection ? { ...options.selection } : undefined
   let registry: SqliteWorkspaceStore | undefined
@@ -283,9 +374,10 @@ async function openStorageLayer(
         },
       })
       settingsDb = new SettingsDatabase(join(layout.databases, 'web.sqlite'))
-      settingsStore = new SqliteSettingsStore(settingsDb.db, version =>
-        changeFeed.publish({ topic: 'preferences', key: 'host', version }),
-      )
+      settingsStore = new SqliteSettingsStore(settingsDb.db, version => {
+        changeFeed.publish({ topic: 'preferences', key: 'host', version })
+        onPreferencesChanged?.()
+      })
     } catch {
       // A damaged or foreign file is kept unchanged; nothing is reset or recreated in its place.
       throw new StorageError('STORAGE_CORRUPT')
@@ -348,12 +440,19 @@ async function createRuntimeLayer(
   changeFeed: ChangeFeed,
   late: LateRuntimePorts,
   diagnosticsLog: DiagnosticsLogBuffer,
+  state: StartupState,
 ): Promise<RuntimeLayer> {
   const { sessions, settingsDb, settingsStore, decks, registry } = storage
   const initial = options.selection ? { ...options.selection } : undefined
+  state.allowedLocalHosts.splice(
+    0,
+    state.allowedLocalHosts.length,
+    ...(settingsStore.preferences().allowedLocalHosts ?? []),
+  )
   const providerStore = new SqliteProviderStore(settingsDb.db)
   const researchStore = new SqliteResearchStore(settingsDb.db)
   let refreshStoredSecrets: () => void = () => {}
+  const settingsHolder: { current?: SettingsService } = {}
   const providers = new ProviderService(providerStore, credentials, {
     check:
       options.providerAccess?.check ??
@@ -376,8 +475,34 @@ async function createRuntimeLayer(
       changeFeed.publish({ topic: 'providers', key: 'host', version })
       refreshStoredSecrets()
     },
+    readAllowedLocalHosts: () => settingsStore.preferences().allowedLocalHosts ?? [],
+    onFirstModelAdded: selection => {
+      const current = settingsHolder.current
+      if (!current) return
+      try {
+        const preferences = current.preferences()
+        if (!preferences.defaultModel) current.savePreferences({ defaultModel: selection }, preferences.version)
+      } catch {
+        // A preference write failure must not reject a committed provider change.
+      }
+      current.rememberSelection(selection)
+    },
+    readUtilityModel: () => settingsStore.preferences().utilityModel,
   })
   await providers.load(options.connections, initial)
+  const mcp = new McpService(new SqliteMcpStore(settingsDb.db), credentials, {
+    allowedLocalHosts: state.allowedLocalHosts,
+    onMcpChanged: version => {
+      changeFeed.publish({ topic: 'mcp', key: 'host', version })
+      refreshStoredSecrets()
+    },
+    ...(options.mcpAccess?.fetch === undefined ? {} : { fetch: options.mcpAccess.fetch }),
+    ...(options.mcpAccess?.clientFactory === undefined ? {} : { createTransport: options.mcpAccess.clientFactory }),
+    oauth: {
+      origin: () => state.hostOrigin,
+      ...(options.mcpAccess?.fetch === undefined ? {} : { fetch: options.mcpAccess.fetch }),
+    },
+  })
   const locateExecutable = () =>
     findExecutable(
       options.openCode?.executable ?? (process.env.DECKAGENT_OPENCODE?.trim() || undefined),
@@ -401,10 +526,47 @@ async function createRuntimeLayer(
     sessions.runs,
     { ...options.openCode, locateExecutable, searchedLocations },
   )
+  const claudeCode = new ClaudeCodeAgentRuntime(
+    join(layout.files, 'runtime', 'claude-code'),
+    sessions.runs,
+    options.claudeCode ?? {},
+  )
+  const codex = new CodexAgentRuntime(join(layout.files, 'runtime', 'codex'), sessions.runs, options.codex ?? {})
+  const cliStates = new Map<string, { available: boolean; models: Set<string> }>()
+  for (const runtime of [claudeCode, codex]) cliStates.set(runtime.name, { available: false, models: new Set() })
+  const onAvailability = (name: string, available: boolean) => {
+    const entry = cliStates.get(name)
+    if (entry) entry.available = available
+  }
+  const onModels = (name: string, ids: readonly string[]) => {
+    const entry = cliStates.get(name)
+    if (entry) entry.models = new Set(ids)
+  }
+  const trackedClaudeCode = observeRuntime(claudeCode, onAvailability, onModels)
+  const trackedCodex = observeRuntime(codex, onAvailability, onModels)
   const initialAvailability = await openCode.availability()
   const existingChats = await sessions.chats.list()
-  await openCode.sweepOrphanOwnerDirs(existingChats.map(chat => `chat:${chat.sessionId}`))
-  const runtimes = createRuntimeRegistry(openCode.name, [openCode])
+  const activeOwnerKeys = existingChats.map(chat => `chat:${chat.sessionId}`)
+  const runtimes = createRuntimeRegistry(openCode.name, [openCode, trackedClaudeCode, trackedCodex])
+  for (const runtime of runtimes.list()) {
+    if (runtime.sweepOrphanOwnerDirs) await runtime.sweepOrphanOwnerDirs(activeOwnerKeys)
+  }
+  for (const runtime of [trackedClaudeCode, trackedCodex]) {
+    try {
+      await runtime.availability()
+      if (runtime.listModels) await runtime.listModels()
+    } catch {
+      // An unavailable CLI runtime stays unselectable until a later probe succeeds.
+    }
+  }
+  const selectableModel = (selection: ModelSelection | undefined): boolean => {
+    if (!selection) return false
+    if (selection.runtimeId === 'claude-code' || selection.runtimeId === 'codex') {
+      const entry = cliStates.get(selection.runtimeId)
+      return !!entry && entry.available && entry.models.has(selection.model)
+    }
+    return providers.selectable(selection)
+  }
   const defaultRuntime = () => {
     const runtime = runtimes.get()
     if (!runtime) throw new Error('Runtime registry has no default runtime')
@@ -418,8 +580,24 @@ async function createRuntimeLayer(
       return research.settings()
     },
     runtimeAvailability: () => defaultRuntime().availability(),
-    rescanRuntime: () => openCode.rescan(),
+    rescanRuntime: () => defaultRuntime().rescan?.() ?? defaultRuntime().availability(),
+    runtimes,
+    readMcpSummary: () => {
+      const summary = mcp.summary()
+      return {
+        configuredCount: summary.servers,
+        enabledCount: summary.enabled,
+        version: summary.version,
+      }
+    },
   })
+  settingsHolder.current = settings
+  const chatModels = {
+    lastSelection: () => settings.resolveInitialSelection(selectableModel),
+    resolveInitialSelection: () => settings.resolveInitialSelection(selectableModel),
+    selectable: selectableModel,
+    rememberSelection: (selection: ModelSelection) => settings.rememberSelection(selection),
+  }
   const chatRuns = {
     activeFor: (owner: { readonly kind: 'chat'; readonly id: string }) => sessions.runs.activeFor(owner),
     activities: (owner: { readonly kind: 'chat'; readonly id: string }) => sessions.runs.activities(owner),
@@ -427,10 +605,12 @@ async function createRuntimeLayer(
     activeStatus: (owner: { readonly kind: 'chat'; readonly id: string }) => sessions.runs.activeStatus(owner),
     queuedCount: (owner: { readonly kind: 'chat'; readonly id: string }) => sessions.runs.queuedCount(owner),
     unbind: (ownerKey: string) => sessions.runs.unbind(ownerKey),
+    listSessionGrants: (sessionId: string) => sessions.runs.listSessionGrants(sessionId),
+    revokeSessionGrant: (sessionId: string, grantId: string) => sessions.runs.revokeSessionGrant(sessionId, grantId),
     stopAndWaitIdle: (owner: { readonly kind: 'chat'; readonly id: string }) =>
       late.runs?.stopAndWaitIdle(owner) ?? Promise.resolve(),
   }
-  const chats = new ChatService(sessions.chats, chatRuns, registry, settings, chatMarks(decks, drafts), {
+  const chats = new ChatService(sessions.chats, chatRuns, registry, chatModels, chatMarks(decks, drafts), {
     deck: {
       deleteChat: sessionId => {
         if (!late.deck) throw new Error('Deck cleanup is unavailable')
@@ -450,10 +630,16 @@ async function createRuntimeLayer(
         late.inputs?.restoreDeleteChat(sessionId)
       },
     },
-    runtime: { deleteOwnerData: ownerKey => openCode.deleteOwnerData(ownerKey) },
-    reportFailure: (sessionId, target, error) => {
+    runtimes: runtimes.list().map(runtime => ({
+      name: runtime.name,
+      deleteOwnerData: async (ownerKey: string) => {
+        if (runtime.deleteOwnerData) await runtime.deleteOwnerData(ownerKey)
+      },
+    })),
+    reportFailure: (sessionId, target, error, runtimeName) => {
       const detail = error instanceof Error ? `${error.name}: ${error.message}` : String(error)
-      diagnosticsLog.error('cleanup', `Chat ${target} cleanup failed for ${sessionId}`, detail)
+      const label = runtimeName === undefined ? target : `${target} (${runtimeName})`
+      diagnosticsLog.error('cleanup', `Chat ${label} cleanup failed for ${sessionId}`, detail)
     },
   })
 
@@ -468,6 +654,7 @@ async function createRuntimeLayer(
       changeFeed.publish({ topic: 'preferences', key: 'host', version })
       refreshStoredSecrets()
     },
+    { readAllowedLocalHosts: () => settings.allowedLocalHosts() },
   )
 
   const liveSecrets = async (): Promise<readonly (string | undefined)[]> => {
@@ -495,11 +682,33 @@ async function createRuntimeLayer(
         // A damaged research row cannot contribute a credential reference.
       }
     }
-    for (const reference of references) {
-      try {
-        values.push(await credentials.read(reference))
-      } catch {
-        // An unreadable credential cannot be registered as a live secret.
+    for (const reference of mcp.liveSecretRefs()) references.add(reference)
+    const referenceList = [...references]
+    if (referenceList.length > 0) {
+      if (credentials.readMany) {
+        try {
+          const secrets = await credentials.readMany(referenceList)
+          for (const reference of referenceList) {
+            const secret = secrets.get(reference)
+            if (secret !== undefined) values.push(secret)
+          }
+        } catch {
+          for (const reference of referenceList) {
+            try {
+              values.push(await credentials.read(reference))
+            } catch {
+              // An unreadable credential cannot be registered as a live secret.
+            }
+          }
+        }
+      } else {
+        for (const reference of referenceList) {
+          try {
+            values.push(await credentials.read(reference))
+          } catch {
+            // An unreadable credential cannot be registered as a live secret.
+          }
+        }
       }
     }
     return values
@@ -557,7 +766,7 @@ async function createRuntimeLayer(
         })),
       }
     },
-    readRuntimeAvailability: () => openCode.availability(),
+    readRuntimeAvailability: () => defaultRuntime().availability(),
     liveSecrets,
   })
 
@@ -585,6 +794,8 @@ async function createRuntimeLayer(
     inputs,
     settings,
     diagnostics,
+    mcp,
+    selectableModel,
     ...(options.generationRuntime ? { generationRuntime: options.generationRuntime } : {}),
   }
 }
@@ -626,6 +837,42 @@ function readSlideNodeText(document: SlideDocument, nodeId: string, subPath: str
   return undefined
 }
 
+const waveThreeFailureMessages: Readonly<Record<string, string>> = {
+  PLAN_MODE_READ_ONLY:
+    'Plan mode is read-only. Analyze the request without modifying slides or calling mutating tools.',
+  SESSION_GRANT_NOT_FOUND: 'The chat permission was not found.',
+  WORKSPACE_LINKED_FOLDER_LIMIT: 'A workspace can link at most 10 folders.',
+  WORKSPACE_LINKED_FOLDER_DUPLICATE: 'The workspace already uses this folder.',
+  WORKSPACE_LINKED_FOLDER_NOT_FOUND: 'The linked folder was not found.',
+  WORKSPACE_GRANT_NOT_FOUND: 'The workspace permission was not found.',
+  MCP_INVALID_CONFIG: 'The MCP server settings are not valid.',
+  MCP_SERVER_NOT_FOUND: 'The MCP server was not found.',
+  MCP_SERVER_LIMIT_EXCEEDED: 'DeckAgent can keep at most 20 MCP servers.',
+  MCP_STALE: 'The MCP server settings changed. Reload them and try again.',
+  MCP_STORAGE: 'The MCP server settings could not be saved.',
+  MCP_CREDENTIAL_UNAVAILABLE: 'The MCP server secret cannot be read on this computer account.',
+  MCP_CREDENTIAL_STORE_UNAVAILABLE: 'This computer has no supported protected credential store.',
+  MCP_CONNECTION_FAILED: 'DeckAgent could not connect to the MCP server.',
+  MCP_AUTH_REQUIRED: 'The MCP server needs authorization.',
+  MCP_TIMEOUT: 'The MCP server did not answer in time.',
+  MCP_TOOL_FAILED: 'The external MCP tool call failed.',
+  MCP_OAUTH_UNAVAILABLE: 'OAuth is not available for this MCP server.',
+  MCP_OAUTH_INVALID_STATE: 'The MCP authorization expired or is invalid. Start authorization again.',
+  MCP_OAUTH_FAILED: 'The MCP authorization did not complete.',
+  URL_INVALID: 'The web address is not a valid public HTTPS URL.',
+  URL_BLOCKED: 'The web address points to a blocked network location.',
+  URL_REDIRECT_LIMIT: 'The web page redirects too many times.',
+  URL_TIMEOUT: 'The web page did not answer in time.',
+  URL_TOO_LARGE: 'The web page is larger than the supported limit.',
+  URL_UNSUPPORTED_TYPE: 'The web page type is not supported.',
+  URL_FETCH_FAILED: 'The web page could not be read.',
+  URL_HTTP_ERROR: 'The web page returned an error response.',
+}
+
+function applicationFailureMessage(code: string): string | undefined {
+  return waveThreeFailureMessages[code] ?? deckFailureMessage(code)
+}
+
 function createHostOptions(
   layout: StorageLayout,
   options: LocalWebOptions,
@@ -640,9 +887,15 @@ function createHostOptions(
   if (!contractSync) throw new Error('Contract sync failed')
   const { sessions, decks, registry } = storage
   const chats = runtime.chats
+  const mcp = runtime.mcp
   const agentRuntime = runtime.runtimes.get()
   if (!agentRuntime) throw new Error('Runtime registry has no default runtime')
   const sourceParser = new AttachmentParser()
+  const webFetcher = createWebFetcher({
+    ...(options.urlFetch?.fetch === undefined ? {} : { fetch: options.urlFetch.fetch }),
+    ...(options.urlFetch?.resolve === undefined ? {} : { resolve: options.urlFetch.resolve }),
+    parser: sourceParser,
+  })
   const sourceOptions = {
     chats,
     attachmentRecords: sessions.attachments,
@@ -652,6 +905,7 @@ function createHostOptions(
     home: options.home ?? homedir(),
     attachments,
     parser: sourceParser,
+    webFetcher,
   }
   const workspaceChatIds = async (workspaceId: string) =>
     (await sessions.chats.list()).filter(chat => chat.workspaceId === workspaceId).map(chat => chat.sessionId)
@@ -700,6 +954,38 @@ function createHostOptions(
       return createSourceToolsContribution({ ...sourceOptions, research }).contribute(context)
     },
   }
+  const chatWorkspaceId = async (sessionId: string): Promise<string | undefined> =>
+    (await sessions.chats.getInfo(sessionId))?.workspaceId
+  const grantHooks: RunGrantHooks = {
+    isGranted: async (owner, step) => {
+      if (!step.scopeKey) return false
+      if (sessions.runs.hasSessionGrant(owner.id, step.operation, step.scopeKey)) return true
+      const workspaceId = await chatWorkspaceId(owner.id)
+      return workspaceId !== undefined && workspaceService.hasGrant(workspaceId, step.operation, step.scopeKey)
+    },
+    recordGrant: async (owner, step, decision) => {
+      if (decision === 'allow-chat') {
+        if (!step.scopeKey) throw new ChatError('INVALID_REQUEST')
+        sessions.runs.addSessionGrant(owner.id, step.operation, step.scopeKey)
+        return
+      }
+      const workspaceId = await chatWorkspaceId(owner.id)
+      if (decision === 'allow-workspace') {
+        if (!step.scopeKey || workspaceId === undefined) throw new ChatError('INVALID_REQUEST')
+        workspaceService.addGrant(workspaceId, step.operation, step.scopeKey)
+        return
+      }
+      const folderPath = step.operation === 'read-file' ? step.metadata?.folderPath : undefined
+      if (folderPath === undefined || workspaceId === undefined) throw new ChatError('INVALID_REQUEST')
+      try {
+        await workspaceService.addLinkedFolder(workspaceId, folderPath)
+      } catch (error) {
+        if (error instanceof WorkspaceError && error.code === 'WORKSPACE_FOLDER_REFUSED')
+          throw new WorkspaceError(error.code, error.message, error.detail, 403)
+        throw error
+      }
+    },
+  }
   const overrideSelections = new Set<string>()
   let requests: ChatRequestService | undefined
   const runs = new RunController({
@@ -715,6 +1001,16 @@ function createHostOptions(
     budget: options.budget ?? { modelCalls: 60, outputTokens: 200_000 },
     providers: {
       resolve: async selected => {
+        if (selected.runtimeId === 'claude-code' || selected.runtimeId === 'codex') {
+          return {
+            provider: selected.runtimeId,
+            protocol: 'chat-completions',
+            baseUrl: 'http://127.0.0.1',
+            model: selected.model,
+            auth: { kind: 'cli-native' },
+            ...(selected.reasoningEffort === undefined ? {} : { reasoningEffort: selected.reasoningEffort }),
+          }
+        }
         if (
           runtime.generationRuntime &&
           overrideSelections.has(JSON.stringify(selected)) &&
@@ -724,8 +1020,13 @@ function createHostOptions(
         return runtime.providers.runSettings(selected)
       },
     },
-    contributions: [createConversationContribution(id => sessions.chats.read(id)), sourceToolsContribution],
+    contributions: [
+      createConversationContribution(id => sessions.chats.read(id)),
+      sourceToolsContribution,
+      createMcpContribution(mcp),
+    ],
     hasTools: true,
+    grants: grantHooks,
   })
   late.runs = runs
   const deck = new DeckService({
@@ -749,7 +1050,7 @@ function createHostOptions(
       if (!requests) throw new DeckWorkflowError('CONFIRMATION_UNAVAILABLE')
       return requests.readSelection(sessionId)
     },
-    runtimeAvailability: () => agentRuntime.availability(),
+    runtimeAvailability: selection => (runtime.runtimes.get(selection?.runtimeId) ?? agentRuntime).availability(),
     preflightResearch: async publicResearch => {
       await runtime.research.prepare(publicResearch)
     },
@@ -761,11 +1062,16 @@ function createHostOptions(
   late.deck = deck
   requests = new ChatRequestService({
     chats: sessions.chats,
-    providers: runtime.providers,
+    providers: {
+      providerSettings: () => runtime.providers.providerSettings(),
+      selectable: runtime.selectableModel,
+    },
     runs,
     preflightResearch: async selected => {
       await runtime.research.prepare(selected)
     },
+    resolveEnabledMcpServerIds: requested => mcp.resolveEnabledServers(requested).map(server => server.id),
+    fetchWebPage: (url, signal) => webFetcher.fetchPage(url, signal),
     deckPlanner: { prepare: (request, selected) => deck.prepareRun(request, selected) },
     continueGeneration: (sessionId, requestId, selected) =>
       deck.prepareGenerationContinuation(sessionId, requestId, selected),
@@ -798,6 +1104,7 @@ function createHostOptions(
         mapAttachmentError(error) ??
         mapResearchError(error) ??
         mapDeckError(error) ??
+        mapMcpError(error) ??
         mapSourceToolFailure(error) ??
         mapSettingsError(error)
       const code = mapped?.code ?? (error instanceof Error && error.name ? error.name : 'UNKNOWN_ERROR')
@@ -805,12 +1112,18 @@ function createHostOptions(
       diagnostics.record('error', 'http', `Request failed: ${code}`, detail)
       return mapped
     },
-    failureMessage: deckFailureMessage,
+    failureMessage: applicationFailureMessage,
     assets,
     spaFallback: true,
+    publicCallbackPaths: ['/api/mcp/oauth/callback'],
     onClose: () => {
       diagnostics.record('info', 'host', 'Host closing')
-      return closeResources([() => workspaceService.close(), () => runs.close(), () => sourceParser.close()])
+      return closeResources([
+        () => mcp.close(),
+        () => workspaceService.close(),
+        () => runs.close(),
+        () => sourceParser.close(),
+      ])
     },
     ...(options.port === undefined ? {} : { port: options.port }),
     routes: [
@@ -823,6 +1136,7 @@ function createHostOptions(
       createDiagnosticsRoutes(runtime.diagnostics),
       (context: HostRouteContext) => createDeckRoutes(deck, context),
       (context: HostRouteContext) => createChatRequestRoutes(requests, runtime.inputs.maxFiles, context.streams),
+      createMcpRoutes(mcp),
     ],
     changes: {
       feed: changeFeed,
@@ -831,6 +1145,7 @@ function createHostOptions(
         { topic: 'chats', version: () => sessions.chats.chatsVersion() },
         { topic: 'providers', version: () => runtime.providers.version() },
         { topic: 'preferences', version: () => runtime.settings.preferencesVersion() },
+        { topic: 'mcp', version: () => mcp.version() },
       ],
       sessionExists: async id => !!(await sessions.chats.getInfo(id)),
       sessionTopics: [
@@ -865,12 +1180,14 @@ export async function startLocalWeb(options: LocalWebOptions = {}) {
   let attachments: AttachmentFileStore | undefined
   let host: Awaited<ReturnType<typeof startHost>> | undefined
   let closing: Promise<void> | undefined
+  const startup: StartupState = { hostOrigin: '', allowedLocalHosts: [] }
   const closers: (() => Promise<void> | void)[] = [
     () => opened?.registry.close(),
     () => opened?.sessions.close(),
     () => opened?.settingsDb.close(),
     () => opened?.decks.close(),
     () => runtime?.providers.close(),
+    () => runtime?.mcp.close(),
     () => runtime?.inputs.close(),
     () => runtime?.images.close(),
     () => commonsImages.close(),
@@ -879,7 +1196,18 @@ export async function startLocalWeb(options: LocalWebOptions = {}) {
   ]
 
   try {
-    opened = await openStorageLayer(layout, options, renderer, commonsImages, () => runtime?.inputs, changeFeed)
+    opened = await openStorageLayer(
+      layout,
+      options,
+      renderer,
+      commonsImages,
+      () => runtime?.inputs,
+      changeFeed,
+      () => {
+        const current = opened?.settingsStore.preferences().allowedLocalHosts ?? []
+        startup.allowedLocalHosts.splice(0, startup.allowedLocalHosts.length, ...current)
+      },
+    )
     diagnosticsLog.info('storage', 'Application storage opened')
     const storage = opened
     const drafts = new SqliteDraftStore(storage.sessions.db, (key, version) =>
@@ -899,6 +1227,7 @@ export async function startLocalWeb(options: LocalWebOptions = {}) {
       changeFeed,
       late,
       diagnosticsLog,
+      startup,
     )
     const assets = await loadWebDistAssets(fileURLToPath(new URL('../../web/dist', import.meta.url)), () =>
       storage.settingsStore.preferences(),
@@ -906,6 +1235,7 @@ export async function startLocalWeb(options: LocalWebOptions = {}) {
     host = await startHost(
       createHostOptions(layout, options, storage, runtime, attachments, assets, changeFeed, renderer, late),
     )
+    startup.hostOrigin = host.origin
     runtime.diagnostics.record('info', 'host', 'Host started')
     return {
       origin: host.origin,

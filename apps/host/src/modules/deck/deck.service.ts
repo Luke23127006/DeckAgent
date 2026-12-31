@@ -50,7 +50,7 @@ export interface DeckServiceDependencies {
   readonly imageResearch?: WebImageResearch
   readonly renderer?: ArtifactRenderer
   readSelection(sessionId: string): Promise<ModelSelection>
-  runtimeAvailability(): Promise<RuntimeAvailability>
+  runtimeAvailability(selection?: ModelSelection): Promise<RuntimeAvailability>
   preflightResearch(publicResearch: boolean): Promise<void>
   onOverrideSelection?(selection: ModelSelection): void
   readonly generationRuntime?: GenerationRuntimeOverride
@@ -97,7 +97,7 @@ export class DeckService {
       this.generationDeps,
       {
         readSelection: sessionId => deps.readSelection(sessionId),
-        runtimeAvailability: () => deps.runtimeAvailability(),
+        runtimeAvailability: selection => deps.runtimeAvailability(selection),
         preflightResearch: publicResearch => deps.preflightResearch(publicResearch),
         ...(deps.onOverrideSelection ? { onOverrideSelection: deps.onOverrideSelection } : {}),
         ...(deps.generationRuntime ? { generationRuntime: deps.generationRuntime } : {}),

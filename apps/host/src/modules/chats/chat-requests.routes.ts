@@ -24,17 +24,6 @@ import {
 
 const activeStatuses = new Set(['active', 'waiting_approval'])
 
-function decodeDecision(value: unknown): 'allow-once' | 'refuse' {
-  try {
-    const { decision } = decodeApprovalDecisionBody(value)
-    if (decision !== 'allow-once' && decision !== 'refuse') throw new HttpError(400, 'INVALID_REQUEST')
-    return decision
-  } catch (error) {
-    if (error instanceof RequestValidationError) throw new HttpError(400, error.code)
-    throw error
-  }
-}
-
 function parseBody<T>(decode: (value: unknown) => T, value: unknown): T {
   try {
     return decode(value)
@@ -123,8 +112,8 @@ export function createChatRequestRoutes(
     params({ requestId: WORD_ID, approvalId: WORD_ID }),
     route(async (req, res) => {
       if (!requests) throw new HttpError(404, 'APPROVAL_NOT_FOUND')
-      const decision = decodeDecision(await readJson(req))
-      json(res, 200, requests.decide(param(req, 'requestId'), param(req, 'approvalId'), decision))
+      const decision = parseBody(decodeApprovalDecisionBody, await readJson(req))
+      json(res, 200, await requests.decide(param(req, 'requestId'), param(req, 'approvalId'), decision))
     }),
   )
 

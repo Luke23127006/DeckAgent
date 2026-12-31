@@ -631,7 +631,7 @@ test('createSourceToolsContribution grants research tools only for saved sources
   const granted = await contribute({ publicResearch: true, sourceKinds: ['research'] }, options)
   assert.deepEqual(
     granted.tools.schemas.map(item => item.name),
-    ['read_research', 'research_public'],
+    ['read_research', 'research_public', 'fetch_url'],
   )
 })
 
