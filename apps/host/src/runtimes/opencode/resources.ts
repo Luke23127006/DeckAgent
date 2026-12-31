@@ -3,7 +3,7 @@ import { createReadStream, constants } from 'node:fs'
 import { access, readFile, stat } from 'node:fs/promises'
 import { delimiter, isAbsolute, join } from 'node:path'
 import { createRequire } from 'node:module'
-import { pinnedVersion } from './config.ts'
+import { isSupportedOpenCodeVersion } from './config.ts'
 
 function hasCode(value: unknown): value is { readonly code?: unknown } {
   return typeof value === 'object' && value !== null && 'code' in value
@@ -27,7 +27,8 @@ export async function resourceExecutable(root: string): Promise<{ present: boole
     const value: unknown = JSON.parse(await readFile(manifest, 'utf8'))
     if (!record(value)) return { present: true }
     if (
-      value.version !== pinnedVersion ||
+      typeof value.version !== 'string' ||
+      !isSupportedOpenCodeVersion(value.version) ||
       value.platform !== process.platform ||
       value.arch !== process.arch ||
       value.package !== 'opencode-windows-x64' ||

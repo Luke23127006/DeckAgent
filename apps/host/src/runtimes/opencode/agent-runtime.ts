@@ -15,6 +15,7 @@ import { runOwnerKey } from '../../runs/ports.ts'
 import {
   encodeConfiguration,
   isolatedEnvironment,
+  isSupportedOpenCodeVersion,
   pinnedVersion,
   runtimeConfiguration,
   safeConfiguration,
@@ -99,7 +100,10 @@ function normalizedLoopbackUrl(value: string): string {
 
 export class OpenCodeAgentRuntime implements AgentRuntime {
   readonly name = 'opencode'
+  readonly kind = 'byok' as const
+  readonly label = 'OpenCode (API Keys)'
   private versionCheck: Promise<boolean> | undefined
+  private detectedVersion: string | undefined
   private readonly auditedConfigurations = new Set<string>()
 
   private get launcher(): readonly string[] {
@@ -113,8 +117,13 @@ export class OpenCodeAgentRuntime implements AgentRuntime {
     private readonly options: OpenCodeAgentRuntimeOptions = {},
   ) {}
 
+  authProbe = async () => ({ status: 'not-applicable' as const })
+
+  private currentVersion(): string {
+    return this.options.version ?? this.detectedVersion ?? pinnedVersion
+  }
+
   async availability(): Promise<RuntimeAvailability> {
-    const version = this.options.version ?? pinnedVersion
     if (!this.executable)
       return {
         available: false,
@@ -131,16 +140,20 @@ export class OpenCodeAgentRuntime implements AgentRuntime {
         code: 'RUNTIME_VERSION_UNSUPPORTED',
         detail: {
           executablePath: this.executable,
-          version,
-          fixHint: `Install OpenCode ${version} or set DECKAGENT_OPENCODE to a matching executable, then run the runtime check again.`,
+          version: this.currentVersion(),
+          fixHint: `Install OpenCode ${pinnedVersion} or set DECKAGENT_OPENCODE to a supported executable, then run the runtime check again.`,
         },
       }
-    return { available: true, detail: { executablePath: this.executable, version } }
+    return {
+      available: true,
+      detail: { executablePath: this.executable, version: this.currentVersion() },
+    }
   }
 
   async rescan(): Promise<RuntimeAvailability> {
     if (this.options.locateExecutable) this.executable = await this.options.locateExecutable()
     this.versionCheck = undefined
+    this.detectedVersion = undefined
     return this.availability()
   }
 
@@ -288,7 +301,15 @@ export class OpenCodeAgentRuntime implements AgentRuntime {
         collect: true,
         maxOutputBytes: 4096,
       })
-      return result.code === 0 && result.stdout.trim() === (this.options.version ?? pinnedVersion)
+      if (result.code !== 0) return false
+      const output = result.stdout.trim().split(/\r?\n/, 1)[0]?.trim().slice(0, 200) ?? ''
+      if (this.options.version !== undefined) {
+        if (output !== this.options.version) return false
+        this.detectedVersion = output
+        return true
+      }
+      if (/^\d+\.\d+\.\d+/.test(output)) this.detectedVersion = output
+      return isSupportedOpenCodeVersion(output)
     })().catch(() => false)
     this.versionCheck = check
     void check.then(ok => {
@@ -336,14 +357,15 @@ export class OpenCodeAgentRuntime implements AgentRuntime {
     }
 
     const apiKey = providerKey(input.provider)
-    const env = isolatedEnvironment(folders, encodeConfiguration(config), apiKey, bridge?.token)
+    const utilityKey = input.provider.utilityProvider ? providerKey(input.provider.utilityProvider) : undefined
+    const env = isolatedEnvironment(folders, encodeConfiguration(config), apiKey, bridge?.token, utilityKey)
     const timer = createAttemptTimer(this.options.timeoutMs ?? 600_000, input)
     const tracker = createStreamTracker(
       sink,
       () => timer.local.abort(),
       usage => sink.usage(usage),
       input.stepLimit,
-      [apiKey, bridge?.token],
+      [apiKey, bridge?.token, utilityKey],
     )
 
     try {
@@ -396,7 +418,7 @@ export class OpenCodeAgentRuntime implements AgentRuntime {
           },
         }
       : config
-    const version = this.options.version ?? pinnedVersion
+    const version = this.currentVersion()
     return createHash('sha256')
       .update(`${executable}\0${version}\0${JSON.stringify(normalized)}`)
       .digest('hex')

@@ -1,5 +1,12 @@
-import type { ModelSelection, RuntimeDiagnosticDetail, WebPreferences, WebSettings } from '@deckagent/host-contracts'
-import type { RuntimeAvailability } from '../../runs/ports.ts'
+import type {
+  ModelDescriptor,
+  ModelSelection,
+  RuntimeDiagnosticDetail,
+  RuntimeStatusView,
+  WebPreferences,
+  WebSettings,
+} from '@deckagent/host-contracts'
+import type { AgentRuntime, RuntimeAuthProbe, RuntimeAvailability, RuntimeRegistry } from '../../runs/ports.ts'
 import type { PreferencesChange, SqliteSettingsStore } from './settings.store.ts'
 
 export interface SettingsProviders {
@@ -15,6 +22,8 @@ export interface SettingsServiceDependencies {
   readResearch(): NonNullable<WebSettings['research']>
   runtimeAvailability(): Promise<RuntimeAvailability>
   rescanRuntime?: () => Promise<RuntimeAvailability>
+  readonly runtimes?: RuntimeRegistry
+  readonly readMcpSummary?: () => WebSettings['mcpSummary']
 }
 
 /** Owns Host settings projection, Browser preferences and last selectable model choice. */
@@ -40,10 +49,23 @@ export class SettingsService {
     this.store.rememberSelection(value)
   }
 
+  allowedLocalHosts(): readonly string[] {
+    return this.store.preferences().allowedLocalHosts ?? []
+  }
+
+  /** A selectable default model wins over the last chat selection; neither is guessed or replaced. */
+  resolveInitialSelection(
+    isSelectable: (selection: ModelSelection) => boolean = value => this.selectable(value),
+  ): ModelSelection | undefined {
+    const preferred = this.store.preferences().defaultModel
+    if (preferred && isSelectable(preferred)) return preferred
+    const value = this.store.readLastSelection()
+    return value && isSelectable(value) ? value : undefined
+  }
+
   /** The most recent choice when it is still selectable; otherwise none. No earlier choice is tried. */
   lastSelection(): ModelSelection | undefined {
-    const value = this.store.readLastSelection()
-    return value && this.selectable(value) ? value : undefined
+    return this.resolveInitialSelection()
   }
 
   selectable(value: ModelSelection | undefined): boolean {
@@ -51,7 +73,18 @@ export class SettingsService {
   }
 
   async read(): Promise<WebSettings> {
-    const availability = await this.deps.runtimeAvailability()
+    const preferences = this.store.preferences()
+    let runtime: WebSettings['runtime']
+    let runtimes: readonly RuntimeStatusView[] | undefined
+    if (this.deps.runtimes) {
+      const registry = this.deps.runtimes
+      const views = await Promise.all(registry.list().map(runtime => probeRuntime(runtime)))
+      runtimes = views
+      runtime = defaultRuntimeView(registry.defaultId, views)
+    } else {
+      runtime = runtimeView(await this.deps.runtimeAvailability())
+    }
+    const mcpSummary = this.deps.readMcpSummary?.()
     return {
       research: this.deps.readResearch(),
       providers: this.deps.providers.providerSettings(),
@@ -59,13 +92,114 @@ export class SettingsService {
       preferencesVersion: this.store.preferencesVersion(),
       persistentKeys: this.deps.providers.persistentKeys,
       builtIns: this.deps.providers.builtIns,
-      runtime: runtimeView(availability),
+      runtime,
+      runtimes: runtimes ?? [],
+      allowedLocalHosts: preferences.allowedLocalHosts ?? [],
+      ...(mcpSummary === undefined ? {} : { mcpSummary }),
     }
   }
 
-  async checkRuntime(): Promise<WebSettings['runtime']> {
-    const availability = await (this.deps.rescanRuntime ?? this.deps.runtimeAvailability)()
-    return runtimeView(availability)
+  async checkRuntime(runtimeId?: string): Promise<{
+    readonly runtime: WebSettings['runtime']
+    readonly runtimes: readonly RuntimeStatusView[]
+  }> {
+    if (!this.deps.runtimes) {
+      const availability = await (this.deps.rescanRuntime ?? this.deps.runtimeAvailability)()
+      return { runtime: runtimeView(availability), runtimes: [] }
+    }
+    const registry = this.deps.runtimes
+    const all = registry.list()
+    const targets =
+      runtimeId === undefined
+        ? all
+        : (() => {
+            const target = registry.get(runtimeId)
+            return target ? [target] : []
+          })()
+    const rescanned = new Map<AgentRuntime, RuntimeAvailability>()
+    for (const target of targets) {
+      try {
+        rescanned.set(target, await (target.rescan ? target.rescan() : target.availability()))
+      } catch {
+        // The following probe reports the current availability of the runtime.
+      }
+    }
+    const views = await Promise.all(all.map(runtime => probeRuntime(runtime, rescanned.get(runtime))))
+    return { runtime: defaultRuntimeView(registry.defaultId, views), runtimes: views }
+  }
+}
+
+async function probeAvailability(runtime: AgentRuntime): Promise<RuntimeAvailability> {
+  try {
+    return await runtime.availability()
+  } catch {
+    return { available: false, code: 'RUNTIME_UNAVAILABLE' }
+  }
+}
+
+async function probeAuth(runtime: AgentRuntime): Promise<RuntimeAuthProbe | undefined> {
+  if (!runtime.authProbe) return undefined
+  try {
+    return await runtime.authProbe()
+  } catch {
+    return undefined
+  }
+}
+
+async function probeModels(runtime: AgentRuntime): Promise<readonly ModelDescriptor[] | undefined> {
+  if (!runtime.listModels) return undefined
+  try {
+    return await runtime.listModels()
+  } catch {
+    return undefined
+  }
+}
+
+async function probeRuntime(
+  runtime: AgentRuntime,
+  availabilityOverride?: RuntimeAvailability,
+): Promise<RuntimeStatusView> {
+  const [availability, auth, models] = await Promise.all([
+    availabilityOverride === undefined ? probeAvailability(runtime) : Promise.resolve(availabilityOverride),
+    probeAuth(runtime),
+    probeModels(runtime),
+  ])
+  const view = runtimeView(availability)
+  const detail = mergeRuntimeDetail(view.detail, auth)
+  return {
+    id: runtime.name,
+    label: runtime.label ?? runtime.name,
+    kind: runtime.kind ?? 'cli-subscription',
+    available: view.available,
+    authStatus: auth?.status ?? 'unknown',
+    ...(auth?.hint === undefined ? {} : { authHint: auth.hint }),
+    ...(view.available ? {} : { reason: view.reason }),
+    ...(detail === undefined ? {} : { detail }),
+    ...(models === undefined ? {} : { models: [...models] }),
+  }
+}
+
+function mergeRuntimeDetail(
+  base: RuntimeDiagnosticDetail | undefined,
+  probe: RuntimeAuthProbe | undefined,
+): RuntimeDiagnosticDetail | undefined {
+  const executablePath = base?.executablePath ?? cleanText(probe?.executablePath, 4096)
+  const version = base?.version ?? cleanText(probe?.version, 200)
+  if (base === undefined && executablePath === undefined && version === undefined) return undefined
+  return {
+    ...base,
+    ...(executablePath === undefined ? {} : { executablePath }),
+    ...(version === undefined ? {} : { version }),
+  }
+}
+
+function defaultRuntimeView(defaultId: string, views: readonly RuntimeStatusView[]): WebSettings['runtime'] {
+  const selected = views.find(view => view.id === defaultId) ?? views[0]
+  if (!selected) return { available: false, reason: 'RUNTIME_UNAVAILABLE' }
+  return {
+    available: selected.available,
+    ...(selected.available || selected.reason === undefined ? {} : { reason: selected.reason }),
+    ...(selected.detail === undefined ? {} : { detail: selected.detail }),
   }
 }
 

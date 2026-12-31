@@ -26,7 +26,7 @@ export function createProviderRoutes(providers: ProviderService): Router {
     '/api/providers/:providerId',
     providerId,
     route(async (req, res) => {
-      const body = parseBody(decodeProviderSaveBody, await readJson(req))
+      const body = parseBody(value => decodeProviderSaveBody(value, providers.allowedLocalHosts()), await readJson(req))
       await providers.save(param(req, 'providerId'), body.provider, body.expectedVersion)
       json(res, 200, { saved: true })
     }),
@@ -45,7 +45,7 @@ export function createProviderRoutes(providers: ProviderService): Router {
   router.post(
     '/api/providers/test',
     route(async (req, res) => {
-      const body = parseBody(decodeProviderTestBody, await readJson(req))
+      const body = parseBody(value => decodeProviderTestBody(value, providers.allowedLocalHosts()), await readJson(req))
       json(res, 200, await providers.testConnection(body))
     }),
   )
@@ -53,7 +53,10 @@ export function createProviderRoutes(providers: ProviderService): Router {
   router.post(
     '/api/providers/catalog',
     route(async (req, res) => {
-      const body = parseBody(decodeProviderCatalogBody, await readJson(req))
+      const body = parseBody(
+        value => decodeProviderCatalogBody(value, providers.allowedLocalHosts()),
+        await readJson(req),
+      )
       json(res, 200, await providers.catalogDescriptors(body))
     }),
   )
