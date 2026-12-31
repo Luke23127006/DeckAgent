@@ -29,6 +29,24 @@ const removeWorkspaceBodySchema = z.strictObject({
 
 const workspaceIdSchema = z.string().regex(/^[\w-]{1,100}$/)
 
+const linkedFolderPathSchema = z
+  .string()
+  .max(4096)
+  .refine(value => value.trim().length > 0 && value.isWellFormed() && !value.includes('\0'))
+
+const linkedFolderAddBodySchema = z.strictObject({
+  folder: linkedFolderPathSchema,
+  expectedVersion: nonNegativeInt,
+})
+
+const linkedFolderRemoveBodySchema = z.strictObject({
+  expectedVersion: nonNegativeInt,
+})
+
+const grantRevokeBodySchema = z.strictObject({
+  expectedVersion: nonNegativeInt.optional(),
+})
+
 const workspaceDeleteBodySchema = z
   .strictObject({
     expectedVersion: nonNegativeInt,
@@ -96,6 +114,27 @@ export function decodeWorkspaceRemoveBody(value: unknown): { readonly expectedVe
   const parsed = removeWorkspaceBodySchema.safeParse(value)
   if (!parsed.success) invalidBody()
   return parsed.data
+}
+
+export function decodeLinkedFolderAddBody(value: unknown): {
+  readonly folder: string
+  readonly expectedVersion: number
+} {
+  const parsed = linkedFolderAddBodySchema.safeParse(value)
+  if (!parsed.success) invalidBody()
+  return parsed.data
+}
+
+export function decodeLinkedFolderRemoveBody(value: unknown): { readonly expectedVersion: number } {
+  const parsed = linkedFolderRemoveBodySchema.safeParse(value)
+  if (!parsed.success) invalidBody()
+  return parsed.data
+}
+
+export function decodeGrantRevokeBody(value: unknown): { readonly expectedVersion?: number } {
+  const parsed = grantRevokeBodySchema.safeParse(value)
+  if (!parsed.success) invalidBody()
+  return parsed.data.expectedVersion === undefined ? {} : { expectedVersion: parsed.data.expectedVersion }
 }
 
 export function decodeWorkspaceDeleteBody(value: unknown): WorkspaceDeleteBody {

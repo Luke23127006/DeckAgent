@@ -3,14 +3,22 @@ import {
   type BackgroundId,
   backgroundIds,
   type NotificationPreferences,
+  searchProviderKinds,
+  type SearchProviderKind,
   sendKeyModes,
   type SendKeyMode,
 } from './management.ts'
+import { isAllowedLocalHost, isProviderBaseUrl } from './provider-validation.ts'
 import { reasoningEfforts, type ModelSelection } from './requests.ts'
 import { RequestValidationError } from './request-validation.ts'
 import { nonNegativeInt } from './validation-primitives.ts'
 
-export type ResearchSaveBody = ({ readonly key: string } | { readonly useEnvironment: true }) & {
+export interface ResearchSaveBody {
+  readonly provider?: SearchProviderKind
+  readonly key?: string
+  readonly useEnvironment?: true
+  readonly freeOnly?: boolean
+  readonly baseUrl?: string
   readonly expectedVersion: number
 }
 
@@ -21,6 +29,9 @@ export interface PreferencesSaveBody {
   readonly sendKey?: SendKeyMode
   readonly notifications?: NotificationPreferences
   readonly defaultModel?: ModelSelection | null
+  readonly utilityModel?: ModelSelection | null
+  readonly allowedLocalHosts?: readonly string[]
+  readonly favoriteModels?: readonly ModelSelection[]
   readonly onboardingDismissed?: boolean
   readonly expectedVersion: number
 }
@@ -45,6 +56,10 @@ export const preferenceModelSelectionSchema = z.strictObject({
   reasoningEffort: z.enum(reasoningEfforts).optional(),
 })
 
+export const allowedLocalHostsSchema = z.array(z.string().refine(isAllowedLocalHost)).max(20)
+
+export const favoriteModelsSchema = z.array(preferenceModelSelectionSchema).max(50)
+
 const preferencesSaveBody = z
   .strictObject({
     theme: z.enum(['light', 'dark', 'system']).exactOptional(),
@@ -52,6 +67,9 @@ const preferencesSaveBody = z
     sendKey: z.enum(sendKeyModes).exactOptional(),
     notifications: notificationPreferencesSchema.exactOptional(),
     defaultModel: z.union([z.null(), preferenceModelSelectionSchema]).exactOptional(),
+    utilityModel: z.union([z.null(), preferenceModelSelectionSchema]).exactOptional(),
+    allowedLocalHosts: allowedLocalHostsSchema.exactOptional(),
+    favoriteModels: favoriteModelsSchema.exactOptional(),
     onboardingDismissed: z.boolean().exactOptional(),
     expectedVersion: nonNegativeInt,
   })
@@ -62,20 +80,27 @@ const preferencesSaveBody = z
       body.sendKey !== undefined ||
       body.notifications !== undefined ||
       body.defaultModel !== undefined ||
+      body.utilityModel !== undefined ||
+      body.allowedLocalHosts !== undefined ||
+      body.favoriteModels !== undefined ||
       body.onboardingDismissed !== undefined,
   )
 
-const researchSaveBody = z.union([
-  z.strictObject({
+const researchSaveBodySchema = z
+  .strictObject({
+    provider: z.enum(searchProviderKinds).optional(),
     key: z
       .string()
       .min(1)
       .max(4096)
-      .refine(s => s.trim().length > 0),
+      .refine(s => s.trim().length > 0)
+      .optional(),
+    useEnvironment: z.literal(true).optional(),
+    freeOnly: z.boolean().optional(),
+    baseUrl: z.string().min(1).max(2048).optional(),
     expectedVersion: nonNegativeInt,
-  }),
-  z.strictObject({ useEnvironment: z.literal(true), expectedVersion: nonNegativeInt }),
-])
+  })
+  .refine(body => !(body.key !== undefined && body.useEnvironment !== undefined))
 
 const researchRemoveBody = z.strictObject({ expectedVersion: nonNegativeInt })
 
@@ -96,7 +121,18 @@ function buildModelSelection(data: z.infer<typeof preferenceModelSelectionSchema
 export function decodePreferencesSaveBody(value: unknown): PreferencesSaveBody {
   const parsed = preferencesSaveBody.safeParse(value)
   if (!parsed.success) invalidBody()
-  const { theme, background, sendKey, notifications, defaultModel, onboardingDismissed, expectedVersion } = parsed.data
+  const {
+    theme,
+    background,
+    sendKey,
+    notifications,
+    defaultModel,
+    utilityModel,
+    allowedLocalHosts,
+    favoriteModels,
+    onboardingDismissed,
+    expectedVersion,
+  } = parsed.data
   return {
     ...(theme === undefined ? {} : { theme }),
     ...(background === undefined ? {} : { background }),
@@ -107,6 +143,11 @@ export function decodePreferencesSaveBody(value: unknown): PreferencesSaveBody {
     ...(defaultModel === undefined
       ? {}
       : { defaultModel: defaultModel === null ? null : buildModelSelection(defaultModel) }),
+    ...(utilityModel === undefined
+      ? {}
+      : { utilityModel: utilityModel === null ? null : buildModelSelection(utilityModel) }),
+    ...(allowedLocalHosts === undefined ? {} : { allowedLocalHosts }),
+    ...(favoriteModels === undefined ? {} : { favoriteModels: favoriteModels.map(buildModelSelection) }),
     ...(onboardingDismissed === undefined ? {} : { onboardingDismissed }),
     expectedVersion,
   }
@@ -114,10 +155,25 @@ export function decodePreferencesSaveBody(value: unknown): PreferencesSaveBody {
 
 export const decodePreferencesWriteBody = decodePreferencesSaveBody
 
-export function decodeResearchSaveBody(value: unknown): ResearchSaveBody {
-  const parsed = researchSaveBody.safeParse(value)
+export function decodeResearchSaveBody(value: unknown, allowedLocalHosts: readonly string[] = []): ResearchSaveBody {
+  const parsed = researchSaveBodySchema.safeParse(value)
   if (!parsed.success) invalidBody()
-  return parsed.data
+  const { provider, key, useEnvironment, freeOnly, baseUrl, expectedVersion } = parsed.data
+  const selectedProvider = provider ?? 'tavily'
+  if (selectedProvider === 'searxng') {
+    if (baseUrl === undefined) invalidBody()
+  } else if (key === undefined && useEnvironment === undefined) {
+    invalidBody()
+  }
+  if (baseUrl !== undefined && !isProviderBaseUrl(baseUrl, allowedLocalHosts)) invalidBody()
+  return {
+    ...(provider === undefined ? {} : { provider }),
+    ...(key === undefined ? {} : { key }),
+    ...(useEnvironment === undefined ? {} : { useEnvironment }),
+    ...(freeOnly === undefined ? {} : { freeOnly }),
+    ...(baseUrl === undefined ? {} : { baseUrl }),
+    expectedVersion,
+  }
 }
 
 export function decodeResearchRemoveBody(value: unknown): { readonly expectedVersion: number } {

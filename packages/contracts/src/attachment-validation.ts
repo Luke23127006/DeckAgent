@@ -3,11 +3,14 @@ import type { MarkedSlideRegion } from '@deckagent/presentation-document'
 import type { ContextRef } from './requests.ts'
 import {
   buildContextRefs,
+  composerModeSchema,
   contextRefsSchema,
   markedRegionSchema,
+  mcpServerIdsSchema,
   RequestValidationError,
 } from './request-validation.ts'
 import { nonNegativeInt } from './validation-primitives.ts'
+import type { ComposerMode } from './requests.ts'
 
 const draftSaveBodySchema = z.strictObject({
   text: z.string().refine(s => s.isWellFormed()),
@@ -19,6 +22,8 @@ const draftSaveBodySchema = z.strictObject({
   markedRegions: z.array(markedRegionSchema).max(20).optional(),
   contextRefs: contextRefsSchema.optional(),
   publicResearch: z.boolean().optional(),
+  mode: composerModeSchema.optional(),
+  mcpServerIds: mcpServerIdsSchema.optional(),
 })
 
 const attachmentRemoveBodySchema = z.strictObject({
@@ -36,12 +41,15 @@ export interface DraftSaveBody {
   readonly markedRegions?: readonly MarkedSlideRegion[]
   readonly contextRefs?: readonly ContextRef[]
   readonly publicResearch?: boolean
+  readonly mode?: ComposerMode
+  readonly mcpServerIds?: readonly string[]
 }
 
 export function decodeDraftSaveBody(value: unknown): DraftSaveBody {
   const parsed = draftSaveBodySchema.safeParse(value)
   if (!parsed.success) invalidBody()
-  const { text, expectedRevision, attachmentIds, markedRegions, contextRefs, publicResearch } = parsed.data
+  const { text, expectedRevision, attachmentIds, markedRegions, contextRefs, publicResearch, mode, mcpServerIds } =
+    parsed.data
   return {
     text,
     expectedRevision,
@@ -60,6 +68,8 @@ export function decodeDraftSaveBody(value: unknown): DraftSaveBody {
         }),
     ...(contextRefs === undefined ? {} : { contextRefs: buildContextRefs(contextRefs) }),
     ...(publicResearch === undefined ? {} : { publicResearch }),
+    ...(mode === undefined ? {} : { mode }),
+    ...(mcpServerIds === undefined ? {} : { mcpServerIds }),
   }
 }
 

@@ -2,12 +2,18 @@ import { randomUUID } from 'node:crypto'
 import type { ProviderProtocol, ReasoningEffort } from '@deckagent/host-contracts'
 import type { ProviderRunSettings } from '../../runs/ports.ts'
 
+type BundledProviderProtocol = Exclude<ProviderProtocol, 'azure'>
+
 /** Only SDK packages bundled with the pinned CLI. A user-given ID never becomes a package or native provider name. */
-const packages: Readonly<Record<ProviderProtocol, string>> = {
+const packages: Readonly<Record<BundledProviderProtocol, string>> = {
   'chat-completions': '@ai-sdk/openai-compatible',
   responses: '@ai-sdk/openai',
   'anthropic-messages': '@ai-sdk/anthropic',
   gemini: '@ai-sdk/google',
+}
+
+function isBundledProtocol(protocol: ProviderProtocol): protocol is BundledProviderProtocol {
+  return Object.hasOwn(packages, protocol)
 }
 
 /** The single provider and model the run may use: `deckagent/selected`. */
@@ -46,7 +52,7 @@ const geminiBudgets: Readonly<Record<ActiveReasoningEffort, number>> = {
 }
 
 const reasoningOptionsByProtocol: Readonly<
-  Record<ProviderProtocol, (effort: ActiveReasoningEffort) => Readonly<Record<string, unknown>>>
+  Partial<Record<ProviderProtocol, (effort: ActiveReasoningEffort) => Readonly<Record<string, unknown>>>>
 > = {
   'anthropic-messages': effort => ({ thinking: { type: 'enabled', budgetTokens: anthropicBudgets[effort] } }),
   responses: effort => ({ store: false, reasoningEffort: effort }),
@@ -75,21 +81,22 @@ export function providerKey(settings: ProviderRunSettings): string | undefined {
  * never replaced by another provider or model.
  */
 export function providerConfiguration(settings: ProviderRunSettings) {
-  if (!Object.hasOwn(packages, settings.protocol) || !settings.model.trim()) throw new UnsupportedProviderError()
+  const protocol = settings.protocol
+  if (!isBundledProtocol(protocol) || !settings.model.trim()) throw new UnsupportedProviderError()
   const key = providerKey(settings)
   // Without a key the SDKs of these protocols refuse to send; a custom API without a key uses Chat Completions.
-  if (!key && settings.protocol !== 'chat-completions') throw new UnsupportedProviderError()
+  if (!key && protocol !== 'chat-completions') throw new UnsupportedProviderError()
 
   const contextWindow = positive(settings.capabilities?.contextWindow, defaultContextWindow)
   const maxOutputTokens = positive(settings.capabilities?.maxOutputTokens, defaultMaxOutputTokens)
   const reasoningEnabled = (settings.capabilities?.supportsReasoning ?? false) && settings.reasoningEffort !== 'off'
   const effort = activeReasoningEffort(settings.reasoningEffort)
   const supportsVision = settings.capabilities?.supportsVision ?? true
-  const options = reasoningEnabled && effort ? reasoningOptionsByProtocol[settings.protocol](effort) : {}
+  const options = reasoningEnabled && effort ? (reasoningOptionsByProtocol[protocol]?.(effort) ?? {}) : {}
 
   return {
     deckagent: {
-      npm: packages[settings.protocol],
+      npm: packages[protocol],
       name: 'DeckAgent selected provider',
       env: [],
       whitelist: ['selected'],
@@ -109,7 +116,7 @@ export function providerConfiguration(settings: ProviderRunSettings) {
           reasoning: reasoningEnabled,
           limit: { context: contextWindow, output: maxOutputTokens },
           options: {
-            ...(settings.protocol === 'responses' ? { store: false } : {}),
+            ...(protocol === 'responses' ? { store: false } : {}),
             ...options,
           },
         },

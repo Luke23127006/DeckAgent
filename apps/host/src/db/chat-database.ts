@@ -36,7 +36,8 @@ export class ChatDatabase {
       return op()
     } catch (error) {
       if (error instanceof DatabaseError) throw error
-      throw new DatabaseError('SESSION_STORAGE', 'Chat storage operation failed')
+      const reason = error instanceof Error && error.message ? `: ${error.message}` : ''
+      throw new DatabaseError('SESSION_STORAGE', `Chat storage operation failed${reason}`)
     }
   }
 

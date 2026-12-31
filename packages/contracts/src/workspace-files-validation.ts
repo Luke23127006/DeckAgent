@@ -19,9 +19,11 @@ const filePathSchema = z
   .refine(value => value.trim().length > 0 && value.isWellFormed() && !value.includes('\0'))
 
 const workspaceIdSchema = z.string().regex(/^[\w-]{1,100}$/)
+const linkedFolderIdSchema = z.string().regex(/^[\w-]{1,100}$/)
 
 const fileListBodySchema = z.strictObject({
   path: relativePathSchema.optional(),
+  linkedFolderId: linkedFolderIdSchema.optional(),
 })
 
 const fileSearchBodySchema = z.strictObject({
@@ -30,10 +32,12 @@ const fileSearchBodySchema = z.strictObject({
     .max(200)
     .refine(value => value.trim().length > 0 && value.isWellFormed()),
   limit: positiveInt.optional(),
+  linkedFolderId: linkedFolderIdSchema.optional(),
 })
 
 const filePreviewBodySchema = z.strictObject({
   path: filePathSchema,
+  linkedFolderId: linkedFolderIdSchema.optional(),
 })
 
 const fileEntrySchema = z.object({
@@ -98,28 +102,43 @@ function buildEntry(entry: z.infer<typeof fileEntrySchema>): WorkspaceFileEntry 
   }
 }
 
-export function decodeWorkspaceFileListBody(value: unknown): { readonly path?: string } {
+export function decodeWorkspaceFileListBody(value: unknown): {
+  readonly path?: string
+  readonly linkedFolderId?: string
+} {
   const parsed = fileListBodySchema.safeParse(value)
   if (!parsed.success) invalidBody()
-  return parsed.data.path === undefined ? {} : { path: parsed.data.path }
+  const { path, linkedFolderId } = parsed.data
+  return {
+    ...(path === undefined ? {} : { path }),
+    ...(linkedFolderId === undefined ? {} : { linkedFolderId }),
+  }
 }
 
 export function decodeWorkspaceFileSearchBody(value: unknown): {
   readonly query: string
   readonly limit?: number
+  readonly linkedFolderId?: string
 } {
   const parsed = fileSearchBodySchema.safeParse(value)
   if (!parsed.success) invalidBody()
   return {
     query: parsed.data.query,
     ...(parsed.data.limit === undefined ? {} : { limit: parsed.data.limit }),
+    ...(parsed.data.linkedFolderId === undefined ? {} : { linkedFolderId: parsed.data.linkedFolderId }),
   }
 }
 
-export function decodeWorkspaceFilePreviewBody(value: unknown): { readonly path: string } {
+export function decodeWorkspaceFilePreviewBody(value: unknown): {
+  readonly path: string
+  readonly linkedFolderId?: string
+} {
   const parsed = filePreviewBodySchema.safeParse(value)
   if (!parsed.success) invalidBody()
-  return { path: parsed.data.path }
+  return {
+    path: parsed.data.path,
+    ...(parsed.data.linkedFolderId === undefined ? {} : { linkedFolderId: parsed.data.linkedFolderId }),
+  }
 }
 
 export function decodeWorkspaceFileListResponse(value: unknown): WorkspaceFileListResponse {

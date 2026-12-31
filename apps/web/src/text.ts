@@ -255,6 +255,7 @@ export const settingsText = {
     responses: 'OpenAI Responses',
     'anthropic-messages': 'Anthropic Messages',
     gemini: 'Google Gemini',
+    azure: 'Azure OpenAI',
   },
   title: 'Model settings',
   /** The label of the close button of the settings dialog. */

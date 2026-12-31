@@ -2,7 +2,7 @@ import type { DatabaseSync } from 'node:sqlite'
 import { DatabaseError } from './records.ts'
 
 const applicationId = 0x44414754 // DAGT; distinguishes this file from another application's SQLite database.
-const schemaVersion = 11
+const schemaVersion = 12
 
 const researchTables = `
   CREATE TABLE request_research (
@@ -184,11 +184,37 @@ const backfillFts = `
     AND typeof(json_extract(payload, '$.content')) = 'text';
 `
 
-function hasColumn(db: DatabaseSync, table: 'sessions' | 'requests' | 'runtime_bindings', column: string): boolean {
+function hasColumn(
+  db: DatabaseSync,
+  table: 'sessions' | 'requests' | 'runtime_bindings' | 'drafts',
+  column: string,
+): boolean {
   return db
     .prepare(`PRAGMA table_info(${table})`)
     .all()
     .some(row => row.name === column)
+}
+
+function hasTable(db: DatabaseSync, table: string): boolean {
+  return !!db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?").get(table)
+}
+
+function hasV12ApprovalTable(db: DatabaseSync): boolean {
+  const columns = new Set(
+    db
+      .prepare('PRAGMA table_info(request_approvals)')
+      .all()
+      .map(row => String(row.name)),
+  )
+  const sql = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'request_approvals'").get()?.sql
+  return (
+    columns.has('metadata') &&
+    columns.has('decision_scope') &&
+    columns.has('guidance') &&
+    typeof sql === 'string' &&
+    sql.includes("'mcp-tool-call'") &&
+    sql.includes("'web-fetch'")
+  )
 }
 
 function hasV10RequestsTable(db: DatabaseSync): boolean {
@@ -289,6 +315,47 @@ const preparationColumns = `
   ALTER TABLE attachments ADD COLUMN parsed_fingerprint TEXT;
 `
 
+const migrateApprovalsV11ToV12 = `
+  CREATE TABLE request_approvals_v12 (
+    id TEXT PRIMARY KEY, request_id TEXT NOT NULL REFERENCES requests(id), step_key TEXT NOT NULL,
+    operation TEXT NOT NULL CHECK (operation IN ('read-file','mcp-tool-call','web-fetch')),
+    target TEXT NOT NULL, reason TEXT NOT NULL,
+    state TEXT NOT NULL CHECK (state IN ('pending','allowed','refused','cancelled')),
+    metadata TEXT,
+    decision_scope TEXT CHECK (decision_scope IS NULL OR decision_scope IN ('allow-once','allow-chat','allow-workspace','link-folder')),
+    guidance TEXT
+  ) STRICT;
+  INSERT INTO request_approvals_v12 (id, request_id, step_key, operation, target, reason, state)
+  SELECT id, request_id, step_key, operation, target, reason, state FROM request_approvals;
+  DROP TABLE request_approvals;
+  ALTER TABLE request_approvals_v12 RENAME TO request_approvals;
+  CREATE UNIQUE INDEX approvals_one_pending ON request_approvals(request_id) WHERE state = 'pending';
+  CREATE INDEX approvals_refused ON request_approvals(request_id, step_key, state);
+`
+
+const sessionGrantsTable = `
+  CREATE TABLE session_grants (
+    id TEXT PRIMARY KEY, session_id TEXT NOT NULL REFERENCES sessions(id),
+    operation TEXT NOT NULL CHECK (operation IN ('read-file','mcp-tool-call','web-fetch')),
+    scope_key TEXT NOT NULL, created_at TEXT NOT NULL,
+    UNIQUE (session_id, operation, scope_key)
+  ) STRICT;
+`
+
+function migrateV11ToV12(db: DatabaseSync): void {
+  if (!hasColumn(db, 'sessions', 'permission_mode'))
+    db.exec(
+      "ALTER TABLE sessions ADD COLUMN permission_mode TEXT NOT NULL DEFAULT 'ask' CHECK (permission_mode IN ('ask','auto-read'));",
+    )
+  if (!hasV12ApprovalTable(db)) db.exec(migrateApprovalsV11ToV12)
+  if (!hasTable(db, 'session_grants')) db.exec(sessionGrantsTable)
+  if (!hasColumn(db, 'drafts', 'mode'))
+    db.exec(
+      "ALTER TABLE drafts ADD COLUMN mode TEXT CHECK (mode IS NULL OR mode IN ('chat','deck','plan','research'));",
+    )
+  if (!hasColumn(db, 'drafts', 'mcp_server_ids')) db.exec('ALTER TABLE drafts ADD COLUMN mcp_server_ids TEXT;')
+}
+
 export function migrateChatsDatabase(db: DatabaseSync): void {
   db.exec('PRAGMA foreign_keys = OFF; PRAGMA busy_timeout = 5000; BEGIN IMMEDIATE;')
   try {
@@ -321,6 +388,7 @@ export function migrateChatsDatabase(db: DatabaseSync): void {
       `)
       migrateV9ToV10(db)
       migrateV10ToV11(db)
+      migrateV11ToV12(db)
       db.exec(`PRAGMA user_version = ${schemaVersion};`)
     } else if (version >= 1 && version <= 8 && owner === applicationId) {
       if (version === 1)
@@ -339,13 +407,19 @@ export function migrateChatsDatabase(db: DatabaseSync): void {
       if (hasColumn(db, 'runtime_bindings', 'session_id')) db.exec(migrateRuntimeBindingsV8ToV9)
       migrateV9ToV10(db)
       migrateV10ToV11(db)
+      migrateV11ToV12(db)
       db.exec(`PRAGMA user_version = ${schemaVersion};`)
     } else if (version === 9 && owner === applicationId) {
       migrateV9ToV10(db)
       migrateV10ToV11(db)
+      migrateV11ToV12(db)
       db.exec(`PRAGMA user_version = ${schemaVersion};`)
     } else if (version === 10 && owner === applicationId) {
       migrateV10ToV11(db)
+      migrateV11ToV12(db)
+      db.exec(`PRAGMA user_version = ${schemaVersion};`)
+    } else if (version === 11 && owner === applicationId) {
+      migrateV11ToV12(db)
       db.exec(`PRAGMA user_version = ${schemaVersion};`)
     } else if (version !== schemaVersion || owner !== applicationId) {
       throw new DatabaseError(
@@ -358,7 +432,7 @@ export function migrateChatsDatabase(db: DatabaseSync): void {
       throw new DatabaseError('SESSION_CORRUPT', 'Chat database failed its integrity check')
     }
     db.prepare(
-      'SELECT id, created_at, updated_at, provider, model, workspace_id, removed_provider, removed_model, runtime_id, reasoning_effort, removed_runtime_id, removed_reasoning_effort, title, title_source, pinned_at, archived_at FROM sessions LIMIT 0',
+      'SELECT id, created_at, updated_at, provider, model, workspace_id, removed_provider, removed_model, runtime_id, reasoning_effort, removed_runtime_id, removed_reasoning_effort, title, title_source, pinned_at, archived_at, permission_mode FROM sessions LIMIT 0',
     ).all()
     db.prepare('SELECT session_id, sequence, payload FROM messages LIMIT 0').all()
     db.prepare(
@@ -374,7 +448,10 @@ export function migrateChatsDatabase(db: DatabaseSync): void {
     db.prepare('SELECT id, version, session_id, attachment_id, fingerprint, label FROM sources LIMIT 0').all()
     db.prepare('SELECT request_id, selected, attempts FROM request_research LIMIT 0').all()
     db.prepare('SELECT id, request_id, session_id, payload FROM research_sources LIMIT 0').all()
-    db.prepare('SELECT id, request_id, step_key, operation, target, reason, state FROM request_approvals LIMIT 0').all()
+    db.prepare(
+      'SELECT id, request_id, step_key, operation, target, reason, state, metadata, decision_scope, guidance FROM request_approvals LIMIT 0',
+    ).all()
+    db.prepare('SELECT id, session_id, operation, scope_key, created_at FROM session_grants LIMIT 0').all()
     db.prepare(
       'SELECT source_id, version, session_id, origin, label, fingerprint, line_count, kind, request_id FROM source_reads LIMIT 0',
     ).all()
@@ -382,7 +459,7 @@ export function migrateChatsDatabase(db: DatabaseSync): void {
     if (!db.prepare("SELECT version FROM change_versions WHERE topic = 'chats' AND key = 'host'").get())
       throw new DatabaseError('SESSION_CORRUPT', 'Chat database has no chats version row')
     db.prepare(
-      'SELECT session_id, text, attachment_ids, marked_regions, context_refs, public_research, revision, updated_at FROM drafts LIMIT 0',
+      'SELECT session_id, text, attachment_ids, marked_regions, context_refs, public_research, revision, updated_at, mode, mcp_server_ids FROM drafts LIMIT 0',
     ).all()
     db.prepare('SELECT session_id, title FROM sessions_fts LIMIT 0').all()
     db.prepare('SELECT session_id, sequence, content FROM messages_fts LIMIT 0').all()

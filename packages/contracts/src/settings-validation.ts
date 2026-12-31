@@ -2,15 +2,23 @@ import { z } from 'zod'
 import {
   backgroundIds,
   providerProtocols,
+  runtimeAuthStatuses,
+  searchProviderKinds,
   sendKeyModes,
   type ModelCapabilities,
   type ModelDescriptor,
   type ProviderSettings,
+  type ResearchSettings,
   type RuntimeDiagnosticDetail,
+  type RuntimeStatusView,
   type WebPreferences,
   type WebSettings,
 } from './management.ts'
-import { notificationPreferencesSchema, preferenceModelSelectionSchema } from './preferences-validation.ts'
+import {
+  allowedLocalHostsSchema,
+  notificationPreferencesSchema,
+  preferenceModelSelectionSchema,
+} from './preferences-validation.ts'
 import { reasoningEfforts, type ModelSelection } from './requests.ts'
 import { nonNegativeInt, positiveInt } from './validation-primitives.ts'
 
@@ -39,6 +47,12 @@ const providerSchema = z.object({
   hasKey: z.boolean(),
   keyAvailable: z.boolean(),
   builtIn: z.boolean(),
+  apiVersion: z
+    .string()
+    .regex(/^[A-Za-z0-9._-]{1,40}$/)
+    .optional(),
+  defaultBaseUrl: z.string().optional(),
+  keyless: z.boolean().optional(),
 })
 
 const runtimeDetailSchema = z.strictObject({
@@ -54,6 +68,33 @@ const runtimeSchema = z.object({
   detail: runtimeDetailSchema.optional(),
 })
 
+const runtimeStatusSchema = z.object({
+  id: z.string(),
+  label: z.string(),
+  kind: z.enum(['byok', 'cli-subscription']),
+  available: z.boolean(),
+  authStatus: z.enum(runtimeAuthStatuses),
+  authHint: z.string().optional(),
+  reason: z.string().optional(),
+  detail: runtimeDetailSchema.optional(),
+  models: z.array(descriptorSchema).optional(),
+})
+
+const mcpSummarySchema = z.object({
+  configuredCount: nonNegativeInt,
+  enabledCount: nonNegativeInt,
+  version: nonNegativeInt,
+})
+
+const researchSchema = z.object({
+  provider: z.enum(searchProviderKinds).default('tavily'),
+  configured: z.boolean(),
+  environmentKey: z.boolean(),
+  freeOnly: z.boolean().default(true),
+  baseUrl: z.string().optional(),
+  hasKey: z.boolean().optional(),
+})
+
 const settingsSchema = z.object({
   providers: z.array(providerSchema),
   providersVersion: nonNegativeInt,
@@ -65,18 +106,16 @@ const settingsSchema = z.object({
       displayName: z.string(),
       protocol: z.enum(providerProtocols),
       baseUrl: z.string(),
-      needs: z.array(z.enum(['key', 'baseUrl'])),
+      apiVersion: z.string().optional(),
+      keyless: z.boolean().optional(),
+      needs: z.array(z.enum(['key', 'baseUrl', 'apiVersion'])),
     }),
   ),
   runtime: runtimeSchema,
-  research: z
-    .object({
-      provider: z.literal('tavily'),
-      configured: z.boolean(),
-      environmentKey: z.boolean(),
-      freeOnly: z.literal(true),
-    })
-    .optional(),
+  research: researchSchema.optional(),
+  runtimes: z.array(runtimeStatusSchema).optional(),
+  allowedLocalHosts: allowedLocalHostsSchema.optional(),
+  mcpSummary: mcpSummarySchema.optional(),
 })
 
 const preferencesSchema = z.object({
@@ -85,6 +124,9 @@ const preferencesSchema = z.object({
   sendKey: z.enum(sendKeyModes).optional(),
   notifications: notificationPreferencesSchema.optional(),
   defaultModel: z.union([z.null(), preferenceModelSelectionSchema]).optional(),
+  utilityModel: z.union([z.null(), preferenceModelSelectionSchema]).optional(),
+  allowedLocalHosts: allowedLocalHostsSchema.optional(),
+  favoriteModels: z.array(preferenceModelSelectionSchema).max(50).optional(),
   onboardingDismissed: z.boolean().optional(),
   version: nonNegativeInt,
 })
@@ -125,6 +167,9 @@ function buildProvider(data: z.infer<typeof providerSchema>): ProviderSettings {
     hasKey: data.hasKey,
     keyAvailable: data.keyAvailable,
     builtIn: data.builtIn,
+    ...(data.apiVersion === undefined ? {} : { apiVersion: data.apiVersion }),
+    ...(data.defaultBaseUrl === undefined ? {} : { defaultBaseUrl: data.defaultBaseUrl }),
+    ...(data.keyless === undefined ? {} : { keyless: data.keyless }),
   }
 }
 
@@ -134,6 +179,31 @@ function buildRuntimeDetail(data: z.infer<typeof runtimeDetailSchema>): RuntimeD
     ...(data.version === undefined ? {} : { version: data.version }),
     ...(data.searchedLocations === undefined ? {} : { searchedLocations: data.searchedLocations }),
     ...(data.fixHint === undefined ? {} : { fixHint: data.fixHint }),
+  }
+}
+
+function buildRuntimeStatus(data: z.infer<typeof runtimeStatusSchema>): RuntimeStatusView {
+  return {
+    id: data.id,
+    label: data.label,
+    kind: data.kind,
+    available: data.available,
+    authStatus: data.authStatus,
+    ...(data.authHint === undefined ? {} : { authHint: data.authHint }),
+    ...(data.reason === undefined ? {} : { reason: data.reason }),
+    ...(data.detail === undefined ? {} : { detail: buildRuntimeDetail(data.detail) }),
+    ...(data.models === undefined ? {} : { models: data.models.map(buildDescriptor) }),
+  }
+}
+
+function buildResearch(data: z.infer<typeof researchSchema>): ResearchSettings {
+  return {
+    provider: data.provider,
+    configured: data.configured,
+    environmentKey: data.environmentKey,
+    freeOnly: data.freeOnly,
+    ...(data.baseUrl === undefined ? {} : { baseUrl: data.baseUrl }),
+    ...(data.hasKey === undefined ? {} : { hasKey: data.hasKey }),
   }
 }
 
@@ -150,17 +220,36 @@ function buildModelSelection(data: z.infer<typeof preferenceModelSelectionSchema
 export function decodeSettings(value: unknown): WebSettings {
   const data = decode(settingsSchema, value)
   return {
-    ...(data.research === undefined ? {} : { research: data.research }),
+    ...(data.research === undefined ? {} : { research: buildResearch(data.research) }),
     providers: data.providers.map(buildProvider),
     providersVersion: data.providersVersion,
     preferencesVersion: data.preferencesVersion,
     persistentKeys: data.persistentKeys,
-    builtIns: data.builtIns,
+    builtIns: data.builtIns.map(template => ({
+      id: template.id,
+      displayName: template.displayName,
+      protocol: template.protocol,
+      baseUrl: template.baseUrl,
+      ...(template.apiVersion === undefined ? {} : { apiVersion: template.apiVersion }),
+      ...(template.keyless === undefined ? {} : { keyless: template.keyless }),
+      needs: template.needs,
+    })),
     runtime: {
       available: data.runtime.available,
       ...(data.runtime.reason === undefined ? {} : { reason: data.runtime.reason }),
       ...(data.runtime.detail === undefined ? {} : { detail: buildRuntimeDetail(data.runtime.detail) }),
     },
+    ...(data.runtimes === undefined ? {} : { runtimes: data.runtimes.map(buildRuntimeStatus) }),
+    ...(data.allowedLocalHosts === undefined ? {} : { allowedLocalHosts: data.allowedLocalHosts }),
+    ...(data.mcpSummary === undefined
+      ? {}
+      : {
+          mcpSummary: {
+            configuredCount: data.mcpSummary.configuredCount,
+            enabledCount: data.mcpSummary.enabledCount,
+            version: data.mcpSummary.version,
+          },
+        }),
   }
 }
 
@@ -177,6 +266,11 @@ export function decodePreferences(value: unknown): WebPreferences {
     ...(data.defaultModel === undefined
       ? {}
       : { defaultModel: data.defaultModel === null ? null : buildModelSelection(data.defaultModel) }),
+    ...(data.utilityModel === undefined
+      ? {}
+      : { utilityModel: data.utilityModel === null ? null : buildModelSelection(data.utilityModel) }),
+    ...(data.allowedLocalHosts === undefined ? {} : { allowedLocalHosts: data.allowedLocalHosts }),
+    ...(data.favoriteModels === undefined ? {} : { favoriteModels: data.favoriteModels.map(buildModelSelection) }),
     ...(data.onboardingDismissed === undefined ? {} : { onboardingDismissed: data.onboardingDismissed }),
   }
 }

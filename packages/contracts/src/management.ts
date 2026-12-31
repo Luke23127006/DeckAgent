@@ -1,10 +1,26 @@
 import type { MarkedSlideRegion } from '@deckagent/presentation-document'
-import type { AttachmentView, ContextRef, ModelSelection, ReasoningEffort } from './requests.ts'
+import type {
+  ApprovalOperation,
+  AttachmentView,
+  ComposerMode,
+  ContextRef,
+  ModelSelection,
+  PermissionMode,
+  ReasoningEffort,
+} from './requests.ts'
 
-/** API protocols of BR-005 V-4. */
-export const providerProtocols = ['chat-completions', 'responses', 'anthropic-messages', 'gemini'] as const
+/** API protocols of BR-005 V-4, extended with Azure in Wave 3. */
+export const providerProtocols = ['chat-completions', 'responses', 'anthropic-messages', 'gemini', 'azure'] as const
 
 export type ProviderProtocol = (typeof providerProtocols)[number]
+
+export const searchProviderKinds = ['tavily', 'brave', 'exa', 'searxng'] as const
+
+export type SearchProviderKind = (typeof searchProviderKinds)[number]
+
+export const runtimeAuthStatuses = ['ok', 'missing', 'unknown', 'not-applicable'] as const
+
+export type RuntimeAuthStatus = (typeof runtimeAuthStatuses)[number]
 
 export interface ModelCapabilities {
   readonly contextWindow?: number
@@ -33,6 +49,9 @@ export interface ProviderSettings {
   /** The saved key can be read on this computer and account. */
   readonly keyAvailable: boolean
   readonly builtIn: boolean
+  readonly apiVersion?: string
+  readonly defaultBaseUrl?: string
+  readonly keyless?: boolean
 }
 
 export const providerTestKinds = [
@@ -53,7 +72,13 @@ export type ProviderTestKind = (typeof providerTestKinds)[number]
 
 export type ProviderTestRequest =
   | { readonly providerId: string; readonly model?: string }
-  | { readonly protocol: ProviderProtocol; readonly baseUrl: string; readonly key?: string; readonly model?: string }
+  | {
+      readonly protocol: ProviderProtocol
+      readonly baseUrl: string
+      readonly apiVersion?: string
+      readonly key?: string
+      readonly model?: string
+    }
 
 export interface ProviderTestResponse {
   readonly ok: boolean
@@ -66,7 +91,12 @@ export interface ProviderTestResponse {
 
 export type ProviderCatalogRequest =
   | { readonly providerId: string }
-  | { readonly protocol: ProviderProtocol; readonly baseUrl: string; readonly key?: string }
+  | {
+      readonly protocol: ProviderProtocol
+      readonly baseUrl: string
+      readonly apiVersion?: string
+      readonly key?: string
+    }
 
 export interface ProviderCatalogResponse {
   readonly models: readonly ModelDescriptor[]
@@ -79,13 +109,29 @@ export interface RuntimeDiagnosticDetail {
   readonly fixHint?: string
 }
 
+export interface RuntimeStatusView {
+  readonly id: string
+  readonly label: string
+  readonly kind: 'byok' | 'cli-subscription'
+  readonly available: boolean
+  readonly authStatus: RuntimeAuthStatus
+  readonly authHint?: string
+  readonly reason?: string
+  readonly detail?: RuntimeDiagnosticDetail
+  readonly models?: readonly ModelDescriptor[]
+}
+
+export interface ResearchSettings {
+  readonly provider: SearchProviderKind
+  readonly configured: boolean
+  readonly environmentKey: boolean
+  readonly freeOnly: boolean
+  readonly baseUrl?: string
+  readonly hasKey?: boolean
+}
+
 export interface WebSettings {
-  readonly research?: {
-    readonly provider: 'tavily'
-    readonly configured: boolean
-    readonly environmentKey: boolean
-    readonly freeOnly: true
-  }
+  readonly research?: ResearchSettings
   readonly providers: readonly ProviderSettings[]
   /** The version of the provider configurations; a provider write increases it once. */
   readonly providersVersion: number
@@ -95,6 +141,9 @@ export interface WebSettings {
   readonly builtIns: readonly ProviderTemplate[]
   /** Whether the Agent runtime can run requests, and why not. */
   readonly runtime: { readonly available: boolean; readonly reason?: string; readonly detail?: RuntimeDiagnosticDetail }
+  readonly runtimes?: readonly RuntimeStatusView[]
+  readonly allowedLocalHosts?: readonly string[]
+  readonly mcpSummary?: { readonly configuredCount: number; readonly enabledCount: number; readonly version: number }
 }
 
 export interface ProviderTemplate {
@@ -102,8 +151,10 @@ export interface ProviderTemplate {
   readonly displayName: string
   readonly protocol: ProviderProtocol
   readonly baseUrl: string
+  readonly apiVersion?: string
+  readonly keyless?: boolean
   /** What the user gives for this provider (BR-006). */
-  readonly needs: readonly ('key' | 'baseUrl')[]
+  readonly needs: readonly ('key' | 'baseUrl' | 'apiVersion')[]
 }
 
 export const titleSources = ['auto', 'manual'] as const
@@ -137,6 +188,7 @@ export interface WebSession {
   readonly readable: boolean
   /** True while the Host keeps a non-empty draft for the chat. */
   readonly hasDraft?: boolean
+  readonly permissionMode?: PermissionMode
 }
 
 export interface ChatPatchBody {
@@ -144,6 +196,7 @@ export interface ChatPatchBody {
   readonly pinned?: boolean
   readonly archived?: boolean
   readonly workspaceId?: string
+  readonly permissionMode?: PermissionMode
 }
 
 export interface ChatDeleteResult {
@@ -166,6 +219,21 @@ export interface ChatSearchResponse {
 
 export type WorkspaceFolderStatus = 'none' | 'available' | 'unreadable' | 'different-folder'
 
+export interface WorkspaceLinkedFolderView {
+  readonly id: string
+  readonly folder: string
+  readonly name: string
+  readonly folderStatus: WorkspaceFolderStatus
+  readonly addedAt: string
+}
+
+export interface WorkspaceGrantView {
+  readonly id: string
+  readonly operation: ApprovalOperation
+  readonly scopeKey: string
+  readonly createdAt: string
+}
+
 /** Browser projection of a workspace. The folder path is shown to the user who chose it, on the local Host only. */
 export interface WorkspaceView {
   readonly id: string
@@ -173,6 +241,7 @@ export interface WorkspaceView {
   readonly folder: string | null
   readonly isDefault: boolean
   readonly folderStatus: WorkspaceFolderStatus
+  readonly linkedFolders?: readonly WorkspaceLinkedFolderView[]
 }
 
 export interface RecentFolderView {
@@ -212,6 +281,7 @@ export interface WorkspaceFileEntry {
 
 export interface WorkspaceFileListBody {
   readonly path?: string
+  readonly linkedFolderId?: string
 }
 
 export interface WorkspaceFileListResponse {
@@ -224,6 +294,7 @@ export interface WorkspaceFileListResponse {
 export interface WorkspaceFileSearchBody {
   readonly query: string
   readonly limit?: number
+  readonly linkedFolderId?: string
 }
 
 export interface WorkspaceFileSearchResponse {
@@ -234,6 +305,7 @@ export interface WorkspaceFileSearchResponse {
 
 export interface WorkspaceFilePreviewBody {
   readonly path: string
+  readonly linkedFolderId?: string
 }
 
 export interface WorkspaceFilePreviewResponse {
@@ -256,6 +328,8 @@ export interface ChatDraft {
   readonly markedRegions?: readonly MarkedSlideRegion[]
   readonly contextRefs?: readonly ContextRef[]
   readonly publicResearch?: boolean
+  readonly mode?: ComposerMode
+  readonly mcpServerIds?: readonly string[]
 }
 
 /** Backdrops the user can choose. `none` keeps the static gradient and runs no animation. The Browser draws each one. */
@@ -280,6 +354,9 @@ export interface WebPreferences {
   readonly sendKey?: SendKeyMode
   readonly notifications?: NotificationPreferences
   readonly defaultModel?: ModelSelection | null
+  readonly utilityModel?: ModelSelection | null
+  readonly allowedLocalHosts?: readonly string[]
+  readonly favoriteModels?: readonly ModelSelection[]
   readonly onboardingDismissed?: boolean
   readonly version: number
 }

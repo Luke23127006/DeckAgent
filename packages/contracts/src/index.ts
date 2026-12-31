@@ -78,7 +78,11 @@ export type {
   ProviderTestRequest,
   ProviderTestResponse,
   RecentFolderView,
+  ResearchSettings,
+  RuntimeAuthStatus,
   RuntimeDiagnosticDetail,
+  RuntimeStatusView,
+  SearchProviderKind,
   SendKeyMode,
   SystemInfoResponse,
   TitleSource,
@@ -95,6 +99,8 @@ export type {
   WorkspaceFileSearchBody,
   WorkspaceFileSearchResponse,
   WorkspaceFolderStatus,
+  WorkspaceGrantView,
+  WorkspaceLinkedFolderView,
   WorkspaceList,
   WorkspaceView,
 } from './management.ts'
@@ -103,6 +109,8 @@ export {
   backgroundIds,
   providerProtocols,
   providerTestKinds,
+  runtimeAuthStatuses,
+  searchProviderKinds,
   sendKeyModes,
   titleSources,
   workspaceDeleteChatActions,
@@ -127,14 +135,20 @@ export type {
   ActivityStatus,
   AgentRequest,
   AnswerTopic,
+  ApprovalDecision,
+  ApprovalDecisionBody,
+  ApprovalMetadata,
+  ApprovalOperation,
   ApprovalView,
   AttachmentView,
+  ComposerMode,
   ConfirmationResult,
   ContextRef,
   DeckRequest,
   HistoryMessage,
   InterviewAnswer,
   ModelSelection,
+  PermissionMode,
   QueueListResponse,
   QueueReorderBody,
   QueueUpdateBody,
@@ -144,15 +158,25 @@ export type {
   RequestEventBody,
   RequestSnapshot,
   RequestStatus,
+  ResearchSourceProvider,
   RunErrorDetail,
   RunStopReason,
   RunUsageView,
+  SessionGrantView,
   StoredActivity,
   StoredRequest,
   TerminalStatus,
 } from './requests.ts'
 
-export { reasoningEfforts, runStopReasons } from './requests.ts'
+export {
+  approvalDecisions,
+  approvalOperations,
+  composerModes,
+  permissionModes,
+  reasoningEfforts,
+  researchSourceProviders,
+  runStopReasons,
+} from './requests.ts'
 
 export {
   answerTopics,
@@ -219,10 +243,14 @@ export {
   decodeProviderSaveBody,
   decodeProviderTestBody,
   decodeProviderTestResponse,
+  isProviderBaseUrl,
   maxProviderCatalogModels,
 } from './provider-validation.ts'
 
 export {
+  decodeGrantRevokeBody,
+  decodeLinkedFolderAddBody,
+  decodeLinkedFolderRemoveBody,
   decodePickFolderResponse,
   decodeWorkspaceAddBody,
   decodeWorkspaceDeleteBody,
@@ -231,6 +259,39 @@ export {
   decodeWorkspaceRenameBody,
   decodeWorkspaceSelectBody,
 } from './workspace-validation.ts'
+
+export type {
+  McpAuthMode,
+  McpOAuthCompleteBody,
+  McpOAuthStartResponse,
+  McpOAuthStatus,
+  McpRemoteServerSaveBody,
+  McpServerDeleteBody,
+  McpServerListResponse,
+  McpServerSaveBody,
+  McpServerView,
+  McpStdioServerSaveBody,
+  McpTemplate,
+  McpTemplateCategory,
+  McpTemplateField,
+  McpTemplatesResponse,
+  McpTestResponse,
+  McpToolView,
+  McpTransport,
+} from './mcp.ts'
+
+export { mcpAuthModes, mcpOAuthStatuses, mcpTemplateCategories, mcpTransports } from './mcp.ts'
+
+export {
+  decodeMcpOAuthCompleteBody,
+  decodeMcpOAuthStartResponse,
+  decodeMcpServerDeleteBody,
+  decodeMcpServerId,
+  decodeMcpServerListResponse,
+  decodeMcpServerSaveBody,
+  decodeMcpTemplatesResponse,
+  decodeMcpTestResponse,
+} from './mcp-validation.ts'
 
 export {
   decodePreferencesSaveBody,

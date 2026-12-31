@@ -113,23 +113,56 @@ function isNoticeDetail(value: unknown): boolean {
   )
 }
 
+function isApprovalMetadata(value: unknown): value is Record<string, unknown> {
+  if (!isRecord(value)) return false
+  if (!hasOnlyKeys(value, ['folderPath', 'serverId', 'toolName', 'readOnlyHint', 'url', 'host'])) return false
+  return (
+    (value.folderPath === undefined ||
+      (typeof value.folderPath === 'string' && value.folderPath.length > 0 && value.folderPath.length <= 4096)) &&
+    (value.serverId === undefined ||
+      (typeof value.serverId === 'string' && value.serverId.length > 0 && value.serverId.length <= 100)) &&
+    (value.toolName === undefined ||
+      (typeof value.toolName === 'string' && value.toolName.length > 0 && value.toolName.length <= 200)) &&
+    (value.readOnlyHint === undefined || typeof value.readOnlyHint === 'boolean') &&
+    (value.url === undefined || (typeof value.url === 'string' && value.url.length > 0 && value.url.length <= 2048)) &&
+    (value.host === undefined || (typeof value.host === 'string' && value.host.length > 0 && value.host.length <= 253))
+  )
+}
+
+const approvalOperationValues = ['read-file', 'mcp-tool-call', 'web-fetch'] as const
+const approvalDecisionScopeValues = ['allow-once', 'allow-chat', 'allow-workspace', 'link-folder'] as const
+
 function isApprovalBody(value: Record<string, unknown>): boolean {
   if (!hasOnlyKeys(value, ['kind', 'approval']) || !isRecord(value.approval)) return false
   const approval = value.approval
   return (
-    hasOnlyKeys(approval, ['approvalId', 'requestId', 'operation', 'target', 'reason', 'state']) &&
+    hasOnlyKeys(approval, [
+      'approvalId',
+      'requestId',
+      'operation',
+      'target',
+      'reason',
+      'state',
+      'metadata',
+      'decisionScope',
+      'guidance',
+    ]) &&
     typeof approval.approvalId === 'string' &&
     requestIdPattern.test(approval.approvalId) &&
     typeof approval.requestId === 'string' &&
     requestIdPattern.test(approval.requestId) &&
-    approval.operation === 'read-file' &&
+    approvalOperationValues.some(operation => operation === approval.operation) &&
     typeof approval.target === 'string' &&
     approval.target.length > 0 &&
     approval.target.length <= 4096 &&
     typeof approval.reason === 'string' &&
     approval.reason.length > 0 &&
     approval.reason.length <= 500 &&
-    ['pending', 'allowed', 'refused', 'cancelled'].includes(String(approval.state))
+    ['pending', 'allowed', 'refused', 'cancelled'].includes(String(approval.state)) &&
+    (approval.metadata === undefined || isApprovalMetadata(approval.metadata)) &&
+    (approval.decisionScope === undefined ||
+      approvalDecisionScopeValues.some(scope => scope === approval.decisionScope)) &&
+    (approval.guidance === undefined || (typeof approval.guidance === 'string' && approval.guidance.length <= 500))
   )
 }
 
@@ -219,6 +252,12 @@ const researchSourceKeys = [
   'location',
 ] as const
 
+const researchSourceProviderValues = ['tavily', 'brave', 'exa', 'searxng', 'web-fetch'] as const
+
+function isResearchSourceProvider(value: unknown): value is ResearchSource['provider'] {
+  return researchSourceProviderValues.some(provider => provider === value)
+}
+
 export function parseResearchSource(raw: string): ResearchSource {
   let parsed: unknown
   try {
@@ -232,7 +271,7 @@ export function parseResearchSource(raw: string): ResearchSource {
     typeof parsed.sourceId !== 'string' ||
     parsed.version !== 1 ||
     parsed.kind !== 'research' ||
-    parsed.provider !== 'tavily' ||
+    !isResearchSourceProvider(parsed.provider) ||
     typeof parsed.query !== 'string' ||
     typeof parsed.title !== 'string' ||
     typeof parsed.url !== 'string' ||
@@ -255,7 +294,7 @@ export function parseResearchSource(raw: string): ResearchSource {
     sourceId: parsed.sourceId,
     version: 1,
     kind: 'research',
-    provider: 'tavily',
+    provider: parsed.provider,
     query: parsed.query,
     title: parsed.title,
     url: parsed.url,

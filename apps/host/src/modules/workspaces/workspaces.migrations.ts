@@ -3,7 +3,7 @@ import { defaultWorkspaceId } from './workspace.types.ts'
 import { WorkspaceError } from './workspaces.errors.ts'
 
 const applicationId = 0x44415753 // DAWS; distinguishes this file from another application's SQLite database.
-const schemaVersion = 3
+const schemaVersion = 4
 
 const changeVersionsTable = `
   CREATE TABLE change_versions (
@@ -21,6 +21,21 @@ const recentFoldersTable = `
     folder TEXT NOT NULL,
     name TEXT NOT NULL,
     last_used_at TEXT NOT NULL
+  ) STRICT;
+`
+
+const linkedFolderAndGrantsTables = `
+  CREATE TABLE workspace_linked_folders (
+    id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL REFERENCES workspaces(id),
+    folder TEXT NOT NULL, folder_key TEXT NOT NULL, dev TEXT NOT NULL, ino TEXT NOT NULL,
+    added_at TEXT NOT NULL,
+    UNIQUE (workspace_id, folder_key)
+  ) STRICT;
+  CREATE TABLE workspace_grants (
+    id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL REFERENCES workspaces(id),
+    operation TEXT NOT NULL CHECK (operation IN ('read-file','mcp-tool-call','web-fetch')),
+    scope_key TEXT NOT NULL, created_at TEXT NOT NULL,
+    UNIQUE (workspace_id, operation, scope_key)
   ) STRICT;
 `
 
@@ -46,6 +61,7 @@ export function migrateWorkspacesDatabase(db: DatabaseSync, defaultName: string)
         CREATE TABLE registry_state (key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT;
         ${changeVersionsTable}
         ${recentFoldersTable}
+        ${linkedFolderAndGrantsTables}
         PRAGMA application_id = ${applicationId};
         PRAGMA user_version = ${schemaVersion};
       `)
@@ -59,11 +75,18 @@ export function migrateWorkspacesDatabase(db: DatabaseSync, defaultName: string)
       db.exec(`
         ${changeVersionsTable}
         ${recentFoldersTable}
+        ${linkedFolderAndGrantsTables}
         PRAGMA user_version = ${schemaVersion};
       `)
     } else if (version === 2 && owner === applicationId) {
       db.exec(`
         ${recentFoldersTable}
+        ${linkedFolderAndGrantsTables}
+        PRAGMA user_version = ${schemaVersion};
+      `)
+    } else if (version === 3 && owner === applicationId) {
+      db.exec(`
+        ${linkedFolderAndGrantsTables}
         PRAGMA user_version = ${schemaVersion};
       `)
     } else if (version !== schemaVersion || owner !== applicationId) {
@@ -74,12 +97,18 @@ export function migrateWorkspacesDatabase(db: DatabaseSync, defaultName: string)
     }
     if (db.prepare('PRAGMA quick_check').get()!.quick_check !== 'ok')
       throw new WorkspaceError('WORKSPACE_STORAGE', 'Workspace database failed its integrity check')
+    if (db.prepare('PRAGMA foreign_key_check').get())
+      throw new WorkspaceError('WORKSPACE_STORAGE', 'Workspace database failed its foreign key check')
     db.prepare(
       'SELECT id, name, folder, folder_key, dev, ino, is_default, created_at, removed_at FROM workspaces LIMIT 0',
     ).all()
     db.prepare('SELECT key, value FROM registry_state LIMIT 0').all()
     db.prepare('SELECT topic, key, version FROM change_versions LIMIT 0').all()
     db.prepare('SELECT folder_key, folder, name, last_used_at FROM recent_folders LIMIT 0').all()
+    db.prepare(
+      'SELECT id, workspace_id, folder, folder_key, dev, ino, added_at FROM workspace_linked_folders LIMIT 0',
+    ).all()
+    db.prepare('SELECT id, workspace_id, operation, scope_key, created_at FROM workspace_grants LIMIT 0').all()
     if (
       !db
         .prepare('SELECT id FROM workspaces WHERE id = ? AND is_default = 1 AND removed_at IS NULL')

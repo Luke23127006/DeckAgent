@@ -1,3 +1,4 @@
+import type { ResearchSourceProvider } from '@deckagent/host-contracts'
 import type { ParsedAttachment } from '../sources/attachment.types.ts'
 
 /** Chat metadata the executors read; the composition supplies the real chat store. */
@@ -52,7 +53,7 @@ export interface ToolResearchSource {
   readonly sourceId: string
   readonly version: 1
   readonly kind: 'research'
-  readonly provider: 'tavily'
+  readonly provider: ResearchSourceProvider
   readonly query: string
   readonly title: string
   readonly url: string

@@ -13,11 +13,32 @@ export interface ModelSelection {
   readonly reasoningEffort?: ReasoningEffort
 }
 
+export const composerModes = ['chat', 'deck', 'plan', 'research'] as const
+
+export type ComposerMode = (typeof composerModes)[number]
+
+export const permissionModes = ['ask', 'auto-read'] as const
+
+export type PermissionMode = (typeof permissionModes)[number]
+
+export const approvalOperations = ['read-file', 'mcp-tool-call', 'web-fetch'] as const
+
+export type ApprovalOperation = (typeof approvalOperations)[number]
+
+export const approvalDecisions = ['allow-once', 'allow-chat', 'allow-workspace', 'link-folder', 'refuse'] as const
+
+export type ApprovalDecision = (typeof approvalDecisions)[number]
+
+export const researchSourceProviders = ['tavily', 'brave', 'exa', 'searxng', 'web-fetch'] as const
+
+export type ResearchSourceProvider = (typeof researchSourceProviders)[number]
+
 export type ContextRef =
   | { readonly kind: 'workspace-file'; readonly path: string; readonly label?: string }
   | { readonly kind: 'workspace-folder'; readonly path: string; readonly label?: string }
   | { readonly kind: 'attachment'; readonly attachmentId: string; readonly label?: string }
   | { readonly kind: 'slide'; readonly slideId: string; readonly label?: string }
+  | { readonly kind: 'url'; readonly url: string; readonly label?: string }
 
 /** A generic chat request (B02). Generation entries arrive with their own builds. */
 export interface AgentRequest {
@@ -31,6 +52,8 @@ export interface AgentRequest {
   readonly draftRevision?: number
   readonly markedRegions?: readonly MarkedSlideRegion[]
   readonly contextRefs?: readonly ContextRef[]
+  readonly mode?: ComposerMode
+  readonly mcpServerIds?: readonly string[]
   /** The failed or interrupted request whose ready attachments this request reuses. */
   readonly retryOfRequestId?: string
 }
@@ -86,13 +109,37 @@ export interface AttachmentView {
   }
 }
 
+export interface ApprovalMetadata {
+  readonly folderPath?: string
+  readonly serverId?: string
+  readonly toolName?: string
+  readonly readOnlyHint?: boolean
+  readonly url?: string
+  readonly host?: string
+}
+
 export interface ApprovalView {
   readonly approvalId: string
   readonly requestId: string
-  readonly operation: 'read-file'
+  readonly operation: ApprovalOperation
   readonly target: string
   readonly reason: string
   readonly state: 'pending' | 'allowed' | 'refused' | 'cancelled'
+  readonly metadata?: ApprovalMetadata
+  readonly decisionScope?: Exclude<ApprovalDecision, 'refuse'>
+  readonly guidance?: string
+}
+
+export interface ApprovalDecisionBody {
+  readonly decision: ApprovalDecision
+  readonly guidance?: string
+}
+
+export interface SessionGrantView {
+  readonly id: string
+  readonly operation: ApprovalOperation
+  readonly scopeKey: string
+  readonly createdAt: string
 }
 
 /**
@@ -122,6 +169,8 @@ export interface QueuedRequestView {
   readonly markedRegions?: readonly MarkedSlideRegion[]
   readonly contextRefs?: readonly ContextRef[]
   readonly publicResearch?: boolean
+  readonly mode?: ComposerMode
+  readonly mcpServerIds?: readonly string[]
 }
 
 export interface QueueListResponse {

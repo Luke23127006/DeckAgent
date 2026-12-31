@@ -604,8 +604,8 @@ test('chat and approval body decoders validate wire shapes and throw the expecte
     assert.throws(() => decodeApprovalDecisionBody(bad), hasCode('INVALID_REQUEST'))
 })
 
-test('providerProtocols lists the four API protocols of BR-005 V-4', () => {
-  assert.deepEqual([...providerProtocols], ['chat-completions', 'responses', 'anthropic-messages', 'gemini'])
+test('providerProtocols lists the API protocols including Wave 3 Azure', () => {
+  assert.deepEqual([...providerProtocols], ['chat-completions', 'responses', 'anthropic-messages', 'gemini', 'azure'])
 })
 
 test('decodeChatList keeps the listed chat fields and refuses a chat without a workspace (BR-004.V4)', () => {

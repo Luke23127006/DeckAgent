@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import type { ChatDeleteResult, ChatSearchMatch, ChatSearchResponse } from './management.ts'
-import { reasoningEfforts, type ModelSelection } from './requests.ts'
+import { permissionModes, reasoningEfforts, type ModelSelection } from './requests.ts'
 import { RequestValidationError } from './request-validation.ts'
 import { entityId, nonNegativeInt, positiveInt } from './validation-primitives.ts'
 
@@ -41,13 +41,15 @@ const chatPatchBodySchema = z
     pinned: z.boolean().optional(),
     archived: z.boolean().optional(),
     workspaceId: workspaceIdSchema.optional(),
+    permissionMode: z.enum(permissionModes).optional(),
   })
   .refine(
     body =>
       body.title !== undefined ||
       body.pinned !== undefined ||
       body.archived !== undefined ||
-      body.workspaceId !== undefined,
+      body.workspaceId !== undefined ||
+      body.permissionMode !== undefined,
   )
 
 const chatDeleteResultSchema = z.strictObject({
@@ -117,17 +119,19 @@ export function decodeChatPatchBody(value: unknown): {
   readonly pinned?: boolean
   readonly archived?: boolean
   readonly workspaceId?: string
+  readonly permissionMode?: 'ask' | 'auto-read'
 } {
   const parsed = chatPatchBodySchema.safeParse(value)
   if (!parsed.success) {
     throw new RequestValidationError('INVALID_REQUEST', 'Chat patch payload is invalid')
   }
-  const { title, pinned, archived, workspaceId } = parsed.data
+  const { title, pinned, archived, workspaceId, permissionMode } = parsed.data
   return {
     ...(title === undefined ? {} : { title }),
     ...(pinned === undefined ? {} : { pinned }),
     ...(archived === undefined ? {} : { archived }),
     ...(workspaceId === undefined ? {} : { workspaceId }),
+    ...(permissionMode === undefined ? {} : { permissionMode }),
   }
 }
 

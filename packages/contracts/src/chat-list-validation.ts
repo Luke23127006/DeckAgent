@@ -1,6 +1,6 @@
 import { z } from 'zod'
-import { titleSources, type WebSession, type WorkspaceList } from './management.ts'
-import { reasoningEfforts } from './requests.ts'
+import { titleSources, type WebSession, type WorkspaceList, type WorkspaceView } from './management.ts'
+import { permissionModes, reasoningEfforts } from './requests.ts'
 import { nonNegativeInt } from './validation-primitives.ts'
 
 const selectionSchema = z.object({
@@ -41,6 +41,15 @@ const chatSchema = z.object({
   hasDraft: z.boolean().optional(),
   selection: selectionSchema.optional(),
   removedSelection: selectionSchema.optional().catch(undefined),
+  permissionMode: z.enum(permissionModes).optional(),
+})
+
+const linkedFolderSchema = z.object({
+  id: z.string(),
+  folder: z.string(),
+  name: z.string(),
+  folderStatus: z.enum(['none', 'available', 'unreadable', 'different-folder']),
+  addedAt: z.string().refine(value => Number.isFinite(Date.parse(value))),
 })
 
 const workspaceListSchema = z.object({
@@ -53,6 +62,7 @@ const workspaceListSchema = z.object({
       folder: z.string().nullable(),
       isDefault: z.boolean(),
       folderStatus: z.enum(['none', 'available', 'unreadable', 'different-folder']),
+      linkedFolders: z.array(linkedFolderSchema).optional(),
     }),
   ),
   recentFolders: z
@@ -92,6 +102,7 @@ function toChat(chat: z.infer<typeof chatSchema>): WebSession {
     ...(chat.selection ? { selection: buildSelection(chat.selection) } : {}),
     ...(chat.removedSelection ? { removedSelection: buildSelection(chat.removedSelection) } : {}),
     ...(chat.activeRequestId === undefined ? {} : { activeRequestId: chat.activeRequestId }),
+    ...(chat.permissionMode === undefined ? {} : { permissionMode: chat.permissionMode }),
   }
 }
 
@@ -108,10 +119,28 @@ export function decodeChatList(value: unknown): readonly WebSession[] {
 /** Decodes the workspace list that each workspace read and write returns. */
 export function decodeWorkspaceList(value: unknown): WorkspaceList {
   const data = decode(workspaceListSchema, value)
+  const workspaces: WorkspaceView[] = data.workspaces.map(workspace => ({
+    id: workspace.id,
+    name: workspace.name,
+    folder: workspace.folder,
+    isDefault: workspace.isDefault,
+    folderStatus: workspace.folderStatus,
+    ...(workspace.linkedFolders === undefined
+      ? {}
+      : {
+          linkedFolders: workspace.linkedFolders.map(folder => ({
+            id: folder.id,
+            folder: folder.folder,
+            name: folder.name,
+            folderStatus: folder.folderStatus,
+            addedAt: folder.addedAt,
+          })),
+        }),
+  }))
   return {
     selectedId: data.selectedId,
     version: data.version,
-    workspaces: data.workspaces,
+    workspaces,
     ...(data.recentFolders === undefined
       ? {}
       : {

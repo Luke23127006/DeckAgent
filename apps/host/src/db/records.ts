@@ -152,13 +152,29 @@ export type RequestEventBody =
     }
   | { readonly kind: 'approval'; readonly approval: ApprovalView }
 
+export type ApprovalOperation = 'read-file' | 'mcp-tool-call' | 'web-fetch'
+
+export type ApprovalDecision = 'allow-once' | 'allow-chat' | 'allow-workspace' | 'link-folder' | 'refuse'
+
+export interface ApprovalMetadata {
+  readonly folderPath?: string
+  readonly serverId?: string
+  readonly toolName?: string
+  readonly readOnlyHint?: boolean
+  readonly url?: string
+  readonly host?: string
+}
+
 export interface ApprovalView {
   readonly approvalId: string
   readonly requestId: string
-  readonly operation: 'read-file'
+  readonly operation: ApprovalOperation
   readonly target: string
   readonly reason: string
   readonly state: 'pending' | 'allowed' | 'refused' | 'cancelled'
+  readonly metadata?: ApprovalMetadata
+  readonly decisionScope?: Exclude<ApprovalDecision, 'refuse'>
+  readonly guidance?: string
 }
 
 export type RequestEvent = RequestEventBody & {
@@ -168,11 +184,13 @@ export type RequestEvent = RequestEventBody & {
   readonly timestamp: string
 }
 
+export type ResearchSourceProvider = 'tavily' | 'brave' | 'exa' | 'searxng' | 'web-fetch'
+
 export interface ResearchSource {
   readonly sourceId: string
   readonly version: 1
   readonly kind: 'research'
-  readonly provider: 'tavily'
+  readonly provider: ResearchSourceProvider
   readonly query: string
   readonly title: string
   readonly url: string

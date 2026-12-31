@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto'
+import type { ResearchSourceProvider } from '@deckagent/host-contracts'
 import type { CredentialStore } from '../../storage/index.ts'
 import { TavilyError, type TavilyClient, type ResearchResult } from './tavily.ts'
 import type { SqliteResearchStore } from './research.store.ts'
@@ -8,7 +9,7 @@ export interface ResearchSourceRecord {
   readonly sourceId: string
   readonly version: 1
   readonly kind: 'research'
-  readonly provider: 'tavily'
+  readonly provider: ResearchSourceProvider
   readonly query: string
   readonly title: string
   readonly url: string

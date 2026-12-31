@@ -1,8 +1,14 @@
 import { z } from 'zod'
+import { mcpServerIdPattern } from './mcp.ts'
 import {
+  approvalDecisions,
+  approvalOperations,
+  composerModes,
   runStopReasons,
   type AgentRequest,
   type AnswerTopic,
+  type ApprovalDecisionBody,
+  type ApprovalMetadata,
   type ApprovalView,
   type AttachmentView,
   type ContextRef,
@@ -77,13 +83,27 @@ export function composeAnswerInput(input: string, answers: readonly InterviewAns
   return typed ? `${typed}\n\n${lines.join('\n')}` : lines.join('\n')
 }
 
-const approvalViewSchema = z.object({
+const approvalMetadataSchema = z.strictObject({
+  folderPath: z.string().min(1).max(4096).optional(),
+  serverId: z.string().min(1).max(100).optional(),
+  toolName: z.string().min(1).max(200).optional(),
+  readOnlyHint: z.boolean().optional(),
+  url: z.string().min(1).max(2048).optional(),
+  host: z.string().min(1).max(253).optional(),
+})
+
+const approvalDecisionScopeSchema = z.enum(['allow-once', 'allow-chat', 'allow-workspace', 'link-folder'])
+
+const approvalViewSchema = z.strictObject({
   approvalId: entityId,
   requestId: entityId,
-  operation: z.literal('read-file'),
+  operation: z.enum(approvalOperations),
   target: z.string().min(1).max(4096),
   reason: z.string().min(1).max(500),
   state: z.enum(['pending', 'allowed', 'refused', 'cancelled']),
+  metadata: approvalMetadataSchema.optional(),
+  decisionScope: approvalDecisionScopeSchema.optional(),
+  guidance: z.string().max(500).optional(),
 })
 
 const attachmentSchema = z.object({
@@ -232,6 +252,27 @@ const contextRefPathSchema = z
 
 const contextRefLabelSchema = nonEmptyText.max(200)
 
+function isContextUrl(value: string): boolean {
+  if (value.length === 0 || value.length > 2048) return false
+  if (
+    value.trim() !== value ||
+    /\s/.test(value) ||
+    value.includes('\\') ||
+    value.includes('\0') ||
+    !value.isWellFormed()
+  )
+    return false
+  let url: URL
+  try {
+    url = new URL(value)
+  } catch {
+    return false
+  }
+  return url.protocol === 'https:' && !url.username && !url.password && url.hostname.length > 0
+}
+
+const contextRefUrlSchema = z.string().max(2048).refine(isContextUrl)
+
 export const contextRefSchema = z.discriminatedUnion('kind', [
   z.strictObject({
     kind: z.literal('workspace-file'),
@@ -253,15 +294,31 @@ export const contextRefSchema = z.discriminatedUnion('kind', [
     slideId: entityId,
     label: contextRefLabelSchema.optional(),
   }),
+  z.strictObject({
+    kind: z.literal('url'),
+    url: contextRefUrlSchema,
+    label: contextRefLabelSchema.optional(),
+  }),
 ])
 
-export const contextRefsSchema = z.array(contextRefSchema).max(20)
+export const contextRefsSchema = z
+  .array(contextRefSchema)
+  .max(20)
+  .superRefine((refs, context) => {
+    if (refs.filter(ref => ref.kind === 'url').length > 5)
+      context.addIssue({ code: 'custom', message: 'A request can reference at most 5 URLs' })
+  })
+
+export const composerModeSchema = z.enum(composerModes)
+
+export const mcpServerIdsSchema = z.array(z.string().regex(mcpServerIdPattern)).max(20)
 
 type ParsedContextRef = z.infer<typeof contextRefSchema>
 
 function contextRefKey(ref: ContextRef): string {
   if (ref.kind === 'workspace-file' || ref.kind === 'workspace-folder') return `${ref.kind}:${ref.path}`
   if (ref.kind === 'attachment') return `attachment:${ref.attachmentId}`
+  if (ref.kind === 'url') return `url:${ref.url}`
   return `slide:${ref.slideId}`
 }
 
@@ -270,6 +327,7 @@ function buildContextRef(ref: ParsedContextRef): ContextRef {
   if (ref.kind === 'workspace-file' || ref.kind === 'workspace-folder')
     return { kind: ref.kind, path: ref.path, ...label }
   if (ref.kind === 'attachment') return { kind: 'attachment', attachmentId: ref.attachmentId, ...label }
+  if (ref.kind === 'url') return { kind: 'url', url: ref.url, ...label }
   return { kind: 'slide', slideId: ref.slideId, ...label }
 }
 
@@ -306,6 +364,8 @@ const agentRequestSchema = z.strictObject({
   continueDeck: z.literal(true).optional(),
   markedRegions: z.array(markedRegionSchema).min(1).max(20).optional(),
   contextRefs: contextRefsSchema.optional(),
+  mode: composerModeSchema.optional(),
+  mcpServerIds: mcpServerIdsSchema.optional(),
   retryOfRequestId: entityId.optional(),
 })
 
@@ -322,6 +382,8 @@ const queuedRequestViewSchema = z.object({
   markedRegions: z.array(markedRegionSchema).max(20).optional(),
   contextRefs: contextRefsSchema.optional(),
   publicResearch: z.boolean().optional(),
+  mode: composerModeSchema.optional(),
+  mcpServerIds: mcpServerIdsSchema.optional(),
 })
 
 const queueListResponseSchema = z.object({
@@ -340,9 +402,30 @@ const queueReorderBodySchema = z.strictObject({
   requestIds: z.array(entityId).refine(ids => new Set(ids).size === ids.length),
 })
 
-const approvalDecisionBodySchema = z.strictObject({
-  decision: z.enum(['allow-once', 'refuse']),
-})
+const approvalDecisionBodySchema = z
+  .strictObject({
+    decision: z.enum(approvalDecisions),
+    guidance: z
+      .string()
+      .transform(value => value.trim())
+      .refine(value => value.length <= 500 && value.isWellFormed())
+      .optional(),
+  })
+  .superRefine((body, context) => {
+    if (body.guidance !== undefined && body.decision !== 'refuse')
+      context.addIssue({ code: 'custom', message: 'Guidance is only allowed with a refusal' })
+  })
+
+function buildApprovalMetadata(data: z.infer<typeof approvalMetadataSchema>): ApprovalMetadata {
+  return {
+    ...(data.folderPath === undefined ? {} : { folderPath: data.folderPath }),
+    ...(data.serverId === undefined ? {} : { serverId: data.serverId }),
+    ...(data.toolName === undefined ? {} : { toolName: data.toolName }),
+    ...(data.readOnlyHint === undefined ? {} : { readOnlyHint: data.readOnlyHint }),
+    ...(data.url === undefined ? {} : { url: data.url }),
+    ...(data.host === undefined ? {} : { host: data.host }),
+  }
+}
 
 function buildApprovalView(data: z.infer<typeof approvalViewSchema>): ApprovalView {
   return {
@@ -352,6 +435,9 @@ function buildApprovalView(data: z.infer<typeof approvalViewSchema>): ApprovalVi
     target: data.target,
     reason: data.reason,
     state: data.state,
+    ...(data.metadata === undefined ? {} : { metadata: buildApprovalMetadata(data.metadata) }),
+    ...(data.decisionScope === undefined ? {} : { decisionScope: data.decisionScope }),
+    ...(data.guidance === undefined ? {} : { guidance: data.guidance }),
   }
 }
 
@@ -538,16 +624,22 @@ export function decodeAgentRequest(value: unknown, maxAttachments: number): Agen
     ...(data.draftRevision !== undefined ? { draftRevision: data.draftRevision } : {}),
     ...(data.markedRegions !== undefined ? { markedRegions: buildMarkedRegions(data.markedRegions) } : {}),
     ...(data.contextRefs !== undefined ? { contextRefs: buildContextRefs(data.contextRefs) } : {}),
+    ...(data.mode !== undefined ? { mode: data.mode } : {}),
+    ...(data.mcpServerIds !== undefined ? { mcpServerIds: data.mcpServerIds } : {}),
     ...(data.retryOfRequestId !== undefined ? { retryOfRequestId: data.retryOfRequestId } : {}),
   }
 }
 
-export function decodeApprovalDecisionBody(value: unknown): { readonly decision: 'allow-once' | 'refuse' } {
+export function decodeApprovalDecisionBody(value: unknown): ApprovalDecisionBody {
   const parsed = approvalDecisionBodySchema.safeParse(value)
   if (!parsed.success) {
     throw new RequestValidationError('INVALID_REQUEST', 'Request payload is invalid')
   }
-  return parsed.data
+  const { decision, guidance } = parsed.data
+  return {
+    decision,
+    ...(guidance === undefined || guidance.length === 0 ? {} : { guidance }),
+  }
 }
 
 export function decodeQueueUpdateBody(value: unknown): { readonly input: string } {
@@ -579,6 +671,8 @@ export function decodeQueueListResponse(value: unknown): QueueListResponse {
         ...(item.markedRegions === undefined ? {} : { markedRegions: buildMarkedRegions(item.markedRegions) }),
         ...(item.contextRefs === undefined ? {} : { contextRefs: buildContextRefs(item.contextRefs) }),
         ...(item.publicResearch === undefined ? {} : { publicResearch: item.publicResearch }),
+        ...(item.mode === undefined ? {} : { mode: item.mode }),
+        ...(item.mcpServerIds === undefined ? {} : { mcpServerIds: item.mcpServerIds }),
       }),
     ),
   }

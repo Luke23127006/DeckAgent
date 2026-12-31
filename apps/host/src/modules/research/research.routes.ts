@@ -17,7 +17,15 @@ export function createResearchRoutes(research: ResearchService): Router {
         if (error instanceof RequestValidationError) throw new HttpError(400, error.code)
         throw error
       }
-      await research.save(body, body.expectedVersion)
+      if (
+        (body.provider !== undefined && body.provider !== 'tavily') ||
+        body.freeOnly === false ||
+        body.baseUrl !== undefined
+      )
+        throw new HttpError(400, 'INVALID_REQUEST')
+      if (body.key !== undefined) await research.save({ key: body.key }, body.expectedVersion)
+      else if (body.useEnvironment === true) await research.save({ useEnvironment: true }, body.expectedVersion)
+      else throw new HttpError(400, 'INVALID_REQUEST')
       json(res, 200, { ok: true })
     }),
   )

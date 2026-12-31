@@ -1,5 +1,8 @@
 import type {
   ActivityStatus as HostActivityStatus,
+  ApprovalDecision as HostApprovalDecision,
+  ApprovalMetadata as HostApprovalMetadata,
+  ApprovalOperation as HostApprovalOperation,
   ApprovalView as HostApprovalView,
   BriefDraft as HostBriefDraft,
   BriefRecord as HostBriefRecord,
@@ -19,6 +22,7 @@ import type {
   RequestEvent as HostRequestEvent,
   RequestEventBody as HostRequestEventBody,
   RequestStatus as HostRequestStatus,
+  ResearchSourceProvider as HostResearchSourceProvider,
   RunErrorDetail as HostRunErrorDetail,
   RunStopReason as HostRunStopReason,
   RunUsageView as HostRunUsageView,
@@ -42,6 +46,9 @@ import type {
 import type {
   ActivityRecord as PersistedActivityRecord,
   ActivityStatus as PersistedActivityStatus,
+  ApprovalDecision as PersistedApprovalDecision,
+  ApprovalMetadata as PersistedApprovalMetadata,
+  ApprovalOperation as PersistedApprovalOperation,
   ApprovalView as PersistedApprovalView,
   ModelSelection as PersistedModelSelection,
   ReasoningEffort as PersistedReasoningEffort,
@@ -49,6 +56,7 @@ import type {
   RequestEventBody as PersistedRequestEventBody,
   RequestRecord,
   RequestStatus as PersistedRequestStatus,
+  ResearchSourceProvider as PersistedResearchSourceProvider,
   RunErrorDetail as PersistedRunErrorDetail,
   RunStopReason as PersistedRunStopReason,
   RunUsageView as PersistedRunUsageView,
@@ -93,7 +101,11 @@ type AllSynced = AssertEqual<HostModelSelection, PersistedModelSelection> &
   AssertEqual<HostRunUsageView, PersistedRunUsageView> &
   AssertEqual<HostRunErrorDetail, PersistedRunErrorDetail> &
   AssertEqual<HostRequestEventBody, PersistedRequestEventBody> &
+  AssertEqual<HostApprovalOperation, PersistedApprovalOperation> &
+  AssertEqual<HostApprovalDecision, PersistedApprovalDecision> &
+  AssertEqual<HostApprovalMetadata, PersistedApprovalMetadata> &
   AssertEqual<HostApprovalView, PersistedApprovalView> &
+  AssertEqual<HostResearchSourceProvider, PersistedResearchSourceProvider> &
   AssertEqual<HostRequestEvent, PersistedRequestEvent> &
   AssertEqual<StoredRequest, PersistedStoredRequest> &
   AssertEqual<StoredActivity, PersistedActivityRecord> &

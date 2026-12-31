@@ -69,6 +69,7 @@ function bytesOf(value: string): number {
 function contextRefKey(ref: ContextRef): string {
   if (ref.kind === 'workspace-file' || ref.kind === 'workspace-folder') return `${ref.kind}:${ref.path}`
   if (ref.kind === 'attachment') return `attachment:${ref.attachmentId}`
+  if (ref.kind === 'url') return `url:${ref.url}`
   return `slide:${ref.slideId}`
 }
 
@@ -186,7 +187,7 @@ export function createContextInjectionContribution(options: ContextInjectionOpti
 
       const seenRefs = new Set<string>()
       for (const ref of contextRefs) {
-        if (ref.kind === 'attachment') continue
+        if (ref.kind === 'attachment' || ref.kind === 'url') continue
         const key = contextRefKey(ref)
         if (seenRefs.has(key)) continue
         seenRefs.add(key)

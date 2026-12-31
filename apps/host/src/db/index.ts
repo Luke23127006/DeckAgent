@@ -7,6 +7,9 @@ export { DatabaseError, isAttachmentPreparation } from './records.ts'
 export type {
   ActivityRecord,
   ActivityStatus,
+  ApprovalDecision,
+  ApprovalMetadata,
+  ApprovalOperation,
   ApprovalView,
   AttachmentPreparation,
   AttachmentRecord,
@@ -17,6 +20,7 @@ export type {
   RequestEventBody,
   RequestRecord,
   RequestStatus,
+  ResearchSourceProvider,
   RunErrorDetail,
   RunStopReason,
   RunUsageView,

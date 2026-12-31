@@ -2,10 +2,12 @@ import { z } from 'zod'
 import type { ChatDraft } from './management.ts'
 import {
   reasoningEfforts,
+  researchSourceProviders,
   runStopReasons,
   type AttachmentView,
   type HistoryMessage,
   type RequestSnapshot,
+  type ResearchSourceProvider,
   type StoredActivity,
   type StoredRequest,
 } from './requests.ts'
@@ -13,10 +15,12 @@ import {
   buildContextRefs,
   buildErrorDetail,
   buildUsageView,
+  composerModeSchema,
   contextRefsSchema,
   decodeApprovalView,
   decodeAttachment,
   markedRegionSchema,
+  mcpServerIdsSchema,
   runErrorDetailSchema,
   runUsageViewSchema,
 } from './request-validation.ts'
@@ -121,6 +125,8 @@ const draftSchema = z.object({
   markedRegions: markedRegionsSchema.optional(),
   contextRefs: contextRefsSchema.optional(),
   publicResearch: z.boolean().optional(),
+  mode: composerModeSchema.optional(),
+  mcpServerIds: mcpServerIdsSchema.optional(),
 })
 
 const researchSourcesSchema = z.array(
@@ -130,6 +136,7 @@ const researchSourcesSchema = z.array(
     content: z.string(),
     sourceId: z.string(),
     retrievedAt: z.string(),
+    provider: z.enum(researchSourceProviders).optional(),
   }),
 )
 
@@ -140,6 +147,7 @@ export interface ResearchSource {
   readonly content: string
   readonly sourceId: string
   readonly retrievedAt: string
+  readonly provider?: ResearchSourceProvider
 }
 
 function decode<T>(schema: z.ZodType<T>, value: unknown): T {
@@ -263,8 +271,10 @@ export function decodeChatDraft(value: unknown, sessionId: string): ChatDraft {
       : { markedRegions: buildMarkedRegions(data.markedRegions) }
   const contextRefs = data.contextRefs === undefined ? {} : { contextRefs: buildContextRefs(data.contextRefs) }
   const publicResearch = data.publicResearch === undefined ? {} : { publicResearch: data.publicResearch }
+  const mode = data.mode === undefined ? {} : { mode: data.mode }
+  const mcpServerIds = data.mcpServerIds === undefined ? {} : { mcpServerIds: data.mcpServerIds }
   if (data.revision === undefined && data.attachmentIds === undefined && data.attachments === undefined)
-    return { sessionId, text: data.text, ...markedRegions, ...contextRefs, ...publicResearch }
+    return { sessionId, text: data.text, ...markedRegions, ...contextRefs, ...publicResearch, ...mode, ...mcpServerIds }
   if (data.revision === undefined || !data.attachmentIds || !data.attachments) throw new Error('INVALID_RESPONSE')
 
   const attachments = data.attachments.map(decodeAttachment)
@@ -285,6 +295,8 @@ export function decodeChatDraft(value: unknown, sessionId: string): ChatDraft {
     ...markedRegions,
     ...contextRefs,
     ...publicResearch,
+    ...mode,
+    ...mcpServerIds,
   }
 }
 
@@ -304,5 +316,12 @@ export function decodePreviewText(value: unknown): string {
 
 /** Decodes the saved research excerpts of `GET /api/sessions/:sessionId/research-sources`. */
 export function decodeResearchSources(value: unknown): readonly ResearchSource[] {
-  return decode(researchSourcesSchema, value)
+  return decode(researchSourcesSchema, value).map(source => ({
+    title: source.title,
+    url: source.url,
+    content: source.content,
+    sourceId: source.sourceId,
+    retrievedAt: source.retrievedAt,
+    ...(source.provider === undefined ? {} : { provider: source.provider }),
+  }))
 }

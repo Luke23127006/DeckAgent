@@ -26,7 +26,9 @@ const activeStatuses = new Set(['active', 'waiting_approval'])
 
 function decodeDecision(value: unknown): 'allow-once' | 'refuse' {
   try {
-    return decodeApprovalDecisionBody(value).decision
+    const { decision } = decodeApprovalDecisionBody(value)
+    if (decision !== 'allow-once' && decision !== 'refuse') throw new HttpError(400, 'INVALID_REQUEST')
+    return decision
   } catch (error) {
     if (error instanceof RequestValidationError) throw new HttpError(400, error.code)
     throw error

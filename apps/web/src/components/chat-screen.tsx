@@ -243,6 +243,7 @@ function contextRefLabel(reference: ContextRef): string {
   if (reference.kind === 'workspace-file' || reference.kind === 'workspace-folder')
     return reference.label ?? reference.path
   if (reference.kind === 'attachment') return reference.label ?? reference.attachmentId
+  if (reference.kind === 'url') return reference.label ?? reference.url
   return reference.label ?? reference.slideId
 }
 
@@ -250,6 +251,7 @@ function contextRefKey(reference: ContextRef): string {
   if (reference.kind === 'workspace-file' || reference.kind === 'workspace-folder')
     return `${reference.kind}:${reference.path}`
   if (reference.kind === 'attachment') return `attachment:${reference.attachmentId}`
+  if (reference.kind === 'url') return `url:${reference.url}`
   return `slide:${reference.slideId}`
 }
 

@@ -1,11 +1,12 @@
 /**
- * Tests: `sessions.sqlite` v10 to v11 migration (chat metadata, queue columns, drafts, FTS5 backfill, preserved rows
- * and foreign keys) and `workspaces.sqlite` v2 to v3 migration (`recent_folders`).
+ * Tests: `sessions.sqlite` v10 to latest migration (chat metadata, queue columns, drafts, FTS5 backfill, Wave 3
+ * approval/session-grant tables, preserved rows and foreign keys) and `workspaces.sqlite` v1/v2 to latest migration
+ * (`recent_folders`, linked folders and grants).
  * Environment: real `node:sqlite` databases in temporary directories; no HTTP, CLI or filesystem outside the temp folder.
  * Fault check: skipping the requests rebuild, FTS backfill, transaction rollback or workspace migration makes these
  * assertions fail on version, table columns, preserved rows or search results.
  * Run: node --test tests/unit/host/schema-v11-migrations.test.mjs or `pnpm test:unit`.
- * Expected values source: Wave 2 Task 01 contract (schema v11 and workspaces v3) and the explicit fixture rows below.
+ * Expected values source: Wave 2 Task 01 contract plus Wave 3 Task 01 schema extensions (schema v12 and workspaces v4).
  */
 import assert from 'node:assert/strict'
 import { mkdtemp, rm } from 'node:fs/promises'
@@ -201,7 +202,7 @@ function columnNames(db, table) {
     .map(row => String(row.name))
 }
 
-test('a populated v10 chat database migrates to schema v11 and keeps every row and foreign key', async t => {
+test('a populated v10 chat database migrates to schema v12 and keeps every row and foreign key', async t => {
   const dir = await tempDir(t, 'deckagent-schema-v11-')
   const upgradedPath = join(dir, 'sessions.sqlite')
   const seed = new DatabaseSync(upgradedPath)
@@ -210,7 +211,7 @@ test('a populated v10 chat database migrates to schema v11 and keeps every row a
 
   const database = new ChatDatabase(upgradedPath)
   try {
-    assert.equal(Number(database.db.prepare('PRAGMA user_version').get().user_version), 11)
+    assert.equal(Number(database.db.prepare('PRAGMA user_version').get().user_version), 12)
     assert.equal(Number(database.db.prepare('PRAGMA application_id').get().application_id), 0x44414754)
     assert.equal(database.db.prepare('PRAGMA quick_check').get().quick_check, 'ok')
     assert.equal(database.db.prepare('PRAGMA foreign_keys').get().foreign_keys, 1)
@@ -233,6 +234,7 @@ test('a populated v10 chat database migrates to schema v11 and keeps every row a
       'title_source',
       'pinned_at',
       'archived_at',
+      'permission_mode',
     ])
     const requestColumns = columnNames(database.db, 'requests')
     for (const column of [
@@ -258,6 +260,8 @@ test('a populated v10 chat database migrates to schema v11 and keeps every row a
       'public_research',
       'revision',
       'updated_at',
+      'mode',
+      'mcp_server_ids',
     ])
     assert.match(
       String(database.db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'drafts'").get().sql),
@@ -444,6 +448,8 @@ test('a populated v10 chat database migrates to schema v11 and keeps every row a
         public_research: 0,
         revision: 0,
         updated_at: '2026-01-06T00:00:00.000Z',
+        mode: null,
+        mcp_server_ids: null,
       },
     )
     database.db
@@ -546,7 +552,7 @@ test('a populated v10 chat database migrates to schema v11 and keeps every row a
 
   const reopened = new ChatDatabase(upgradedPath)
   try {
-    assert.equal(Number(reopened.db.prepare('PRAGMA user_version').get().user_version), 11)
+    assert.equal(Number(reopened.db.prepare('PRAGMA user_version').get().user_version), 12)
     assert.deepEqual(reopened.db.prepare('PRAGMA foreign_key_check').all(), [])
     assert.equal(reopened.db.prepare('SELECT COUNT(*) AS count FROM drafts').get().count, 2)
     assert.equal(reopened.db.prepare('SELECT COUNT(*) AS count FROM requests').get().count, 4)
@@ -591,7 +597,7 @@ test('a failing v10 to v11 migration rolls back every schema change and keeps th
   }
 })
 
-test('a v2 workspaces database migrates to v3 with recent_folders and keeps existing data', async t => {
+test('a v2 workspaces database migrates to v4 with recent_folders and keeps existing data', async t => {
   const dir = await tempDir(t, 'deckagent-workspace-v3-')
   const path = join(dir, 'workspaces.sqlite')
   const seed = new DatabaseSync(path)
@@ -603,7 +609,7 @@ test('a v2 workspaces database migrates to v3 with recent_folders and keeps exis
 
   const raw = new DatabaseSync(path)
   try {
-    assert.equal(Number(raw.prepare('PRAGMA user_version').get().user_version), 3)
+    assert.equal(Number(raw.prepare('PRAGMA user_version').get().user_version), 4)
     assert.equal(Number(raw.prepare('PRAGMA application_id').get().application_id), 0x44415753)
     assert.equal(raw.prepare('PRAGMA quick_check').get().quick_check, 'ok')
     assert.deepEqual(columnNames(raw, 'recent_folders'), ['folder_key', 'folder', 'name', 'last_used_at'])
@@ -652,7 +658,7 @@ test('a v2 workspaces database migrates to v3 with recent_folders and keeps exis
   open().close()
   const reopened = new DatabaseSync(path)
   try {
-    assert.equal(Number(reopened.prepare('PRAGMA user_version').get().user_version), 3)
+    assert.equal(Number(reopened.prepare('PRAGMA user_version').get().user_version), 4)
     assert.equal(reopened.prepare('SELECT COUNT(*) AS count FROM recent_folders').get().count, 1)
   } finally {
     reopened.close()
@@ -664,7 +670,7 @@ test('a v2 workspaces database migrates to v3 with recent_folders and keeps exis
   assert.deepEqual(schemaRows(path), schemaRows(freshPath))
 })
 
-test('a v1 workspaces database migrates to v3 with change_versions and recent_folders', async t => {
+test('a v1 workspaces database migrates to v4 with change_versions and recent_folders', async t => {
   const dir = await tempDir(t, 'deckagent-workspace-v1-to-v3-')
   const path = join(dir, 'workspaces.sqlite')
   const seed = new DatabaseSync(path)
@@ -674,7 +680,7 @@ test('a v1 workspaces database migrates to v3 with change_versions and recent_fo
   new SqliteWorkspaceStore({ path, home: dir, dataRoot: dir }).close()
   const raw = new DatabaseSync(path)
   try {
-    assert.equal(Number(raw.prepare('PRAGMA user_version').get().user_version), 3)
+    assert.equal(Number(raw.prepare('PRAGMA user_version').get().user_version), 4)
     assert.deepEqual(columnNames(raw, 'recent_folders'), ['folder_key', 'folder', 'name', 'last_used_at'])
     assert.deepEqual(columnNames(raw, 'change_versions'), ['topic', 'key', 'version'])
     assert.equal(raw.prepare("SELECT value FROM registry_state WHERE key = 'selected'").get().value, 'default')
