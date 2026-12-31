@@ -1,5 +1,11 @@
-import type { WebSession, WorkspaceDeleteChatAction, WorkspaceList, WorkspaceView } from '@deckagent/host-contracts'
-import { ChevronDown, ChevronRight, FolderSearch, TriangleAlert, X } from 'lucide-react'
+import type {
+  WebSession,
+  WorkspaceDeleteChatAction,
+  WorkspaceLinkedFolderView,
+  WorkspaceList,
+  WorkspaceView,
+} from '@deckagent/host-contracts'
+import { ChevronDown, ChevronRight, CircleCheck, FolderPlus, FolderSearch, TriangleAlert, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { useInRouterContext, useNavigate } from 'react-router'
@@ -7,9 +13,23 @@ import { useToast } from '../contexts/toast-context.tsx'
 import { useChats, useWorkspaceChats } from '../hooks/use-chats.ts'
 import type { OpenChatState } from '../hooks/use-chats.ts'
 import { useNarrow } from '../hooks/use-narrow.ts'
-import { usePickWorkspaceFolder, useWorkspaceChange, useWorkspaces, workspaceFailure } from '../hooks/use-workspaces.ts'
+import {
+  useAddLinkedFolder,
+  usePickWorkspaceFolder,
+  useRemoveLinkedFolder,
+  useWorkspaceChange,
+  useWorkspaces,
+  workspaceFailure,
+} from '../hooks/use-workspaces.ts'
 import type { WorkspaceChange } from '../hooks/use-workspaces.ts'
-import { chatStatusText, errorText, workspaceDialogText, workspaceErrorText, workspaceText } from '../text.ts'
+import {
+  chatStatusText,
+  errorText,
+  linkedFoldersText,
+  workspaceDialogText,
+  workspaceErrorText,
+  workspaceText,
+} from '../text.ts'
 import { ChatRow } from './chat-list.tsx'
 import { Button } from './ui/button.tsx'
 import { cn } from './ui/cn.ts'
@@ -38,6 +58,56 @@ function folderNotice(workspace: WorkspaceView | undefined): string {
   if (workspace?.folderStatus === 'unreadable') return workspaceText.unreadableFolder(workspace.name)
   if (workspace?.folderStatus === 'different-folder') return workspaceText.differentFolder(workspace.name)
   return ''
+}
+
+function linkedFolderError(error: unknown): string {
+  const failure = workspaceFailure(error)
+  if (failure.code === 'WORKSPACE_LINKED_FOLDER_DUPLICATE') return linkedFoldersText.duplicate
+  if (failure.code === 'WORKSPACE_LINKED_FOLDER_LIMIT') return linkedFoldersText.limit
+  if (failure.code === 'WORKSPACE_LINKED_FOLDER_NOT_FOUND') return linkedFoldersText.notFound
+  if (
+    failure.code === 'WORKSPACES_STALE' ||
+    failure.code === 'WORKSPACE_FOLDER_INVALID' ||
+    failure.code === 'WORKSPACE_FOLDER_UNREADABLE' ||
+    failure.code === 'WORKSPACE_FOLDER_REFUSED' ||
+    failure.code === 'WORKSPACE_FOLDER_IN_USE' ||
+    failure.code === 'WORKSPACE_NOT_FOUND'
+  )
+    return workspaceErrorText(failure.code, failure.detail)
+  return errorText[failure.code]
+}
+
+function LinkedFolderStatus(props: { readonly folder: WorkspaceLinkedFolderView }) {
+  const { folder } = props
+  const bad = folder.folderStatus === 'unreadable' || folder.folderStatus === 'different-folder'
+  const label = linkedFoldersText.statuses[folder.folderStatus] ?? folder.folderStatus
+  return (
+    <div className="grid gap-1">
+      <span
+        className={cn('inline-flex items-center gap-1.5 text-xs', bad ? 'text-destructive' : 'text-muted-foreground')}
+        data-folder-status={folder.folderStatus}
+      >
+        {folder.folderStatus === 'available' ? (
+          <CircleCheck size={13} strokeWidth={1.75} aria-hidden className="shrink-0 text-(--ok)" />
+        ) : bad ? (
+          <TriangleAlert size={13} strokeWidth={1.75} aria-hidden className="shrink-0" />
+        ) : (
+          <span aria-hidden className="size-2 shrink-0 rounded-full border border-muted-foreground" />
+        )}
+        <span>{label}</span>
+      </span>
+      {folder.folderStatus === 'unreadable' && (
+        <p role="note" className="m-0 text-xs leading-normal text-destructive">
+          {linkedFoldersText.unreadable(folder.name)}
+        </p>
+      )}
+      {folder.folderStatus === 'different-folder' && (
+        <p role="note" className="m-0 text-xs leading-normal text-destructive">
+          {linkedFoldersText.differentFolder(folder.name)}
+        </p>
+      )}
+    </div>
+  )
 }
 
 function OpenActiveChatButton(props: { readonly activeSessionId: string; readonly onBefore: () => void }) {
@@ -78,11 +148,16 @@ export function WorkspaceControls(props: { readonly busy: boolean; readonly chat
   const workspaces = useWorkspaces()
   const change = useWorkspaceChange()
   const pickFolder = usePickWorkspaceFolder()
+  const addLinked = useAddLinkedFolder()
+  const removeLinked = useRemoveLinkedFolder()
   const chats = useChats()
   const narrow = useNarrow()
   const toast = useToast()
   const fieldRef = useRef<HTMLInputElement>(null)
   const cancelRef = useRef<HTMLButtonElement>(null)
+  const [linkedFor, setLinkedFor] = useState<string | undefined>()
+  const [linkedPath, setLinkedPath] = useState('')
+  const [linkedFeedback, setLinkedFeedback] = useState<{ readonly failed: boolean; readonly text: string }>()
   const [dialog, setDialog] = useState<{
     readonly mode: DialogMode
     readonly count: number
@@ -124,6 +199,10 @@ export function WorkspaceControls(props: { readonly busy: boolean; readonly chat
     ? deleteTargetId
     : (removeTargets[0]?.id ?? '')
   const targetWorkspace = removeTargets.find(item => item.id === targetId)
+  const linkedTarget = list.workspaces.find(item => item.id === linkedFor) ?? selected
+  const linkedFolders = linkedTarget?.linkedFolders ?? []
+  const linkedLimitReached = linkedFolders.length >= 10
+  const linkedPending = addLinked.isPending || removeLinked.isPending
 
   // The handlers of a chat read the list after an await, so they need the newest one.
   useEffect(() => {
@@ -202,6 +281,66 @@ export function WorkspaceControls(props: { readonly busy: boolean; readonly chat
     })
   }
 
+  function openLinkedFolders(target: WorkspaceView | undefined = selected): void {
+    if (locked || !target) return
+    setLinkedFeedback(undefined)
+    setLinkedPath('')
+    setLinkedFor(target.id)
+  }
+
+  function closeLinkedFolders(): void {
+    setLinkedFor(undefined)
+    setLinkedPath('')
+    setLinkedFeedback(undefined)
+  }
+
+  function browseLinkedFolder(): void {
+    if (pickFolder.isPending || addLinked.isPending || linkedLimitReached) return
+    pickFolder.mutate(undefined, {
+      onSuccess: result => {
+        if (!result.cancelled) setLinkedPath(result.folder)
+      },
+      onError: error => {
+        setLinkedFeedback({ failed: true, text: linkedFolderError(error) })
+      },
+    })
+  }
+
+  function submitLinkedFolder(event: FormEvent<HTMLFormElement>): void {
+    event.preventDefault()
+    const folder = linkedPath.trim()
+    if (!linkedTarget || !folder || linkedLimitReached || addLinked.isPending) return
+    setLinkedFeedback(undefined)
+    addLinked.mutate(
+      { workspaceId: linkedTarget.id, folder, expectedVersion: list.version },
+      {
+        onSuccess: () => {
+          setLinkedPath('')
+          setLinkedFeedback({ failed: false, text: linkedFoldersText.added })
+        },
+        onError: error => {
+          setLinkedFeedback({ failed: true, text: linkedFolderError(error) })
+        },
+      },
+    )
+  }
+
+  function removeLinkedFolder(folder: WorkspaceLinkedFolderView): void {
+    if (!linkedTarget || removeLinked.isPending) return
+    setLinkedFeedback(undefined)
+    removeLinked.mutate(
+      { workspaceId: linkedTarget.id, linkedFolderId: folder.id, expectedVersion: list.version },
+      {
+        onSuccess: () => {
+          setLinkedFeedback({ failed: false, text: linkedFoldersText.removed })
+        },
+        onError: error => {
+          setLinkedFeedback({ failed: true, text: linkedFolderError(error) })
+        },
+      },
+    )
+  }
+
   function submitDialog(event: FormEvent<HTMLFormElement>): void {
     event.preventDefault()
     if (!mode) return
@@ -263,6 +402,7 @@ export function WorkspaceControls(props: { readonly busy: boolean; readonly chat
     onAdd: () => openDialog({ kind: 'add' }),
     onRename: (item: WorkspaceView) => openDialog({ kind: 'rename', id: item.id }, item),
     onRelink: (item: WorkspaceView) => openDialog({ kind: 'relink', id: item.id }, item),
+    onLinkedFolders: item => openLinkedFolders(item),
     onRemove: (item: WorkspaceView) => openDialog({ kind: 'remove', id: item.id }, item),
     onOpenChat: chat => void openChat(chat),
     onOpenPage: id => void newChatIn(id),
@@ -313,6 +453,25 @@ export function WorkspaceControls(props: { readonly busy: boolean; readonly chat
       >
         {errorPlace === 'controls' ? failureText : ''}
       </p>
+      {selected && (
+        <Button
+          type="button"
+          variant="ghost"
+          size="compact"
+          className="w-full shrink-0 justify-start gap-2 px-2.5 font-normal text-(--mut) rail:hidden"
+          title={linkedFoldersText.heading}
+          disabled={locked || linkedPending}
+          onClick={() => openLinkedFolders()}
+        >
+          <FolderPlus size={14} strokeWidth={1.75} aria-hidden className="shrink-0" />
+          <span>{linkedFoldersText.heading}</span>
+          {(selected.linkedFolders?.length ?? 0) > 0 && (
+            <span className="ml-auto text-xs" aria-hidden>
+              {selected.linkedFolders?.length}
+            </span>
+          )}
+        </Button>
+      )}
       {archived.length > 0 && (
         <section className="shrink-0 rail:hidden" aria-label={chatStatusText.archivedShow}>
           <Button
@@ -516,6 +675,113 @@ export function WorkspaceControls(props: { readonly busy: boolean; readonly chat
           </div>
         </form>
       </Dialog>
+      {linkedFor !== undefined && (
+        <Dialog
+          open={true}
+          onClose={closeLinkedFolders}
+          className="workspace-dialog w-[min(520px,calc(100vw-32px))]"
+          aria-labelledby="linked-folders-title"
+        >
+          <div className="grid gap-4 p-5 narrow:p-4">
+            <header className="flex items-start justify-between gap-3">
+              <h2 id="linked-folders-title" className="m-0 text-base leading-7 font-semibold">
+                {linkedFoldersText.heading}
+              </h2>
+              <Button
+                type="button"
+                variant="close"
+                size="icon"
+                aria-label={workspaceText.close}
+                title={workspaceText.close}
+                onClick={closeLinkedFolders}
+              >
+                <X size={16} strokeWidth={1.75} aria-hidden />
+              </Button>
+            </header>
+            {linkedFolders.length === 0 ? (
+              <p className="m-0 text-sm text-muted-foreground">{linkedFoldersText.empty}</p>
+            ) : (
+              <ul className="m-0 grid max-h-56 list-none gap-2 overflow-auto p-0" aria-label={linkedFoldersText.label}>
+                {linkedFolders.map(folder => (
+                  <li key={folder.id} className="grid gap-2 rounded-lg bg-muted p-2.5" data-linked-folder={folder.id}>
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="grid min-w-0 gap-0.5">
+                        <span className="truncate text-sm font-medium text-foreground">{folder.name}</span>
+                        <span className="truncate font-mono text-xs text-muted-foreground" title={folder.folder}>
+                          {folder.folder}
+                        </span>
+                      </div>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="compact"
+                        aria-label={linkedFoldersText.removeLabel(folder.name)}
+                        disabled={removeLinked.isPending || addLinked.isPending}
+                        onClick={() => removeLinkedFolder(folder)}
+                      >
+                        {linkedFoldersText.remove}
+                      </Button>
+                    </div>
+                    <LinkedFolderStatus folder={folder} />
+                  </li>
+                ))}
+              </ul>
+            )}
+            <form className="grid gap-2 border-t border-border pt-3" onSubmit={submitLinkedFolder}>
+              <p className="m-0 text-xs leading-normal text-muted-foreground">{linkedFoldersText.addHeading}</p>
+              <label className="grid gap-1.5">
+                <span className="text-sm font-medium">{linkedFoldersText.folderLabel}</span>
+                <input
+                  aria-label={linkedFoldersText.folderLabel}
+                  className="box-border w-full min-w-0 font-mono! text-xs!"
+                  autoComplete="off"
+                  spellCheck={false}
+                  placeholder={linkedFoldersText.folderPlaceholder}
+                  value={linkedPath}
+                  disabled={linkedLimitReached || linkedPending}
+                  onChange={event => setLinkedPath(event.target.value)}
+                />
+              </label>
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  type="button"
+                  variant="default"
+                  size="compact"
+                  disabled={linkedLimitReached || pickFolder.isPending || linkedPending}
+                  onClick={browseLinkedFolder}
+                >
+                  <FolderSearch size={14} strokeWidth={1.75} aria-hidden />
+                  {linkedFoldersText.browse}
+                </Button>
+                <Button
+                  type="submit"
+                  variant="primary"
+                  size="compact"
+                  disabled={linkedLimitReached || linkedPending || !linkedPath.trim()}
+                >
+                  {linkedFoldersText.add}
+                </Button>
+              </div>
+              {linkedLimitReached && (
+                <p role="note" className="m-0 text-xs leading-normal text-muted-foreground">
+                  {linkedFoldersText.limit}
+                </p>
+              )}
+              {linkedFeedback && (
+                <p
+                  role={linkedFeedback.failed ? 'alert' : 'status'}
+                  className={cn(
+                    'm-0 text-xs leading-normal',
+                    linkedFeedback.failed ? 'text-destructive' : 'text-muted-foreground',
+                  )}
+                >
+                  {linkedFeedback.text}
+                </p>
+              )}
+            </form>
+          </div>
+        </Dialog>
+      )}
     </nav>
   )
 }

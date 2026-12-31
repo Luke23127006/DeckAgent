@@ -4,6 +4,7 @@ import {
   ArrowUp,
   ChevronUp,
   Cpu,
+  Globe,
   History,
   Info,
   Keyboard,
@@ -45,6 +46,7 @@ import {
   queueText,
   requestsUnavailableText,
   settingsShellText,
+  urlRefText,
   workspacePageText,
 } from '../text.ts'
 import { AttachmentDraft, AttachmentPicker, AttachmentPreviewDialog } from './attachment-draft.tsx'
@@ -60,6 +62,7 @@ import type { MentionGroup, MentionOption } from './mention-menu.tsx'
 import { ModelPicker } from './model-picker.tsx'
 import { OutlineDock } from './outline-card.tsx'
 import type { OutlineActions } from './outline-card.tsx'
+import { PermissionModeControl } from './permission-mode-control.tsx'
 import { PublishedDeck } from './published-deck.tsx'
 import { QueuedSendStack } from './queued-send-stack.tsx'
 import { ReconnectBanner } from './reconnect-banner.tsx'
@@ -635,12 +638,13 @@ function Composer(props: {
               data-context-kind={reference.kind}
               className="inline-flex items-center gap-1 rounded-full bg-accent px-2 py-0.5 text-accent-foreground"
             >
+              {reference.kind === 'url' && <Globe size={12} strokeWidth={1.75} aria-hidden className="shrink-0" />}
               <span>{contextRefLabel(reference)}</span>
               <Button
                 variant="ghost"
                 size="icon"
                 type="button"
-                aria-label={mentionText.remove}
+                aria-label={reference.kind === 'url' ? urlRefText.remove : mentionText.remove}
                 onClick={() => conversation.removeContextRef(reference)}
               >
                 <X size={14} strokeWidth={1.75} aria-hidden />
@@ -704,8 +708,29 @@ function Composer(props: {
               onSettings: props.onResearchInfo,
               onSources: props.onResearchSources,
             }}
+            mcpServerIds={conversation.mcpServerIds}
+            onToggleMcpServer={serverId => conversation.toggleMcpServer(serverId)}
+            onAddUrlRef={(url, label) => conversation.addUrlRef(url, label)}
+            urlCount={contextRefs.filter(reference => reference.kind === 'url').length}
+            onConfigureMcp={() =>
+              navigate(
+                { pathname: '/settings/mcp', hash: location.hash },
+                {
+                  state: {
+                    background: /^\/(chats\/[^/?#]+)?$/.test(location.pathname) ? location.pathname : '/',
+                  },
+                },
+              )
+            }
           >
-            <ModeChip deck={deck} busy={busy} />
+            <ModeChip
+              mode={conversation.mode}
+              onModeChange={next => {
+                conversation.setMode(next)
+                deck.setMode(next === 'deck')
+              }}
+              busy={busy}
+            />
           </ComposerMenu>
         </div>
         <div className="flex min-w-0 flex-wrap items-center gap-2 text-xs text-muted-foreground">
@@ -1038,6 +1063,14 @@ export function ChatScreen(props: { readonly initialSessionId?: string; readonly
             </small>
           </div>
           <div className="chat-heading-actions">
+            <PermissionModeControl
+              key={current?.sessionId ?? 'unsent'}
+              sessionId={current?.sessionId}
+              workspaceId={conversation.workspaceId}
+              mode={conversation.mode}
+              permissionMode={conversation.permissionMode}
+              onPermissionModeChange={mode => conversation.setPermissionMode(mode)}
+            />
             <button type="button" hidden={openDeckHidden} onClick={() => deck.showPublishedDeck()}>
               {conversationText.openDeck}
             </button>
@@ -1079,11 +1112,13 @@ export function ChatScreen(props: { readonly initialSessionId?: string; readonly
           busy={working}
           preview={item => conversation.run(conversation.previewAttachment(item))}
           outlineActions={outlineActions}
+          onApprove={(requestId, approvalId, body) =>
+            conversation.run(conversation.approve(requestId, approvalId, body))
+          }
           actions={{
             retry: text => conversation.retry(text),
             settings: () => conversation.run(conversation.openSettings()),
             draft: () => conversation.text,
-            approve: (requestId, approvalId, decision) => conversation.approve(requestId, approvalId, decision),
             retryNow: requestId => conversation.run(conversation.retryNow(requestId)),
             continueRequest: requestId => conversation.run(conversation.continuePausedRequest(requestId)),
           }}

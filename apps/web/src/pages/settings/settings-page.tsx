@@ -5,6 +5,7 @@ import {
   Keyboard,
   Maximize2,
   Minimize2,
+  Plug,
   Plus,
   Search,
   SlidersHorizontal,
@@ -31,6 +32,7 @@ import {
 } from '../../text.ts'
 import { DiagnosticsSettingsPane } from './components/diagnostics-settings-pane.tsx'
 import { GeneralSettingsPane } from './components/general-settings-pane.tsx'
+import { McpSettingsPane } from './components/mcp-settings-pane.tsx'
 import { KeyMark, ProviderForm, providerKey } from './components/provider-form.tsx'
 import { ResearchForm, researchStatus } from './components/research-form.tsx'
 import { RuntimesPanel } from './components/runtimes-panel.tsx'
@@ -39,7 +41,7 @@ import { RuntimesPanel } from './components/runtimes-panel.tsx'
 type Settings = NonNullable<ReturnType<typeof useSettings>['data']>
 
 /** The sections of the unified Settings dialog. Wave 3–4 append new entries to this list. */
-export const settingsSections = ['general', 'models', 'search', 'shortcuts', 'diagnostics'] as const
+export const settingsSections = ['general', 'models', 'search', 'mcp', 'shortcuts', 'diagnostics'] as const
 
 export type SettingsSection = (typeof settingsSections)[number]
 
@@ -48,6 +50,7 @@ const sectionRegistry: readonly { readonly id: SettingsSection; readonly label: 
     { id: 'general', label: settingsShellText.sections.general, icon: SlidersHorizontal },
     { id: 'models', label: settingsShellText.sections.models, icon: Cpu },
     { id: 'search', label: settingsShellText.sections.search, icon: Search },
+    { id: 'mcp', label: settingsShellText.sections.mcp, icon: Plug },
     { id: 'shortcuts', label: settingsShellText.sections.shortcuts, icon: Keyboard },
     { id: 'diagnostics', label: settingsShellText.sections.diagnostics, icon: Info },
   ]
@@ -208,6 +211,7 @@ function SettingsDialogContent() {
           {section === 'general' && <GeneralSettingsPane />}
           {section === 'models' && modelsPane(data)}
           {section === 'search' && searchPane(data)}
+          {section === 'mcp' && <McpSettingsPane onDirty={setDirty} onBusy={setBusy} />}
           {section === 'shortcuts' && shortcutsPane()}
           {section === 'diagnostics' && <DiagnosticsSettingsPane />}
         </div>

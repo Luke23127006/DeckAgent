@@ -151,7 +151,7 @@ export function ProviderForm({
     template?.baseUrl ??
     (saved?.builtIn === true ? builtInDefaultBaseUrls[saved.id] : undefined)
   const isOpenAi = (saved?.builtIn === true && saved.id === 'openai') || template?.id === 'openai'
-  const protocolLocked = saved ? !(saved.builtIn && saved.id === 'openai') : !!template && template.id !== 'openai'
+  const protocolLocked = saved ? saved.builtIn && saved.id !== 'openai' : !!template && template.id !== 'openai'
   const protocolChoices = isOpenAi
     ? providerProtocols.filter(item => item === 'chat-completions' || item === 'responses')
     : providerProtocols

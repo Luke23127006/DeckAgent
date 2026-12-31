@@ -7,6 +7,7 @@ import {
   FileText,
   Globe,
   LoaderCircle,
+  Plug,
   Presentation,
   Sparkles,
   Wrench,
@@ -22,7 +23,7 @@ const webSearchTools = new Set(['research_public', 'read_research'])
 const deckKeywords = ['deck', 'brief', 'outline', 'slide', 'image', 'generation']
 
 interface ToolCategory {
-  readonly key: 'fileRead' | 'webSearch' | 'deck' | 'model' | 'tool'
+  readonly key: 'fileRead' | 'webSearch' | 'deck' | 'model' | 'tool' | 'mcp'
   readonly label: string
   readonly icon: LucideIcon
 }
@@ -34,11 +35,28 @@ function normalizedToolLabel(label: string): string {
   return separator >= 0 ? withoutPrefix.slice(separator + 2) : withoutPrefix
 }
 
+function mcpParts(label: string): { readonly server: string; readonly tool: string } | undefined {
+  const trimmed = label.trim()
+  const withoutPrefix =
+    trimmed.toLowerCase().startsWith('deckagent_') === true ? trimmed.slice('deckagent_'.length) : trimmed
+  const match = /^mcp__(.+?)__(.+)$/.exec(withoutPrefix)
+  if (!match) return undefined
+  const server = match[1] ?? ''
+  const tool = match[2] ?? ''
+  if (!server || !tool) return undefined
+  return { server, tool }
+}
+
 function toolCategory(activity: StoredActivity): ToolCategory {
   const name = normalizedToolLabel(activity.label)
+  const mcp = mcpParts(activity.label)
+  if (mcp && activity.type === 'tool') {
+    return { key: 'mcp', label: toolText.mcpTool(mcp.server, mcp.tool), icon: Plug }
+  }
   if (activity.type === 'model' || name === 'model response' || name.startsWith('model')) {
     return { key: 'model', label: toolText.categories.model, icon: Sparkles }
   }
+  if (name === 'fetch_url') return { key: 'webSearch', label: toolText.fetchUrl, icon: Globe }
   if (fileReadTools.has(name)) return { key: 'fileRead', label: toolText.categories.fileRead, icon: FileText }
   if (webSearchTools.has(name)) return { key: 'webSearch', label: toolText.categories.webSearch, icon: Globe }
   if (name === 'read_generation_plan' || deckKeywords.some(keyword => name.includes(keyword))) {
@@ -113,7 +131,10 @@ export function ToolRow(props: { readonly activity: StoredActivity; readonly now
     Boolean(activity.outputPreview) ||
     Boolean(activity.errorDetail)
   const hasAnySection = Boolean(activity.inputPreview || activity.outputPreview || activity.errorDetail)
-  const toolName = activityText.names[activity.label] ?? activity.label
+  const toolName =
+    category.key === 'mcp' || normalizedToolLabel(activity.label) === 'fetch_url'
+      ? category.label
+      : (activityText.names[activity.label] ?? activity.label)
 
   useEffect(() => {
     const failed = activity.status === 'failed'

@@ -139,6 +139,7 @@ export function WorkspaceStrip(props: WorkspaceViewProps) {
         selected={selected}
         onRename={() => selected && props.onRename(selected)}
         onRelink={() => selected && props.onRelink(selected)}
+        onLinkedFolders={selected && props.onLinkedFolders ? () => props.onLinkedFolders?.(selected) : undefined}
         onRemove={() => selected && props.onRemove(selected)}
       />
     </>

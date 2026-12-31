@@ -1,4 +1,5 @@
 import type {
+  ApprovalDecisionBody,
   AttachmentView,
   HistoryMessage,
   OutlineProposal,
@@ -237,6 +238,9 @@ export function ConversationMessages(props: {
   readonly records: ConversationRecords
   readonly hidden: boolean
   readonly actions: RequestRowActions
+  readonly onApprove?:
+    | ((requestId: string, approvalId: string, body: ApprovalDecisionBody) => Promise<void> | void)
+    | undefined
   readonly preview: (item: AttachmentView) => void
   readonly outlineActions: OutlineActions
   readonly busy?: boolean
@@ -276,6 +280,7 @@ export function ConversationMessages(props: {
           newest={id === lastId}
           isLatestRequest={id === lastId}
           actions={actions}
+          onApprove={props.onApprove}
           busy={props.busy ?? false}
           thinkingText={thinking}
           thinkingActive={records.thinkingActive.get(id) ?? false}

@@ -25,6 +25,7 @@ export interface WorkspaceViewProps {
   readonly onRename: (item: WorkspaceView) => void
   readonly onRelink: (item: WorkspaceView) => void
   readonly onRemove: (item: WorkspaceView) => void
+  readonly onLinkedFolders?: ((item: WorkspaceView) => void) | undefined
   readonly onOpenChat: (chat: WebSession) => void
   /** Opens the page of a workspace: the workspace becomes the workspace in use, with a new chat to write in. */
   readonly onOpenPage: (workspaceId: string) => void
@@ -285,6 +286,7 @@ export function WorkspaceRows(props: WorkspaceViewProps) {
         selected={menuTarget}
         onRename={() => menuTarget && props.onRename(menuTarget)}
         onRelink={() => menuTarget && props.onRelink(menuTarget)}
+        onLinkedFolders={menuTarget && props.onLinkedFolders ? () => props.onLinkedFolders?.(menuTarget) : undefined}
         onRemove={() => menuTarget && props.onRemove(menuTarget)}
       />
     </>

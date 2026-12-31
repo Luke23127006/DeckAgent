@@ -10,6 +10,7 @@ import type {
   DeckSnapshot,
   HistoryMessage,
   MarkedSlideRegion,
+  McpServerListResponse,
   ModelSelection,
   OutlineProposal,
   OutlineSnapshot,
@@ -42,6 +43,7 @@ import {
 import { ApiClientError } from '../api/client.ts'
 import { confirmOutline, readOutlines } from '../api/deck.ts'
 import * as drafts from '../api/drafts.ts'
+import { mcpKeys } from '../api/mcp.ts'
 import { getSettings, providersKeys } from '../api/providers.ts'
 import {
   continueRequest,
@@ -786,7 +788,9 @@ export class Conversation<D extends ConversationDeck = ConversationDeck> {
   }
 
   toggleMcpServer(serverId: string): void {
-    const current = this.mcpServerIds ?? []
+    const cached = this.cache.getQueryData<McpServerListResponse>(mcpKeys.servers)
+    const enabledIds = cached?.servers.filter(server => server.enabled).map(server => server.id) ?? []
+    const current = this.mcpServerIds ?? enabledIds
     const next = current.includes(serverId) ? current.filter(item => item !== serverId) : [...current, serverId]
     if (this.isUnsent()) {
       this.unsentMcpServerIds = next

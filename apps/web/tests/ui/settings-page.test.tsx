@@ -199,7 +199,7 @@ it('updates an existing provider without sending a blank key, then explicitly re
   const user = userEvent.setup()
   await user.click(await screen.findByRole('button', { name: /River/ }))
   expect(screen.getByLabelText('Provider ID')).toBeDisabled()
-  expect(screen.getByLabelText('API protocol')).toBeDisabled()
+  expect(screen.getByLabelText('API protocol')).toBeEnabled()
   await user.click(screen.getByRole('button', { name: 'Save provider' }))
   await waitFor(() => expect(bodies).toHaveLength(1))
   expect(bodies[0]).toEqual({
