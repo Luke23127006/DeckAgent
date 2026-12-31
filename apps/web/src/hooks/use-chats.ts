@@ -1,7 +1,15 @@
 import type { ChatPatchBody, ChatSearchMatch, WebSession } from '@deckagent/host-contracts'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useState } from 'react'
-import { chatsKeys, deleteChat, listChats, patchChat, searchChats } from '../api/chats.ts'
+import {
+  chatsKeys,
+  deleteChat,
+  listChats,
+  listSessionGrants,
+  patchChat,
+  revokeSessionGrant,
+  searchChats,
+} from '../api/chats.ts'
 import { ApiClientError } from '../api/client.ts'
 import type { ClientErrorCode } from '../api/client.ts'
 import { workspacesKeys } from '../api/workspaces.ts'
@@ -168,6 +176,28 @@ export function useDeleteChat() {
     onError: async error => {
       if (error instanceof ApiClientError && error.code === 'SESSION_NOT_FOUND')
         await cache.invalidateQueries({ queryKey: chatsKeys.all })
+    },
+  })
+}
+
+/** Reads the saved approval grants of one chat. */
+export function useSessionGrants(sessionId: string, enabled = true) {
+  return useQuery({
+    queryKey: chatsKeys.grants(sessionId),
+    queryFn: ({ signal }) => listSessionGrants(sessionId, signal),
+    enabled: sessionId.length > 0 && enabled,
+    retry: false,
+  })
+}
+
+/** Revokes one saved approval grant of a chat and refreshes its grant list. */
+export function useRevokeSessionGrant() {
+  const cache = useQueryClient()
+  return useMutation({
+    mutationFn: (input: { readonly sessionId: string; readonly grantId: string; readonly expectedVersion?: number }) =>
+      revokeSessionGrant(input.sessionId, input.grantId, input.expectedVersion),
+    onSuccess: async (_result, input) => {
+      await cache.invalidateQueries({ queryKey: chatsKeys.grants(input.sessionId) })
     },
   })
 }

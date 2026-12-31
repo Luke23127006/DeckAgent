@@ -1,6 +1,12 @@
-import { decodeSystemInfoResponse } from '@deckagent/host-contracts'
-import type { SystemInfoResponse, WebSettings } from '@deckagent/host-contracts'
+import { decodeSettings, decodeSystemInfoResponse } from '@deckagent/host-contracts'
+import type { RuntimeStatusView, SystemInfoResponse, WebSettings } from '@deckagent/host-contracts'
 import { apiFetch, apiJson, readApiError } from './client.ts'
+
+/** Result of `POST /api/settings/runtime/check`: the default runtime and every runtime status. */
+export interface RuntimeCheckResult {
+  readonly runtime: WebSettings['runtime']
+  readonly runtimes: readonly RuntimeStatusView[]
+}
 
 export const diagnosticsKeys = {
   all: ['diagnostics'] as const,
@@ -57,9 +63,30 @@ export function getSystemInfo(signal?: AbortSignal): Promise<SystemInfoResponse>
   return apiJson('/api/system/info', decodeSystemInfoResponse, { signal: signal ?? null })
 }
 
-/** Rescans the runtime without a cached answer and returns its current status. */
-export function checkRuntime(): Promise<WebSettings['runtime']> {
-  return apiJson('/api/settings/runtime/check', decodeRuntimeStatus, { method: 'POST' })
+function decodeRuntimeCheck(value: unknown): RuntimeCheckResult {
+  // Older Hosts returned the single runtime object directly; accept both shapes for tests and older builds.
+  if (isRecord(value) && typeof value.available === 'boolean')
+    return { runtime: decodeRuntimeStatus(value), runtimes: [] }
+  if (!isRecord(value) || !isRecord(value.runtime)) throw new Error('INVALID_RESPONSE')
+  const settings = decodeSettings({
+    providers: [],
+    providersVersion: 0,
+    preferencesVersion: 0,
+    persistentKeys: false,
+    builtIns: [],
+    runtime: value.runtime,
+    ...(value.runtimes === undefined ? {} : { runtimes: value.runtimes }),
+  })
+  return { runtime: settings.runtime, runtimes: settings.runtimes ?? [] }
+}
+
+/** Rescans all runtimes, or only `runtimeId`, without a cached answer and returns the current status. */
+export function checkRuntime(runtimeId?: string): Promise<RuntimeCheckResult> {
+  return apiJson('/api/settings/runtime/check', decodeRuntimeCheck, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(runtimeId === undefined ? {} : { runtimeId }),
+  })
 }
 
 /**

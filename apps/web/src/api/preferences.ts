@@ -16,6 +16,9 @@ export interface PreferencesChange {
   readonly sendKey?: SendKeyMode
   readonly notifications?: NotificationPreferences
   readonly defaultModel?: ModelSelection | null
+  readonly utilityModel?: ModelSelection | null
+  readonly allowedLocalHosts?: readonly string[]
+  readonly favoriteModels?: readonly ModelSelection[]
   readonly onboardingDismissed?: boolean
 }
 

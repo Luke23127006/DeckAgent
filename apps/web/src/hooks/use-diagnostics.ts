@@ -18,14 +18,26 @@ export function useSystemInfo() {
 export function useRuntimeCheck() {
   const cache = useQueryClient()
   return useMutation({
-    mutationFn: () => checkRuntime(),
-    onSuccess: runtime => {
+    mutationFn: (runtimeId?: string) => checkRuntime(runtimeId),
+    onSuccess: result => {
       cache.setQueryData<WebSettings>(providersKeys.settings, previous =>
-        previous ? { ...previous, runtime } : previous,
+        previous
+          ? {
+              ...previous,
+              runtime: result.runtime,
+              ...(result.runtimes.length > 0 ? { runtimes: result.runtimes } : {}),
+            }
+          : previous,
       )
       cache.setQueryData<SystemInfoResponse>(diagnosticsKeys.systemInfo, previous =>
-        previous ? { ...previous, runtime } : previous,
+        previous ? { ...previous, runtime: result.runtime } : previous,
       )
+    },
+    onSettled: async () => {
+      await Promise.all([
+        cache.invalidateQueries({ queryKey: providersKeys.settings }),
+        cache.invalidateQueries({ queryKey: diagnosticsKeys.all }),
+      ])
     },
   })
 }

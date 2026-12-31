@@ -1,7 +1,9 @@
 import type {
+  ApprovalDecisionBody,
   AttachmentView,
   ChangeNotice,
   ChatDraft,
+  ComposerMode,
   ConfirmationTarget,
   ContextRef,
   DeckRequest,
@@ -11,9 +13,11 @@ import type {
   ModelSelection,
   OutlineProposal,
   OutlineSnapshot,
+  PermissionMode,
   QueueListResponse,
   QueuedRequestView,
   RequestSnapshot,
+  RuntimeStatusView,
   RunUsageView,
   StoredActivity,
   StoredRequest,
@@ -31,6 +35,7 @@ import {
   listActivities,
   listChats,
   listRequests,
+  patchChat,
   readHistory,
   selectModel,
 } from '../api/chats.ts'
@@ -50,7 +55,7 @@ import {
   stopRequest,
 } from '../api/requests.ts'
 import { getWorkspaces, workspacesKeys } from '../api/workspaces.ts'
-import { conversationText, failureFeedback } from '../text.ts'
+import { conversationText, failureFeedback, runtimesText } from '../text.ts'
 import { useChatNotices } from './use-chat-notices.ts'
 import { useChats } from './use-chats.ts'
 import { ParallelUploadQueue, useParallelUploads } from './use-parallel-uploads.ts'
@@ -80,6 +85,8 @@ export interface ComposerSnapshot {
   readonly markedRegions: readonly MarkedSlideRegion[]
   readonly contextRefs: readonly ContextRef[]
   readonly publicResearch: boolean
+  readonly mode: ComposerMode
+  readonly mcpServerIds: readonly string[] | undefined
 }
 
 /** The deck screens of the open chat: the Brief workflow and the published deck. The conversation calls this port. */
@@ -139,13 +146,53 @@ function errorCode(error: unknown): string {
   return error instanceof Error ? error.message : ''
 }
 
+function cliRuntimeForSelection(
+  settings: WebSettings,
+  selection: ModelSelection | undefined,
+): RuntimeStatusView | undefined {
+  const runtimeId = selection?.runtimeId
+  if (runtimeId !== 'claude-code' && runtimeId !== 'codex') return undefined
+  const runtime = settings.runtimes?.find(item => item.id === runtimeId)
+  if (!runtime || runtime.kind !== 'cli-subscription') {
+    return {
+      id: runtimeId,
+      label: runtimeId === 'claude-code' ? 'Claude Code (Subscription)' : 'Codex CLI (Subscription)',
+      kind: 'cli-subscription',
+      available: false,
+      authStatus: 'unknown',
+    }
+  }
+  return runtime
+}
+
+/** Why a CLI subscription selection cannot run now, or `undefined` when the runtime is ready. */
+function cliSelectionBlocked(runtime: RuntimeStatusView): string | undefined {
+  if (!runtime.available) return runtimesText.unavailableBlock(runtime.label, runtime.detail?.fixHint)
+  if (runtime.authStatus === 'missing')
+    return runtimesText.authMissingBlock(runtime.label, runtime.authHint ?? runtime.detail?.fixHint)
+  return undefined
+}
+
 /** Why Send is not offered for the open chat (FR-046, UC-003 A17); `undefined` when it is. The draft is always kept. */
 export function sendBlocked(
   chat: WebSession | undefined,
   settings: WebSettings,
   selection?: ModelSelection,
 ): string | undefined {
-  if (!settings.runtime.available) {
+  const effectiveSelection = selection ?? chat?.removedSelection ?? chat?.selection
+  const cliRuntime = cliRuntimeForSelection(settings, effectiveSelection)
+  if (cliRuntime) return cliSelectionBlocked(cliRuntime)
+
+  const byokRuntime =
+    cliRuntime === undefined && effectiveSelection?.runtimeId !== undefined
+      ? settings.runtimes?.find(runtime => runtime.id === effectiveSelection.runtimeId && runtime.kind === 'byok')
+      : undefined
+  if (byokRuntime) {
+    if (!byokRuntime.available) {
+      const feedback = failureFeedback(byokRuntime.reason)
+      return `${feedback.label}. ${feedback.detail}`
+    }
+  } else if (!settings.runtime.available) {
     const feedback = failureFeedback(settings.runtime.reason)
     return `${feedback.label}. ${feedback.detail}`
   }
@@ -187,10 +234,15 @@ export class Conversation<D extends ConversationDeck = ConversationDeck> {
   private unsentText = ''
   private draftModelSelection: ModelSelection | undefined
   private draftResearch = false
+  private unsentMode: ComposerMode = 'chat'
+  private unsentMcpServerIds: readonly string[] | undefined
   private unsentMarked: readonly MarkedSlideRegion[] = []
   private unsentContextRefs: readonly ContextRef[] = []
   private readonly localMarked = new Map<string, readonly MarkedSlideRegion[]>()
   private readonly localContextRefs = new Map<string, readonly ContextRef[]>()
+  private readonly localModes = new Map<string, ComposerMode>()
+  private readonly localMcpServerIds = new Map<string, readonly string[]>()
+  private readonly localPermissionModes = new Map<string, PermissionMode>()
   private optimisticSubmit: { id: string | undefined; snapshot: ComposerSnapshot } | undefined
   private freshSessionId: string | undefined
   private pendingDeckCommand: DeckRequest | undefined
@@ -341,12 +393,17 @@ export class Conversation<D extends ConversationDeck = ConversationDeck> {
       this.unsentMarked = snapshot.markedRegions
       this.unsentContextRefs = snapshot.contextRefs
       this.draftResearch = snapshot.publicResearch
+      this.unsentMode = snapshot.mode
+      this.unsentMcpServerIds = snapshot.mcpServerIds
     } else {
       if (this.input) this.input.value = snapshot.text
       this.drafts.set(id, snapshot.text)
       this.localMarked.set(id, snapshot.markedRegions)
       this.localContextRefs.set(id, snapshot.contextRefs)
       this.research.set(id, snapshot.publicResearch)
+      this.localModes.set(id, snapshot.mode)
+      if (snapshot.mcpServerIds === undefined) this.localMcpServerIds.delete(id)
+      else this.localMcpServerIds.set(id, snapshot.mcpServerIds)
     }
     this.changed()
   }
@@ -357,6 +414,8 @@ export class Conversation<D extends ConversationDeck = ConversationDeck> {
       markedRegions: [...this.markedRegions()],
       contextRefs: [...this.contextRefs()],
       publicResearch: this.researchEnabled(),
+      mode: this.mode,
+      mcpServerIds: this.mcpServerIds,
     }
   }
 
@@ -513,6 +572,7 @@ export class Conversation<D extends ConversationDeck = ConversationDeck> {
         return item.attachmentId === other.attachmentId && item.label === other.label
       if (item.kind === 'slide' && other.kind === 'slide')
         return item.slideId === other.slideId && item.label === other.label
+      if (item.kind === 'url' && other.kind === 'url') return item.url === other.url && item.label === other.label
       return false
     })
   }
@@ -540,10 +600,24 @@ export class Conversation<D extends ConversationDeck = ConversationDeck> {
       if (item.kind === 'attachment' && reference.kind === 'attachment')
         return item.attachmentId === reference.attachmentId
       if (item.kind === 'slide' && reference.kind === 'slide') return item.slideId === reference.slideId
+      if (item.kind === 'url' && reference.kind === 'url') return item.url === reference.url
       return false
     })
     if (exists) return
     this.setContextRefs([...current, reference])
+  }
+
+  /** Adds one HTTPS URL as a context reference of the open chat or the unsent page. */
+  addUrlRef(value: string, label?: string): void {
+    const url = value.trim()
+    if (!url) return
+    try {
+      const parsed = new URL(url)
+      if (parsed.protocol !== 'https:' || parsed.username || parsed.password) return
+    } catch {
+      return
+    }
+    this.addContextRef({ kind: 'url', url, ...(label ? { label } : {}) })
   }
 
   removeContextRef(reference: ContextRef): void {
@@ -555,6 +629,7 @@ export class Conversation<D extends ConversationDeck = ConversationDeck> {
       if (item.kind === 'attachment' && reference.kind === 'attachment')
         return item.attachmentId !== reference.attachmentId
       if (item.kind === 'slide' && reference.kind === 'slide') return item.slideId !== reference.slideId
+      if (item.kind === 'url' && reference.kind === 'url') return item.url !== reference.url
       return true
     })
     if (next.length !== current.length) this.setContextRefs(next)
@@ -678,6 +753,78 @@ export class Conversation<D extends ConversationDeck = ConversationDeck> {
     if (!this.isUnsent()) return
     this.draftResearch = enabled
     this.changed()
+  }
+
+  /** The composer mode of the open chat or of the unsent page. */
+  get mode(): ComposerMode {
+    if (this.optimisticActive()) return 'chat'
+    if (this.isUnsent()) return this.unsentMode
+    if (!this.currentId) return 'chat'
+    return this.localModes.get(this.currentId) ?? this.draftStates.get(this.currentId)?.mode ?? 'chat'
+  }
+
+  setMode(mode: ComposerMode): void {
+    if (this.isUnsent()) {
+      this.unsentMode = mode
+      this.changed()
+      return
+    }
+    const id = this.currentId
+    if (!id) return
+    this.localModes.set(id, mode)
+    const text = this.input ? this.input.value : (this.drafts.get(id) ?? this.draftStates.get(id)?.text ?? '')
+    this.saveDraft(text)
+    this.changed()
+  }
+
+  /** The selected MCP servers of the open chat or of the unsent page; `undefined` means no selection. */
+  get mcpServerIds(): readonly string[] | undefined {
+    if (this.optimisticActive()) return undefined
+    if (this.isUnsent()) return this.unsentMcpServerIds
+    if (!this.currentId) return undefined
+    return this.localMcpServerIds.get(this.currentId) ?? this.draftStates.get(this.currentId)?.mcpServerIds
+  }
+
+  toggleMcpServer(serverId: string): void {
+    const current = this.mcpServerIds ?? []
+    const next = current.includes(serverId) ? current.filter(item => item !== serverId) : [...current, serverId]
+    if (this.isUnsent()) {
+      this.unsentMcpServerIds = next
+      this.changed()
+      return
+    }
+    const id = this.currentId
+    if (!id) return
+    this.localMcpServerIds.set(id, next)
+    const text = this.input ? this.input.value : (this.drafts.get(id) ?? this.draftStates.get(id)?.text ?? '')
+    this.saveDraft(text)
+    this.changed()
+  }
+
+  /** The permission mode of the open chat. */
+  get permissionMode(): PermissionMode {
+    const pending = this.currentId ? this.localPermissionModes.get(this.currentId) : undefined
+    return pending ?? this.current?.permissionMode ?? 'ask'
+  }
+
+  /** Saves the permission mode of the open chat through PATCH /api/sessions/:id. */
+  async setPermissionMode(mode: PermissionMode): Promise<void> {
+    const current = this.current
+    const id = this.currentId
+    if (!current || !id || this.permissionMode === mode) return
+    this.localPermissionModes.set(id, mode)
+    this.changed()
+    try {
+      const updated = await patchChat(id, { permissionMode: mode })
+      if (this.currentId === id) this.chatEntry = updated
+      await this.refresh()
+    } catch (error) {
+      await this.refresh().catch(() => {})
+      throw error
+    } finally {
+      if (this.localPermissionModes.get(id) === mode) this.localPermissionModes.delete(id)
+      this.changed()
+    }
   }
 
   /** The queued turns of the open chat that the Browser last read. */
@@ -879,6 +1026,8 @@ export class Conversation<D extends ConversationDeck = ConversationDeck> {
     this.unsentText = ''
     this.draftModelSelection = undefined
     this.draftResearch = false
+    this.unsentMode = 'chat'
+    this.unsentMcpServerIds = undefined
     this.unsentMarked = []
     this.unsentContextRefs = []
     this.optimisticSubmit = undefined
@@ -924,6 +1073,8 @@ export class Conversation<D extends ConversationDeck = ConversationDeck> {
     this.unsentText = ''
     this.draftModelSelection = undefined
     this.draftResearch = false
+    this.unsentMode = 'chat'
+    this.unsentMcpServerIds = undefined
     this.unsentMarked = []
     this.unsentContextRefs = []
     this.optimisticSubmit = undefined
@@ -1124,8 +1275,12 @@ export class Conversation<D extends ConversationDeck = ConversationDeck> {
     )
   }
 
-  async approve(requestId: string, approvalId: string, decision: 'allow-once' | 'refuse'): Promise<void> {
-    await decideApproval(requestId, approvalId, decision)
+  async approve(
+    requestId: string,
+    approvalId: string,
+    decisionOrBody: ApprovalDecisionBody | 'allow-once' | 'refuse',
+  ): Promise<void> {
+    await decideApproval(requestId, approvalId, decisionOrBody)
     const saved = await readRequest(requestId)
     if (this.currentId === saved.sessionId) this.snapshot(saved)
   }
@@ -1138,6 +1293,8 @@ export class Conversation<D extends ConversationDeck = ConversationDeck> {
     const markedRegions = this.unsentMarked
     const contextRefs = this.unsentContextRefs
     const research = this.draftResearch
+    const mode = this.unsentMode
+    const mcpServerIds = this.unsentMcpServerIds
     const entry: WebSession = localSelection
       ? { ...created, selection: created.selection ?? localSelection, selectable: true }
       : created
@@ -1149,6 +1306,8 @@ export class Conversation<D extends ConversationDeck = ConversationDeck> {
     this.unsentText = ''
     this.draftModelSelection = undefined
     this.draftResearch = false
+    this.unsentMode = 'chat'
+    this.unsentMcpServerIds = undefined
     this.unsentMarked = []
     this.unsentContextRefs = []
     this.freshSessionId = id
@@ -1160,6 +1319,8 @@ export class Conversation<D extends ConversationDeck = ConversationDeck> {
     this.opening = undefined
     this.localMarked.set(id, markedRegions)
     this.localContextRefs.set(id, contextRefs)
+    this.localModes.set(id, mode)
+    if (mcpServerIds !== undefined) this.localMcpServerIds.set(id, mcpServerIds)
     this.draftStates.set(id, {
       sessionId: id,
       text: '',
@@ -1167,6 +1328,8 @@ export class Conversation<D extends ConversationDeck = ConversationDeck> {
       attachmentIds: [],
       attachments: [],
       ...(contextRefs.length ? { contextRefs } : {}),
+      ...(mode === 'chat' ? {} : { mode }),
+      ...(mcpServerIds === undefined ? {} : { mcpServerIds }),
     })
     if (research) this.research.set(id, true)
     if (this.optimisticSubmit && this.optimisticSubmit.id === undefined) this.optimisticSubmit.id = id
@@ -1312,7 +1475,9 @@ export class Conversation<D extends ConversationDeck = ConversationDeck> {
           input: snapshot.text,
           ...(continueDeck ? { continueDeck: true as const } : {}),
           publicResearch,
+          ...(snapshot.mode === 'chat' ? {} : { mode: snapshot.mode }),
           ...(command ? { deck: command } : {}),
+          ...(snapshot.mcpServerIds === undefined ? {} : { mcpServerIds: snapshot.mcpServerIds }),
           ...(markedRegions.length ? { markedRegions } : {}),
           ...(contextRefs.length ? { contextRefs } : {}),
           ...(consumesDraft ? { draftRevision, attachmentIds: draft?.attachmentIds ?? [] } : {}),
@@ -1630,6 +1795,8 @@ export class Conversation<D extends ConversationDeck = ConversationDeck> {
       this.localMarked.set(draft.sessionId, draft.markedRegions ?? [])
       if (draft.contextRefs !== undefined) this.localContextRefs.set(draft.sessionId, draft.contextRefs)
       if (draft.publicResearch !== undefined) this.research.set(draft.sessionId, draft.publicResearch)
+      if (draft.mode !== undefined) this.localModes.set(draft.sessionId, draft.mode)
+      if (draft.mcpServerIds !== undefined) this.localMcpServerIds.set(draft.sessionId, draft.mcpServerIds)
     }
     if (this.currentId === draft.sessionId) this.changed()
   }
@@ -1696,11 +1863,13 @@ export class Conversation<D extends ConversationDeck = ConversationDeck> {
         const markedRegions = this.localMarked.get(id) ?? this.draftStates.get(id)?.markedRegions ?? []
         const contextRefs = this.localContextRefs.get(id) ?? this.draftStates.get(id)?.contextRefs ?? []
         const publicResearch = this.research.get(id) === true
+        const mode = this.localModes.get(id) ?? this.draftStates.get(id)?.mode ?? 'chat'
+        const mcpServerIds = this.localMcpServerIds.get(id) ?? this.draftStates.get(id)?.mcpServerIds
         await this.enqueueDraft(id, async () => {
           const revision = this.draftStates.get(id)?.revision
           if (revision === undefined) throw new Error('DRAFT_CONFLICT')
           this.receiveDraft(
-            await drafts.saveDraft(id, text, revision, markedRegions, contextRefs, publicResearch),
+            await drafts.saveDraft(id, text, revision, markedRegions, contextRefs, publicResearch, mode, mcpServerIds),
             true,
           )
         })
@@ -1725,6 +1894,9 @@ export class Conversation<D extends ConversationDeck = ConversationDeck> {
     this.localMarked.set(id, draft.markedRegions ?? [])
     this.localContextRefs.set(id, draft.contextRefs ?? [])
     this.research.set(id, draft.publicResearch === true)
+    this.localModes.set(id, draft.mode ?? 'chat')
+    if (draft.mcpServerIds === undefined) this.localMcpServerIds.delete(id)
+    else this.localMcpServerIds.set(id, draft.mcpServerIds)
     return draft.text
   }
 

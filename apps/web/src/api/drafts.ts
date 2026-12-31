@@ -1,5 +1,5 @@
 import { decodeAttachmentUpload, decodeChatDraft, decodePreviewText } from '@deckagent/host-contracts'
-import type { ContextRef, MarkedSlideRegion } from '@deckagent/host-contracts'
+import type { ComposerMode, ContextRef, MarkedSlideRegion } from '@deckagent/host-contracts'
 import { ApiClientError, apiFetch, apiJson, readApiError } from './client.ts'
 
 function draftPath(sessionId: string, part: string): string {
@@ -11,7 +11,7 @@ export function readDraft(sessionId: string) {
   return apiJson(draftPath(sessionId, 'draft'), value => decodeChatDraft(value, sessionId))
 }
 
-/** Saves the draft text, marked regions, context references and public research choice. */
+/** Saves the draft text, marked regions, context references, research choice, mode and MCP server selection. */
 export function saveDraft(
   sessionId: string,
   text: string,
@@ -19,6 +19,8 @@ export function saveDraft(
   markedRegions?: readonly MarkedSlideRegion[],
   contextRefs?: readonly ContextRef[],
   publicResearch?: boolean,
+  mode?: ComposerMode,
+  mcpServerIds?: readonly string[],
 ) {
   return apiJson(draftPath(sessionId, 'draft'), value => decodeChatDraft(value, sessionId), {
     method: 'PUT',
@@ -29,6 +31,8 @@ export function saveDraft(
       ...(markedRegions === undefined ? {} : { markedRegions }),
       ...(contextRefs === undefined ? {} : { contextRefs }),
       ...(publicResearch === undefined ? {} : { publicResearch }),
+      ...(mode === undefined ? {} : { mode }),
+      ...(mcpServerIds === undefined ? {} : { mcpServerIds }),
     }),
   })
 }

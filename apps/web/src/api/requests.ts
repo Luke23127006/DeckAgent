@@ -6,6 +6,8 @@ import {
 } from '@deckagent/host-contracts'
 import type {
   AgentRequest,
+  ApprovalDecision,
+  ApprovalDecisionBody,
   QueueListResponse,
   QueuedRequestView,
   RequestEvent,
@@ -124,12 +126,17 @@ export function continueRequest(requestId: string): Promise<RequestSnapshot> {
   })
 }
 
-/** Saves the decision for one step that waits for approval. */
-export function decideApproval(requestId: string, approvalId: string, decision: 'allow-once' | 'refuse') {
+/** Saves the decision for one step that waits for approval, with optional refusal guidance. */
+export function decideApproval(
+  requestId: string,
+  approvalId: string,
+  decisionOrBody: ApprovalDecisionBody | ApprovalDecision,
+) {
+  const body: ApprovalDecisionBody = typeof decisionOrBody === 'string' ? { decision: decisionOrBody } : decisionOrBody
   return apiJson(
     `/api/requests/${encodeURIComponent(requestId)}/approvals/${encodeURIComponent(approvalId)}/decision`,
     decodeApprovalView,
-    { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ decision }) },
+    { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) },
   )
 }
 
