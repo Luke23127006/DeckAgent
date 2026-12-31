@@ -133,7 +133,9 @@ function SettingsDialogContent() {
 
   const data = settings.data
   const section: SettingsSection = data ? resolveSettingsSection(location.pathname, data.providers.length) : 'models'
-  const selectedItem = data ? modelItem(data, chosen) : startItem
+  const addProvider = field(location.state, 'section') === 'add'
+  const initialItem = addProvider ? (data?.providers.length ? 'new:custom' : startItem) : undefined
+  const selectedItem = data ? modelItem(data, chosen ?? initialItem) : startItem
   const narrowDialog = section === 'models' && !!data && selectedItem === startItem
 
   async function chooseSection(next: SettingsSection) {
@@ -193,7 +195,7 @@ function SettingsDialogContent() {
             )
           })}
         </nav>
-        <div className="min-h-0 min-w-0 overflow-hidden">
+        <div className="grid min-h-0 min-w-0 grid-rows-[minmax(0,1fr)] overflow-hidden">
           {section === 'general' && <GeneralSettingsPane />}
           {section === 'models' && modelsPane(data)}
           {section === 'search' && searchPane(data)}
@@ -343,6 +345,7 @@ function SettingsDialogContent() {
       }}
       className={cn(
         'settings-dialog',
+        'narrow:m-0! narrow:h-dvh! narrow:w-full! narrow:max-w-none! narrow:max-h-none! narrow:overflow-hidden! narrow:rounded-none! narrow:border-0!',
         fullscreen && 'm-0! h-dvh! w-dvw! max-w-none! max-h-none! rounded-none! border-0!',
       )}
       data-size={narrowDialog ? 'narrow' : undefined}

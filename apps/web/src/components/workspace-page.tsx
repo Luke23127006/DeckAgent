@@ -35,7 +35,7 @@ export function WorkspaceTitle(props: {
 }) {
   const { workspace } = props
   return (
-    <div className={cn('workspace-page-title order-1 w-full shrink-0 pt-14 pb-7', column)}>
+    <div className={cn('workspace-page-title order-1 min-h-0 w-full overflow-auto pt-14 pb-7', column)}>
       <h1 className="m-0 line-clamp-2 text-[20px]/7 font-semibold text-balance break-words text-(--ink)">
         {workspace.name}
       </h1>

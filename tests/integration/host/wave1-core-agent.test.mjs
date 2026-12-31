@@ -545,5 +545,6 @@ test('runtime check rescans the fake CLI and returns current availability', { ti
   const f = await startWave(t)
   const check = await f.call('settings/runtime/check', 'POST')
   assert.equal(check.status, 200, JSON.stringify(check.data))
-  assert.deepEqual(check.data, { available: true })
+  assert.equal(check.data.available, true)
+  assert.deepEqual(check.data.detail, { executablePath: process.execPath, version: 'fake-1.0.0' })
 })

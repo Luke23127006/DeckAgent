@@ -225,7 +225,7 @@ test('the same folder twice gives one workspace; relink keeps ID and chats; remo
     assert.deepEqual(await tree(path), before, `No file of ${path} was created, changed or deleted`)
 })
 
-test('drafts: each chat keeps its own while DeckAgent runs, and none is kept after DeckAgent stops', async t => {
+test('drafts: each chat keeps its own while DeckAgent runs and the unsent drafts survive a restart', async t => {
   const { start } = await area(t)
   let app = await start()
   let call = api(app)
@@ -243,7 +243,9 @@ test('drafts: each chat keeps its own while DeckAgent runs, and none is kept aft
   await app.close()
   app = await start()
   call = api(app)
-  assert.equal((await call(`sessions/${a}/draft`)).data.text, '', 'FR-038: the draft is not kept after DeckAgent stops')
+  assert.equal((await call(`sessions/${a}/draft`)).data.text, 'Draft A', 'Unsent drafts persist across a restart')
+  assert.equal((await call(`sessions/${b}/draft`)).data.text, 'Draft B')
+  assert.equal((await call('sessions')).data.find(item => item.sessionId === a).hasDraft, true)
 })
 
 test('search, unreadable chats and folder status: a missing folder keeps its workspace and every chat readable', async t => {
@@ -266,10 +268,10 @@ test('search, unreadable chats and folder status: a missing folder keeps its wor
   const id = (await call('workspaces', 'POST', { folder, expectedVersion: 0 })).data.selectedId
   const chat = (await call('sessions', 'POST', {})).data.sessionId
   assert.deepEqual(
-    (await call('sessions/search', 'POST', { words: 'nhựa' })).data.map(item => item.sessionId),
+    (await call('sessions/search', 'POST', { words: 'nhựa' })).data.matches.map(item => item.sessionId),
     ['recycling'],
   )
-  assert.deepEqual((await call('sessions/search', 'POST', { words: 'không có' })).data, [])
+  assert.deepEqual((await call('sessions/search', 'POST', { words: 'không có' })).data, { matches: [], total: 0 })
   assert.equal((await call('sessions/search', 'POST', { words: 1 })).status, 400)
   const broken = (await call('sessions')).data.find(item => item.sessionId === 'broken')
   assert.equal(broken.readable, false, 'The unreadable chat stays listed')
@@ -578,7 +580,15 @@ test('web.sqlite schema 1 upgrades to schema 3 in place and keeps providers and 
     ['kept'],
   )
   assert.equal(settings.providersVersion, 0)
-  assert.deepEqual((await api(second)('preferences')).data, { theme: 'dark', background: 'none', version: 0 })
+  assert.deepEqual((await api(second)('preferences')).data, {
+    theme: 'dark',
+    background: 'none',
+    sendKey: 'enter',
+    notifications: { desktop: false, sound: false },
+    defaultModel: null,
+    onboardingDismissed: false,
+    version: 0,
+  })
   const check = new DatabaseSync(path, { readOnly: true })
   assert.equal(check.prepare('PRAGMA user_version').get().user_version, 3)
   assert.deepEqual(
@@ -661,14 +671,30 @@ test('preferences and research writes increase the preferences version, send not
   const nextNotice = await changeNotices(app, t)
   assert.deepEqual(await nextNotice('preferences'), { topic: 'preferences', key: 'host', version: 0 })
   assert.equal((await call('settings')).data.preferencesVersion, 0)
-  assert.deepEqual((await call('preferences')).data, { theme: 'system', background: 'none', version: 0 })
+  assert.deepEqual((await call('preferences')).data, {
+    theme: 'system',
+    background: 'none',
+    sendKey: 'enter',
+    notifications: { desktop: false, sound: false },
+    defaultModel: null,
+    onboardingDismissed: false,
+    version: 0,
+  })
 
   const dark = await call('preferences', 'PUT', {
     theme: 'dark',
     expectedVersion: (await call('settings')).data.preferencesVersion,
   })
   assert.equal(dark.status, 200)
-  assert.deepEqual(dark.data, { theme: 'dark', background: 'none', version: 1 })
+  assert.deepEqual(dark.data, {
+    theme: 'dark',
+    background: 'none',
+    sendKey: 'enter',
+    notifications: { desktop: false, sound: false },
+    defaultModel: null,
+    onboardingDismissed: false,
+    version: 1,
+  })
   assert.deepEqual(await nextNotice('preferences'), { topic: 'preferences', key: 'host', version: 1 })
 
   assert.equal(
@@ -760,7 +786,15 @@ test('web.sqlite schema 2 upgrades to schema 3 in place and keeps providers, pro
     ],
   )
   assert.equal(settings.preferencesVersion, 0)
-  assert.deepEqual((await api(second)('preferences')).data, { theme: 'dark', background: 'none', version: 0 })
+  assert.deepEqual((await api(second)('preferences')).data, {
+    theme: 'dark',
+    background: 'none',
+    sendKey: 'enter',
+    notifications: { desktop: false, sound: false },
+    defaultModel: null,
+    onboardingDismissed: false,
+    version: 0,
+  })
   const check = new DatabaseSync(path, { readOnly: true })
   assert.equal(check.prepare('PRAGMA user_version').get().user_version, 3)
   check.close()
@@ -788,7 +822,15 @@ test('research and preferences writes reject a stale expectedVersion with PREFER
   assert.equal((await call('preferences', 'PUT', { theme: 'dark', expectedVersion: 0 })).status, 200)
   const staleTheme = await call('preferences', 'PUT', { theme: 'light', expectedVersion: 0 })
   assert.deepEqual([staleTheme.status, staleTheme.data.error.code], [409, 'PREFERENCES_STALE'])
-  assert.deepEqual((await call('preferences')).data, { theme: 'dark', background: 'none', version: 1 })
+  assert.deepEqual((await call('preferences')).data, {
+    theme: 'dark',
+    background: 'none',
+    sendKey: 'enter',
+    notifications: { desktop: false, sound: false },
+    defaultModel: null,
+    onboardingDismissed: false,
+    version: 1,
+  })
 
   const staleSave = await call('research', 'PUT', { key: 'new-key', expectedVersion: 0 })
   assert.deepEqual([staleSave.status, staleSave.data.error.code], [409, 'PREFERENCES_STALE'])

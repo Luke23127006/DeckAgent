@@ -88,7 +88,7 @@ test('research choice and attempt budget are durable, isolated and revoked at te
   store.close()
   const old = new DatabaseSync(path)
   old.exec(
-    'DROP TABLE change_versions; DROP TABLE research_sources; DROP TABLE request_research; PRAGMA user_version=6;',
+    'DROP TABLE drafts; DROP TABLE sessions_fts; DROP TABLE messages_fts; DROP TABLE change_versions; DROP TABLE research_sources; DROP TABLE request_research; PRAGMA user_version=6;',
   )
   old.close()
   store = openSessionStore(path)

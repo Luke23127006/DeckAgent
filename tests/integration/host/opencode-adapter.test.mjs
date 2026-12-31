@@ -505,14 +505,23 @@ test('agent runtime availability reports a missing or unsupported CLI', async t 
   const dir = await mkdtemp(join(tmpdir(), 'deckagent-agent-runtime-'))
   t.after(() => rm(dir, { recursive: true, force: true }))
   const root = join(dir, 'runtime')
-  const missing = new OpenCodeAgentRuntime(undefined, root, memoryBindings())
-  assert.deepEqual(await missing.availability(), { available: false, code: 'RUNTIME_UNAVAILABLE' })
-  assert.deepEqual(await agentRuntime({ root }).runtime.availability(), { available: true })
-  assert.deepEqual(await agentRuntime({ root, version: '9.9.9' }).runtime.availability(), {
-    available: false,
-    code: 'RUNTIME_VERSION_UNSUPPORTED',
-    detail: { version: '9.9.9' },
+  const missing = new OpenCodeAgentRuntime(undefined, root, memoryBindings(), {
+    searchedLocations: ['C:/missing/opencode.exe'],
   })
+  const missingAvailability = await missing.availability()
+  assert.equal(missingAvailability.available, false)
+  assert.equal(missingAvailability.code, 'RUNTIME_UNAVAILABLE')
+  assert.deepEqual(missingAvailability.detail?.searchedLocations, ['C:/missing/opencode.exe'])
+  assert.equal(typeof missingAvailability.detail?.fixHint, 'string')
+  const available = await agentRuntime({ root }).runtime.availability()
+  assert.equal(available.available, true)
+  assert.deepEqual(available.detail, { executablePath: process.execPath, version: 'fake-1.0.0' })
+  const unsupported = await agentRuntime({ root, version: '9.9.9' }).runtime.availability()
+  assert.equal(unsupported.available, false)
+  assert.equal(unsupported.code, 'RUNTIME_VERSION_UNSUPPORTED')
+  assert.equal(unsupported.detail?.executablePath, process.execPath)
+  assert.equal(unsupported.detail?.version, '9.9.9')
+  assert.equal(typeof unsupported.detail?.fixHint, 'string')
 })
 
 test('agent runtime streams a run, reports usage and binds the owner', async t => {

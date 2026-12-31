@@ -219,7 +219,8 @@ test('generic requests through the OpenCode CLI: admission, events, native resum
 
   const chat = await configured(call, provider.baseUrl)
   const settings = (await call('settings')).data
-  assert.deepEqual(settings.runtime, { available: true })
+  assert.equal(settings.runtime.available, true)
+  assert.deepEqual(settings.runtime.detail, { executablePath: process.execPath, version: 'fake-1.0.0' })
   const first = await client.send({ sessionId: chat.sessionId, input: 'hello' })
   assert.equal(first.status, 'active')
   const events = await finished(client, first.requestId)
@@ -596,7 +597,10 @@ test('runtime missing, wrong version or unsafe configuration: clear refusal, cha
     openCode: { executable: join(dir, 'no-opencode.exe'), launcherArgs: [] },
   })
   const chat = await configured(call, provider.baseUrl)
-  assert.deepEqual((await call('settings')).data.runtime, { available: false, reason: 'RUNTIME_UNAVAILABLE' })
+  const unavailable = (await call('settings')).data.runtime
+  assert.equal(unavailable.available, false)
+  assert.equal(unavailable.reason, 'RUNTIME_UNAVAILABLE')
+  assert.deepEqual(unavailable.detail.searchedLocations, [join(dir, 'no-opencode.exe')])
   const missing = await call('requests', 'POST', { sessionId: chat.sessionId, input: 'hello' })
   assert.deepEqual([missing.status, missing.data.error.code], [503, 'RUNTIME_UNAVAILABLE'])
   assert.deepEqual((await call(`sessions/${chat.sessionId}/history`)).data, [])

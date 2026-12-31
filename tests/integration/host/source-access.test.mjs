@@ -41,7 +41,7 @@ test('access with no project folder has no cwd fallback; links and root replacem
   assert.equal((await empty.planRead(join(f.dir, 'outside.txt'), true, signal)).decision, 'ask')
   await symlink(join(f.dir, 'other'), join(f.project, 'escape'), process.platform === 'win32' ? 'junction' : 'dir')
   const access = await files.createSourceAccess({ root: f.project, deniedRoots: f.deniedRoots })
-  await assert.rejects(access.planRead('escape/private.txt', false, signal), { code: 'SOURCE_ACCESS_DENIED' })
+  await assert.rejects(access.planRead('escape/private.txt', false, signal), { code: 'SOURCE_OUTSIDE_WORKSPACE' })
   const plan = await access.planRead('notes.txt', false, signal)
   await rename(f.project, join(f.dir, 'moved'))
   await mkdir(f.project)

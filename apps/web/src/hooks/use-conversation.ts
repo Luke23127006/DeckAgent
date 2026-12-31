@@ -1070,6 +1070,9 @@ export class Conversation<D extends ConversationDeck = ConversationDeck> {
   async finish(target: RequestStreamTarget): Promise<void> {
     const { requestId, sessionId, generation } = target
     this.endedRequests.add(requestId)
+    // Release the active slot before saved reads render the terminal state, so a fast follow-up is sent, not queued.
+    if (this.generation === generation && this.currentId === sessionId && this.activeRequestId === requestId)
+      this.activeRequestId = undefined
     try {
       await Promise.all([
         this.showHistory(sessionId, generation),

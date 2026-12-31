@@ -36,7 +36,9 @@ test('a dependency installation supplies the pinned runtime without a global Ope
       headers: { authorization: `Bearer ${app.token}` },
     })
   ).json()
-  assert.deepEqual(settings.runtime, { available: true })
+  assert.equal(settings.runtime.available, true)
+  assert.equal(settings.runtime.detail?.version, '1.19.5')
+  assert.equal(typeof settings.runtime.detail?.executablePath, 'string')
 })
 
 test('release resources contain the pinned executable, its digest and license, and can be prepared twice', {
@@ -66,18 +68,25 @@ test('release resources contain the pinned executable, its digest and license, a
       })
     ).json()
   try {
-    assert.deepEqual((await settings()).runtime, { available: true })
+    const runtime = (await settings()).runtime
+    assert.equal(runtime.available, true)
+    assert.equal(runtime.detail?.version, '1.19.5')
+    assert.equal(typeof runtime.detail?.executablePath, 'string')
   } finally {
     await app.close()
   }
   await writeFile(join(target, 'manifest.json'), JSON.stringify({ ...manifest, sha256: '0'.repeat(64) }))
   app = await startLocalWeb({ dataDir: join(dir, 'data'), openCode: { resourceDir: target } })
   try {
-    assert.deepEqual(
-      (await settings()).runtime,
-      { available: false, reason: 'RUNTIME_UNAVAILABLE' },
+    const runtime = (await settings()).runtime
+    assert.equal(
+      runtime.available,
+      false,
       'A damaged bundled executable must not silently fall back to the workspace/global runtime',
     )
+    assert.equal(runtime.reason, 'RUNTIME_UNAVAILABLE')
+    assert.ok(Array.isArray(runtime.detail?.searchedLocations))
+    assert.equal(typeof runtime.detail?.fixHint, 'string')
   } finally {
     await app.close()
   }
@@ -108,7 +117,15 @@ test('startup reports a broken explicit override before sending and does not fal
           headers: { authorization: `Bearer ${app.token}` },
         })
       ).json()
-      assert.deepEqual(settings.runtime, { available: false, reason })
+      assert.equal(settings.runtime.available, false)
+      assert.equal(settings.runtime.reason, reason)
+      if (reason === 'RUNTIME_VERSION_UNSUPPORTED') {
+        assert.equal(settings.runtime.detail?.executablePath, executable)
+        assert.equal(settings.runtime.detail?.version, '1.19.5')
+      } else {
+        assert.deepEqual(settings.runtime.detail?.searchedLocations, [executable])
+      }
+      assert.equal(typeof settings.runtime.detail?.fixHint, 'string')
     } finally {
       await app.close()
     }

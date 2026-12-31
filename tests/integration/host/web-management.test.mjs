@@ -300,6 +300,10 @@ test('The interface theme is kept by the Host, so it survives a restart on a dif
     assert.deepEqual(await (await call(app, '/api/preferences')).json(), {
       theme: 'system',
       background: 'none',
+      sendKey: 'enter',
+      notifications: { desktop: false, sound: false },
+      defaultModel: null,
+      onboardingDismissed: false,
       version: 0,
     })
     assert.match(
@@ -329,6 +333,10 @@ test('The interface theme is kept by the Host, so it survives a restart on a dif
     assert.deepEqual(await (await call(app, '/api/preferences')).json(), {
       theme: 'dark',
       background: 'none',
+      sendKey: 'enter',
+      notifications: { desktop: false, sound: false },
+      defaultModel: null,
+      onboardingDismissed: false,
       version: 1,
     })
     assert.match(await (await fetch(`${app.origin}/theme.js`)).text(), /classList\.add\('dark'\)/)
@@ -364,7 +372,15 @@ test('The Host keeps the backdrop next to the theme, and a write of one preferen
     }
     assert.equal((await put(app, { theme: 'dark', expectedVersion: 0 })).status, 200)
     const saved = await put(app, { background: 'koi', expectedVersion: 1 })
-    assert.deepEqual(await saved.json(), { theme: 'dark', background: 'koi', version: 2 })
+    assert.deepEqual(await saved.json(), {
+      theme: 'dark',
+      background: 'koi',
+      sendKey: 'enter',
+      notifications: { desktop: false, sound: false },
+      defaultModel: null,
+      onboardingDismissed: false,
+      version: 2,
+    })
     assert.equal((await put(app, { background: 'rain', expectedVersion: 1 })).status, 409, 'A stale write is refused')
     assert.match(await (await fetch(`${app.origin}/theme.js`)).text(), /dataset\.background='koi'/)
   } finally {
@@ -375,10 +391,22 @@ test('The Host keeps the backdrop next to the theme, and a write of one preferen
     assert.deepEqual(await (await call(app, '/api/preferences')).json(), {
       theme: 'dark',
       background: 'koi',
+      sendKey: 'enter',
+      notifications: { desktop: false, sound: false },
+      defaultModel: null,
+      onboardingDismissed: false,
       version: 2,
     })
     const both = await put(app, { theme: 'light', background: 'none', expectedVersion: 2 })
-    assert.deepEqual(await both.json(), { theme: 'light', background: 'none', version: 3 })
+    assert.deepEqual(await both.json(), {
+      theme: 'light',
+      background: 'none',
+      sendKey: 'enter',
+      notifications: { desktop: false, sound: false },
+      defaultModel: null,
+      onboardingDismissed: false,
+      version: 3,
+    })
     assert.doesNotMatch(await (await fetch(`${app.origin}/theme.js`)).text(), /background/)
   } finally {
     await app.close()
@@ -414,7 +442,15 @@ test('An existing web.sqlite without the preferences table is upgraded in place'
   const app = await startLocalWeb(options)
   try {
     const response = await fetch(`${app.origin}/api/preferences`, { headers: { authorization: `Bearer ${app.token}` } })
-    assert.deepEqual(await response.json(), { theme: 'system', background: 'none', version: 0 })
+    assert.deepEqual(await response.json(), {
+      theme: 'system',
+      background: 'none',
+      sendKey: 'enter',
+      notifications: { desktop: false, sound: false },
+      defaultModel: null,
+      onboardingDismissed: false,
+      version: 0,
+    })
   } finally {
     await app.close()
   }

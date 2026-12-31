@@ -79,6 +79,39 @@ async function chooseInMenu(evaluate, list, value) {
   await closeMenu(evaluate)
 }
 
+/** Opens the `...` menu of a workspace row and picks one action. */
+async function workspaceAction(evaluate, action, workspaceId) {
+  await eventually(async () => {
+    const opened = await evaluate(
+      `(() => {
+        const scoped = ${JSON.stringify(workspaceId ?? '')} ? document.querySelector('[data-workspace-id="' + ${JSON.stringify(workspaceId ?? '')} + '"]') : document.querySelector('.workspace-controls [aria-current=location]')?.closest('[data-workspace-id]');
+        const button = scoped?.querySelector('[data-part=actions]:not(:disabled)');
+        if (!button) return false;
+        if (button.getAttribute('aria-expanded') !== 'true') button.click();
+        return true;
+      })()`,
+    )
+    return opened && (await evaluate(`!!document.querySelector('[role=menu]:not([hidden]) [data-action="${action}"]')`))
+  }, `Workspace action ${action} did not open`)
+  await evaluate(`document.querySelector('[role=menu]:not([hidden]) [data-action="${action}"]').click(); true`)
+}
+
+/** Reads and clicks a button of the open native confirmation dialog. */
+async function confirmDialog(evaluate, label) {
+  await eventually(
+    () =>
+      evaluate(`!![...document.querySelectorAll('dialog[open]')].find(d => d.querySelector('#confirm-dialog-title'))`),
+    'Confirmation dialog did not open',
+  )
+  await evaluate(`(() => {
+    const dialog = [...document.querySelectorAll('dialog[open]')].find(d => d.querySelector('#confirm-dialog-title'));
+    const button = [...dialog.querySelectorAll('button')].find(b => b.textContent.trim() === ${JSON.stringify(label)});
+    if (!button) throw new Error('Confirmation button missing');
+    button.click();
+    return true;
+  })()`)
+}
+
 async function chooseChat(evaluate, id) {
   const selector = `.chat-navigation button[data-session-id="${id}"]`
   await eventually(
@@ -724,7 +757,7 @@ test('Create deck UI collects missing answers, revises, confirms once, previews 
     await eventually(
       () =>
         evaluate(
-          `document.querySelector('.composer textarea').value==='' && !document.querySelector('.send-action').hidden && !document.querySelector('.send-action').disabled`,
+          `document.querySelector('.composer textarea').value==='' && document.querySelector('.stop-action').hidden && !document.querySelector('.send-action').disabled`,
         ),
       'Request did not finish',
     )
@@ -1192,7 +1225,7 @@ test('saving a Custom API model ID from the input makes it available without a s
   await eventually(
     () =>
       evaluate(
-        `location.pathname === '/settings' && !!document.querySelector('.settings-dialog[open] :is(.settings-start, .settings-form)')`,
+        `location.pathname === '/settings/models' && !!document.querySelector('.settings-dialog[open] :is(.settings-start, .settings-form)')`,
       ),
     'Settings dialog missing',
   )
@@ -1225,7 +1258,7 @@ test('saving a Custom API model ID from the input makes it available without a s
   await eventually(
     () =>
       evaluate(
-        `location.pathname === '/settings' && document.querySelector('.settings-dialog nav')?.textContent.includes('Custom fixture')`,
+        `location.pathname === '/settings/models' && document.querySelector('.settings-dialog nav[aria-label="Model settings"]')?.textContent.includes('Custom fixture')`,
       ),
     'Settings reload lost authentication or the saved provider',
     {
@@ -1414,7 +1447,7 @@ test('interactive composer: model choice, Send, live reply and Stop survive a re
   )
   assert.equal(
     await evaluate(
-      `document.querySelector('.stop-action').checkVisibility() && document.querySelector('.send-action').hidden`,
+      `document.querySelector('.stop-action').checkVisibility() && !document.querySelector('.send-action').hidden && !document.querySelector('.send-action').disabled`,
     ),
     true,
   )
@@ -1529,7 +1562,7 @@ test('interactive composer: model choice, Send, live reply and Stop survive a re
   await eventually(
     () =>
       evaluate(
-        `location.pathname === '/settings' && !!document.querySelector('.settings-dialog[open] :is(.settings-start, .settings-form)')`,
+        `location.pathname === '/settings/models' && !!document.querySelector('.settings-dialog[open] :is(.settings-start, .settings-form)')`,
       ),
     'Settings dialog missing',
   )
@@ -1544,17 +1577,16 @@ test('interactive composer: model choice, Send, live reply and Stop survive a re
     input.dispatchEvent(new Event('input', {bubbles: true}));
   } true`)
   await setProviderField('Display name', 'Unsaved')
-  await evaluate(
-    `window.__discardPrompts=0;window.__settingsIndex=history.state.idx;window.confirm=()=>{window.__discardPrompts++;return false};history.back();true`,
-  )
+  await evaluate(`window.__settingsIndex=history.state.idx;history.back();true`)
+  await confirmDialog(evaluate, 'Cancel')
   await eventually(
-    () => evaluate(`window.__discardPrompts === 1 && history.state.idx === window.__settingsIndex`),
+    () =>
+      evaluate(
+        `!document.querySelector('#confirm-dialog-title') && history.state.idx === window.__settingsIndex && location.pathname === '/settings/models'`,
+      ),
     'History discard guard missing',
     {
-      describe: () =>
-        evaluate(
-          `({prompts:window.__discardPrompts,index:history.state.idx,expected:window.__settingsIndex,path:location.pathname})`,
-        ),
+      describe: () => evaluate(`({index:history.state.idx,expected:window.__settingsIndex,path:location.pathname})`),
     },
   )
   assert.equal(
@@ -1562,9 +1594,11 @@ test('interactive composer: model choice, Send, live reply and Stop survive a re
     'Unsaved',
     'Rejected history navigation must keep the draft',
   )
-  await evaluate(`window.confirm=()=>false;document.querySelector('[aria-label="Back to chat"]').click();true`)
-  assert.equal(await evaluate(`location.pathname`), '/settings', 'Declining discard must keep Settings open')
-  await evaluate(`window.confirm=()=>true;document.querySelector('[aria-label="Back to chat"]').click();true`)
+  await evaluate(`document.querySelector('[aria-label="Back to chat"]').click();true`)
+  await confirmDialog(evaluate, 'Cancel')
+  assert.equal(await evaluate(`location.pathname`), '/settings/models', 'Declining discard must keep Settings open')
+  await evaluate(`document.querySelector('[aria-label="Back to chat"]').click();true`)
+  await confirmDialog(evaluate, 'Discard changes')
   await eventually(() => evaluate(`!!document.querySelector('.composer select')`), 'Settings did not return to chat')
   await evaluate(
     `document.querySelector('[aria-label="Select model"]').click();document.querySelector('[aria-label="Add provider"]').click();true`,
@@ -1572,7 +1606,7 @@ test('interactive composer: model choice, Send, live reply and Stop survive a re
   await eventually(
     () =>
       evaluate(
-        `location.pathname === '/settings' && !!document.querySelector('.settings-dialog[open] :is(.settings-start, .settings-form)')`,
+        `location.pathname === '/settings/models' && !!document.querySelector('.settings-dialog[open] :is(.settings-start, .settings-form)')`,
       ),
     'Settings dialog missing',
   )
@@ -2147,10 +2181,22 @@ test('public research is explicit, config checks the free key and stored excerpt
   )
   assert.equal(await evaluate(`document.querySelector('.research-dialog a').href`), 'https://example.org/report')
   await evaluate(
-    `document.querySelector('.research-dialog').close(); [...document.querySelectorAll('button')].find(b=>b.textContent==='Search settings').click(); true`,
+    `document.querySelector('.research-dialog').close(); document.querySelector('.account-trigger').click(); true`,
   )
   await eventually(
-    () => evaluate(`!!document.querySelector('.research-settings')`),
+    () => evaluate(`!!document.querySelector('#account-menu:not([hidden])')`),
+    'Settings menu did not open',
+  )
+  await evaluate(
+    `[...document.querySelectorAll('#account-menu button')].find(b=>b.textContent.includes('Models & Runtimes')).click(); true`,
+  )
+  await eventually(
+    () => evaluate(`location.pathname === '/settings/models' && !!document.querySelector('.settings-dialog[open]')`),
+    'Settings did not open',
+  )
+  await evaluate(`document.querySelector('[data-settings-section="search"]').click(); true`)
+  await eventually(
+    () => evaluate(`location.pathname === '/settings/search' && !!document.querySelector('.research-settings')`),
     'Settings did not open at the Tavily key',
   )
   await evaluate(
@@ -2227,14 +2273,17 @@ test('attachments survive reload and Chat switching, preview safely, reject inva
     'Uploaded file did not become ready',
   )
   await evaluate(`document.querySelector('.attachment-row button').click(); true`)
-  await eventually(() => evaluate(`!!document.querySelector('.attachment-preview[open] pre')`), 'Preview not shown')
+  await eventually(
+    () => evaluate(`!!document.querySelector('dialog[open] [data-testid="attachment-preview-text"]')`),
+    'Preview not shown',
+  )
   assert.equal(
     await evaluate(
-      `document.querySelector('.attachment-preview pre').textContent.includes('<script>') && !window.attachmentExecuted`,
+      `document.querySelector('[data-testid="attachment-preview-text"]').textContent.includes('<script>') && !window.attachmentExecuted`,
     ),
     true,
   )
-  await evaluate(`document.querySelector('.attachment-preview button').click(); true`)
+  await evaluate(`document.querySelector('dialog[open] [aria-label="Close preview"]').click(); true`)
   const documentNode = await protocol.call('DOM.getDocument')
   const pickerNode = await protocol.call('DOM.querySelector', {
     nodeId: documentNode.root.nodeId,
@@ -2255,11 +2304,11 @@ test('attachments survive reload and Chat switching, preview safely, reject inva
     `[...document.querySelectorAll('.attachment-row')].find(row=>row.querySelector('.attachment-name').textContent==='sample.png').querySelector('button').click(); true`,
   )
   await eventually(
-    () => evaluate(`document.querySelector('.attachment-preview img')?.naturalWidth > 0`),
+    () => evaluate(`document.querySelector('dialog[open] img')?.naturalWidth > 0`),
     'Normalized image preview did not render',
   )
   await evaluate(
-    `document.querySelector('.attachment-preview button').click(); [...document.querySelectorAll('.attachment-row')].find(row=>row.querySelector('.attachment-name').textContent==='sample.png').querySelectorAll('button')[1].click(); true`,
+    `document.querySelector('dialog[open] [aria-label="Close preview"]').click(); [...document.querySelectorAll('.attachment-row')].find(row=>row.querySelector('.attachment-name').textContent==='sample.png').querySelector('[aria-label="Remove file"]').click(); true`,
   )
   await eventually(
     () =>
@@ -2600,13 +2649,9 @@ test('real browser boots without a model: workspaces, chats, drafts and an unrea
       ),
     'Workspace not selected again',
   )
-  // The workspace actions stay locked while the new chat of the page starts; a press then does nothing, as for a user.
-  await eventually(async () => {
-    await evaluate(
-      `(() => { if (!document.querySelector('.workspace-dialog').open) document.querySelector('[data-action=rename-workspace]').click(); return true })()`,
-    )
-    return evaluate(`document.querySelector('.workspace-dialog').open`)
-  }, 'Rename dialog did not open')
+  // The workspace actions stay locked while the new chat of the page starts; the menu opens once the row unlocks.
+  await workspaceAction(evaluate, 'rename-workspace')
+  await eventually(() => evaluate(`document.querySelector('.workspace-dialog').open`), 'Rename dialog did not open')
   await evaluate(
     `document.querySelector('.workspace-dialog input').value='   '; document.querySelector('.workspace-dialog form').requestSubmit(); true`,
   )
@@ -2628,7 +2673,7 @@ test('real browser boots without a model: workspaces, chats, drafts and an unrea
     'Rename failed',
   )
   // UC-013 A2: remove after confirm; its chats move to the default workspace; the default workspace is in use.
-  await evaluate(`document.querySelector('[data-action=remove-workspace]').click(); true`)
+  await workspaceAction(evaluate, 'remove-workspace')
   await eventually(
     () => evaluate(`document.querySelector('.workspace-dialog').open`),
     'Remove confirmation did not open',
@@ -2772,13 +2817,9 @@ test('Browser updates workspaces from /api/changes and handles WORKSPACES_STALE 
     };
   } true`)
 
-  // The workspace actions stay locked while the new chat of the page starts; a press then does nothing, as for a user.
-  await eventually(async () => {
-    await evaluate(
-      `(() => { if (!document.querySelector('.workspace-dialog').open) document.querySelector('[data-action=rename-workspace]').click(); return true })()`,
-    )
-    return evaluate(`document.querySelector('.workspace-dialog').open`)
-  }, 'Rename dialog did not open')
+  // The workspace actions stay locked while the new chat of the page starts; the menu opens once the row unlocks.
+  await workspaceAction(evaluate, 'rename-workspace')
+  await eventually(() => evaluate(`document.querySelector('.workspace-dialog').open`), 'Rename dialog did not open')
   await evaluate(
     `document.querySelector('.workspace-dialog input').value = 'Tên bị cũ'; document.querySelector('.workspace-dialog form').requestSubmit(); true`,
   )
@@ -2937,7 +2978,8 @@ test('A settings save after a change in another client gets PROVIDERS_STALE, rea
     `document.querySelector('[aria-label="Select model"]').click();document.querySelector('.model-manage').click();true`,
   )
   await eventually(
-    () => evaluate(`location.pathname === '/settings' && !!document.querySelector('[aria-label="Provider ID"]')`),
+    () =>
+      evaluate(`location.pathname === '/settings/models' && !!document.querySelector('[aria-label="Provider ID"]')`),
     'Settings route missing',
   )
   await evaluate(
@@ -3208,7 +3250,19 @@ test('A research save after a change in another client gets PREFERENCES_STALE, r
     'Browser boot failed',
   )
   await delay(300)
-  await evaluate(`[...document.querySelectorAll('button')].find(b=>b.textContent==='Search settings').click();true`)
+  await evaluate(`document.querySelector('.account-trigger').click();true`)
+  await eventually(
+    () => evaluate(`!!document.querySelector('#account-menu:not([hidden])')`),
+    'Settings menu did not open',
+  )
+  await evaluate(
+    `[...document.querySelectorAll('#account-menu button')].find(b=>b.textContent.includes('Models & Runtimes')).click(); true`,
+  )
+  await eventually(
+    () => evaluate(`location.pathname === '/settings/models' && !!document.querySelector('.settings-dialog[open]')`),
+    'Settings did not open',
+  )
+  await evaluate(`document.querySelector('[data-settings-section="search"]').click(); true`)
   await eventually(() => evaluate(`!!document.querySelector('.research-settings')`), 'Tavily settings missing')
   await evaluate(
     `{const input=document.querySelector('.research-settings input[type=password]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'typed-in-dialog');input.dispatchEvent(new Event('input',{bubbles:true}))} true`,
@@ -3498,4 +3552,201 @@ test('selected interview answers go to DeckAgent as a selection, not as text in 
   )
   assert.equal(await evaluate(`document.querySelector('.composer textarea').value`), '')
   assert.equal(await evaluate(`document.querySelectorAll('[data-answered]').length`), 0, 'A sent selection is cleared')
+})
+
+test('Wave 2 browser shell: onboarding dismissal, inline chat CRUD via ConfirmDialog, Ctrl+K palette search and unified Settings sections', {
+  timeout: 90000,
+}, async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'deckagent-wave2-shell-'))
+  let app, session
+  t.after(async () => {
+    try {
+      await closeBrowser(session)
+      if (app) await app.close()
+    } finally {
+      await rm(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 })
+    }
+  })
+  const database = join(dir, 'data', 'db')
+  const chats = openSessionStore(join(database, 'sessions.sqlite'))
+  for (const [id, text] of [
+    ['wave2-chat', 'Wave two chat for the sidebar'],
+    ['palette-chat', 'Unique palette needle term in history'],
+  ]) {
+    await chats.open(id)
+    await chats.append(id, [
+      { role: 'user', content: text },
+      { role: 'assistant', content: `Saved ${id}` },
+    ])
+  }
+  chats.close()
+  session = await openBrowser(dir)
+  const { protocol, evaluate } = session
+  app = await startLocalWeb({ dataDir: join(dir, 'data'), home: join(dir, 'home'), openCode: fakeOpenCode(dir) })
+  const api = async (path, method = 'GET', body) => {
+    const response = await fetch(`${app.origin}/api/${path}`, {
+      method,
+      headers: { authorization: `Bearer ${app.token}`, 'content-type': 'application/json' },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    })
+    assert.equal(response.ok, true, `${method} ${path} failed`)
+    return response.json()
+  }
+  await protocol.call('Page.navigate', { url: `${app.origin}/#token=${app.token}` })
+  await eventually(
+    () =>
+      evaluate(
+        `!!document.querySelector('.workspace-page-title') && !!document.querySelector('.chat-navigation [data-session-id="wave2-chat"]')`,
+      ),
+    'Browser boot failed',
+  )
+
+  // First-run onboarding checklist is dismissed and the Host keeps that choice after reload.
+  await eventually(
+    () => evaluate(`!!document.querySelector('[data-slot="onboarding-card"]')`),
+    'Onboarding card missing',
+  )
+  assert.equal(
+    await evaluate(`document.querySelector('[data-slot="onboarding-card"]').textContent.includes('Set up DeckAgent')`),
+    true,
+  )
+  await evaluate(
+    `[...document.querySelectorAll('[data-slot="onboarding-card"] button')].find(b=>b.textContent==='Dismiss').click(); true`,
+  )
+  await eventually(
+    () => evaluate(`!document.querySelector('[data-slot="onboarding-card"]')`),
+    'Onboarding card did not close',
+  )
+  await eventually(
+    async () => (await api('preferences')).onboardingDismissed === true,
+    'Onboarding dismissal not saved',
+  )
+  await protocol.call('Page.reload')
+  await eventually(() => evaluate(`!!document.querySelector('.workspace-page-title')`), 'Reload failed')
+  assert.equal(
+    await evaluate(`!!document.querySelector('[data-slot="onboarding-card"]')`),
+    false,
+    'Dismissed onboarding must stay hidden after reload',
+  )
+
+  // Inline chat rename from the sidebar `...` menu.
+  await eventually(
+    () => evaluate(`!!document.querySelector('[data-chat-actions="wave2-chat"]')`),
+    'Chat actions button missing',
+  )
+  await evaluate(`document.querySelector('[data-chat-actions="wave2-chat"]').click(); true`)
+  await eventually(
+    () => evaluate(`!!document.querySelector('[role=menu]:not([hidden]) [data-action="rename-chat"]')`),
+    'Chat actions menu missing',
+  )
+  await evaluate(`document.querySelector('[role=menu]:not([hidden]) [data-action="rename-chat"]').click(); true`)
+  await eventually(() => evaluate(`!!document.querySelector('[aria-label="Chat name"]')`), 'Rename field missing')
+  await evaluate(`{
+    const input = document.querySelector('[aria-label="Chat name"]');
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, 'Renamed wave2 chat');
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+  } true`)
+  await eventually(
+    () =>
+      evaluate(`document.querySelector('[data-session-id="wave2-chat"] strong')?.textContent === 'Renamed wave2 chat'`),
+    'Inline rename did not show',
+  )
+  await eventually(
+    async () => (await api('sessions')).find(chat => chat.sessionId === 'wave2-chat')?.title === 'Renamed wave2 chat',
+    'Inline rename was not saved',
+  )
+
+  // Chat deletion goes through `<ConfirmDialog>`; Cancel leaves the chat, confirm deletes it.
+  await evaluate(`document.querySelector('[data-chat-actions="wave2-chat"]').click(); true`)
+  await eventually(
+    () => evaluate(`!!document.querySelector('[role=menu]:not([hidden]) [data-action="delete-chat"]')`),
+    'Delete chat action missing',
+  )
+  await evaluate(`document.querySelector('[role=menu]:not([hidden]) [data-action="delete-chat"]').click(); true`)
+  await eventually(
+    () =>
+      evaluate(`document.querySelector('#confirm-dialog-title')?.textContent === 'Delete chat “Renamed wave2 chat”?'`),
+    'Delete confirmation missing',
+  )
+  await confirmDialog(evaluate, 'Cancel')
+  assert.equal(
+    await evaluate(`!!document.querySelector('[data-session-id="wave2-chat"]')`),
+    true,
+    'Cancel must keep the chat',
+  )
+  await evaluate(`document.querySelector('[data-chat-actions="wave2-chat"]').click(); true`)
+  await eventually(
+    () => evaluate(`!!document.querySelector('[role=menu]:not([hidden]) [data-action="delete-chat"]')`),
+    'Delete chat action missing again',
+  )
+  await evaluate(`document.querySelector('[role=menu]:not([hidden]) [data-action="delete-chat"]').click(); true`)
+  await confirmDialog(evaluate, 'Delete chat')
+  await eventually(
+    () => evaluate(`!document.querySelector('[data-session-id="wave2-chat"]')`),
+    'Deleted chat stayed in the sidebar',
+  )
+  await eventually(
+    async () => !(await api('sessions')).some(chat => chat.sessionId === 'wave2-chat'),
+    'Chat deletion was not saved',
+  )
+
+  // Ctrl+K palette searches titles and history, then opens the selected chat.
+  await api('sessions/palette-chat', 'PATCH', { title: 'Palette needle chat' })
+  await eventually(
+    () =>
+      evaluate(
+        `document.querySelector('[data-session-id="palette-chat"] strong')?.textContent === 'Palette needle chat'`,
+      ),
+    'Palette chat title did not update',
+  )
+  await evaluate(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true })); true`)
+  const paletteInput = `document.querySelector('dialog[open] [role=combobox][aria-label="Command palette"]')`
+  await eventually(() => evaluate(`!!${paletteInput}`), 'Command palette did not open')
+  await evaluate(`{
+    const input = ${paletteInput};
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, 'needle');
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  } true`)
+  await eventually(
+    () =>
+      evaluate(
+        `document.querySelector('[role=group][aria-label="Chat matches"]')?.textContent.includes('Palette needle chat')`,
+      ),
+    'Palette FTS match missing',
+  )
+  await evaluate(
+    `[...document.querySelectorAll('[role=option]')].find(option => option.textContent.includes('Palette needle chat')).click(); true`,
+  )
+  await eventually(
+    () => evaluate(`sessionStorage.getItem('deckagent-session') === 'palette-chat'`),
+    'Palette did not open the matched chat',
+  )
+
+  // Unified Settings sections live on /settings/:section.
+  await protocol.call('Page.navigate', { url: `${app.origin}/settings/general#token=${app.token}` })
+  await eventually(
+    () =>
+      evaluate(
+        `location.pathname === '/settings/general' && !!document.querySelector('.settings-dialog[open]') && document.querySelector('[data-settings-section="general"]')?.getAttribute('aria-pressed') === 'true'`,
+      ),
+    'General settings route missing',
+  )
+  assert.equal(await evaluate(`document.querySelector('.settings-title h3')?.textContent === 'General'`), true)
+  assert.equal(await evaluate(`!!document.querySelector('#general-default-model')`), true)
+  await evaluate(`document.querySelector('[data-settings-section="diagnostics"]').click(); true`)
+  await eventually(
+    () =>
+      evaluate(
+        `location.pathname === '/settings/diagnostics' && document.querySelector('[data-settings-section="diagnostics"]')?.getAttribute('aria-pressed') === 'true'`,
+      ),
+    'Diagnostics settings route missing',
+  )
+  await eventually(
+    () =>
+      evaluate(
+        `[...document.querySelectorAll('.settings-dialog button')].some(button => button.textContent.includes('Export diagnostics'))`,
+      ),
+    'Diagnostics export control missing',
+  )
 })

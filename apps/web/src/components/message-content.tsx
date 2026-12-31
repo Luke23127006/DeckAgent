@@ -45,6 +45,7 @@ function safeHref(value: unknown): string | undefined {
 }
 
 const components: Components = {
+  h1: ({ children }) => <h2>{children}</h2>,
   a: ({ href, children }) => {
     const safe = safeHref(href)
     return safe ? (

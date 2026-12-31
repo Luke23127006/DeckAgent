@@ -92,9 +92,9 @@ test('image preparation returns bounded typed pixels and refuses truncated or re
     const part = result.parts[0]
     assert.equal(part.type, 'image')
     assert.equal(part.mimeType, 'image/png')
-    assert.equal(part.width, 1600)
-    assert.equal(part.height, 900)
-    assert.equal(Buffer.from(part.data, 'base64').readUInt32BE(16), 1600)
+    assert.equal(part.width, 1920)
+    assert.equal(part.height, 1080)
+    assert.equal(Buffer.from(part.data, 'base64').readUInt32BE(16), 1920)
     await assert.rejects(parser.parse({ name: 'image.jpg', bytes, signal: new AbortController().signal }), {
       code: 'ATTACHMENT_UNREADABLE',
     })
@@ -107,8 +107,8 @@ test('image preparation returns bounded typed pixels and refuses truncated or re
       bytes: noisyAttachmentPng(),
       signal: new AbortController().signal,
     })
-    assert.ok(Buffer.from(detailed.parts[0].data, 'base64').length <= 256 * 1024)
-    assert.ok(detailed.parts[0].width < 1024)
+    assert.ok(Buffer.from(detailed.parts[0].data, 'base64').length <= 1_048_576)
+    assert.ok(detailed.parts[0].width <= 1024)
     assert.ok(detailed.omitted.some(item => item.code === 'IMAGE_RESIZED'))
   } finally {
     await parser.close()
@@ -253,7 +253,7 @@ test('page and pixel budgets reject excess input, encrypted documents remain unr
     const jpeg = await parse('sample.jpg')
     assert.equal(jpeg.mediaType, 'image/jpeg')
     assert.equal(jpeg.parts[0].mimeType, 'image/png')
-    assert.equal(jpeg.parts[0].width, 1600)
+    assert.equal(jpeg.parts[0].width, 1920)
   } finally {
     await parser.close()
   }

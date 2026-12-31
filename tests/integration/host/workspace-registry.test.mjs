@@ -347,7 +347,7 @@ test('a damaged or foreign Workspace database is refused without being reset', a
   assert.equal((await stat(path)).size, 'not a database at all'.length)
 })
 
-test('schema 1 workspaces.sqlite upgrades to schema 2 in place while keeping workspaces and selection', async t => {
+test('schema 1 workspaces.sqlite upgrades to schema 3 in place while keeping workspaces and selection', async t => {
   const { dir, home, dataRoot } = await setup(t)
   const dbPath = join(dataRoot, 'db', 'workspaces.sqlite')
   await mkdir(join(dataRoot, 'db'), { recursive: true })
@@ -391,7 +391,7 @@ test('schema 1 workspaces.sqlite upgrades to schema 2 in place while keeping wor
   registry.close()
 
   const check = new DatabaseSync(dbPath)
-  assert.equal(Number(check.prepare('PRAGMA user_version').get().user_version), 2)
+  assert.equal(Number(check.prepare('PRAGMA user_version').get().user_version), 3)
   check.close()
 })
 

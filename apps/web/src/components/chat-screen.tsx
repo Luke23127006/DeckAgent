@@ -812,7 +812,12 @@ export function ChatScreen(props: { readonly initialSessionId?: string; readonly
           pathname: section === 'research' ? '/settings/search' : '/settings/models',
           hash: place.current.hash,
         },
-        { state: { background: place.current.pathname } },
+        {
+          state: {
+            background: place.current.pathname,
+            ...(section === 'add' ? { section: 'add' } : {}),
+          },
+        },
       ),
     missingChat: () => props.onMissingChat?.(),
     navigateToChat: sessionId =>

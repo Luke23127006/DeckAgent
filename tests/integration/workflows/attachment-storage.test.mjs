@@ -91,7 +91,7 @@ test('v5 source identities and approval records survive preparation migration wi
   store.close()
   const v5 = new DatabaseSync(join(dir, 'sessions.sqlite'))
   v5.exec(
-    'DROP TABLE change_versions; DROP TABLE research_sources; DROP TABLE request_research; ALTER TABLE attachments DROP COLUMN preparation; ALTER TABLE attachments DROP COLUMN parsed_fingerprint; PRAGMA user_version = 5;',
+    'DROP TABLE drafts; DROP TABLE sessions_fts; DROP TABLE messages_fts; DROP TABLE change_versions; DROP TABLE research_sources; DROP TABLE request_research; ALTER TABLE attachments DROP COLUMN preparation; ALTER TABLE attachments DROP COLUMN parsed_fingerprint; PRAGMA user_version = 5;',
   )
   v5.close()
   const upgraded = open()
@@ -145,7 +145,7 @@ test('request admission binds ready attachments atomically and failed admission 
   store.close()
   const reopened = open()
   assert.deepEqual(await reopened.read('a'), [{ role: 'user', content: '', attachments: [ready] }])
-  assert.equal((await reopened.chats()).find(chat => chat.sessionId === 'a').title, 'notes.txt')
+  assert.equal((await reopened.chats()).find(chat => chat.sessionId === 'a').title, 'New chat')
 })
 
 test('managed bytes survive committed restart; unsent uploads expire with the draft and foreign reads fail', async t => {

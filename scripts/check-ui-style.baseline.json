@@ -1,7 +1,7 @@
 {
   "counts": {
     "legacy-css-rules": 524,
-    "raw-button": 73,
+    "raw-button": 55,
     "palette-color": 1
   },
   "known": {
@@ -14,9 +14,6 @@
       "ui-backdrop-filter": 1
     },
     "apps/web/src/components/workspace-actions-menu.tsx": {
-      "ui-backdrop-filter": 1
-    },
-    "apps/web/src/components/workspace-controls.tsx": {
       "ui-backdrop-filter": 1
     }
   }

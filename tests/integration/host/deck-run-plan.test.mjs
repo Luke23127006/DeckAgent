@@ -188,7 +188,9 @@ test('deck source grants expose the expected tool set for all sixteen flag combi
           assert.deepEqual(
             actual.tools?.schemas.map(s => s.name) ?? [],
             [
-              ...(material ? ['list_sources', 'read_source', 'read_external', 'read_attachment'] : []),
+              ...(material
+                ? ['list_sources', 'read_source', 'find_sources', 'search_sources', 'read_external', 'read_attachment']
+                : []),
               ...((material || briefPublicResearch) && hasResearchSources ? ['read_research'] : []),
               ...(briefPublicResearch && requestPublicResearch ? ['research_public'] : []),
             ],
