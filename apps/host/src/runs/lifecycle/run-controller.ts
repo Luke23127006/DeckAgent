@@ -1,8 +1,16 @@
 import { randomUUID } from 'node:crypto'
-import type { ApprovalView, RequestEvent, TerminalStatus } from '@deckagent/host-contracts'
+import { approvalDecisions } from '@deckagent/host-contracts'
+import type {
+  ApprovalDecision,
+  ApprovalDecisionBody,
+  ApprovalView,
+  RequestEvent,
+  TerminalStatus,
+} from '@deckagent/host-contracts'
 import { createRunBudget } from '../budget/index.ts'
 import type {
   AgentRuntime,
+  ApprovalOutcome,
   ApprovalStep,
   EnqueueRunInput,
   FailedQueuedRunRecord,
@@ -16,6 +24,8 @@ import type {
   RunEnqueuePlan,
   RunEvent,
   RunFinishMeta,
+  RunGrantHooks,
+  RunGrants,
   RunInput,
   RunLifecycleContext,
   RunOwner,
@@ -46,7 +56,11 @@ interface Execution {
   ended: boolean
   work: Promise<void>
   toolQueue: Promise<void>
-  waiting?: { readonly approvalId: string; readonly resolve: (allowed: boolean) => void }
+  waiting?: {
+    readonly approvalId: string
+    readonly step: ApprovalStep
+    readonly resolve: (outcome: ApprovalOutcome) => void
+  }
   readonly waitListeners: Set<(waiting: boolean) => void>
   budgetExceededReason?: RunBudgetReason
   loopHalted: boolean
@@ -69,6 +83,8 @@ export interface RunControllerOptions {
   readonly retryDelayMs?: number
   readonly maxRetries?: number
   readonly onOwnerIdle?: RunQueueDrain
+  /** Multi-scope grant hooks owned by the composition root (session/workspace grants and linked folders). */
+  readonly grants?: RunGrantHooks
   /** Live integration secrets that tool previews must also redact, for example the research key. */
   readonly secrets?: () => readonly (string | undefined)[]
 }
@@ -200,6 +216,43 @@ function withUsage(result: RunResult, usage: RunUsage): RunResult {
 
 function providerSecrets(provider: ProviderRunSettings | undefined): readonly (string | undefined)[] {
   return [provider?.key, provider?.auth?.kind === 'api-key' ? provider.auth.key : undefined]
+}
+
+function normalizeDecision(decisionOrBody: ApprovalDecisionBody | 'allow-once' | 'refuse'): ApprovalDecisionBody {
+  const body: ApprovalDecisionBody | { readonly decision: string; readonly guidance?: unknown } =
+    typeof decisionOrBody === 'string' ? { decision: decisionOrBody } : decisionOrBody
+  const decision = approvalDecisions.find(item => item === body.decision)
+  if (decision === undefined) throw new RunFailure('INVALID_REQUEST')
+  if (body.guidance === undefined) return { decision }
+  if (decision !== 'refuse' || typeof body.guidance !== 'string') throw new RunFailure('INVALID_REQUEST')
+  const guidance = body.guidance.trim()
+  if (guidance.length > 500) throw new RunFailure('INVALID_REQUEST')
+  return { decision, ...(guidance.length > 0 ? { guidance } : {}) }
+}
+
+function stepFromApproval(approval: ApprovalView): ApprovalStep {
+  const metadata = approval.metadata
+  const derivedScopeKey =
+    approval.operation === 'mcp-tool-call'
+      ? metadata?.serverId && metadata.toolName
+        ? `mcp:${metadata.serverId}:${metadata.toolName}`
+        : undefined
+      : approval.operation === 'web-fetch'
+        ? metadata?.host
+          ? `web-fetch:${metadata.host}`
+          : undefined
+        : metadata?.folderPath
+          ? `read-file:${metadata.folderPath}`
+          : undefined
+  return {
+    key: approval.approvalId,
+    operation: approval.operation,
+    target: approval.target,
+    reason: approval.reason,
+    ...(metadata === undefined ? {} : { metadata }),
+    ...(derivedScopeKey === undefined ? {} : { scopeKey: derivedScopeKey }),
+    ...(metadata?.readOnlyHint === undefined ? {} : { readOnlyHint: metadata.readOnlyHint }),
+  }
 }
 
 /**
@@ -343,24 +396,71 @@ export class RunController {
     return execution.work.then(() => this.get(requestId))
   }
 
-  decide(requestId: string, approvalId: string, decision: 'allow-once' | 'refuse'): ApprovalView {
+  decide(
+    requestId: string,
+    approvalId: string,
+    decisionOrBody: ApprovalDecisionBody | 'allow-once' | 'refuse',
+  ): ApprovalView | Promise<ApprovalView> {
+    const body = normalizeDecision(decisionOrBody)
+    const decision = body.decision
+    if (decision === 'allow-once' || decision === 'refuse') return this.commitDecision(requestId, approvalId, body)
+    const recordGrant = this.options.grants?.recordGrant
+    if (!recordGrant) return this.commitDecision(requestId, approvalId, body)
+    return this.recordGrantAndDecide(requestId, approvalId, body, decision, recordGrant)
+  }
+
+  private async recordGrantAndDecide(
+    requestId: string,
+    approvalId: string,
+    body: ApprovalDecisionBody,
+    decision: Exclude<ApprovalDecision, 'allow-once' | 'refuse'>,
+    recordGrant: NonNullable<RunGrantHooks['recordGrant']>,
+  ): Promise<ApprovalView> {
+    const approvals = this.options.store.approvals
+    if (!approvals) return this.commitDecision(requestId, approvalId, body)
+    let pending: ApprovalView | undefined
+    let owner: RunOwner | undefined
+    try {
+      pending = approvals.pending(requestId)
+      const execution = this.executions.get(requestId)
+      owner = execution?.owner ?? this.options.store.get(requestId)?.owner
+    } catch {
+      return this.commitDecision(requestId, approvalId, body)
+    }
+    if (!pending || pending.approvalId !== approvalId || !owner) return this.commitDecision(requestId, approvalId, body)
+    const execution = this.executions.get(requestId)
+    const step = execution?.waiting?.approvalId === approvalId ? execution.waiting.step : stepFromApproval(pending)
+    await recordGrant(owner, step, decision)
+    return this.commitDecision(requestId, approvalId, body)
+  }
+
+  private commitDecision(requestId: string, approvalId: string, body: ApprovalDecisionBody): ApprovalView {
     const approvals = this.options.store.approvals
     if (!approvals) throw new RunFailure('APPROVAL_NOT_FOUND')
     try {
-      const change = approvals.decide(requestId, approvalId, decision)
+      const decisionArg: ApprovalDecisionBody | 'allow-once' | 'refuse' =
+        body.decision === 'allow-once' || (body.decision === 'refuse' && body.guidance === undefined)
+          ? body.decision
+          : body
+      const change = approvals.decide(requestId, approvalId, decisionArg)
       for (const event of change.events) this.publish(event)
       const execution = this.executions.get(requestId)
       if (execution?.waiting?.approvalId === approvalId) {
         const waiter = execution.waiting
         delete execution.waiting
         this.notifyWaiters(execution, false)
-        waiter.resolve(change.approval.state === 'allowed')
+        waiter.resolve({
+          allowed: change.approval.state === 'allowed',
+          decision: body.decision,
+          ...(change.approval.guidance === undefined ? {} : { guidance: change.approval.guidance }),
+        })
       }
       return change.approval
     } catch (error) {
       const code = errorCodeOf(error)
       if (code === 'APPROVAL_NOT_FOUND' || code === 'REQUEST_NOT_FOUND') throw new RunFailure('APPROVAL_NOT_FOUND')
       if (code === 'APPROVAL_CONFLICT' || code === 'REQUEST_CLOSED') throw new RunFailure(code)
+      if (code === 'INVALID_REQUEST') throw new RunFailure('INVALID_REQUEST')
       const execution = this.executions.get(requestId)
       if (execution && !execution.ended) this.end(execution, 'failed', 'REQUEST_NOT_SAVED')
       throw new RunFailure('REQUEST_NOT_SAVED')
@@ -669,7 +769,7 @@ export class RunController {
             signal: execution.abort.signal,
             registered: this.options.contributions ?? [],
             providers: provider ? { resolve: async () => provider } : this.options.providers,
-            approve: step => this.approve(execution, step),
+            approve: step => this.approve(execution, step, current.grants),
             onApprovalWait: listener => {
               execution.waitListeners.add(listener)
               listener(!!execution.waiting)
@@ -819,7 +919,7 @@ export class RunController {
     execution.ended = true
     const waiting = execution.waiting
     delete execution.waiting
-    waiting?.resolve(false)
+    waiting?.resolve({ allowed: false })
     let written: readonly RequestEvent[] | undefined
 
     try {
@@ -899,9 +999,24 @@ export class RunController {
     this.publish(saved)
   }
 
-  private async approve(execution: Execution, step: ApprovalStep): Promise<boolean> {
+  private async approve(execution: Execution, step: ApprovalStep, plan: RunGrants): Promise<ApprovalOutcome> {
     const approvals = this.options.store.approvals
-    if (execution.ended || execution.abort.signal.aborted || !approvals) return false
+    if (execution.ended || execution.abort.signal.aborted || !approvals) return { allowed: false }
+    if (
+      plan.mode === 'plan' &&
+      step.readOnlyHint !== true &&
+      step.operation !== 'read-file' &&
+      step.operation !== 'web-fetch'
+    )
+      return { allowed: false, guidance: 'Plan mode is read-only. Mutating tools are blocked.' }
+    if (
+      plan.permissionMode === 'auto-read' &&
+      (step.operation === 'read-file' ||
+        step.operation === 'web-fetch' ||
+        (step.operation === 'mcp-tool-call' && step.readOnlyHint === true))
+    )
+      return { allowed: true }
+    if ((await this.options.grants?.isGranted?.(execution.owner, step)) === true) return { allowed: true }
 
     let change: ReturnType<NonNullable<RunStore['approvals']>['create']>
 
@@ -913,10 +1028,15 @@ export class RunController {
     }
 
     execution.hadApproval = true
-    if (change.approval.state === 'refused') return false
+    if (change.approval.state === 'refused')
+      return {
+        allowed: false,
+        decision: 'refuse',
+        ...(change.approval.guidance === undefined ? {} : { guidance: change.approval.guidance }),
+      }
 
-    const allowed = new Promise<boolean>(resolve => {
-      execution.waiting = { approvalId: change.approval.approvalId, resolve }
+    const allowed = new Promise<ApprovalOutcome>(resolve => {
+      execution.waiting = { approvalId: change.approval.approvalId, step, resolve }
     })
     this.notifyWaiters(execution, true)
 
@@ -951,7 +1071,7 @@ export class RunController {
       context: tools.context,
       manifest: tools.manifest,
       schemas: tools.schemas,
-      call: (name, args) => {
+      call: (name, args, signal) => {
         const work = execution.toolQueue.then(async () => {
           if (execution.ended || execution.abort.signal.aborted) return failure('REQUEST_CLOSED')
           if (!tools.schemas.some(tool => tool.name === name)) return failure('TOOL_NOT_ALLOWED')
@@ -995,7 +1115,7 @@ export class RunController {
           execution.hadToolCall = true
           let result: ToolResult
           try {
-            result = await tools.call(name, args)
+            result = await tools.call(name, args, signal)
           } catch (error) {
             if (execution.ended || execution.abort.signal.aborted) return failure('REQUEST_CLOSED')
             const code = errorCodeOf(error)

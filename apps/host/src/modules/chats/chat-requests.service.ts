@@ -1,5 +1,6 @@
 import type {
   AgentRequest,
+  ApprovalDecisionBody,
   ApprovalView,
   MarkedSlideRegion,
   ModelSelection,
@@ -30,7 +31,11 @@ import {
 export interface ChatRunOperations {
   start(plan: RunPlan, options?: RunStartOptions): Promise<RunSnapshot>
   get(requestId: string): RunSnapshot
-  decide(requestId: string, approvalId: string, decision: 'allow-once' | 'refuse'): ApprovalView
+  decide(
+    requestId: string,
+    approvalId: string,
+    decision: ApprovalDecisionBody | 'allow-once' | 'refuse',
+  ): ApprovalView | Promise<ApprovalView>
   events(requestId: string, after: number): readonly RequestEvent[]
   stop(requestId: string): RunSnapshot
   subscribe(listener: (event: RequestEvent) => void): () => void
@@ -125,6 +130,8 @@ function toQueuedView(record: QueuedRunRecord): QueuedRequestView {
     ...(payload.markedRegions === undefined ? {} : { markedRegions: payload.markedRegions }),
     ...(payload.contextRefs === undefined ? {} : { contextRefs: payload.contextRefs }),
     ...(payload.publicResearch === undefined ? {} : { publicResearch: payload.publicResearch }),
+    ...(payload.mode === undefined ? {} : { mode: payload.mode }),
+    ...(payload.mcpServerIds === undefined ? {} : { mcpServerIds: payload.mcpServerIds }),
   }
 }
 
@@ -372,8 +379,13 @@ export class ChatRequestService {
     }
   }
 
-  decide(requestId: string, approvalId: string, decision: 'allow-once' | 'refuse'): ApprovalView {
-    return this.deps.runs.decide(requestId, approvalId, decision)
+  decide(
+    requestId: string,
+    approvalId: string,
+    decision: ApprovalDecisionBody | 'allow-once' | 'refuse',
+  ): ApprovalView | Promise<ApprovalView> {
+    const body = typeof decision === 'string' ? { decision } : decision
+    return this.deps.runs.decide(requestId, approvalId, body)
   }
 
   events(requestId: string, after: number): readonly RequestEvent[] {
@@ -431,6 +443,8 @@ export class ChatRequestService {
       ...(request.markedRegions === undefined ? {} : { markedRegions: request.markedRegions }),
       ...(request.contextRefs === undefined ? {} : { contextRefs: request.contextRefs }),
       ...(request.publicResearch === undefined ? {} : { publicResearch: request.publicResearch }),
+      ...(request.mode === undefined ? {} : { mode: request.mode }),
+      ...(request.mcpServerIds === undefined ? {} : { mcpServerIds: request.mcpServerIds }),
       ...(request.retryOfRequestId === undefined ? {} : { retryOfRequestId: request.retryOfRequestId }),
       ...(request.deck === undefined ? {} : { deck: request.deck }),
       ...(request.continueDeck === true ? { continueDeck: true as const } : {}),
@@ -545,10 +559,7 @@ export class ChatRequestService {
     }
   }
 
-  private async discardFailedQueueAttachments(
-    sessionId: string,
-    attachmentIds: readonly string[],
-  ): Promise<void> {
+  private async discardFailedQueueAttachments(sessionId: string, attachmentIds: readonly string[]): Promise<void> {
     if (!attachmentIds.length) return
     try {
       await this.deps.discardAttachments?.(sessionId, attachmentIds)
@@ -607,6 +618,8 @@ export class ChatRequestService {
           ...(payload.markedRegions === undefined ? {} : { markedRegions: payload.markedRegions }),
           ...(payload.contextRefs === undefined ? {} : { contextRefs: payload.contextRefs }),
           ...(payload.publicResearch === undefined ? {} : { publicResearch: payload.publicResearch }),
+          ...(payload.mode === undefined ? {} : { mode: payload.mode }),
+          ...(payload.mcpServerIds === undefined ? {} : { mcpServerIds: payload.mcpServerIds }),
           ...(payload.retryOfRequestId === undefined ? {} : { retryOfRequestId: payload.retryOfRequestId }),
           ...(payload.deck === undefined ? {} : { deck: payload.deck }),
           ...(payload.continueDeck === true ? { continueDeck: true as const } : {}),

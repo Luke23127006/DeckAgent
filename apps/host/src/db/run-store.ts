@@ -1,5 +1,6 @@
+import { randomUUID } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
-import type { MarkedSlideRegion } from '@deckagent/host-contracts'
+import type { MarkedSlideRegion, SessionGrantView } from '@deckagent/host-contracts'
 import type {
   EnqueueRunInput,
   FailedQueuedRunRecord,
@@ -15,6 +16,7 @@ import { DatabaseError } from './records.ts'
 import type {
   ActivityRecord,
   ActivityStatus,
+  ApprovalOperation,
   ModelSelection,
   RequestEvent,
   RequestEventBody,
@@ -108,9 +110,26 @@ function validateFinishMeta(meta: RunFinishMeta | undefined): void {
     throw new DatabaseError('REQUEST_EVENT', 'Invalid usage total')
 }
 
+const grantOperationValues: readonly ApprovalOperation[] = ['read-file', 'mcp-tool-call', 'web-fetch']
+
+function isGrantOperation(value: unknown): value is ApprovalOperation {
+  return typeof value === 'string' && grantOperationValues.some(operation => operation === value)
+}
+
+function readSessionGrant(row: Record<string, unknown>): SessionGrantView {
+  const operation = row.operation
+  if (!isGrantOperation(operation)) throw new DatabaseError('SESSION_CORRUPT', 'Stored grant operation is unreadable')
+  return {
+    id: String(row.id),
+    operation,
+    scopeKey: String(row.scope_key),
+    createdAt: String(row.created_at),
+  }
+}
+
 /**
- * Durable run store backed by `ChatDatabase` (schema v10). Owns `requests`, `request_events`,
- * `request_approvals`, `runtime_bindings`, `source_reads`, `request_research` and `research_sources`.
+ * Durable run store backed by `ChatDatabase` (schema v12). Owns `requests`, `request_events`,
+ * `request_approvals`, `session_grants`, `runtime_bindings`, `source_reads`, `request_research` and `research_sources`.
  */
 export class SqliteRunStore implements RunStore {
   private readonly db: DatabaseSync
@@ -314,6 +333,59 @@ export class SqliteRunStore implements RunStore {
     return this.sessionDb.run(() => readResearchSources(this.db, sessionId))
   }
 
+  listSessionGrants(sessionId: string): readonly SessionGrantView[] {
+    return this.sessionDb.run(() =>
+      this.db
+        .prepare(
+          'SELECT id, operation, scope_key, created_at FROM session_grants WHERE session_id = ? ORDER BY created_at ASC, rowid ASC',
+        )
+        .all(sessionId)
+        .map(readSessionGrant),
+    )
+  }
+
+  addSessionGrant(sessionId: string, operation: ApprovalOperation, scopeKey: string): SessionGrantView {
+    if (!isGrantOperation(operation) || typeof scopeKey !== 'string' || !scopeKey.trim() || scopeKey.length > 4096)
+      throw new DatabaseError('INVALID_REQUEST', 'Invalid session grant')
+    return this.sessionDb.transaction(() => {
+      const existing = this.db
+        .prepare(
+          'SELECT id, operation, scope_key, created_at FROM session_grants WHERE session_id = ? AND operation = ? AND scope_key = ?',
+        )
+        .get(sessionId, operation, scopeKey)
+      if (existing) return readSessionGrant(existing)
+      const grant: SessionGrantView = {
+        id: `grant-${randomUUID()}`,
+        operation,
+        scopeKey,
+        createdAt: new Date().toISOString(),
+      }
+      this.db
+        .prepare('INSERT INTO session_grants (id, session_id, operation, scope_key, created_at) VALUES (?, ?, ?, ?, ?)')
+        .run(grant.id, sessionId, operation, scopeKey, grant.createdAt)
+      return grant
+    })
+  }
+
+  hasSessionGrant(sessionId: string, operation: ApprovalOperation, scopeKey: string): boolean {
+    if (!isGrantOperation(operation) || typeof scopeKey !== 'string' || !scopeKey.trim()) return false
+    return this.sessionDb.run(() => {
+      const row = this.db
+        .prepare('SELECT 1 FROM session_grants WHERE session_id = ? AND operation = ? AND scope_key = ? LIMIT 1')
+        .get(sessionId, operation, scopeKey)
+      return row !== undefined
+    })
+  }
+
+  revokeSessionGrant(sessionId: string, grantId: string): boolean {
+    return this.sessionDb.transaction(() => {
+      const changed = this.db
+        .prepare('DELETE FROM session_grants WHERE id = ? AND session_id = ?')
+        .run(grantId, sessionId)
+      return Number(changed.changes) > 0
+    })
+  }
+
   /** Queue one turn. Queued rows live outside `requests_one_active` and keep the user's draft payload. */
   enqueue(input: EnqueueRunInput): QueuedRunRecord {
     return this.sessionDb.transaction(() => {
@@ -328,6 +400,8 @@ export class SqliteRunStore implements RunStore {
         ...(input.markedRegions === undefined ? {} : { markedRegions: input.markedRegions }),
         ...(input.contextRefs === undefined ? {} : { contextRefs: input.contextRefs }),
         ...(input.publicResearch === undefined ? {} : { publicResearch: input.publicResearch }),
+        ...(input.mode === undefined ? {} : { mode: input.mode }),
+        ...(input.mcpServerIds === undefined ? {} : { mcpServerIds: input.mcpServerIds }),
         ...(input.retryOfRequestId === undefined ? {} : { retryOfRequestId: input.retryOfRequestId }),
         ...(input.deck === undefined ? {} : { deck: input.deck }),
         ...(input.continueDeck === true ? { continueDeck: true as const } : {}),

@@ -14,7 +14,10 @@ export interface CredentialStore {
   save(secret: string): Promise<string>
   /** Throws `CredentialError('CREDENTIAL_UNAVAILABLE')` when the key cannot be read on this account. */
   read(reference: string): Promise<string>
+  /** Reads several keys, omitting unreadable references instead of failing the whole batch. */
+  readMany?(references: readonly string[]): Promise<ReadonlyMap<string, string>>
   remove(reference: string): Promise<void>
+  clearCache?(): void
 }
 
 export type CredentialErrorCode = 'CREDENTIAL_STORE_UNAVAILABLE' | 'CREDENTIAL_UNAVAILABLE' | 'CREDENTIAL_NOT_SAVED'
@@ -33,7 +36,23 @@ export class CredentialError extends Error {
   }
 }
 
-const reference = /^cred-[0-9a-f-]{36}$/
+const reference = /^cred-[0-9a-z-]{1,64}$/i
+
+function decodeSecret(bytes: Buffer): string | undefined {
+  try {
+    const secret = new TextDecoder('utf-8', { fatal: true }).decode(bytes)
+    return secret.length > 0 ? secret : undefined
+  } catch {
+    return undefined
+  }
+}
+
+function decodeStoredBytes(storedText: string): Buffer | undefined {
+  const stored = storedText.trim()
+  const bytes = Buffer.from(stored, 'base64')
+  if (!bytes.length || bytes.toString('base64') !== stored) return undefined
+  return bytes
+}
 
 /** Windows CurrentUser DPAPI. Secret bytes travel on stdin, never in command arguments, and no output is kept. */
 export function windowsDataProtection(operation: 'Protect' | 'Unprotect', bytes: Buffer): Promise<Buffer> {
@@ -68,17 +87,112 @@ $result = [Security.Cryptography.ProtectedData]::${operation}($bytes, $null, [Se
 }
 
 /**
+ * Unprotects several CurrentUser DPAPI payloads in one PowerShell process. Each entry reports its own outcome, so
+ * one corrupted item does not discard the readable keys.
+ */
+export function windowsDataProtectionBatch(payloads: readonly Buffer[]): Promise<readonly (Buffer | undefined)[]> {
+  if (!payloads.length) return Promise.resolve([])
+  const script = `$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.Security
+$items = ConvertFrom-Json ([Console]::In.ReadToEnd())
+$out = @()
+foreach ($item in @($items)) {
+  try {
+    $bytes = [Convert]::FromBase64String([string]$item)
+    $plain = [Security.Cryptography.ProtectedData]::Unprotect($bytes, $null, [Security.Cryptography.DataProtectionScope]::CurrentUser)
+    $out += '{"ok":true,"data":"' + [Convert]::ToBase64String($plain) + '"}'
+  } catch {
+    $out += '{"ok":false}'
+  }
+}
+[Console]::Write('[' + ($out -join ',') + ']')`
+  const deadline = AbortSignal.timeout(30_000)
+  const system = process.env.SystemRoot ?? 'C:\\Windows'
+  return new Promise((resolve, reject) => {
+    const child = execFile(
+      join(system, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'),
+      ['-NoProfile', '-NonInteractive', '-Command', script],
+      { windowsHide: true, signal: deadline, maxBuffer: 4 * 1024 * 1024, encoding: 'utf8' },
+      (error, stdout) => {
+        if (error) {
+          reject(new CredentialError('CREDENTIAL_UNAVAILABLE'))
+          return
+        }
+        let parsed: unknown
+        try {
+          parsed = JSON.parse(stdout.trim())
+        } catch {
+          reject(new CredentialError('CREDENTIAL_UNAVAILABLE'))
+          return
+        }
+        if (!Array.isArray(parsed) || parsed.length !== payloads.length) {
+          reject(new CredentialError('CREDENTIAL_UNAVAILABLE'))
+          return
+        }
+        const results: (Buffer | undefined)[] = []
+        for (const entry of parsed) {
+          if (
+            entry !== null &&
+            typeof entry === 'object' &&
+            'ok' in entry &&
+            entry.ok === true &&
+            'data' in entry &&
+            typeof entry.data === 'string'
+          ) {
+            const bytes = Buffer.from(entry.data, 'base64')
+            if (bytes.length && bytes.toString('base64') === entry.data) {
+              results.push(bytes)
+              continue
+            }
+          }
+          results.push(undefined)
+        }
+        resolve(results)
+      },
+    )
+    // Pipe diagnostics could echo the input; they are ignored.
+    child.stdin?.on('error', () => {})
+    child.stdin?.end(JSON.stringify(payloads.map(payload => payload.toString('base64'))))
+  })
+}
+
+export interface ProtectedCredentialStoreOptions {
+  readonly protect: (bytes: Buffer) => Promise<Buffer>
+  readonly unprotect: (bytes: Buffer) => Promise<Buffer>
+  readonly unprotectBatch?: (payloads: readonly Buffer[]) => Promise<readonly (Buffer | undefined)[]>
+}
+
+/**
  * One file per key in the `credentials` folder of Application Storage, holding only protected bytes.
  * The folder is never a project folder, a chat artifact or an export.
  */
 export class ProtectedFileCredentialStore implements CredentialStore {
   readonly persistent = true
+  private readonly cache = new Map<string, string>()
+  private readonly protect: (bytes: Buffer) => Promise<Buffer>
+  private readonly unprotect: (bytes: Buffer) => Promise<Buffer>
+
+  private readonly unprotectBatch:
+    | ((payloads: readonly Buffer[]) => Promise<readonly (Buffer | undefined)[]>)
+    | undefined
 
   constructor(
     private readonly folder: string,
-    private readonly protect: (bytes: Buffer) => Promise<Buffer>,
-    private readonly unprotect: (bytes: Buffer) => Promise<Buffer>,
-  ) {}
+    protectOrOptions: ((bytes: Buffer) => Promise<Buffer>) | ProtectedCredentialStoreOptions,
+    unprotect?: (bytes: Buffer) => Promise<Buffer>,
+    extra?: { readonly unprotectBatch?: (payloads: readonly Buffer[]) => Promise<readonly (Buffer | undefined)[]> },
+  ) {
+    if (typeof protectOrOptions === 'function') {
+      if (!unprotect) throw new CredentialError('CREDENTIAL_STORE_UNAVAILABLE')
+      this.protect = protectOrOptions
+      this.unprotect = unprotect
+      this.unprotectBatch = extra?.unprotectBatch
+      return
+    }
+    this.protect = protectOrOptions.protect
+    this.unprotect = protectOrOptions.unprotect
+    this.unprotectBatch = protectOrOptions.unprotectBatch
+  }
 
   async save(secret: string): Promise<string> {
     const name = `cred-${randomUUID()}`
@@ -92,6 +206,7 @@ export class ProtectedFileCredentialStore implements CredentialStore {
       await rm(join(this.folder, `${name}.tmp`), { force: true }).catch(() => {})
       throw new CredentialError('CREDENTIAL_NOT_SAVED')
     }
+    if (secret.length > 0) this.cache.set(name, secret)
     return name
   }
 
@@ -105,27 +220,110 @@ export class ProtectedFileCredentialStore implements CredentialStore {
 
   async read(name: string): Promise<string> {
     if (!reference.test(name)) throw new CredentialError('CREDENTIAL_UNAVAILABLE')
+    const cached = this.cache.get(name)
+    if (cached !== undefined) return cached
 
     let stored: string
-
     try {
-      stored = (await readFile(join(this.folder, `${name}.key`), 'utf8')).trim()
+      stored = await readFile(join(this.folder, `${name}.key`), 'utf8')
     } catch {
       throw new CredentialError('CREDENTIAL_UNAVAILABLE')
     }
+    const bytes = decodeStoredBytes(stored)
+    if (!bytes) throw new CredentialError('CREDENTIAL_UNAVAILABLE')
 
-    const bytes = Buffer.from(stored, 'base64')
-    if (!bytes.length || bytes.toString('base64') !== stored) throw new CredentialError('CREDENTIAL_UNAVAILABLE')
-
-    const secret = (await this.unprotect(bytes)).toString('utf8')
+    let secret: string | undefined
+    try {
+      secret = decodeSecret(await this.unprotect(bytes))
+    } catch {
+      throw new CredentialError('CREDENTIAL_UNAVAILABLE')
+    }
     if (!secret) throw new CredentialError('CREDENTIAL_UNAVAILABLE')
-
+    this.cache.set(name, secret)
     return secret
+  }
+
+  async readMany(references: readonly string[]): Promise<ReadonlyMap<string, string>> {
+    const unique: string[] = []
+    const seen = new Set<string>()
+    const resolved = new Map<string, string>()
+    const missing: { readonly name: string; readonly bytes: Buffer }[] = []
+
+    for (const name of references) {
+      if (seen.has(name)) continue
+      seen.add(name)
+      if (!reference.test(name)) continue
+      unique.push(name)
+      const cached = this.cache.get(name)
+      if (cached !== undefined) {
+        resolved.set(name, cached)
+        continue
+      }
+      let stored: string
+      try {
+        stored = await readFile(join(this.folder, `${name}.key`), 'utf8')
+      } catch {
+        continue
+      }
+      const bytes = decodeStoredBytes(stored)
+      if (!bytes) continue
+      missing.push({ name, bytes })
+    }
+
+    if (missing.length > 0) {
+      let plain: readonly (Buffer | undefined)[]
+      if (this.unprotectBatch) {
+        try {
+          plain = await this.unprotectBatch(missing.map(item => item.bytes))
+        } catch {
+          plain = await Promise.all(
+            missing.map(async item => {
+              try {
+                return await this.unprotect(item.bytes)
+              } catch {
+                return undefined
+              }
+            }),
+          )
+        }
+      } else {
+        plain = await Promise.all(
+          missing.map(async item => {
+            try {
+              return await this.unprotect(item.bytes)
+            } catch {
+              return undefined
+            }
+          }),
+        )
+      }
+      for (let index = 0; index < missing.length; index++) {
+        const item = missing[index]
+        const bytes = plain[index]
+        if (!item || !bytes || !bytes.length) continue
+        const secret = decodeSecret(bytes)
+        if (secret === undefined) continue
+        this.cache.set(item.name, secret)
+        resolved.set(item.name, secret)
+      }
+    }
+
+    const result = new Map<string, string>()
+    for (const name of unique) {
+      const secret = resolved.get(name)
+      if (secret !== undefined) result.set(name, secret)
+    }
+    return result
   }
 
   async remove(name: string): Promise<void> {
     if (!reference.test(name)) return
+    this.cache.delete(name)
     await rm(join(this.folder, `${name}.key`), { force: true })
+  }
+
+  clearCache(): void {
+    this.cache.clear()
   }
 }
 
@@ -141,7 +339,13 @@ export class UnavailableCredentialStore implements CredentialStore {
     throw new CredentialError('CREDENTIAL_UNAVAILABLE')
   }
 
+  async readMany(): Promise<ReadonlyMap<string, string>> {
+    return new Map()
+  }
+
   async remove(): Promise<void> {}
+
+  clearCache(): void {}
 }
 
 /**
@@ -150,10 +354,10 @@ export class UnavailableCredentialStore implements CredentialStore {
  */
 export function defaultCredentialStore(root: string, platform: NodeJS.Platform = process.platform): CredentialStore {
   if (platform === 'win32')
-    return new ProtectedFileCredentialStore(
-      join(root, 'credentials'),
-      bytes => windowsDataProtection('Protect', bytes),
-      bytes => windowsDataProtection('Unprotect', bytes),
-    )
+    return new ProtectedFileCredentialStore(join(root, 'credentials'), {
+      protect: bytes => windowsDataProtection('Protect', bytes),
+      unprotect: bytes => windowsDataProtection('Unprotect', bytes),
+      unprotectBatch: payloads => windowsDataProtectionBatch(payloads),
+    })
   return new UnavailableCredentialStore()
 }

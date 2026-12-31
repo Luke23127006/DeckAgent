@@ -23,6 +23,8 @@ type KnownRunFailureCode =
   | 'REQUEST_EMPTY'
   | 'REQUEST_NOT_SAVED'
   | 'GENERATION_LINK_FAILED'
+  | 'PLAN_MODE_READ_ONLY'
+  | 'TOOL_NAME_CONFLICT'
 
 const runFailureStatuses: Readonly<Record<KnownRunFailureCode, number>> = {
   HOST_CLOSED: 503,
@@ -44,6 +46,8 @@ const runFailureStatuses: Readonly<Record<KnownRunFailureCode, number>> = {
   REQUEST_EMPTY: 400,
   REQUEST_NOT_SAVED: 500,
   GENERATION_LINK_FAILED: 500,
+  PLAN_MODE_READ_ONLY: 403,
+  TOOL_NAME_CONFLICT: 409,
 }
 
 function isKnownRunFailureCode(code: string): code is KnownRunFailureCode {

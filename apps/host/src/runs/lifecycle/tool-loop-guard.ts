@@ -26,6 +26,7 @@ const readOnlyTools = new Set([
   'read_slide_draft',
   'read_generation_plan',
   'research_public',
+  'fetch_url',
 ])
 
 /** A read-only tool cannot change state, so its success does not prove that the failing work recovered. */

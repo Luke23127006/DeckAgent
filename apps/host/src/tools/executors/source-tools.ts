@@ -738,12 +738,14 @@ async function readExternalSource(
   const plan = await access.planRead(pathValue, true, context.signal)
   if (
     plan.decision === 'ask' &&
-    !(await context.approve({
-      key: plan.key,
-      operation: 'read-file',
-      target: plan.target,
-      reason: 'Read a file outside the project folder of this chat.',
-    }))
+    !(
+      await context.approve({
+        key: plan.key,
+        operation: 'read-file',
+        target: plan.target,
+        reason: 'Read a file outside the project folder of this chat.',
+      })
+    ).allowed
   )
     return { isError: true, content: [{ type: 'text', text: 'STEP_REFUSED' }] }
   context.signal.throwIfAborted()

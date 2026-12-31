@@ -536,7 +536,8 @@ test('RunController routes approval waits and decisions to the tool call', async
   )
   await waitFor(() => active.get(snapshot.requestId).status === 'completed')
 
-  assert.equal(approved, true)
+  assert.equal(approved.allowed, true)
+  assert.equal(approved.decision, 'allow-once')
   assert.deepEqual(decisions, ['allowed'])
   assert.equal(waits.includes(true), true)
   assert.equal(waits.at(-1), false)

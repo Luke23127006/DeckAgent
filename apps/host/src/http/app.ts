@@ -74,8 +74,15 @@ export function createHttpApp(config: HttpAppConfig): Express {
     if (config.closing()) throw new HttpError(503, 'HOST_CLOSED')
 
     const origin = config.origin()
-    checkOrigin(req, origin)
     const url = new URL(req.originalUrl, origin)
+    if (req.method === 'GET' && options.publicCallbackPaths?.includes(url.pathname) === true) {
+      if (req.headers.host !== new URL(origin).host) throw new HttpError(403, 'ORIGIN_DENIED')
+      if (url.pathname.includes('%')) throw new HttpError(404, 'NOT_FOUND')
+      req.url = `${url.pathname}${url.search}`
+      next()
+      return
+    }
+    checkOrigin(req, origin)
     if (url.search) throw new HttpError(400, 'INVALID_REQUEST')
 
     if (!url.pathname.startsWith('/api/')) {

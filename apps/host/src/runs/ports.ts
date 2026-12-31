@@ -1,9 +1,16 @@
 import type {
   AgentRequest,
+  ApprovalDecision,
+  ApprovalDecisionBody,
+  ApprovalMetadata,
+  ApprovalOperation,
   ApprovalView,
+  ComposerMode,
   ContextRef,
   MarkedSlideRegion,
+  ModelDescriptor,
   ModelSelection,
+  PermissionMode,
   ProviderProtocol,
   RequestEvent,
   ReasoningEffort,
@@ -12,6 +19,7 @@ import type {
   RunErrorDetail,
   RunStopReason,
   RunUsageView,
+  RuntimeAuthStatus,
   RuntimeDiagnosticDetail,
   TerminalStatus,
 } from '@deckagent/host-contracts'
@@ -37,6 +45,10 @@ export type SourceKind = 'workspace-files' | 'attachments' | 'research'
 export interface RunGrants {
   readonly publicResearch: boolean
   readonly sourceKinds: readonly SourceKind[]
+  readonly mode?: ComposerMode
+  readonly permissionMode?: PermissionMode
+  readonly mcpServerIds?: readonly string[]
+  readonly webFetch?: boolean
 }
 
 export interface RunPlan {
@@ -117,20 +129,33 @@ export type RunResource = { readonly kind: 'conversation'; readonly messages: re
 
 export interface ApprovalStep {
   readonly key: string
-  readonly operation: 'read-file'
+  readonly operation: ApprovalOperation
   readonly target: string
   readonly reason: string
+  readonly metadata?: ApprovalMetadata
+  readonly scopeKey?: string
+  readonly readOnlyHint?: boolean
+}
+
+export interface ApprovalOutcome {
+  readonly allowed: boolean
+  readonly decision?: ApprovalDecision
+  readonly guidance?: string
+}
+
+export interface ToolInputSchema {
+  readonly type: 'object'
+  readonly properties?: Readonly<Record<string, unknown>>
+  readonly required?: readonly string[]
+  readonly additionalProperties?: boolean | Readonly<Record<string, unknown>>
+  readonly [keyword: string]: unknown
 }
 
 export interface ToolSchema {
   readonly name: string
   readonly description: string
-  readonly inputSchema: {
-    readonly type: 'object'
-    readonly properties: Readonly<Record<string, { readonly type: 'string'; readonly description?: string }>>
-    readonly required: readonly string[]
-    readonly additionalProperties: false
-  }
+  readonly inputSchema: ToolInputSchema
+  readonly readOnlyHint?: boolean
 }
 
 export interface ToolResult {
@@ -145,7 +170,7 @@ export interface ToolContext {
   readonly owner: RunOwner
   readonly requestId: string
   readonly signal: AbortSignal
-  approve(step: ApprovalStep): Promise<boolean>
+  approve(step: ApprovalStep): Promise<ApprovalOutcome>
 }
 
 export interface ToolExecutor {
@@ -163,11 +188,11 @@ export interface RunTools {
   readonly context: string
   readonly manifest: string
   readonly schemas: readonly ToolSchema[]
-  call(name: string, args: unknown): Promise<ToolResult>
+  call(name: string, args: unknown, signal?: AbortSignal): Promise<ToolResult>
 }
 
-/** How a run authenticates to its provider. Wave 3 adds other credential kinds to this union. */
-export type ProviderAuth = { readonly kind: 'api-key'; readonly key?: string }
+/** How a run authenticates to its provider: a Host-owned key or a CLI subscription runtime. */
+export type ProviderAuth = { readonly kind: 'api-key'; readonly key?: string } | { readonly kind: 'cli-native' }
 
 /** The provider settings a run is admitted with, frozen at admission (FR-042). Host-only: it holds the key. */
 export interface ProviderRunSettings {
@@ -177,6 +202,8 @@ export interface ProviderRunSettings {
   readonly model: string
   readonly key?: string
   readonly auth?: ProviderAuth
+  readonly apiVersion?: string
+  readonly utilityProvider?: ProviderRunSettings
   readonly reasoningEffort?: ReasoningEffort
   readonly capabilities?: {
     readonly contextWindow: number
@@ -253,13 +280,34 @@ export type RuntimeAvailability =
       readonly detail?: RuntimeDiagnosticDetail
     }
 
+export interface RuntimeAuthProbe {
+  readonly status: RuntimeAuthStatus
+  readonly hint?: string
+  readonly executablePath?: string
+  readonly version?: string
+}
+
 export interface AgentRuntime {
   readonly name: string
+  readonly kind?: 'byok' | 'cli-subscription'
+  readonly label?: string
   availability(): Promise<RuntimeAvailability>
   run(input: RunInput, sink: RunSink): Promise<RunResult>
   rescan?(): Promise<RuntimeAvailability>
+  authProbe?(): Promise<RuntimeAuthProbe>
+  listModels?(): Promise<readonly ModelDescriptor[]>
   steer?(requestId: string, text: string): Promise<boolean>
   deleteOwnerData?(ownerKey: string): Promise<void>
+  sweepOrphanOwnerDirs?(activeOwnerKeys: Iterable<string>): Promise<number>
+}
+
+export interface RunGrantHooks {
+  isGranted?(owner: RunOwner, step: ApprovalStep): Promise<boolean> | boolean
+  recordGrant?(
+    owner: RunOwner,
+    step: ApprovalStep,
+    decision: Exclude<ApprovalDecision, 'allow-once' | 'refuse'>,
+  ): Promise<void> | void
 }
 
 export interface RuntimeRegistry {
@@ -323,6 +371,8 @@ export interface QueuedTurnPayload {
   readonly markedRegions?: readonly MarkedSlideRegion[]
   readonly contextRefs?: readonly ContextRef[]
   readonly publicResearch?: boolean
+  readonly mode?: ComposerMode
+  readonly mcpServerIds?: readonly string[]
   readonly retryOfRequestId?: string
   readonly deck?: AgentRequest['deck']
   readonly continueDeck?: true
@@ -381,6 +431,8 @@ export interface RunEnqueuePlan {
   readonly markedRegions?: readonly MarkedSlideRegion[]
   readonly contextRefs?: readonly ContextRef[]
   readonly publicResearch?: boolean
+  readonly mode?: ComposerMode
+  readonly mcpServerIds?: readonly string[]
   readonly retryOfRequestId?: string
   readonly deck?: AgentRequest['deck']
   readonly continueDeck?: true
@@ -393,17 +445,27 @@ export interface EnqueueRunInput extends RunEnqueuePlan {
 /** Called when an owner becomes idle after a completed run so the queue can start the next turn. */
 export type RunQueueDrain = (owner: RunOwner) => void | Promise<unknown>
 
+export interface ApprovalCreateResult {
+  readonly approval: ApprovalView
+  readonly events: readonly RequestEvent[]
+}
+
+export interface ApprovalDecisionResult {
+  readonly approval: ApprovalView
+  readonly stepKey: string
+  readonly operation: ApprovalOperation
+  readonly metadata?: ApprovalMetadata
+  readonly events: readonly RequestEvent[]
+}
+
 export interface RunStore {
   readonly approvals?: {
-    create(
-      requestId: string,
-      step: ApprovalStep,
-    ): { readonly approval: ApprovalView; readonly events: readonly RequestEvent[] }
+    create(requestId: string, step: ApprovalStep): ApprovalCreateResult
     decide(
       requestId: string,
       approvalId: string,
-      decision: 'allow-once' | 'refuse',
-    ): { readonly approval: ApprovalView; readonly events: readonly RequestEvent[] }
+      decision: ApprovalDecisionBody | 'allow-once' | 'refuse',
+    ): ApprovalDecisionResult
     pending(requestId: string): ApprovalView | undefined
   }
   admit(input: {

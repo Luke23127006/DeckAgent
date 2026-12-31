@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 import type {
+  ApprovalOutcome,
   ApprovalStep,
   PreparationContext,
   ProviderResolver,
@@ -32,7 +33,7 @@ function mergeTools(sets: readonly ToolSet[], context: ToolContext): RunTools | 
       .filter(manifest => manifest.length > 0)
       .join('\n\n'),
     schemas: sets.flatMap(set => set.schemas),
-    async call(name: string, args: unknown): Promise<ToolResult> {
+    async call(name: string, args: unknown, _signal?: AbortSignal): Promise<ToolResult> {
       const set = sets.find(candidate => candidate.schemas.some(schema => schema.name === name))
       if (!set) throw new RunFailure('TOOL_NOT_ALLOWED')
       return set.executor.execute(name, args, context)
@@ -46,7 +47,7 @@ export async function prepareRunInput(options: {
   readonly signal: AbortSignal
   readonly registered: readonly RunContribution[]
   readonly providers: ProviderResolver
-  readonly approve: (step: ApprovalStep) => Promise<boolean>
+  readonly approve: (step: ApprovalStep) => Promise<ApprovalOutcome>
   readonly onApprovalWait: (listener: (waiting: boolean) => void) => () => void
 }): Promise<RunInput> {
   const { plan, requestId, signal, registered, providers, approve, onApprovalWait } = options
