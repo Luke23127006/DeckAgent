@@ -18,10 +18,16 @@ import test from 'node:test'
 import { DeckStore } from '@deckagent/deck'
 import { validateLegacySlideHtml } from '@deckagent/html-format'
 import { ChatDatabase, SqliteRunStore } from '../../../apps/host/lib/types/db/index.js'
-import { SqliteAttachmentStore } from '../../../apps/host/lib/types/modules/attachments/index.js'
+import {
+  AttachmentFileStore,
+  AttachmentService,
+  SqliteAttachmentStore,
+  SqliteDraftStore,
+} from '../../../apps/host/lib/types/modules/attachments/index.js'
 import { ChatError, ChatService, SqliteChatStore } from '../../../apps/host/lib/types/modules/chats/index.js'
 import { deriveAutoTitle } from '../../../apps/host/lib/types/modules/chats/chat-text.js'
 import { OpenCodeAgentRuntime } from '../../../apps/host/lib/types/runtimes/opencode/index.js'
+import { AttachmentParser } from '../../../apps/host/lib/types/tools/index.js'
 
 const selection = { provider: 'fixture', model: 'model-a' }
 const open = []
@@ -728,6 +734,76 @@ test('delete rollback keeps every sessions row and FTS entry when the transactio
     },
   })
   assert.deepEqual(await cleanService.delete(empty.sessionId), { deleted: true, sessionId: empty.sessionId })
+})
+
+test('ChatService.delete restores attachments when the second stopForDelete fails after prepareDeleteChat', async t => {
+  const dir = await tempDir(t)
+  const harness = openHarness(t, dir)
+  const chat = await harness.chats.create('default', selection)
+  const sessionId = chat.sessionId
+  const drafts = new SqliteDraftStore(harness.db)
+  const files = await AttachmentFileStore.open(join(dir, 'delete-files'), harness.attachments, drafts)
+  const parser = new AttachmentParser()
+  const inputs = new AttachmentService(harness.chats, harness.attachments, drafts, files, parser, {
+    files: 10,
+    bytes: 1024 * 1024,
+  })
+  let active = false
+  let stops = 0
+  let restores = 0
+  const service = chatService(harness, {
+    runs: {
+      activeFor: () => (active ? 'req-started-during-delete' : undefined),
+      activities: () => [],
+      list: () => [],
+      stopAndWaitIdle: async () => {
+        stops += 1
+      },
+    },
+    cleanup: {
+      attachments: {
+        prepareDeleteChat: async id => {
+          const ids = await inputs.prepareDeleteChat(id)
+          active = true
+          return ids
+        },
+        finishDeleteChat: (id, ids) => inputs.finishDeleteChat(id, ids),
+        restoreDeleteChat: id => {
+          restores += 1
+          inputs.restoreDeleteChat(id)
+        },
+      },
+      deck: { deleteChat: async () => {} },
+      runtime: { deleteOwnerData: async () => {} },
+    },
+  })
+  try {
+    await assert.rejects(
+      service.delete(sessionId),
+      error => error instanceof ChatError && error.code === 'SESSION_BUSY',
+    )
+    assert.equal(restores, 1, 'restoreDeleteChat ran for the failed second stopForDelete')
+    assert.equal(stops, 6, 'stopForDelete attempted the first stop and five bounded retries after prepareDeleteChat')
+    assert.equal((await harness.chats.getInfo(sessionId)).sessionId, sessionId)
+    assert.equal(harness.runs.activeFor({ kind: 'chat', id: sessionId }), undefined)
+
+    const draft = await inputs.save(sessionId, { text: 'still alive', expectedRevision: 0 })
+    assert.equal(draft.text, 'still alive')
+    const uploaded = await inputs.upload({
+      sessionId,
+      name: 'alive.txt',
+      expectedRevision: draft.revision,
+      bytes: (async function* () {
+        yield Buffer.from('attachment still works')
+      })(),
+      signal: new AbortController().signal,
+    })
+    assert.equal(uploaded.attachment.name, 'alive.txt')
+    assert.equal(uploaded.draft.attachmentIds.includes(uploaded.attachment.attachmentId), true)
+    assert.equal((await inputs.draft(sessionId)).text, 'still alive')
+  } finally {
+    await inputs.close()
+  }
 })
 
 test('startup orphan sweep removes only unknown chat folders and keeps the live chat and shared folders', async t => {

@@ -5,6 +5,7 @@ import type {
   AgentRuntime,
   ApprovalStep,
   EnqueueRunInput,
+  FailedQueuedRunRecord,
   ProviderResolver,
   ProviderRunSettings,
   QueuedRunRecord,
@@ -85,10 +86,12 @@ const maxBusyOwners = 16
 
 const admitPassthroughCodes = new Set([
   'SESSION_NOT_FOUND',
+  'SESSION_CORRUPT',
   'DRAFT_CONFLICT',
   'ATTACHMENT_COUNT_EXCEEDED',
   'ATTACHMENT_REJECTED',
   'ATTACHMENT_NOT_READY',
+  'ATTACHMENT_NOT_FOUND',
   'REQUEST_EMPTY',
   'QUEUE_FULL',
 ])
@@ -485,14 +488,18 @@ export class RunController {
     }
   }
 
-  failQueued(owner: RunOwner, requestId: string, errorCode: string): void {
+  failQueued(owner: RunOwner, requestId: string, errorCode: string): FailedQueuedRunRecord {
     const fail = this.options.store.failQueued
     if (!fail) throw new RunFailure('REQUEST_NOT_SAVED')
     try {
-      fail.call(this.options.store, owner, requestId, errorCode)
+      return fail.call(this.options.store, owner, requestId, errorCode)
     } catch (error) {
       throw mapQueueError(error)
     }
+  }
+
+  headQueuedId(owner: RunOwner): string | undefined {
+    return this.options.store.headQueuedId?.(owner)
   }
 
   queuedCount(owner: RunOwner): number {

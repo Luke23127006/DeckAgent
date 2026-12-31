@@ -140,7 +140,7 @@ function record(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === 'object' && !Array.isArray(value)
 }
 
-function xml(bytes: Uint8Array | undefined): unknown[] {
+function xml(bytes: Uint8Array | undefined, rejectForeignProcessingInstructions = false): unknown[] {
   if (!bytes) fail()
   let text: string
 
@@ -150,6 +150,7 @@ function xml(bytes: Uint8Array | undefined): unknown[] {
     fail()
   }
 
+  if (rejectForeignProcessingInstructions && /<\?(?!xml(?:\s|\?>))/i.test(text)) fail()
   if (/<!DOCTYPE|<!ENTITY/i.test(text) || XMLValidator.validate(text) !== true) fail()
   const result: unknown = new XMLParser({
     preserveOrder: true,
@@ -212,14 +213,31 @@ function decodeXmlEntities(value: string): string {
   return current
 }
 
+function normalizeCssForSecurityCheck(value: string): string {
+  return value
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/\\\r\n|\\[\n\r\f]/g, '')
+    .replace(
+      /\\(?:([0-9a-f]{1,6})\s?|([^\n\r\f0-9a-f]))/gi,
+      (_match: string, hex: string | undefined, literal: string | undefined) => {
+        if (hex === undefined) return literal ?? ''
+        const code = Number.parseInt(hex, 16)
+        if (!Number.isSafeInteger(code) || code < 0 || code > 0x10ffff || (code >= 0xd800 && code <= 0xdfff)) fail()
+        return String.fromCodePoint(code)
+      },
+    )
+}
+
 function validateCssUrls(value: string): void {
-  if (!value.toLowerCase().includes('url(')) return
   const pattern = /url\(\s*(?:"([^"]*)"|'([^']*)'|([^)]*?))\s*\)/gi
-  for (const match of value.matchAll(pattern)) {
-    const target = (match[1] ?? match[2] ?? match[3] ?? '').trim()
-    if (!target.startsWith('#') || /[\s\\]/.test(target)) fail()
+  for (const variant of [value, normalizeCssForSecurityCheck(value)]) {
+    if (/@import/i.test(variant)) fail()
+    for (const match of variant.matchAll(pattern)) {
+      const target = (match[1] ?? match[2] ?? match[3] ?? '').trim()
+      if (!target.startsWith('#') || /[\s\\]/.test(target)) fail()
+    }
+    if (variant.replace(pattern, '').toLowerCase().includes('url(')) fail()
   }
-  if (value.replace(pattern, '').toLowerCase().includes('url(')) fail()
 }
 
 function validateSvgAttribute(name: string, raw: unknown): void {
@@ -645,7 +663,7 @@ async function extract(name: string, bytes: Uint8Array, budget: Budget, entry?: 
       )
         fail()
     }
-    if (extension === '.svg') validateSvgTree(xml(bytes))
+    if (extension === '.svg') validateSvgTree(xml(bytes, true))
 
     const { default: sharp } = await import('sharp')
     const image = sharp(bytes, { failOn: 'warning', limitInputPixels: limits.pixels })

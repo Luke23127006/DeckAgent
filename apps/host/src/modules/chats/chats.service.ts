@@ -302,11 +302,12 @@ export class ChatService implements WorkspaceChats, AttachmentChats, ResearchCha
     }
     await stopForDelete()
     const attachmentIds = (await this.cleanup.attachments?.prepareDeleteChat(sessionId)) ?? []
-    if (this.runs.activeFor(owner)) await stopForDelete()
     try {
+      if (this.runs.activeFor(owner)) await stopForDelete()
       await this.store.delete(sessionId)
     } catch (error) {
       this.cleanup.attachments?.restoreDeleteChat?.(sessionId)
+      if (error instanceof ChatError) throw error
       translateChatStoreError(error)
     }
     await this.bestEffortCleanup(sessionId, 'attachments', () =>

@@ -344,12 +344,18 @@ export interface RemovedQueuedRunRecord extends QueuedRunRecord {
   readonly attachmentIds: readonly string[]
 }
 
+/** The failed queued turn and the attachment rows that were unlinked from it. */
+export interface FailedQueuedRunRecord {
+  readonly requestId: string
+  readonly attachmentIds: readonly string[]
+}
+
 const secretPatterns: readonly RegExp[] = [
   /\bBearer\s+[A-Za-z0-9._~+/=-]+/gi,
   /\bsk-[A-Za-z0-9_-]{4,}/gi,
   /\btvly-[A-Za-z0-9_-]+/gi,
   /\bAIza[A-Za-z0-9_-]{20,}/g,
-  /(?:"?(?:authorization|x-api-key|api[-_]?key|token|secret)"?\s*[:=]\s*)(?:"[^"]*"|'[^']*'|[^\s,;'"}\]&]+)/gi,
+  /(?:"?(?:authorization|x-api-key|api[-_]?key|token|secret)"?\s*[:=]\s*)(?:(?:bearer|basic)\s+)?(?:\[REDACTED\]|"[^"]*"|'[^']*'|[^\s,;'"}\]&]+)/gi,
 ]
 
 /** Shared credential redaction for logs, diagnostics, stderr and tool previews. */
@@ -431,7 +437,9 @@ export interface RunStore {
   removeQueued?(owner: RunOwner, requestId: string): RemovedQueuedRunRecord
   moveQueuedToFront?(owner: RunOwner, requestId: string): QueuedRunRecord
   claimNextQueued?(owner: RunOwner): QueuedRunRecord | undefined
-  failQueued?(owner: RunOwner, requestId: string, errorCode: string): void
+  failQueued?(owner: RunOwner, requestId: string, errorCode: string): FailedQueuedRunRecord
+  /** The ID of the queue head, read without parsing its stored payload. */
+  headQueuedId?(owner: RunOwner): string | undefined
   queuedCount?(owner: RunOwner): number
   activeStatus?(owner: RunOwner): 'active' | 'waiting_approval' | undefined
 }

@@ -9,13 +9,20 @@
  * Expected values source: docs/active/feature/wave-2-agent-app/plan/task-03-host-run-queue.md.
  */
 import assert from 'node:assert/strict'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { existsSync } from 'node:fs'
+import { mkdtemp, realpath, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import test from 'node:test'
 import { ChatDatabase, DatabaseError, SqliteRunStore } from '../../../apps/host/lib/types/db/index.js'
-import { SqliteAttachmentStore } from '../../../apps/host/lib/types/modules/attachments/index.js'
+import {
+  AttachmentFileStore,
+  AttachmentService,
+  SqliteAttachmentStore,
+  SqliteDraftStore,
+} from '../../../apps/host/lib/types/modules/attachments/index.js'
+import { AttachmentParser } from '../../../apps/host/lib/types/tools/index.js'
 import {
   ChatError,
   ChatRequestService,
@@ -78,6 +85,12 @@ async function openQueueStorage(path, notices = []) {
     },
     afterEnqueue: input => {
       chats.requireSessionInTx(input.owner.id)
+      for (const id of input.attachmentIds ?? []) {
+        const item = attachments.get(input.owner.id, id)
+        if (item.state === 'rejected')
+          throw new DatabaseError('ATTACHMENT_REJECTED', 'Remove the rejected attachment before sending')
+        if (item.state !== 'ready') throw new DatabaseError('ATTACHMENT_NOT_READY', 'Wait for attachment preparation')
+      }
       if (input.attachmentIds?.length) attachments.linkToRequestInTx(input.requestId, undefined, input.attachmentIds)
     },
     onSettle: (owner, status, text) => {
@@ -87,7 +100,7 @@ async function openQueueStorage(path, notices = []) {
   return { db, chats, attachments, runs, notices }
 }
 
-async function createQueueFixture(t) {
+async function createQueueFixture(t, options = {}) {
   const dir = await mkdtemp(join(tmpdir(), 'deckagent-run-queue-'))
   const notices = []
   const storage = await openQueueStorage(join(dir, 'sessions.sqlite'), notices)
@@ -130,6 +143,7 @@ async function createQueueFixture(t) {
       },
     },
     preflightResearch: async () => {},
+    ...(options.discardAttachments ? { discardAttachments: options.discardAttachments } : {}),
   })
   t.after(async () => {
     await controller.close()
@@ -146,6 +160,158 @@ async function createQueueFixture(t) {
     calls,
     chat,
     notices,
+    setBehavior(fn) {
+      behavior = fn
+    },
+  }
+}
+
+async function createAttachmentQueueFixture(t) {
+  const dir = await mkdtemp(join(tmpdir(), 'deckagent-run-queue-attachments-'))
+  const notices = []
+  const db = new ChatDatabase(join(dir, 'sessions.sqlite'))
+  const callback = version => notices.push(version)
+  const chats = new SqliteChatStore(db, { onChatsChanged: callback })
+  const attachments = new SqliteAttachmentStore(db)
+  const drafts = new SqliteDraftStore(db)
+  const files = await AttachmentFileStore.open(join(dir, 'files'), attachments, drafts)
+  const parser = new AttachmentParser()
+  const inputs = new AttachmentService(chats, attachments, drafts, files, parser, {
+    files: 10,
+    bytes: 1024 * 1024,
+  })
+  const runs = new SqliteRunStore(db, {
+    onChatsChanged: callback,
+    beforeAdmit: input => {
+      chats.requireSessionInTx(input.owner.id)
+      const ready = attachments.validateReadyInTx(input.owner.id, input.attachmentIds ?? [])
+      return chats.admitUserMessageInTx(input.owner.id, input.input, ready, input.markedRegions ?? [])
+    },
+    afterAdmit: (input, messageSequence) => {
+      if (input.attachmentIds?.length)
+        attachments.linkToRequestInTx(input.requestId, messageSequence, input.attachmentIds)
+    },
+    beforeQueuedAdmit: input => {
+      chats.requireSessionInTx(input.owner.id)
+      const ready = (input.attachmentIds ?? []).map(id => {
+        const item = attachments.get(input.owner.id, id)
+        if (item.state === 'rejected')
+          throw new DatabaseError('ATTACHMENT_REJECTED', 'Remove the rejected attachment before sending')
+        if (item.state !== 'ready') throw new DatabaseError('ATTACHMENT_NOT_READY', 'Wait for attachment preparation')
+        return item
+      })
+      return chats.admitUserMessageInTx(input.owner.id, input.input, ready, input.markedRegions ?? [])
+    },
+    afterQueuedAdmit: (input, messageSequence) => {
+      if (input.attachmentIds?.length)
+        attachments.linkToRequestInTx(input.requestId, messageSequence, input.attachmentIds)
+    },
+    afterEnqueue: input => {
+      chats.requireSessionInTx(input.owner.id)
+      for (const id of input.attachmentIds ?? []) {
+        const item = attachments.get(input.owner.id, id)
+        if (item.state === 'rejected')
+          throw new DatabaseError('ATTACHMENT_REJECTED', 'Remove the rejected attachment before sending')
+        if (item.state !== 'ready') throw new DatabaseError('ATTACHMENT_NOT_READY', 'Wait for attachment preparation')
+      }
+      if (input.attachmentIds?.length) attachments.linkToRequestInTx(input.requestId, undefined, input.attachmentIds)
+    },
+    onSettle: (owner, status, text) => {
+      chats.appendAssistantMessageInTx(owner.id, text, status !== 'completed')
+    },
+  })
+  const calls = []
+  let behavior = async (input, sink) => {
+    await sink.emit({ kind: 'text', part: 'answer', text: 'done' })
+    return { status: 'completed', usage: { modelCalls: 1 } }
+  }
+  const runtime = {
+    name: 'fixture',
+    async availability() {
+      return { available: true }
+    },
+    async run(input, sink) {
+      calls.push(input)
+      return behavior(input, sink)
+    },
+  }
+  let requests
+  const controller = new RunController({
+    store: runs,
+    enqueue: (input, persist) => inputs.admitDraft({ ...input, sessionId: input.owner.id }, () => persist(input)),
+    onOwnerIdle: owner => requests?.drainNextQueued(owner.id) ?? Promise.resolve(),
+    runtime,
+    providers: {
+      resolve: async selected => ({ ...selected, protocol: 'chat-completions', baseUrl: 'http://127.0.0.1:9/v1' }),
+    },
+    contributions: [createConversationContribution(id => chats.read(id))],
+  })
+  requests = new ChatRequestService({
+    chats,
+    providers: {
+      providerSettings: () => [{ models: ['model-a'] }],
+      selectable: value => value.provider === 'fixture' && value.model === 'model-a',
+    },
+    runs: controller,
+    deckPlanner: {
+      prepare: async () => {
+        throw new Error('unused')
+      },
+    },
+    preflightResearch: async () => {},
+    discardAttachments: (sessionId, attachmentIds) => inputs.discardUnsentAttachments(sessionId, attachmentIds),
+  })
+  t.after(async () => {
+    await controller.close()
+    await inputs.close()
+    db.close()
+    await rm(dir, { recursive: true, force: true })
+  })
+  const chat = await chats.create('default', selection)
+  const filesRoot = join(await realpath(join(dir, 'files')), 'attachments')
+  const uploadReady = async (name, content) => {
+    const uploaded = await inputs.upload({
+      sessionId: chat.sessionId,
+      name,
+      bytes: (async function* () {
+        yield Buffer.from(content)
+      })(),
+      signal: new AbortController().signal,
+    })
+    await waitFor(async () => {
+      const draft = await inputs.draft(chat.sessionId)
+      return draft.attachments.find(item => item.attachmentId === uploaded.attachment.attachmentId)?.state === 'ready'
+    })
+    return uploaded.attachment.attachmentId
+  }
+  const enqueueWithAttachment = async (attachmentId, inputText) => {
+    let draft = await inputs.draft(chat.sessionId)
+    draft = await inputs.save(chat.sessionId, { text: inputText, expectedRevision: draft.revision })
+    return requests.enqueue(chat.sessionId, {
+      sessionId: chat.sessionId,
+      input: inputText,
+      attachmentIds: [attachmentId],
+      draftRevision: draft.revision,
+    })
+  }
+  return {
+    dir,
+    db,
+    chats,
+    attachments,
+    drafts,
+    files,
+    inputs,
+    runs,
+    controller,
+    requests,
+    runtime,
+    calls,
+    chat,
+    notices,
+    filesRoot,
+    uploadReady,
+    enqueueWithAttachment,
     setBehavior(fn) {
       behavior = fn
     },
@@ -634,6 +800,327 @@ test('stopAndWaitIdle does not stop a claimed row that is still starting', async
   assert.equal(storage.runs.get(item.requestId).status, 'active')
   controller.failClaimed(item.requestId, 'REQUEST_NOT_SAVED')
   assert.equal(storage.runs.get(item.requestId).status, 'failed')
+})
+
+test('direct runs.enqueue through afterEnqueue refuses rejected and not-ready attachments without saving a row', async t => {
+  const fixture = await createQueueFixture(t)
+  const { storage, chat } = fixture
+  const sessionId = chat.sessionId
+  const owner = { kind: 'chat', id: sessionId }
+
+  const preparing = storage.attachments.create(sessionId, 'preparing.txt')
+  assert.throws(
+    () =>
+      storage.runs.enqueue({
+        requestId: 'req-not-ready',
+        owner,
+        selection,
+        input: 'not ready',
+        attachmentIds: [preparing.attachmentId],
+      }),
+    error => error instanceof DatabaseError && error.code === 'ATTACHMENT_NOT_READY',
+  )
+  assert.equal(storage.runs.get('req-not-ready'), undefined)
+  assert.equal(storage.runs.queuedCount(owner), 0)
+
+  storage.attachments.reject(sessionId, preparing.attachmentId, 'ATTACHMENT_UNREADABLE')
+  assert.throws(
+    () =>
+      storage.runs.enqueue({
+        requestId: 'req-rejected',
+        owner,
+        selection,
+        input: 'rejected',
+        attachmentIds: [preparing.attachmentId],
+      }),
+    error => error instanceof DatabaseError && error.code === 'ATTACHMENT_REJECTED',
+  )
+  assert.equal(storage.runs.get('req-rejected'), undefined)
+  assert.equal(storage.runs.queuedCount(owner), 0)
+
+  assert.throws(
+    () =>
+      storage.runs.enqueue({
+        requestId: 'req-missing-attachment',
+        owner,
+        selection,
+        input: 'missing attachment',
+        attachmentIds: ['att-11111111-1111-4111-8111-111111111111'],
+      }),
+    error => error instanceof DatabaseError && error.code === 'ATTACHMENT_NOT_FOUND',
+  )
+  assert.equal(storage.runs.queuedCount(owner), 0)
+
+  const ready = storage.attachments.create(sessionId, 'ready.txt')
+  storage.attachments.received(sessionId, ready.attachmentId, { byteSize: 5, fingerprint: 'a'.repeat(64) })
+  storage.attachments.ready(sessionId, ready.attachmentId, 'text/plain')
+  const saved = storage.runs.enqueue({
+    requestId: 'req-ready',
+    owner,
+    selection,
+    input: 'ready attachment',
+    attachmentIds: [ready.attachmentId],
+  })
+  assert.equal(saved.requestId, 'req-ready')
+  assert.equal(storage.runs.queuedCount(owner), 1)
+  const linked = storage.db.db.prepare('SELECT request_id FROM attachments WHERE id = ?').get(ready.attachmentId)
+  assert.equal(String(linked.request_id), 'req-ready')
+})
+
+test('drainNextQueued fails a rejected-attachment turn, deletes unlinked rows, sources and files while the next turn runs', async t => {
+  const fixture = await createAttachmentQueueFixture(t)
+  const { requests, chat, controller, db, filesRoot, uploadReady, enqueueWithAttachment } = fixture
+  const sessionId = chat.sessionId
+  const attachmentId = await uploadReady('notes.txt', 'attachment evidence')
+  const binPath = join(filesRoot, `${attachmentId}.bin`)
+  const parsedPath = join(filesRoot, `${attachmentId}.parsed`)
+  assert.equal(existsSync(binPath), true)
+  assert.equal(existsSync(parsedPath), true)
+
+  const broken = await enqueueWithAttachment(attachmentId, 'with a file')
+  assert.equal(
+    Number(db.db.prepare('SELECT COUNT(*) AS count FROM sources WHERE attachment_id = ?').get(attachmentId).count),
+    1,
+  )
+  db.db
+    .prepare("UPDATE attachments SET state = 'rejected', rejection_code = 'ATTACHMENT_UNREADABLE' WHERE id = ?")
+    .run(attachmentId)
+  const next = await requests.enqueue(sessionId, { sessionId, input: 'next prompt' })
+
+  const gate = deferred()
+  fixture.setBehavior(async (input, sink) => {
+    if (input.requestId === next.requestId) {
+      await abortableHold(gate.promise, input.signal)
+      if (input.signal.aborted)
+        return { status: 'failed', usage: { modelCalls: 1 }, error: { category: 'stopped', code: 'STOPPED' } }
+      await sink.emit({ kind: 'text', part: 'answer', text: 'next done' })
+    }
+    return { status: 'completed', usage: { modelCalls: 1 } }
+  })
+
+  const started = await requests.drainNextQueued(sessionId)
+  assert.equal(started.requestId, next.requestId)
+  assert.equal(started.status, 'active')
+  assert.equal(controller.get(broken.requestId).status, 'failed')
+  assert.equal(controller.get(broken.requestId).errorCode, 'ATTACHMENT_REJECTED')
+  await waitFor(() => fixture.calls.some(input => input.requestId === next.requestId))
+  await waitFor(
+    () => Number(db.db.prepare('SELECT COUNT(*) AS count FROM attachments WHERE id = ?').get(attachmentId).count) === 0,
+  )
+  assert.equal(
+    Number(db.db.prepare('SELECT COUNT(*) AS count FROM sources WHERE attachment_id = ?').get(attachmentId).count),
+    0,
+  )
+  assert.equal(existsSync(binPath), false, '.bin file is erased while the next turn is running')
+  assert.equal(existsSync(parsedPath), false, '.parsed file is erased while the next turn is running')
+  assert.equal(controller.get(next.requestId).status, 'active')
+  gate.resolve()
+  await waitFor(() => controller.get(next.requestId).status === 'completed')
+})
+
+test('drainNextQueued fails poison queue heads with missing attachments or corrupt payloads and drains the next turn', async t => {
+  for (const mode of ['missing-attachment', 'corrupt-payload']) {
+    const fixture = await createQueueFixture(t)
+    const { requests, chat, controller, storage } = fixture
+    const sessionId = chat.sessionId
+    const owner = { kind: 'chat', id: sessionId }
+    let poisonId
+    if (mode === 'missing-attachment') {
+      const attachment = storage.attachments.create(sessionId, 'gone.txt')
+      storage.attachments.received(sessionId, attachment.attachmentId, { byteSize: 5, fingerprint: 'a'.repeat(64) })
+      storage.attachments.ready(sessionId, attachment.attachmentId, 'text/plain')
+      const poison = await requests.enqueue(sessionId, {
+        sessionId,
+        input: 'missing attachment',
+        attachmentIds: [attachment.attachmentId],
+      })
+      poisonId = poison.requestId
+      storage.db.db.prepare('DELETE FROM sources WHERE attachment_id = ?').run(attachment.attachmentId)
+      storage.db.db.prepare('DELETE FROM attachments WHERE id = ?').run(attachment.attachmentId)
+    } else {
+      const poison = await requests.enqueue(sessionId, { sessionId, input: 'corrupt payload' })
+      poisonId = poison.requestId
+      storage.db.db.prepare("UPDATE requests SET queued_payload = '{not json' WHERE id = ?").run(poisonId)
+    }
+    const next = await requests.enqueue(sessionId, { sessionId, input: 'next after poison' })
+
+    const started = await requests.drainNextQueued(sessionId)
+    assert.equal(started.requestId, next.requestId, mode)
+    assert.equal(started.status, 'active', mode)
+    assert.equal(controller.get(poisonId).status, 'failed', mode)
+    assert.equal(
+      controller.get(poisonId).errorCode,
+      mode === 'missing-attachment' ? 'ATTACHMENT_NOT_FOUND' : 'SESSION_CORRUPT',
+    )
+    await waitFor(() => controller.get(next.requestId).status === 'completed')
+    assert.equal(storage.runs.headQueuedId(owner), undefined)
+    if (mode === 'corrupt-payload') {
+      const row = storage.db.db.prepare('SELECT queued_payload FROM requests WHERE id = ?').get(poisonId)
+      assert.equal(row.queued_payload, '{not json', 'failQueued keeps the failed payload without reading it')
+    }
+  }
+})
+
+test('a discardAttachments failure does not re-stall the queue after failing a rejected turn', async t => {
+  let discardCalls = 0
+  const fixture = await createQueueFixture(t, {
+    discardAttachments: async () => {
+      discardCalls += 1
+      throw new Error('file cleanup failed')
+    },
+  })
+  const { requests, chat, controller, storage } = fixture
+  const sessionId = chat.sessionId
+  const attachment = storage.attachments.create(sessionId, 'notes.txt')
+  storage.attachments.received(sessionId, attachment.attachmentId, { byteSize: 5, fingerprint: 'a'.repeat(64) })
+  storage.attachments.ready(sessionId, attachment.attachmentId, 'text/plain')
+  const broken = await requests.enqueue(sessionId, {
+    sessionId,
+    input: 'with a file',
+    attachmentIds: [attachment.attachmentId],
+  })
+  storage.db.db
+    .prepare("UPDATE attachments SET state = 'rejected', rejection_code = 'ATTACHMENT_UNREADABLE' WHERE id = ?")
+    .run(attachment.attachmentId)
+  const next = await requests.enqueue(sessionId, { sessionId, input: 'next prompt' })
+
+  const started = await requests.drainNextQueued(sessionId)
+  assert.equal(started.requestId, next.requestId)
+  assert.equal(discardCalls, 1)
+  assert.equal(controller.get(broken.requestId).status, 'failed')
+  assert.equal(controller.get(broken.requestId).errorCode, 'ATTACHMENT_REJECTED')
+  await waitFor(() => controller.get(next.requestId).status === 'completed')
+})
+
+test('sendQueuedNow returns 404 QUEUED_REQUEST_NOT_FOUND for completed, failed and stopped request IDs', async t => {
+  const fixture = await createQueueFixture(t)
+  const { requests, chat, storage } = fixture
+  const sessionId = chat.sessionId
+  const owner = { kind: 'chat', id: sessionId }
+  const host = await startHost({
+    routes: [context => createChatRequestRoutes(requests, 5, context.streams)],
+    mapApplicationFailure: error => mapChatError(error) ?? { status: 500, code: 'UNKNOWN_ERROR' },
+  })
+  t.after(() => host.close())
+  const terminals = []
+  for (const [requestId, status] of [
+    ['req-completed', 'completed'],
+    ['req-failed', 'failed'],
+    ['req-stopped', 'stopped'],
+  ]) {
+    storage.runs.admit({ requestId, owner, input: `prompt ${status}`, selection })
+    storage.runs.finish(requestId, status)
+    terminals.push([requestId, status])
+  }
+  for (const [requestId, status] of terminals) {
+    const response = await fetch(`${host.origin}/api/sessions/${sessionId}/queue/${requestId}/send-now`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${host.token}` },
+    })
+    assert.equal(response.status, 404, status)
+    assert.equal((await response.json()).error.code, 'QUEUED_REQUEST_NOT_FOUND', status)
+    await assert.rejects(
+      requests.sendQueuedNow(sessionId, requestId),
+      error => error instanceof ChatError && error.code === 'QUEUED_REQUEST_NOT_FOUND',
+    )
+  }
+})
+
+test('sendQueuedNow fails a promoted turn whose attachment became rejected, cleans up and leaves the earlier turn queued', async t => {
+  const fixture = await createAttachmentQueueFixture(t)
+  const { requests, chat, controller, runs, db, filesRoot, calls, uploadReady, enqueueWithAttachment } = fixture
+  const sessionId = chat.sessionId
+  const owner = { kind: 'chat', id: sessionId }
+  const first = await requests.enqueue(sessionId, { sessionId, input: 'first queued' })
+  const attachmentId = await uploadReady('later-rejected.txt', 'attachment evidence')
+  const broken = await enqueueWithAttachment(attachmentId, 'second with file')
+  const binPath = join(filesRoot, `${attachmentId}.bin`)
+  const parsedPath = join(filesRoot, `${attachmentId}.parsed`)
+  assert.equal(existsSync(binPath), true)
+  assert.equal(existsSync(parsedPath), true)
+  db.db
+    .prepare("UPDATE attachments SET state = 'rejected', rejection_code = 'ATTACHMENT_UNREADABLE' WHERE id = ?")
+    .run(attachmentId)
+
+  await assert.rejects(
+    requests.sendQueuedNow(sessionId, broken.requestId),
+    error => error instanceof RunFailure && error.code === 'ATTACHMENT_REJECTED',
+  )
+  assert.equal(calls.length, 0, 'The failed promoted turn never starts or returns the earlier queued turn')
+  assert.equal(controller.get(broken.requestId).status, 'failed')
+  assert.equal(controller.get(broken.requestId).errorCode, 'ATTACHMENT_REJECTED')
+  assert.equal(controller.get(first.requestId).status, 'queued')
+  assert.deepEqual(
+    runs.listQueued(owner).map(item => item.requestId),
+    [first.requestId],
+  )
+  assert.equal(
+    Number(db.db.prepare('SELECT COUNT(*) AS count FROM attachments WHERE id = ?').get(attachmentId).count),
+    0,
+  )
+  assert.equal(
+    Number(db.db.prepare('SELECT COUNT(*) AS count FROM sources WHERE attachment_id = ?').get(attachmentId).count),
+    0,
+  )
+  assert.equal(existsSync(binPath), false)
+  assert.equal(existsSync(parsedPath), false)
+})
+
+test('removeQueued waits for an in-progress sendQueuedNow and then rejects the promoted turn as no longer queued', async t => {
+  const fixture = await createQueueFixture(t)
+  const { requests, chat, controller, calls } = fixture
+  const sessionId = chat.sessionId
+  const owner = { kind: 'chat', id: sessionId }
+  const stopGate = deferred()
+  const promotedGate = deferred()
+  fixture.setBehavior(async (input, sink) => {
+    if (calls.length === 1) {
+      await new Promise(resolve => {
+        if (input.signal.aborted) resolve()
+        else input.signal.addEventListener('abort', resolve, { once: true })
+      })
+      await stopGate.promise
+      return { status: 'failed', usage: { modelCalls: 1 }, error: { category: 'stopped', code: 'STOPPED' } }
+    }
+    await abortableHold(promotedGate.promise, input.signal)
+    if (input.signal.aborted)
+      return { status: 'failed', usage: { modelCalls: 1 }, error: { category: 'stopped', code: 'STOPPED' } }
+    await sink.emit({ kind: 'text', part: 'answer', text: 'promoted done' })
+    return { status: 'completed', usage: { modelCalls: 1 } }
+  })
+  const active = await requests.submit({ sessionId, input: 'active prompt' })
+  await waitFor(() => calls.length === 1)
+  const item1 = await requests.enqueue(sessionId, { sessionId, input: 'first' })
+  const item2 = await requests.enqueue(sessionId, { sessionId, input: 'second' })
+  const sending = requests.sendQueuedNow(sessionId, item2.requestId)
+  await waitFor(() => controller.get(active.requestId).status === 'stopped')
+  let removeSettled = false
+  let removeError
+  const removing = requests.removeQueued(sessionId, item2.requestId).then(
+    () => {
+      removeSettled = true
+    },
+    error => {
+      removeSettled = true
+      removeError = error
+    },
+  )
+  await new Promise(resolve => setTimeout(resolve, 40))
+  assert.equal(removeSettled, false, 'removeQueued is serialized behind sendQueuedNow')
+  stopGate.resolve()
+  const sent = await sending
+  assert.equal(sent.requestId, item2.requestId)
+  await removing
+  assert.equal(removeError instanceof ChatError, true)
+  assert.equal(removeError.code, 'QUEUED_REQUEST_NOT_FOUND')
+  assert.equal(controller.get(item2.requestId).status, 'active')
+  assert.deepEqual(
+    controller.listQueued(owner).map(item => item.requestId),
+    [item1.requestId],
+  )
+  promotedGate.resolve()
+  await waitFor(() => controller.get(item2.requestId).status === 'completed')
+  await waitFor(() => controller.get(item1.requestId).status === 'completed')
 })
 
 test('queue HTTP routes list, enqueue, edit, reorder, remove and reject mismatched input', async t => {

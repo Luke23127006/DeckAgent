@@ -2,6 +2,7 @@ import type { DatabaseSync } from 'node:sqlite'
 import type { MarkedSlideRegion } from '@deckagent/host-contracts'
 import type {
   EnqueueRunInput,
+  FailedQueuedRunRecord,
   QueuedRunRecord,
   RemovedQueuedRunRecord,
   RunFinishMeta,
@@ -426,18 +427,40 @@ export class SqliteRunStore implements RunStore {
     })
   }
 
+  /** The queue head ID, read without parsing the stored payload so a corrupt row can still be failed. */
+  headQueuedId(owner: RunOwner): string | undefined {
+    return this.sessionDb.run(() => {
+      const row = this.db
+        .prepare(
+          `SELECT id FROM requests WHERE owner_kind = ? AND owner_id = ? AND status = 'queued'
+           ORDER BY queue_order ASC, rowid ASC LIMIT 1`,
+        )
+        .get(owner.kind, owner.id)
+      return row ? String(row.id) : undefined
+    })
+  }
+
   /** Marks one queued turn failed so a queue drain cannot stall on a turn that cannot be admitted. */
-  failQueued(owner: RunOwner, requestId: string, errorCode: string): void {
+  failQueued(owner: RunOwner, requestId: string, errorCode: string): FailedQueuedRunRecord {
     if (!requestCodePattern.test(errorCode)) throw new DatabaseError('REQUEST_EVENT', 'Invalid error code')
-    this.sessionDb.transaction(() => {
+    return this.sessionDb.transaction(() => {
       const row = queuedRow(this.db, requestId)
       if (!row || String(row.owner_kind) !== owner.kind || String(row.owner_id) !== owner.id)
         throw new DatabaseError('QUEUED_REQUEST_NOT_FOUND', 'Queued request does not exist')
+      const attachmentIds = this.db
+        .prepare('SELECT id FROM attachments WHERE session_id = ? AND request_id = ? ORDER BY rowid')
+        .all(owner.id, requestId)
+        .map(item => String(item.id))
+      this.db
+        .prepare(
+          'UPDATE attachments SET request_id = NULL, message_sequence = NULL WHERE session_id = ? AND request_id = ?',
+        )
+        .run(owner.id, requestId)
       const now = new Date().toISOString()
+      // queued_payload stays intact: every reader reads it only for rows that still have status = 'queued'.
       const changed = this.db
         .prepare(
-          `UPDATE requests SET status = 'failed', ended_at = ?, error_code = ?, queue_order = NULL,
-             queued_payload = NULL
+          `UPDATE requests SET status = 'failed', ended_at = ?, error_code = ?, queue_order = NULL
            WHERE id = ? AND status = 'queued'`,
         )
         .run(now, errorCode, requestId)
@@ -445,6 +468,7 @@ export class SqliteRunStore implements RunStore {
         throw new DatabaseError('QUEUED_REQUEST_NOT_FOUND', 'Queued request does not exist')
       this.insert(requestId, { kind: 'status', status: 'failed', errorCode }, now)
       this.bumpChatsVersion()
+      return { requestId, attachmentIds }
     })
   }
 

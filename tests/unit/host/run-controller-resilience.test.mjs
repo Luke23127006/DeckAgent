@@ -438,6 +438,21 @@ test('redactToolText replaces literal provider keys, bearer tokens, known key sh
   )
 })
 
+test('redactToolText redacts Basic and Bearer authorization values completely without bracket artifacts', () => {
+  const basic = redactToolText('Authorization: Basic dXNlcjpwYXNz', [])
+  assert.equal(basic, '[REDACTED]')
+  assert.equal(basic.includes('dXNlcjpwYXNz'), false)
+  const bearer = redactToolText('Authorization: Bearer secret123', [])
+  assert.equal(bearer, '[REDACTED]')
+  assert.equal(bearer.includes('secret123'), false)
+  assert.equal(bearer.includes('[REDACTED]]'), false)
+  const inlineBasic = redactToolText('failed request with Authorization: Basic dXNlcjpwYXNz header', [])
+  assert.equal(inlineBasic, 'failed request with [REDACTED] header')
+  const inlineBearer = redactToolText('failed request with authorization: Bearer hidden-value-123 header', [])
+  assert.equal(inlineBearer, 'failed request with [REDACTED] header')
+  assert.equal(inlineBearer.includes('[REDACTED]]'), false)
+})
+
 test('RunController retries a transient provider failure before any visible side effect', async t => {
   const store = createMemoryRunStore()
   let attempts = 0

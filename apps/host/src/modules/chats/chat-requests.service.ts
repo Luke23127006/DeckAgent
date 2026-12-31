@@ -9,6 +9,7 @@ import type {
   RequestSnapshot,
 } from '@deckagent/host-contracts'
 import type {
+  FailedQueuedRunRecord,
   QueuedRunRecord,
   RemovedQueuedRunRecord,
   RunEnqueuePlan,
@@ -46,7 +47,8 @@ export interface ChatRunOperations {
   claimNextQueued?(owner: RunOwner): QueuedRunRecord | undefined
   startClaimed?(claimed: QueuedRunRecord, plan: RunPlan, options?: RunStartOptions): Promise<RunSnapshot>
   failClaimed?(requestId: string, errorCode: string): void
-  failQueued?(owner: RunOwner, requestId: string, errorCode: string): void
+  failQueued?(owner: RunOwner, requestId: string, errorCode: string): FailedQueuedRunRecord
+  headQueuedId?(owner: RunOwner): string | undefined
   stopAndWaitIdle?(owner: RunOwner): Promise<void>
 }
 
@@ -95,6 +97,15 @@ function userTypedText(input: string, markedRegions: readonly MarkedSlideRegion[
 
 const compactInstruction =
   'Summarize the conversation concisely so another model can continue the work from your summary. Keep the user goals, decisions, facts, constraints, open tasks and needed context. Do not call tools and do not add unrelated content.'
+
+/** Admission failures that make a queued turn permanently unusable, so the drain fails it and moves on. */
+const poisonQueueCodes = new Set([
+  'ATTACHMENT_REJECTED',
+  'ATTACHMENT_NOT_READY',
+  'ATTACHMENT_NOT_FOUND',
+  'SESSION_CORRUPT',
+  'REQUEST_NOT_SAVED',
+])
 
 const reasoningEfforts = ['default', 'off', 'minimal', 'low', 'medium', 'high', 'xhigh'] as const
 
@@ -461,21 +472,23 @@ export class ChatRequestService {
   ): Promise<{ readonly deleted: true; readonly requestId: string }> {
     const info = await this.deps.chats.getInfo(sessionId).catch(() => undefined)
     if (!info) throw new ChatError('SESSION_NOT_FOUND')
-    try {
-      if (!this.deps.runs.removeQueued) throw new ChatError('SESSION_UNAVAILABLE')
-      const removed = this.deps.runs.removeQueued({ kind: 'chat', id: sessionId }, requestId)
-      if (removed.attachmentIds.length) await this.deps.discardAttachments?.(sessionId, removed.attachmentIds)
-      return { deleted: true, requestId }
-    } catch (error) {
-      translateQueueError(error)
-    }
+    return this.withOwnerLock(sessionId, async () => {
+      try {
+        if (!this.deps.runs.removeQueued) throw new ChatError('SESSION_UNAVAILABLE')
+        const removed = this.deps.runs.removeQueued({ kind: 'chat', id: sessionId }, requestId)
+        if (removed.attachmentIds.length) await this.deps.discardAttachments?.(sessionId, removed.attachmentIds)
+        return { deleted: true, requestId }
+      } catch (error) {
+        translateQueueError(error)
+      }
+    })
   }
 
   private existingSnapshot(sessionId: string, requestId: string): RequestSnapshot | undefined {
     try {
       const snapshot = this.deps.runs.get(requestId)
       if (snapshot.owner.kind !== 'chat' || snapshot.owner.id !== sessionId) return undefined
-      if (snapshot.status === 'queued') return undefined
+      if (snapshot.status !== 'active' && snapshot.status !== 'waiting_approval') return undefined
       return toChatRequest(snapshot)
     } catch (error) {
       if (errorCodeOf(error) === 'REQUEST_NOT_FOUND') return undefined
@@ -497,12 +510,13 @@ export class ChatRequestService {
         if (!this.deps.runs.moveQueuedToFront) throw new ChatError('SESSION_UNAVAILABLE')
         this.deps.runs.moveQueuedToFront(owner, requestId)
         await this.stopActiveForQueue(owner)
-        const snapshot = await this.drainNextQueuedLocked(sessionId)
+        const snapshot = await this.drainNextQueuedLocked(sessionId, requestId)
         if (!snapshot) {
           const alreadyStarted = this.existingSnapshot(sessionId, requestId)
           if (alreadyStarted) return alreadyStarted
           throw new ChatError('QUEUED_REQUEST_NOT_FOUND')
         }
+        if (snapshot.requestId !== requestId) throw new ChatError('QUEUED_REQUEST_NOT_FOUND')
         return snapshot
       } catch (error) {
         translateQueueError(error)
@@ -514,24 +528,69 @@ export class ChatRequestService {
     return this.withOwnerLock(sessionId, () => this.drainNextQueuedLocked(sessionId))
   }
 
-  private async drainNextQueuedLocked(sessionId: string): Promise<RequestSnapshot | undefined> {
+  private headQueuedRequestId(owner: RunOwner): string | undefined {
+    const runs = this.deps.runs
+    if (runs.headQueuedId) {
+      try {
+        const headId = runs.headQueuedId(owner)
+        if (headId !== undefined) return headId
+      } catch {
+        /* Fall back to the parsed queue view; the caller treats a missing head as unreadable. */
+      }
+    }
+    try {
+      return runs.listQueued?.(owner)?.[0]?.requestId
+    } catch {
+      return undefined
+    }
+  }
+
+  private async discardFailedQueueAttachments(
+    sessionId: string,
+    attachmentIds: readonly string[],
+  ): Promise<void> {
+    if (!attachmentIds.length) return
+    try {
+      await this.deps.discardAttachments?.(sessionId, attachmentIds)
+    } catch {
+      /* File cleanup is best effort; it must not re-stall the queue. */
+    }
+  }
+
+  private async drainNextQueuedLocked(
+    sessionId: string,
+    targetRequestId?: string,
+  ): Promise<RequestSnapshot | undefined> {
     const info = await this.deps.chats.getInfo(sessionId).catch(() => undefined)
     if (!info) return undefined
     const owner: RunOwner = { kind: 'chat', id: sessionId }
+    const failedHeads = new Set<string>()
     for (;;) {
+      if (targetRequestId !== undefined) {
+        const headId = this.headQueuedRequestId(owner)
+        if (headId !== targetRequestId) return undefined
+      }
       let claimed: QueuedRunRecord | undefined
       try {
         claimed = this.deps.runs.claimNextQueued?.(owner)
       } catch (error) {
         const code = errorCodeOf(error)
-        if (
-          code !== undefined &&
-          (code === 'ATTACHMENT_REJECTED' || code === 'ATTACHMENT_NOT_READY') &&
-          this.deps.runs.failQueued
-        ) {
-          const head = this.deps.runs.listQueued?.(owner)?.[0]
-          if (head) {
-            this.deps.runs.failQueued(owner, head.requestId, code)
+        if (code !== undefined && poisonQueueCodes.has(code) && this.deps.runs.failQueued) {
+          const headId = this.headQueuedRequestId(owner)
+          if (headId !== undefined && !failedHeads.has(headId)) {
+            failedHeads.add(headId)
+            let failed: FailedQueuedRunRecord
+            try {
+              failed = this.deps.runs.failQueued(owner, headId, code)
+            } catch (failError) {
+              if (errorCodeOf(failError) === 'QUEUED_REQUEST_NOT_FOUND') {
+                if (targetRequestId === headId) throw error
+                continue
+              }
+              throw failError
+            }
+            await this.discardFailedQueueAttachments(sessionId, failed.attachmentIds)
+            if (targetRequestId === headId) throw error
             continue
           }
         }

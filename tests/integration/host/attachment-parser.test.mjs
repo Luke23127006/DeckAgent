@@ -139,6 +139,32 @@ test('SVG preparation accepts internal fragment references and rejects scripts, 
   }
 })
 
+test('SVG validation rejects CSS escapes, @import and xml-stylesheet processing instructions while allowing fragment references', async () => {
+  const parser = new files.AttachmentParser()
+  const parse = svg => parser.parse({ name: 'icon.svg', bytes: Buffer.from(svg), signal: new AbortController().signal })
+  try {
+    const accepted = await parse(
+      '<?xml version="1.0" encoding="UTF-8"?><svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><defs><linearGradient id="grad"/><rect id="shape" width="10" height="10" fill="red"/></defs><rect fill="url(#grad)" width="10" height="10"/><use href="#shape"/><rect style="fill:url(#grad)" width="1" height="1"/></svg>',
+    )
+    assert.equal(accepted.mediaType, 'image/svg+xml')
+    assert.equal(accepted.parts[0].type, 'image')
+
+    const unsafe = [
+      '<svg xmlns="http://www.w3.org/2000/svg"><rect style="fill:u\\72l(https://evil.example/x)"/></svg>',
+      '<svg xmlns="http://www.w3.org/2000/svg"><style>@import "https://evil.example/x.css";</style></svg>',
+      '<svg xmlns="http://www.w3.org/2000/svg"><?xml-stylesheet href="https://evil.example/x.css"?><rect width="1" height="1"/></svg>',
+      '<svg xmlns="http://www.w3.org/2000/svg"><rect style="fill:u\\000072l(https://evil.example/x)"/></svg>',
+      '<svg xmlns="http://www.w3.org/2000/svg"><rect style="fill:u\\110000rl(https://evil.example/x)"/></svg>',
+      '<svg xmlns="http://www.w3.org/2000/svg"><rect style="fill:u\\\nrl(https://evil.example/x)"/></svg>',
+      '<svg xmlns="http://www.w3.org/2000/svg"><style>@im/**/port "https://evil.example/x.css";</style></svg>',
+      '<svg xmlns="http://www.w3.org/2000/svg"><rect style="fill:url(#grad\\20 extra)"/></svg>',
+    ]
+    for (const svg of unsafe) await assert.rejects(parse(svg), { code: 'ATTACHMENT_UNREADABLE' })
+  } finally {
+    await parser.close()
+  }
+})
+
 test('preparation enforces shared archive budgets, rejects dangerous entries and reports omitted nested archives', async () => {
   const parser = new files.AttachmentParser()
   const parse = bytes => parser.parse({ name: 'sources.zip', bytes, signal: new AbortController().signal })
