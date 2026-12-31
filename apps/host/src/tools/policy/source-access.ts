@@ -73,6 +73,11 @@ interface WalkedFile {
   readonly modifiedAt?: string
 }
 
+interface WalkedDirectory {
+  readonly path: string
+  readonly modifiedAt?: string
+}
+
 function listEntryOf(file: WalkedFile): SourceListEntry {
   return {
     path: file.path,
@@ -80,6 +85,15 @@ function listEntryOf(file: WalkedFile): SourceListEntry {
     kind: 'file',
     ...(file.byteSize === undefined ? {} : { byteSize: file.byteSize }),
     ...(file.modifiedAt === undefined ? {} : { modifiedAt: file.modifiedAt }),
+  }
+}
+
+function directoryEntryOf(directory: WalkedDirectory): SourceListEntry {
+  return {
+    path: directory.path,
+    name: basename(directory.path),
+    kind: 'directory',
+    ...(directory.modifiedAt === undefined ? {} : { modifiedAt: directory.modifiedAt }),
   }
 }
 
@@ -318,15 +332,20 @@ export async function createSourceAccess(options: SourceAccessOptions): Promise<
     basePath: string,
     signal: AbortSignal,
     options: { readonly maxDepth?: number; readonly maxEntries?: number } = {},
-  ): Promise<{ readonly files: readonly WalkedFile[]; readonly truncated: boolean }> => {
+  ): Promise<{
+    readonly files: readonly WalkedFile[]
+    readonly directories: readonly WalkedDirectory[]
+    readonly truncated: boolean
+  }> => {
     const base = await inspect(basePath, false, 'directory', signal)
     const baseRelative = normalizeRelative(basePath)
     if (baseRelative.split('/').some(segment => segment && isIgnoredDirectoryName(segment)))
-      return { files: [], truncated: false }
+      return { files: [], directories: [], truncated: false }
     const maxDepth = options.maxDepth ?? maxTraversalDepth
     const maxEntries = options.maxEntries ?? maxWalkEntries
     const rules = await loadRulesForAncestors(root!, baseRelative, signal)
     const files: WalkedFile[] = []
+    const directories: WalkedDirectory[] = []
     const visited = new Set<string>([identity(base.stat)])
     let count = 0
     let truncated = false
@@ -364,6 +383,11 @@ export async function createSourceAccess(options: SourceAccessOptions): Promise<
             stopped = true
             return
           }
+          const modifiedAt = modifiedAtOf(resolved.stat)
+          directories.push({
+            path: lexical,
+            ...(modifiedAt === undefined ? {} : { modifiedAt }),
+          })
           const content = await readGitIgnore(resolved.canonical, signal)
           const nextRules = content === undefined ? activeRules : [...activeRules, ...parseGitIgnore(content, lexical)]
           await visit(resolved.canonical, lexical, entryDepth, nextRules)
@@ -391,7 +415,7 @@ export async function createSourceAccess(options: SourceAccessOptions): Promise<
 
     await visit(base.path, baseRelative, 0, rules)
     await check(signal)
-    return { files, truncated }
+    return { files, directories, truncated }
   }
 
   const readVerifiedBytes = async (
@@ -572,11 +596,18 @@ export async function createSourceAccess(options: SourceAccessOptions): Promise<
         ...(searchOptions.maxDepth === undefined ? {} : { maxDepth: searchOptions.maxDepth }),
         ...(searchOptions.maxEntries === undefined ? {} : { maxEntries: searchOptions.maxEntries }),
       })
-      const matches = walk.files.filter(file => file.path.toLowerCase().includes(needle))
+      const matches = [
+        ...walk.files
+          .filter(file => file.path.toLowerCase().includes(needle))
+          .map(file => ({ path: file.path, entry: listEntryOf(file) })),
+        ...walk.directories
+          .filter(directory => directory.path.toLowerCase().includes(needle))
+          .map(directory => ({ path: directory.path, entry: directoryEntryOf(directory) })),
+      ]
       matches.sort((left, right) => (left.path < right.path ? -1 : left.path > right.path ? 1 : 0))
       const limit = Math.max(1, Math.min(searchOptions.limit ?? findLimit, findLimit))
       return {
-        entries: matches.slice(0, limit).map(listEntryOf),
+        entries: matches.slice(0, limit).map(match => match.entry),
         truncated: walk.truncated || matches.length > limit,
       }
     },

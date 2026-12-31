@@ -13,6 +13,7 @@ import {
 import type { LucideIcon } from 'lucide-react'
 import { Fragment, useEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router'
+import { ToastViewport } from '../../components/toast-viewport.tsx'
 import { Button } from '../../components/ui/button.tsx'
 import { cn } from '../../components/ui/cn.ts'
 import { Dialog } from '../../components/ui/dialog.tsx'
@@ -391,6 +392,7 @@ function SettingsDialogContent() {
         </div>
       </header>
       {body}
+      <ToastViewport />
     </Dialog>
   )
 }

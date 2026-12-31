@@ -3,9 +3,7 @@ import { Outlet, useLocation, useNavigate } from 'react-router'
 import { CommandPalette } from '../components/command-palette.tsx'
 import { HostConnectionBanner } from '../components/host-connection-banner.tsx'
 import { KeyboardShortcutsDialog } from '../components/keyboard-shortcuts-dialog.tsx'
-import { ToastViewport } from '../components/toast-viewport.tsx'
 import { ConfirmDialogProvider } from '../contexts/confirm-dialog-context.tsx'
-import { ToastProvider } from '../contexts/toast-context.tsx'
 import { useChangeFeed } from '../hooks/use-change-feed.ts'
 import {
   NEW_CHAT_EVENT,
@@ -20,11 +18,9 @@ import { useRunNotifications } from '../hooks/use-run-notifications.ts'
 /** The route frame: one full-height page under the Host connection and its change feed, over the backdrop. */
 export function AppShell() {
   return (
-    <ToastProvider>
-      <ConfirmDialogProvider>
-        <AppShellContent />
-      </ConfirmDialogProvider>
-    </ToastProvider>
+    <ConfirmDialogProvider>
+      <AppShellContent />
+    </ConfirmDialogProvider>
   )
 }
 
@@ -74,7 +70,6 @@ function AppShellContent() {
       <div className="h-dvh w-full">
         <Outlet />
       </div>
-      <ToastViewport />
       <CommandPalette
         open={paletteOpen}
         onClose={() => setPaletteOpen(false)}

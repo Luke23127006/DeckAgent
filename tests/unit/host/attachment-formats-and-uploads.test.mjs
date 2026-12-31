@@ -10,6 +10,7 @@
  */
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
+import { existsSync } from 'node:fs'
 import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -17,7 +18,7 @@ import test from 'node:test'
 import { attachmentZip } from '../../fixtures/host/attachment-fixtures.mjs'
 import { startHost } from '../../fixtures/host/http-host.mjs'
 import { ChatDatabase } from '../../../apps/host/lib/types/db/index.js'
-import { SqliteChatStore } from '../../../apps/host/lib/types/modules/chats/index.js'
+import { ChatService, SqliteChatStore } from '../../../apps/host/lib/types/modules/chats/index.js'
 import {
   AttachmentFileStore,
   AttachmentService,
@@ -693,6 +694,144 @@ test('deleteChat cancels in-flight uploads and preparations, deletes the draft a
     { code: 'SESSION_NOT_FOUND' },
   )
   assert.equal(drafts.get('b'), '')
+})
+
+test('failed chat delete keeps attachment files, rows and draft intact and allows later operations', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'deckagent-delete-rollback-'))
+  const db = new ChatDatabase(join(dir, 'sessions.sqlite'))
+  const chats = new SqliteChatStore(db)
+  await chats.open('a')
+  const attachments = new SqliteAttachmentStore(db)
+  const drafts = new SqliteDraftStore(db)
+  const files = await AttachmentFileStore.open(join(dir, 'files'), attachments, drafts)
+  const parser = {
+    close: async () => {},
+    parse: async () => {
+      throw new Error('unused parser')
+    },
+  }
+  const inputs = new AttachmentService(chats, attachments, drafts, files, parser, { files: 10, bytes: 1024 })
+  t.after(async () => {
+    await inputs.close()
+    db.close()
+    await rm(dir, { recursive: true, force: true })
+  })
+
+  drafts.save('a', { text: 'Keep this draft', attachmentIds: [] }, 0)
+  const received = await files.receive({
+    sessionId: 'a',
+    name: 'note.txt',
+    expectedRevision: 1,
+    bytes: (async function* () {
+      yield Buffer.from('keep me')
+    })(),
+    maxBytes: 1024,
+    signal: abortSignal(),
+  })
+  const parsed = {
+    mediaType: 'text/plain',
+    parserVersion: 'w2-parser-v2',
+    capabilities: ['utf8-lines'],
+    completeness: 'complete',
+    parts: [{ type: 'text', text: 'keep me', location: { kind: 'lines', start: 1, end: 1 } }],
+    omitted: [],
+  }
+  const parsedFingerprint = await files.savePrepared('a', received.attachmentId, parsed, abortSignal())
+  attachments.ready('a', received.attachmentId, 'text/plain', {
+    parserVersion: 'w2-parser-v2',
+    capabilities: ['utf8-lines'],
+    completeness: 'complete',
+    omitted: [],
+    parsedFingerprint,
+  })
+  const binPath = join(dir, 'files', 'attachments', `${received.attachmentId}.bin`)
+  const parsedPath = join(dir, 'files', 'attachments', `${received.attachmentId}.parsed`)
+  assert.equal(existsSync(binPath), true)
+  assert.equal(existsSync(parsedPath), true)
+
+  const failingStore = Object.create(chats)
+  failingStore.delete = async () => {
+    throw new Error('disk failed')
+  }
+  let deckCleaned = false
+  const service = new ChatService(
+    failingStore,
+    {
+      activeFor: () => undefined,
+      activities: () => [],
+      list: () => [],
+      stopAndWaitIdle: async () => {},
+      unbind: () => {},
+    },
+    { selectedId: () => 'default', get: async () => ({ id: 'default' }), folders: () => [] },
+    { lastSelection: () => undefined, selectable: () => true, rememberSelection: () => {} },
+    { hasSlides: () => false, hasDraft: () => false },
+    {
+      attachments: {
+        prepareDeleteChat: sessionId => inputs.prepareDeleteChat(sessionId),
+        finishDeleteChat: (sessionId, ids) => inputs.finishDeleteChat(sessionId, ids),
+        restoreDeleteChat: sessionId => inputs.restoreDeleteChat(sessionId),
+      },
+      deck: {
+        deleteChat: () => {
+          deckCleaned = true
+        },
+      },
+    },
+  )
+  await assert.rejects(service.delete('a'), /disk failed/)
+  assert.equal(deckCleaned, false)
+  assert.equal(existsSync(binPath), true)
+  assert.equal(existsSync(parsedPath), true)
+  assert.equal(drafts.snapshot('a').text, 'Keep this draft')
+  assert.deepEqual(drafts.snapshot('a').attachmentIds, [received.attachmentId])
+  assert.equal(attachments.get('a', received.attachmentId).state, 'ready')
+})
+
+test('admitDraft rolls back the admission when clearing the draft fails', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'deckagent-admit-rollback-'))
+  const db = new ChatDatabase(join(dir, 'sessions.sqlite'))
+  const chats = new SqliteChatStore(db)
+  await chats.open('a')
+  const attachments = new SqliteAttachmentStore(db)
+  const drafts = new SqliteDraftStore(db)
+  const files = await AttachmentFileStore.open(join(dir, 'files'), attachments, drafts)
+  const parser = {
+    close: async () => {},
+    parse: async () => {
+      throw new Error('unused parser')
+    },
+  }
+  const service = new AttachmentService(chats, attachments, drafts, files, parser, { files: 10, bytes: 1024 })
+  t.after(async () => {
+    await service.close()
+    db.close()
+    await rm(dir, { recursive: true, force: true })
+  })
+
+  drafts.save('a', { text: 'hello', attachmentIds: [] }, 0)
+  drafts.clear = () => {
+    throw new Error('clear failed')
+  }
+  assert.throws(
+    () =>
+      service.admitDraft({ sessionId: 'a', input: 'hello', draftRevision: 1, attachmentIds: [] }, () => {
+        db.db
+          .prepare(
+            `INSERT INTO requests (id, owner_kind, owner_id, status, provider, model, history_start, started_at)
+             VALUES ('req-admit-fail', 'chat', 'a', 'active', 'p', 'm', 0, '2026-01-01T00:00:00.000Z')`,
+          )
+          .run()
+        return 'admitted'
+      }),
+    error => error instanceof Error && 'code' in error && error.code === 'SESSION_STORAGE',
+  )
+  assert.equal(
+    Number(db.db.prepare("SELECT COUNT(*) AS count FROM requests WHERE id = 'req-admit-fail'").get().count),
+    0,
+  )
+  assert.equal(drafts.snapshot('a').revision, 1)
+  assert.equal(drafts.snapshot('a').text, 'hello')
 })
 
 test('deleteChat aborts an active preparation and removes its staged bytes', async t => {

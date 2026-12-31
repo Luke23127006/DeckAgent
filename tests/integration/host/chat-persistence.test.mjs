@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import test from 'node:test'
+import { DeckStore } from '@deckagent/deck'
 import {
   ChatDatabase,
   DatabaseError,
@@ -721,6 +722,77 @@ test('HTTP DELETE removes a chat with its runtime owner folder, keeps shared dat
   const empty = (await f.call('sessions', 'POST', {})).data
   const emptyDeleted = await f.call(`sessions/${empty.sessionId}`, 'DELETE')
   assert.equal(emptyDeleted.status, 200)
+})
+
+test('Host startup removes deck sessions whose chat no longer exists', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'deckagent-deck-orphan-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  const first = await startApp(dir)
+  await first.app.close()
+  const deckPath = join(dir, 'data', 'db', 'decks.sqlite')
+  const decks = new DeckStore(deckPath)
+  decks.confirm('orphan-chat', { outlineId: 'outline-orphan', slides: [{ slideId: 's1', title: 'Orphan' }] })
+  decks.close()
+  const second = await startApp(dir)
+  try {
+    const db = new DatabaseSync(deckPath)
+    try {
+      assert.equal(
+        Number(db.prepare("SELECT COUNT(*) AS count FROM decks WHERE session_id = 'orphan-chat'").get().count),
+        0,
+      )
+    } finally {
+      db.close()
+    }
+  } finally {
+    await second.app.close()
+  }
+})
+
+test('removing a queued turn deletes its unlinked attachment rows, sources and managed files', async t => {
+  const f = await withHost(t)
+  const chat = (await f.call('sessions', 'POST', { selection: { provider: 'test', model: 'model-a' } })).data
+  const management = new ManagementClient(f.app.origin, f.app.token)
+  const png = await readFile(new URL('../../fixtures/host/attachments/sample.png', import.meta.url))
+  const uploaded = await management.uploadAttachment(chat.sessionId, new File([png], 'sample.png'), 0)
+  const attachmentId = uploaded.attachment.attachmentId
+  const prepared = await waitFor(async () => {
+    const item = (await f.call(`sessions/${chat.sessionId}/attachments/${attachmentId}`)).data
+    return item.state !== 'preparing' ? item : undefined
+  })
+  assert.equal(prepared.state, 'ready')
+  const draft = await f.call(`sessions/${chat.sessionId}/draft`, 'PUT', {
+    text: 'Remove this queued turn',
+    expectedRevision: uploaded.draft.revision,
+  })
+  assert.equal(draft.status, 200, JSON.stringify(draft.data))
+  const queued = await f.call(`sessions/${chat.sessionId}/queue`, 'POST', {
+    input: 'Remove this queued turn',
+    attachmentIds: [attachmentId],
+    draftRevision: draft.data.revision,
+  })
+  assert.equal(queued.status, 201, JSON.stringify(queued.data))
+  const attachmentRoot = join(f.app.dataDir, 'files', 'attachments')
+  assert.equal(existsSync(join(attachmentRoot, `${attachmentId}.bin`)), true)
+  assert.equal(existsSync(join(attachmentRoot, `${attachmentId}.parsed`)), true)
+  const removed = await f.call(`sessions/${chat.sessionId}/queue/${queued.data.requestId}`, 'DELETE')
+  assert.equal(removed.status, 200, JSON.stringify(removed.data))
+  assert.deepEqual(removed.data, { deleted: true, requestId: queued.data.requestId })
+  assert.equal(existsSync(join(attachmentRoot, `${attachmentId}.bin`)), false)
+  assert.equal(existsSync(join(attachmentRoot, `${attachmentId}.parsed`)), false)
+  const db = new DatabaseSync(join(f.app.dataDir, 'db', 'sessions.sqlite'))
+  try {
+    assert.equal(
+      Number(db.prepare('SELECT COUNT(*) AS count FROM attachments WHERE id = ?').get(attachmentId).count),
+      0,
+    )
+    assert.equal(
+      Number(db.prepare('SELECT COUNT(*) AS count FROM sources WHERE attachment_id = ?').get(attachmentId).count),
+      0,
+    )
+  } finally {
+    db.close()
+  }
 })
 
 test('HTTP queue captures and clears the draft and promotes queued attachments into the run', async t => {

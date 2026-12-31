@@ -1,3 +1,5 @@
+import { redactSecrets } from '../../runs/ports.ts'
+
 export type DiagnosticsLogLevel = 'info' | 'warn' | 'error'
 
 export interface DiagnosticsLogEntry {
@@ -27,23 +29,9 @@ const maxScopeChars = 200
 const maxMessageChars = 8_192
 const maxDetailChars = 4_096
 
-const secretPatterns: readonly RegExp[] = [
-  /\bBearer\s+[A-Za-z0-9._~+/=-]+/gi,
-  /\bsk-[A-Za-z0-9_-]{4,}/gi,
-  /\btvly-[A-Za-z0-9_-]+/gi,
-  /\bAIza[A-Za-z0-9_-]{20,}/g,
-  /(?:"?(?:authorization|x-api-key|api[-_]?key|token|secret)"?\s*[:=]\s*)(?:"[^"]*"|'[^']*'|[^\s,;'"}\]&]+)/gi,
-]
-
 function truncate(value: string, maxChars: number): string {
   if (value.length <= maxChars) return value
   return value.slice(0, maxChars)
-}
-
-function validSecrets(secrets: readonly (string | undefined)[]): string[] {
-  return secrets
-    .filter((secret): secret is string => typeof secret === 'string' && secret.length >= 3)
-    .toSorted((left, right) => right.length - left.length)
 }
 
 /** Bounded in-memory log with credential scrubbing. It never owns or reads prompts or attachments. */
@@ -80,12 +68,8 @@ export class DiagnosticsLogBuffer {
   }
 
   scrub(text: string, extraSecrets: readonly (string | undefined)[] | string = []): string {
-    let redacted = text
     const extra = typeof extraSecrets === 'string' ? [extraSecrets] : extraSecrets
-    const values = validSecrets([...this.secrets, ...extra])
-    for (const secret of values) redacted = redacted.split(secret).join('[REDACTED]')
-    for (const pattern of secretPatterns) redacted = redacted.replace(pattern, '[REDACTED]')
-    return redacted
+    return redactSecrets(text, [...this.secrets, ...extra], 3)
   }
 
   push(entry: DiagnosticsLogInput): void

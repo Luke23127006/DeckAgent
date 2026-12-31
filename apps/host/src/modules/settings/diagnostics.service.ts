@@ -1,5 +1,5 @@
-import { lstat, readdir } from 'node:fs/promises'
-import { join } from 'node:path'
+import { lstat, readdir, realpath } from 'node:fs/promises'
+import { isAbsolute, join, relative, sep } from 'node:path'
 import type { SystemInfoResponse } from '@deckagent/host-contracts'
 import { TextReader, Uint8ArrayWriter, ZipWriter } from '@zip.js/zip.js'
 import type { RuntimeAvailability } from '../../runs/ports.ts'
@@ -80,10 +80,32 @@ function resolveAppVersion(override: string | undefined): string {
   return candidate ?? '0.0.0'
 }
 
-async function directoryBytes(root: string): Promise<number> {
+function insideDirectory(root: string, candidate: string): boolean {
+  const value = relative(root, candidate)
+  return value === '' || (!isAbsolute(value) && value !== '..' && !value.startsWith(`..${sep}`))
+}
+
+async function directoryBytes(root: string, dataRoot: string): Promise<number> {
+  let rootInfo
+  try {
+    rootInfo = await lstat(root)
+  } catch {
+    return 0
+  }
+  if (!rootInfo.isDirectory() || rootInfo.isSymbolicLink()) return 0
+  let canonicalRoot: string
+  let canonicalDataRoot: string
+  try {
+    canonicalRoot = await realpath(root)
+    canonicalDataRoot = await realpath(dataRoot)
+  } catch {
+    return 0
+  }
+  if (!insideDirectory(canonicalDataRoot, canonicalRoot)) return 0
+
   let total = 0
   let visited = 0
-  const pending = [root]
+  const pending = [canonicalRoot]
   while (pending.length > 0) {
     const directory = pending.pop()
     if (directory === undefined) break
@@ -237,10 +259,10 @@ export class DiagnosticsService {
   async systemInfo(): Promise<SystemInfoResponse> {
     const root = this.options.dataRoot
     const [databases, attachments, decks, runtimeBytes, availability] = await Promise.all([
-      directoryBytes(join(root, 'db')),
-      directoryBytes(join(root, 'files', 'attachments')),
-      directoryBytes(join(root, 'files', 'decks')),
-      directoryBytes(join(root, 'files', 'runtime')),
+      directoryBytes(join(root, 'db'), root),
+      directoryBytes(join(root, 'files', 'attachments'), root),
+      directoryBytes(join(root, 'files', 'decks'), root),
+      directoryBytes(join(root, 'files', 'runtime'), root),
       this.options.readRuntimeAvailability(),
     ])
     const total = databases + attachments + decks + runtimeBytes

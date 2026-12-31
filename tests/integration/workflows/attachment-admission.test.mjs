@@ -291,6 +291,12 @@ test('admission binds newly uploaded sources, accepts attachment-only input and 
   assert.equal(bypass.status, 409)
   assert.equal(bypass.data.error.code, 'ATTACHMENT_REJECTED')
   assert.deepEqual((await f.call(`${path}/draft`)).data.attachmentIds, [bad])
+  const queueBypass = await f.call(`sessions/${chat.sessionId}/queue`, 'POST', {
+    input: 'omit the rejected ID',
+    attachmentIds: [],
+  })
+  assert.equal(queueBypass.status, 409)
+  assert.equal(queueBypass.data.error.code, 'ATTACHMENT_REJECTED')
 })
 
 test('draft writes and attachment preparation send draft notices on /api/sessions/:sessionId/changes without changing revision on ready', async t => {

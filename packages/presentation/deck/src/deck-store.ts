@@ -501,6 +501,37 @@ export class DeckStore implements DeckReader {
     return keep
   }
 
+  /** Deletes every deck session whose chat is no longer present in the chat database. */
+  sweepOrphans(knownSessionIds: ReadonlySet<string>): number {
+    const orphans = this.runtime.access(() => {
+      const ids = new Set<string>()
+      for (const table of [
+        'artifact_revisions',
+        'revisions',
+        'slides',
+        'publications',
+        'generation_intents',
+        'decks',
+        'prepared_images',
+        'outline_details',
+        'outline_proposals',
+        'outline_heads',
+        'image_search_attempts',
+        'brief_request_receipts',
+        'brief_versions',
+        'brief_heads',
+      ]) {
+        for (const row of this.db
+          .prepare(`SELECT DISTINCT session_id FROM ${table} WHERE session_id IS NOT NULL`)
+          .all())
+          ids.add(String(row.session_id))
+      }
+      return [...ids].filter(id => !knownSessionIds.has(id))
+    })
+    for (const sessionId of orphans) this.deleteSession(sessionId)
+    return orphans.length
+  }
+
   close(): void {
     this.runtime.close()
   }

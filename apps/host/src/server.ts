@@ -173,6 +173,12 @@ function openChatStorage(path: string, options?: ChatStoreOptions) {
     },
     afterEnqueue: input => {
       chats.requireSessionInTx(input.owner.id)
+      for (const id of input.attachmentIds ?? []) {
+        const item = attachments.get(input.owner.id, id)
+        if (item.state === 'rejected')
+          throw new DatabaseError('ATTACHMENT_REJECTED', 'Remove the rejected attachment before sending')
+        if (item.state !== 'ready') throw new DatabaseError('ATTACHMENT_NOT_READY', 'Wait for attachment preparation')
+      }
       if (input.attachmentIds?.length) attachments.linkToRequestInTx(input.requestId, undefined, input.attachmentIds)
     },
     onSettle: (owner, status, text) => {
@@ -301,6 +307,8 @@ async function openStorageLayer(
       }
       presentation.confirm(plan.sessionId, plan)
     }
+    const liveChatIds = new Set((await store.chats.list()).map(chat => chat.sessionId))
+    presentation.sweepOrphans(liveChatIds)
     return {
       registry,
       sessions: store,
@@ -430,15 +438,23 @@ async function createRuntimeLayer(
       },
     },
     attachments: {
-      deleteChat: async sessionId => {
+      prepareDeleteChat: async sessionId => (late.inputs ? late.inputs.prepareDeleteChat(sessionId) : []),
+      finishDeleteChat: async (sessionId, attachmentIds) => {
         if (late.inputs) {
-          await late.inputs.deleteChat(sessionId)
+          await late.inputs.finishDeleteChat(sessionId, attachmentIds)
           return
         }
         drafts.delete(sessionId)
       },
+      restoreDeleteChat: sessionId => {
+        late.inputs?.restoreDeleteChat(sessionId)
+      },
     },
     runtime: { deleteOwnerData: ownerKey => openCode.deleteOwnerData(ownerKey) },
+    reportFailure: (sessionId, target, error) => {
+      const detail = error instanceof Error ? `${error.name}: ${error.message}` : String(error)
+      diagnosticsLog.error('cleanup', `Chat ${target} cleanup failed for ${sessionId}`, detail)
+    },
   })
 
   research = new ResearchService(
@@ -694,6 +710,7 @@ function createHostOptions(
       return runtime.inputs.admitDraft(draftInput, () => persist(input))
     },
     onOwnerIdle: owner => requests?.drainNextQueued(owner.id) ?? Promise.resolve(),
+    secrets: () => [options.researchAccess ? options.researchAccess.key : process.env.TAVILY_API_KEY],
     runtimes: runtime.runtimes,
     budget: options.budget ?? { modelCalls: 60, outputTokens: 200_000 },
     providers: {
@@ -768,6 +785,7 @@ function createHostOptions(
     previewWorkspaceFile: (workspaceId, path, signal) => workspaceFiles.preview(workspaceId, path, signal),
     listWorkspaceFolder: (workspaceId, path, signal) => workspaceFiles.list(workspaceId, path, signal),
     readSlideSummary: (sessionId, slideId) => deck.readSlideSummaryForContext(sessionId, slideId),
+    discardAttachments: (sessionId, attachmentIds) => runtime.inputs.discardUnsentAttachments(sessionId, attachmentIds),
   })
 
   const diagnostics = runtime.diagnostics

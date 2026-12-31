@@ -339,6 +339,30 @@ export interface QueuedRunRecord {
   readonly payload: QueuedTurnPayload
 }
 
+/** The removed queued turn and the attachment rows that were unlinked from it. */
+export interface RemovedQueuedRunRecord extends QueuedRunRecord {
+  readonly attachmentIds: readonly string[]
+}
+
+const secretPatterns: readonly RegExp[] = [
+  /\bBearer\s+[A-Za-z0-9._~+/=-]+/gi,
+  /\bsk-[A-Za-z0-9_-]{4,}/gi,
+  /\btvly-[A-Za-z0-9_-]+/gi,
+  /\bAIza[A-Za-z0-9_-]{20,}/g,
+  /(?:"?(?:authorization|x-api-key|api[-_]?key|token|secret)"?\s*[:=]\s*)(?:"[^"]*"|'[^']*'|[^\s,;'"}\]&]+)/gi,
+]
+
+/** Shared credential redaction for logs, diagnostics, stderr and tool previews. */
+export function redactSecrets(text: string, secrets: readonly (string | undefined)[], minSecretLength = 3): string {
+  let redacted = text
+  const values = secrets
+    .filter((secret): secret is string => typeof secret === 'string' && secret.length >= minSecretLength)
+    .toSorted((left, right) => right.length - left.length)
+  for (const secret of values) redacted = redacted.split(secret).join('[REDACTED]')
+  for (const pattern of secretPatterns) redacted = redacted.replace(pattern, '[REDACTED]')
+  return redacted
+}
+
 /** Input for enqueueing one turn of an owner. */
 export interface RunEnqueuePlan {
   readonly owner: RunOwner
@@ -404,9 +428,10 @@ export interface RunStore {
   listQueued?(owner: RunOwner): readonly QueuedRunRecord[]
   updateQueued?(owner: RunOwner, requestId: string, input: string): QueuedRunRecord
   reorderQueued?(owner: RunOwner, requestIds: readonly string[]): void
-  removeQueued?(owner: RunOwner, requestId: string): QueuedRunRecord
+  removeQueued?(owner: RunOwner, requestId: string): RemovedQueuedRunRecord
   moveQueuedToFront?(owner: RunOwner, requestId: string): QueuedRunRecord
   claimNextQueued?(owner: RunOwner): QueuedRunRecord | undefined
+  failQueued?(owner: RunOwner, requestId: string, errorCode: string): void
   queuedCount?(owner: RunOwner): number
   activeStatus?(owner: RunOwner): 'active' | 'waiting_approval' | undefined
 }

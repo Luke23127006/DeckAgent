@@ -12,7 +12,6 @@ import { setupServer } from 'msw/node'
 import { MemoryRouter } from 'react-router'
 import { afterAll, afterEach, beforeAll, expect, it, vi } from 'vitest'
 import { configureApiClient } from '../../src/api/client.ts'
-import { ToastViewport } from '../../src/components/toast-viewport.tsx'
 import { ToastProvider } from '../../src/contexts/toast-context.tsx'
 import { SHORTCUT_REGISTRY } from '../../src/hooks/use-global-shortcuts.ts'
 import { SettingsDialog } from '../../src/pages/settings/settings-page.tsx'
@@ -146,7 +145,6 @@ function renderSettings(path: string) {
         <MemoryRouter initialEntries={[{ pathname: path, state: { background: '/' } }]}>
           <SettingsDialog />
         </MemoryRouter>
-        <ToastViewport />
       </ToastProvider>
     </QueryClientProvider>,
   )
@@ -458,6 +456,22 @@ it('shows a Check Runtime CTA in requests-unavailable that opens Diagnostics whe
     'true',
   )
   expect(await within(settingsDialog).findByRole('heading', { name: diagnosticsSettingsText.heading })).toBeVisible()
+})
+
+it('shows a Settings toast through AppRoutes without a manual ToastProvider', async () => {
+  configureApiClient({ origin, token: 'test-token' })
+  const writeText = vi.fn().mockResolvedValue(undefined)
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <MemoryRouter initialEntries={['/settings/diagnostics']}>
+        <AppRoutes />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  )
+  const user = userEvent.setup()
+  await user.click(await screen.findByRole('button', { name: diagnosticsSettingsText.copyPath }))
+  expect(await screen.findByText(diagnosticsSettingsText.copySuccess)).toBeVisible()
 })
 
 it('shows an Open Models & Runtimes CTA in requests-unavailable that opens Models when no provider is configured', async () => {

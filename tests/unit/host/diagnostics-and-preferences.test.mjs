@@ -335,6 +335,41 @@ test('case 3: system info reports storage bytes strictly inside dataRoot and ski
   assert.deepEqual(emptyInfo.runtime, { available: true })
 })
 
+test('case 3: system info skips a top-level storage folder that is a symlink outside dataRoot', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'deckagent-system-info-top-link-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  const root = join(dir, 'data')
+  await mkdir(join(root, 'db'), { recursive: true })
+  await mkdir(join(root, 'files'), { recursive: true })
+  const outside = join(dir, 'outside-attachments')
+  await mkdir(outside, { recursive: true })
+  await writeFile(join(outside, 'large.bin'), Buffer.alloc(5_000, 7))
+  try {
+    await symlink(outside, join(root, 'files', 'attachments'), process.platform === 'win32' ? 'junction' : 'dir')
+  } catch (error) {
+    if (error && typeof error === 'object' && 'code' in error && error.code === 'EPERM') {
+      t.skip('Creating a directory symlink requires extra privileges on this machine')
+      return
+    }
+    throw error
+  }
+  await writeFile(join(root, 'db', 'main.sqlite'), Buffer.alloc(100, 1))
+  const service = new DiagnosticsService(new DiagnosticsLogBuffer(), {
+    dataRoot: root,
+    readSettingsSummary: () => ({ providers: [] }),
+    readWorkspacesSummary: () => ({ workspaces: [] }),
+    readRuntimeAvailability: async () => ({ available: true }),
+  })
+  const info = decodeSystemInfoResponse(await service.systemInfo())
+  assert.deepEqual(info.storageBytes, {
+    databases: 100,
+    attachments: 0,
+    decks: 0,
+    runtime: 0,
+    total: 100,
+  })
+})
+
 test('case 3: GET /api/system/info requires auth, rejects query strings, and reports accurate bytes', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'deckagent-system-info-http-'))
   const app = await startLocalWeb({

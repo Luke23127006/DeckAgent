@@ -1,5 +1,7 @@
 import type { Location } from 'react-router'
 import { Navigate, Route, Routes, useLocation } from 'react-router'
+import { ToastViewport } from './components/toast-viewport.tsx'
+import { ToastProvider } from './contexts/toast-context.tsx'
 import { AppShell } from './layouts/app-shell.tsx'
 import { ChatPage } from './pages/chat/chat-page.tsx'
 import { HomePage } from './pages/home/home-page.tsx'
@@ -17,7 +19,7 @@ export function AppRoutes() {
     ? { ...location, pathname: settingsBackground(location.state), state: null }
     : location
   return (
-    <>
+    <ToastProvider>
       <Routes location={behind}>
         <Route element={<AppShell />}>
           <Route index element={<HomePage />} />
@@ -25,7 +27,7 @@ export function AppRoutes() {
           <Route path="*" element={<Navigate to="/" replace />} />
         </Route>
       </Routes>
-      {settings && <SettingsDialog />}
-    </>
+      {settings ? <SettingsDialog /> : <ToastViewport />}
+    </ToastProvider>
   )
 }

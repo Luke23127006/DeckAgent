@@ -357,9 +357,7 @@ function Composer(props: {
   )
   // Selected interview answers can be sent without typed text.
   const ariaDisabled =
-    disabled ||
-    (!text.trim() && !draft?.attachments?.length && !deck.hasAnswers() && contextRefs.length === 0) ||
-    [...text].length > requestLimit
+    disabled || (!text.trim() && !draft?.attachments?.length && !deck.hasAnswers()) || [...text].length > requestLimit
   const pickerId = 'composer-files'
   const hint = deck.inputHint(conversation.currentProposal())
   const charCount = [...text].length
@@ -413,10 +411,7 @@ function Composer(props: {
       event.preventDefault()
       if (
         !conversation.submitDisabled() &&
-        (node.value.trim() ||
-          conversation.draft()?.attachments?.length ||
-          conversation.deck.hasAnswers() ||
-          conversation.contextRefs().length > 0)
+        (node.value.trim() || conversation.draft()?.attachments?.length || conversation.deck.hasAnswers())
       )
         form.current?.requestSubmit()
     }

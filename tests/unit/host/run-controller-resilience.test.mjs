@@ -940,6 +940,53 @@ test('RunController persists rich redacted tool activities with timestamps, summ
   assert.equal(completed.outputPreview.includes('abcdefghijkl'), false)
 })
 
+test('RunController tool previews redact Tavily keys, token assignments and live integration secrets', async t => {
+  const store = createMemoryRunStore()
+  const liveSecret = 'live-tavily-secret-xyz'
+  const tools = {
+    context: 'tools-context',
+    manifest: 'tools-manifest',
+    schemas: [toolSchema('read')],
+    executor: {
+      async execute() {
+        return {
+          isError: false,
+          content: [{ type: 'text', text: 'tvly-secret-123 token=abc123 live-tavily-secret-xyz' }],
+        }
+      },
+    },
+  }
+  const runtime = runtimeWith(async input => {
+    await input.tools.call('read', { path: 'notes.md', token: 'abc123' })
+    return { status: 'completed', usage: { modelCalls: 1 } }
+  })
+  const controller = new RunController({ store, runtime, providers, secrets: () => [liveSecret] })
+  t.after(() => controller.close())
+
+  const snapshot = await controller.start(
+    plan(owner, {
+      contributions: [
+        {
+          name: 'fixture-tools',
+          async contribute() {
+            return { tools }
+          },
+        },
+      ],
+    }),
+  )
+  await waitFor(() => controller.get(snapshot.requestId).status === 'completed')
+
+  const activities = store.events(snapshot.requestId).filter(event => event.kind === 'activity')
+  const completed = activities.find(event => event.status === 'completed')
+  assert.ok(completed)
+  assert.equal(completed.inputPreview.includes('abc123'), false)
+  assert.equal(completed.outputPreview.includes('tvly-secret-123'), false)
+  assert.equal(completed.outputPreview.includes('abc123'), false)
+  assert.equal(completed.outputPreview.includes(liveSecret), false)
+  assert.ok(completed.outputPreview.includes('[REDACTED]'))
+})
+
 test('POST /api/requests/:requestId/continue resumes a paused request and refuses other requests', async t => {
   const store = createMemoryRunStore()
   let pausedFirst = true

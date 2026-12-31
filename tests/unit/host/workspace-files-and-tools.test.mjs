@@ -589,6 +589,15 @@ test('workspace file HTTP routes return sorted list, search, preview and mapped 
     guide.data.entries.map(entry => entry.path),
     ['docs/guide.md'],
   )
+  const folder = await call(`${f.workspaceId}/files/search`, { query: 'DOCS' })
+  assert.equal(folder.status, 200)
+  assert.deepEqual(
+    folder.data.entries.map(entry => [entry.path, entry.kind]),
+    [
+      ['docs', 'directory'],
+      ['docs/guide.md', 'file'],
+    ],
+  )
 
   const text = await call(`${f.workspaceId}/files/preview`, { path: 'notes.md' })
   assert.equal(text.status, 200)

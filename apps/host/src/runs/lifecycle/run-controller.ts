@@ -8,6 +8,7 @@ import type {
   ProviderResolver,
   ProviderRunSettings,
   QueuedRunRecord,
+  RemovedQueuedRunRecord,
   RunBudgetLimits,
   RunBudgetReason,
   RunContribution,
@@ -30,7 +31,7 @@ import type {
   RuntimeRegistry,
   ToolResult,
 } from '../ports.ts'
-import { RunFailure, runOwnerKey } from '../ports.ts'
+import { RunFailure, redactSecrets, runOwnerKey } from '../ports.ts'
 import { prepareRunInput } from '../preparation/index.ts'
 import { abortableDelay, decideSafeRetry } from './retry-policy.ts'
 import { canonicalJson, createToolLoopGuard, type ToolLoopGuard, type ToolLoopDecision } from './tool-loop-guard.ts'
@@ -67,6 +68,8 @@ export interface RunControllerOptions {
   readonly retryDelayMs?: number
   readonly maxRetries?: number
   readonly onOwnerIdle?: RunQueueDrain
+  /** Live integration secrets that tool previews must also redact, for example the research key. */
+  readonly secrets?: () => readonly (string | undefined)[]
 }
 
 interface ToolCapabilityOptions {
@@ -120,23 +123,9 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
 }
 
-const secretPatterns: readonly RegExp[] = [
-  /Bearer\s+[A-Za-z0-9._~+/=-]{6,}/gi,
-  /sk-ant-[A-Za-z0-9_-]{12,}/g,
-  /sk-[A-Za-z0-9_-]{12,}/g,
-  /AIza[A-Za-z0-9_-]{20,}/g,
-  /(?:authorization|x-api-key)["']?\s*[:=]\s*["']?(?:(?:bearer|basic)\s+)?(?:\[REDACTED\]|[^\s,;'"}\]]+)/gi,
-]
-
 /** Removes credential shapes and the active provider key from tool previews. */
 export function redactToolText(text: string, secrets: readonly (string | undefined)[]): string {
-  let redacted = text
-  const values = secrets
-    .filter((secret): secret is string => typeof secret === 'string' && secret.length >= 6)
-    .toSorted((left, right) => right.length - left.length)
-  for (const secret of values) redacted = redacted.split(secret).join('[REDACTED]')
-  for (const pattern of secretPatterns) redacted = redacted.replace(pattern, '[REDACTED]')
-  return redacted
+  return redactSecrets(text, secrets, 6)
 }
 
 const summaryKeys = ['path', 'query', 'attachmentId', 'slideId', 'sourceId', 'label', 'target'] as const
@@ -220,6 +209,7 @@ export class RunController {
   /** Owners whose execution has not settled yet, including a stopped one whose process is still ending. */
   private readonly busy = new Map<string, Execution>()
   private readonly admitting = new Set<string>()
+  private readonly claimed = new Set<string>()
   private readonly listeners = new Set<(event: RequestEvent) => void>()
   private closed = false
 
@@ -463,7 +453,7 @@ export class RunController {
     }
   }
 
-  removeQueued(owner: RunOwner, requestId: string): QueuedRunRecord {
+  removeQueued(owner: RunOwner, requestId: string): RemovedQueuedRunRecord {
     const remove = this.options.store.removeQueued
     if (!remove) throw new RunFailure('REQUEST_NOT_SAVED')
     try {
@@ -487,7 +477,19 @@ export class RunController {
     const claim = this.options.store.claimNextQueued
     if (!claim) return undefined
     try {
-      return claim.call(this.options.store, owner)
+      const claimed = claim.call(this.options.store, owner)
+      if (claimed) this.claimed.add(claimed.requestId)
+      return claimed
+    } catch (error) {
+      throw mapQueueError(error)
+    }
+  }
+
+  failQueued(owner: RunOwner, requestId: string, errorCode: string): void {
+    const fail = this.options.store.failQueued
+    if (!fail) throw new RunFailure('REQUEST_NOT_SAVED')
+    try {
+      fail.call(this.options.store, owner, requestId, errorCode)
     } catch (error) {
       throw mapQueueError(error)
     }
@@ -511,7 +513,7 @@ export class RunController {
     const activeId = this.options.store.activeFor(owner)
     const execution = this.busy.get(key) ?? (activeId ? this.executions.get(activeId) : undefined)
     if (!execution) {
-      if (activeId) {
+      if (activeId && !this.claimed.has(activeId) && !this.admitting.has(key)) {
         const written = this.options.store.finish(activeId, 'stopped')
         for (const event of written ?? []) this.publish(event)
       }
@@ -614,11 +616,13 @@ export class RunController {
       }
     } finally {
       this.admitting.delete(key)
+      this.claimed.delete(requestId)
     }
   }
 
   /** Marks a claimed queued request failed when its plan cannot start. */
   failClaimed(requestId: string, errorCode: string): void {
+    this.claimed.delete(requestId)
     if (!this.options.store.get(requestId)) return
     const code = /^[A-Z][A-Z0-9_]{0,63}$/.test(errorCode) ? errorCode : 'REQUEST_NOT_SAVED'
     try {
@@ -669,7 +673,7 @@ export class RunController {
             ? {
                 ...prepared,
                 tools: this.toolCapability(execution, prepared.tools, {
-                  secrets: providerSecrets(prepared.provider),
+                  secrets: [...providerSecrets(prepared.provider), ...(this.options.secrets?.() ?? [])],
                   loopGuard,
                   latestUsage: () => budget.latest(),
                 }),

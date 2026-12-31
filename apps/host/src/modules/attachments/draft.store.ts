@@ -33,6 +33,8 @@ export interface DraftStore {
   clear(chatId: string, expectedRevision: number): boolean
   delete(chatId: string): void
   pruneExpired(cutoffIso: string): number
+  /** Runs several draft and session writes in one transaction when the store has a durable connection. */
+  transaction?<T>(operation: () => T): T
 }
 
 const draftLimit = 16_000
@@ -225,6 +227,10 @@ export class MemoryDraftStore implements DraftStore {
     throw new AttachmentError('DRAFT_CONFLICT', message)
   }
 
+  transaction<T>(operation: () => T): T {
+    return operation()
+  }
+
   get(chatId: string): string {
     return this.snapshot(chatId).text
   }
@@ -370,6 +376,10 @@ export class SqliteDraftStore implements DraftStore {
 
   private corrupt(): never {
     throw new DatabaseError('SESSION_CORRUPT', 'Draft state is unreadable')
+  }
+
+  transaction<T>(operation: () => T): T {
+    return this.sessionDb.transaction(operation)
   }
 
   get(chatId: string): string {

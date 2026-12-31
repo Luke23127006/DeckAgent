@@ -76,7 +76,10 @@ export interface ChatDeckCleanup {
 
 /** Removes the attachment files and draft rows of a deleted chat. `AttachmentService` implements it. */
 export interface ChatAttachmentCleanup {
-  deleteChat(sessionId: string): Promise<void>
+  /** Cancels in-flight uploads and preparations and returns the attachment IDs to erase after commit. */
+  prepareDeleteChat(sessionId: string): Promise<readonly string[]>
+  finishDeleteChat(sessionId: string, attachmentIds: readonly string[]): Promise<void>
+  restoreDeleteChat?(sessionId: string): void
 }
 
 /** Removes the per-chat runtime data of a deleted chat. `OpenCodeAgentRuntime` implements it. */
@@ -88,6 +91,7 @@ export interface ChatCleanupPorts {
   readonly deck?: ChatDeckCleanup
   readonly attachments?: ChatAttachmentCleanup
   readonly runtime?: ChatRuntimeCleanup
+  reportFailure?(sessionId: string, target: 'attachments' | 'deck' | 'runtime', error: unknown): void
 }
 
 /** The model choice rules of the Browser settings. `SettingsService` implements it. */
@@ -96,6 +100,8 @@ export interface ChatModels {
   selectable(value: ModelSelection | undefined): boolean
   rememberSelection(value: ModelSelection): void
 }
+
+const maxStopAttempts = 5
 
 const translatableStoreCodes: Readonly<Record<string, ChatErrorCode>> = {
   SESSION_NOT_FOUND: 'SESSION_NOT_FOUND',
@@ -284,19 +290,47 @@ export class ChatService implements WorkspaceChats, AttachmentChats, ResearchCha
     const existing = await this.store.getInfo(sessionId)
     if (!existing) throw new ChatError('SESSION_NOT_FOUND')
     const owner: RunOwner = { kind: 'chat', id: sessionId }
-    await this.runs.stopAndWaitIdle?.(owner)
-    await this.cleanup.attachments?.deleteChat(sessionId)
-    if (this.runs.stopAndWaitIdle && this.runs.activeFor(owner)) {
-      while (this.runs.activeFor(owner)) await this.runs.stopAndWaitIdle(owner)
+    const stopForDelete = async () => {
+      if (this.runs.stopAndWaitIdle) {
+        let attempts = 0
+        while (attempts < maxStopAttempts && (attempts === 0 || this.runs.activeFor(owner))) {
+          await this.runs.stopAndWaitIdle(owner)
+          attempts += 1
+        }
+      }
+      if (this.runs.activeFor(owner)) throw new ChatError('SESSION_BUSY')
     }
+    await stopForDelete()
+    const attachmentIds = (await this.cleanup.attachments?.prepareDeleteChat(sessionId)) ?? []
+    if (this.runs.activeFor(owner)) await stopForDelete()
     try {
       await this.store.delete(sessionId)
     } catch (error) {
+      this.cleanup.attachments?.restoreDeleteChat?.(sessionId)
       translateChatStoreError(error)
     }
-    await this.cleanup.deck?.deleteChat(sessionId)
-    await this.cleanup.runtime?.deleteOwnerData(`chat:${sessionId}`)
+    await this.bestEffortCleanup(sessionId, 'attachments', () =>
+      this.cleanup.attachments?.finishDeleteChat(sessionId, attachmentIds),
+    )
+    await this.bestEffortCleanup(sessionId, 'deck', () => this.cleanup.deck?.deleteChat(sessionId))
+    await this.bestEffortCleanup(sessionId, 'runtime', () => this.cleanup.runtime?.deleteOwnerData(`chat:${sessionId}`))
     return { deleted: true, sessionId }
+  }
+
+  private async bestEffortCleanup(
+    sessionId: string,
+    target: 'attachments' | 'deck' | 'runtime',
+    operation: () => Promise<void> | void,
+  ): Promise<void> {
+    try {
+      await operation()
+    } catch (error) {
+      try {
+        this.cleanup.reportFailure?.(sessionId, target, error)
+      } catch {
+        /* The chat deletion already committed; a reporting failure must not replace its result. */
+      }
+    }
   }
 
   /** Browser projection of a chat. A chat with no user message yet is shown as a new chat. */

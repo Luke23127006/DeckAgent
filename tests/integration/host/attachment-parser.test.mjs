@@ -115,6 +115,30 @@ test('image preparation returns bounded typed pixels and refuses truncated or re
   }
 })
 
+test('SVG preparation accepts internal fragment references and rejects scripts, foreignObject and external URLs', async () => {
+  const parser = new files.AttachmentParser()
+  const parse = svg => parser.parse({ name: 'icon.svg', bytes: Buffer.from(svg), signal: new AbortController().signal })
+  try {
+    const accepted = await parse(
+      '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><defs><rect id="shape" width="10" height="10" fill="red"/></defs><use href="#shape"/></svg>',
+    )
+    assert.equal(accepted.mediaType, 'image/svg+xml')
+    assert.equal(accepted.parts[0].type, 'image')
+    const unsafe = [
+      '<svg xmlns:s="http://www.w3.org/2000/svg"><s:script>alert(1)</s:script></svg>',
+      '<svg xmlns:s="http://www.w3.org/2000/svg"><s:foreignObject><div/></s:foreignObject></svg>',
+      '<svg xmlns="http://www.w3.org/2000/svg"><use href="&#104;ttps://evil.example/x"/></svg>',
+      '<svg xmlns="http://www.w3.org/2000/svg"><use href="//evil.example/x"/></svg>',
+      '<svg xmlns="http://www.w3.org/2000/svg"><image href="file:///C:/Windows/win.ini"/></svg>',
+      '<svg xmlns="http://www.w3.org/2000/svg"><rect style="fill:url(https://evil.example/x)"/></svg>',
+      '<svg xmlns="http://www.w3.org/2000/svg"><style>rect{fill:url(//evil.example/x)}</style></svg>',
+    ]
+    for (const svg of unsafe) await assert.rejects(parse(svg), { code: 'ATTACHMENT_UNREADABLE' })
+  } finally {
+    await parser.close()
+  }
+})
+
 test('preparation enforces shared archive budgets, rejects dangerous entries and reports omitted nested archives', async () => {
   const parser = new files.AttachmentParser()
   const parse = bytes => parser.parse({ name: 'sources.zip', bytes, signal: new AbortController().signal })

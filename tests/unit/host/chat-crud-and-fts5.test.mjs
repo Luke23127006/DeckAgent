@@ -99,6 +99,21 @@ function workspaceRegistry(ids) {
   }
 }
 
+function cancellableRuns(harness) {
+  return {
+    activeFor: owner => harness.runs.activeFor(owner),
+    activities: owner => harness.runs.activities(owner),
+    list: owner => harness.runs.list(owner),
+    activeStatus: owner => harness.runs.activeStatus(owner),
+    queuedCount: owner => harness.runs.queuedCount(owner),
+    unbind: key => harness.runs.unbind(key),
+    stopAndWaitIdle: async owner => {
+      const active = harness.runs.activeFor(owner)
+      if (active) harness.runs.finish(active, 'stopped')
+    },
+  }
+}
+
 function chatService(
   harness,
   { runs = harness.runs, cleanup, registryIds = ['default', 'workspace-a', 'workspace-b'] } = {},
@@ -270,8 +285,12 @@ test('ChatService delete orders the active stop, attachment cleanup, database de
     { hasSlides: () => false, hasDraft: () => false },
     {
       attachments: {
-        deleteChat: async id => {
-          events.push(`attachments.deleteChat:${id}`)
+        prepareDeleteChat: async id => {
+          events.push(`attachments.prepareDeleteChat:${id}`)
+          return []
+        },
+        finishDeleteChat: async id => {
+          events.push(`attachments.finishDeleteChat:${id}`)
         },
       },
       deck: {
@@ -289,8 +308,9 @@ test('ChatService delete orders the active stop, attachment cleanup, database de
   assert.deepEqual(await service.delete('chat-one'), { deleted: true, sessionId: 'chat-one' })
   assert.deepEqual(events, [
     'runs.stopAndWaitIdle',
-    'attachments.deleteChat:chat-one',
+    'attachments.prepareDeleteChat:chat-one',
     'store.delete:chat-one',
+    'attachments.finishDeleteChat:chat-one',
     'deck.deleteChat:chat-one',
     'runtime.deleteOwnerData:chat:chat-one',
   ])
@@ -308,9 +328,10 @@ test('ChatService delete orders the active stop, attachment cleanup, database de
     { hasSlides: () => false, hasDraft: () => false },
     {
       attachments: {
-        deleteChat: async () => {
+        prepareDeleteChat: async () => {
           throw new Error('upload lock is stuck')
         },
+        finishDeleteChat: async () => {},
       },
     },
   )
@@ -353,9 +374,11 @@ test('PATCH move rechecks active work after the workspace lookup yields, and DEL
     marks,
     {
       attachments: {
-        deleteChat: async () => {
+        prepareDeleteChat: async () => {
           active = true
+          return []
         },
+        finishDeleteChat: async () => {},
       },
       deck: { deleteChat: async () => {} },
       runtime: { deleteOwnerData: async () => {} },
@@ -369,6 +392,33 @@ test('PATCH move rechecks active work after the workspace lookup yields, and DEL
   active = true
   assert.deepEqual(await service.delete(sessionId), { deleted: true, sessionId })
   assert.equal(await harness.chats.getInfo(sessionId), undefined)
+})
+
+test('chat delete stops trying after five active-run cancellation attempts and keeps the chat', async t => {
+  const dir = await tempDir(t)
+  const harness = openHarness(t, dir)
+  const chat = await harness.chats.create('default', selection)
+  let stops = 0
+  const service = new ChatService(
+    harness.chats,
+    {
+      activeFor: () => 'req-stuck',
+      activities: () => [],
+      list: () => [],
+      stopAndWaitIdle: async () => {
+        stops += 1
+      },
+    },
+    workspaceRegistry(['default']),
+    { lastSelection: () => undefined, selectable: () => true, rememberSelection: () => {} },
+    { hasSlides: () => false, hasDraft: () => false },
+  )
+  await assert.rejects(
+    service.delete(chat.sessionId),
+    error => error instanceof ChatError && error.code === 'SESSION_BUSY',
+  )
+  assert.equal(stops, 5)
+  assert.equal((await harness.chats.getInfo(chat.sessionId)).sessionId, chat.sessionId)
 })
 
 test('DELETE removes every sessions.sqlite, FTS, deck, file and runtime row in FK-safe order and keeps shared data', async t => {
@@ -541,7 +591,7 @@ test('DELETE removes every sessions.sqlite, FTS, deck, file and runtime row in F
       stopAndWaitIdle: async () => {},
     },
     cleanup: {
-      attachments: { deleteChat: async () => {} },
+      attachments: { prepareDeleteChat: async () => [], finishDeleteChat: async () => {} },
       deck: { deleteChat: id => decks.deleteSession(id) },
       runtime: { deleteOwnerData: key => runtime.deleteOwnerData(key) },
     },
@@ -633,7 +683,7 @@ test('delete rollback keeps every sessions row and FTS entry when the transactio
   harness.db.db.exec(
     "CREATE TRIGGER fail_session_delete BEFORE DELETE ON sessions BEGIN SELECT RAISE(ABORT, 'boom'); END;",
   )
-  const service = chatService(harness)
+  const service = chatService(harness, { runs: cancellableRuns(harness) })
   await assert.rejects(service.delete(chat.sessionId))
   assert.equal((await harness.chats.getInfo(chat.sessionId)).sessionId, chat.sessionId)
   assert.equal(
@@ -672,7 +722,7 @@ test('delete rollback keeps every sessions row and FTS entry when the transactio
   closeLater(t, () => decks.close())
   const cleanService = chatService(harness, {
     cleanup: {
-      attachments: { deleteChat: async () => {} },
+      attachments: { prepareDeleteChat: async () => [], finishDeleteChat: async () => {} },
       deck: { deleteChat: id => decks.deleteSession(id) },
       runtime: { deleteOwnerData: key => runtime.deleteOwnerData(key) },
     },
@@ -705,6 +755,24 @@ test('startup orphan sweep removes only unknown chat folders and keeps the live 
   await runtime.deleteOwnerData('chat:chat-live')
   assert.equal(existsSync(join(runtimeRoot, 'chats', live)), false)
   assert.equal(existsSync(join(runtimeRoot, 'shared', 'shared.txt')), true)
+})
+
+test('deck orphan sweep removes deck sessions without a live chat and keeps live ones', async t => {
+  const dir = await tempDir(t)
+  const artifactRoot = join(dir, 'sweep-artifacts')
+  await mkdir(artifactRoot, { recursive: true })
+  const decks = new DeckStore(join(dir, 'sweep-decks.sqlite'), {
+    legacyHtmlPolicy: validateLegacySlideHtml,
+    artifactRoot,
+  })
+  closeLater(t, () => decks.close())
+  decks.confirm('keep-chat', { outlineId: 'outline-keep', slides: [{ slideId: 's1', title: 'Keep' }] })
+  decks.confirm('orphan-chat', { outlineId: 'outline-orphan', slides: [{ slideId: 's1', title: 'Orphan' }] })
+  assert.equal(decks.snapshot('keep-chat').version, 1)
+  assert.equal(decks.snapshot('orphan-chat').version, 1)
+  assert.equal(decks.sweepOrphans(new Set(['keep-chat'])), 1)
+  assert.equal(decks.snapshot('keep-chat').version, 1)
+  assert.equal(decks.snapshot('orphan-chat').version, 0)
 })
 
 test('FTS5 search handles punctuation, filters workspaces and archived chats, caps chats and snippets', async t => {
@@ -815,7 +883,7 @@ test('list projects active request status, reflects approval transitions with ch
 test('ChatService workspace helpers report active chats and move or delete chats by workspace', async t => {
   const dir = await tempDir(t)
   const harness = openHarness(t, dir)
-  const service = chatService(harness)
+  const service = chatService(harness, { runs: cancellableRuns(harness) })
   const active = await harness.chats.create('workspace-a', selection)
   const idle = await harness.chats.create('workspace-a', selection)
   harness.runs.admit({

@@ -1,6 +1,13 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { MarkedSlideRegion } from '@deckagent/host-contracts'
-import type { EnqueueRunInput, QueuedRunRecord, RunFinishMeta, RunOwner, RunStore } from '../runs/ports.ts'
+import type {
+  EnqueueRunInput,
+  QueuedRunRecord,
+  RemovedQueuedRunRecord,
+  RunFinishMeta,
+  RunOwner,
+  RunStore,
+} from '../runs/ports.ts'
 import { maxQueuedRequestsPerChat } from '../runs/ports.ts'
 import { ApprovalLog } from './approvals.ts'
 import { DatabaseError } from './records.ts'
@@ -260,7 +267,9 @@ export class SqliteRunStore implements RunStore {
       if (!owner) return undefined
       const row = this.db
         .prepare(
-          'SELECT id FROM requests WHERE owner_kind = ? AND owner_id = ? AND id != ? ORDER BY rowid DESC LIMIT 1',
+          `SELECT id FROM requests
+           WHERE owner_kind = ? AND owner_id = ? AND id != ? AND status != 'queued'
+           ORDER BY rowid DESC LIMIT 1`,
         )
         .get(owner.kind, owner.id, currentRequestId)
       return row ? String(row.id) : undefined
@@ -393,21 +402,49 @@ export class SqliteRunStore implements RunStore {
     })
   }
 
-  removeQueued(owner: RunOwner, requestId: string): QueuedRunRecord {
+  removeQueued(owner: RunOwner, requestId: string): RemovedQueuedRunRecord {
     return this.sessionDb.transaction(() => {
       const row = queuedRow(this.db, requestId)
       if (!row || String(row.owner_kind) !== owner.kind || String(row.owner_id) !== owner.id)
         throw new DatabaseError('QUEUED_REQUEST_NOT_FOUND', 'Queued request does not exist')
       const record = readQueuedRecord(row)
+      const attachmentIds = this.db
+        .prepare('SELECT id FROM attachments WHERE session_id = ? AND request_id = ? ORDER BY rowid')
+        .all(owner.id, requestId)
+        .map(row => String(row.id))
       this.db
-        .prepare('UPDATE attachments SET request_id = NULL, message_sequence = NULL WHERE request_id = ?')
-        .run(requestId)
+        .prepare(
+          'UPDATE attachments SET request_id = NULL, message_sequence = NULL WHERE session_id = ? AND request_id = ?',
+        )
+        .run(owner.id, requestId)
       this.db.prepare('DELETE FROM request_research WHERE request_id = ?').run(requestId)
       this.db.prepare('DELETE FROM request_approvals WHERE request_id = ?').run(requestId)
       this.db.prepare('DELETE FROM request_events WHERE request_id = ?').run(requestId)
       this.db.prepare("DELETE FROM requests WHERE id = ? AND status = 'queued'").run(requestId)
       this.bumpChatsVersion()
-      return record
+      return { ...record, attachmentIds }
+    })
+  }
+
+  /** Marks one queued turn failed so a queue drain cannot stall on a turn that cannot be admitted. */
+  failQueued(owner: RunOwner, requestId: string, errorCode: string): void {
+    if (!requestCodePattern.test(errorCode)) throw new DatabaseError('REQUEST_EVENT', 'Invalid error code')
+    this.sessionDb.transaction(() => {
+      const row = queuedRow(this.db, requestId)
+      if (!row || String(row.owner_kind) !== owner.kind || String(row.owner_id) !== owner.id)
+        throw new DatabaseError('QUEUED_REQUEST_NOT_FOUND', 'Queued request does not exist')
+      const now = new Date().toISOString()
+      const changed = this.db
+        .prepare(
+          `UPDATE requests SET status = 'failed', ended_at = ?, error_code = ?, queue_order = NULL,
+             queued_payload = NULL
+           WHERE id = ? AND status = 'queued'`,
+        )
+        .run(now, errorCode, requestId)
+      if (Number(changed.changes) !== 1)
+        throw new DatabaseError('QUEUED_REQUEST_NOT_FOUND', 'Queued request does not exist')
+      this.insert(requestId, { kind: 'status', status: 'failed', errorCode }, now)
+      this.bumpChatsVersion()
     })
   }
 
@@ -583,6 +620,7 @@ export class SqliteRunStore implements RunStore {
         at,
       ),
     )
+    this.bumpChatsVersion()
     return written
   }
 

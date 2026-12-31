@@ -234,6 +234,7 @@ export class Conversation<D extends ConversationDeck = ConversationDeck> {
   // The draft mirror: what this page last read or typed for each chat. It is not a second store (FR-038).
   private readonly drafts = new Map<string, string>()
   private readonly draftStates = new Map<string, ChatDraft>()
+  private readonly serverDraftIds = new Set<string>()
   private readonly draftWork = new Map<string, Promise<void>>()
   private readonly pendingDrafts = new Map<string, ReturnType<typeof setTimeout>>()
   private readonly pendingNotices = new Map<string, number>()
@@ -1211,7 +1212,7 @@ export class Conversation<D extends ConversationDeck = ConversationDeck> {
   private async submitFromUnsent(text: string, skip: boolean, continueDeck: boolean): Promise<void> {
     if (this.creating || sendBlocked(undefined, this.settings, this.draftModelSelection)) return
     const answers = !skip && !continueDeck && this.deck.hasAnswers()
-    if (!text.trim() && !answers && this.contextRefs().length === 0) return
+    if (!text.trim() && !answers) return
     if ([...text].length > requestLimit) {
       this.setStatus({ text: conversationText.tooLong, kind: 'error' })
       return
@@ -1254,8 +1255,7 @@ export class Conversation<D extends ConversationDeck = ConversationDeck> {
 
     // Selected interview answers are content of a deck request, also without typed text.
     const answers = !skip && !continueDeck && this.deck.hasAnswers()
-    if (!text.trim() && !this.draftStates.get(id)?.attachments?.length && !answers && this.contextRefs().length === 0)
-      return
+    if (!text.trim() && !this.draftStates.get(id)?.attachments?.length && !answers) return
 
     if ([...text].length > requestLimit) {
       this.setStatus({ text: conversationText.tooLong, kind: 'error' })
@@ -1305,7 +1305,8 @@ export class Conversation<D extends ConversationDeck = ConversationDeck> {
           (draft?.attachmentIds?.length ?? 0) > 0 ||
           (draft?.markedRegions?.length ?? 0) > 0 ||
           (draft?.contextRefs?.length ?? 0) > 0
-        const consumesDraft = draftRevision !== undefined && (continueDeck ? draftMatches : draftHasContent)
+        const consumesDraft =
+          draftRevision !== undefined && this.serverDraftIds.has(id) && (continueDeck ? draftMatches : draftHasContent)
         const body = {
           sessionId: id,
           input: snapshot.text,
@@ -1623,6 +1624,7 @@ export class Conversation<D extends ConversationDeck = ConversationDeck> {
       const known = before?.attachments?.find(previous => previous.attachmentId === item.attachmentId)
       return known && known.state !== 'preparing' && item.state === 'preparing' ? known : item
     })
+    this.serverDraftIds.add(draft.sessionId)
     this.draftStates.set(draft.sessionId, { ...draft, ...(attachments ? { attachments } : {}) })
     if (!this.pendingDrafts.has(draft.sessionId)) {
       this.localMarked.set(draft.sessionId, draft.markedRegions ?? [])

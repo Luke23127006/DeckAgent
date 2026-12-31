@@ -25,6 +25,12 @@ export type UploadRunner = (
   context: { readonly id: string; readonly retry: boolean },
 ) => Promise<UploadOutcome>
 
+interface UploadBatch {
+  readonly pending: Set<UploadRecord>
+  readonly resolve: () => void
+  resolved: boolean
+}
+
 interface UploadRecord {
   readonly id: string
   readonly sessionId: string
@@ -32,6 +38,7 @@ interface UploadRecord {
   readonly name: string
   readonly byteSize: number
   readonly runner: UploadRunner
+  readonly batch: UploadBatch
   state: LocalUploadState
   errorCode: string | undefined
   previewUrl: string | undefined
@@ -39,7 +46,6 @@ interface UploadRecord {
   started: boolean
   removed: boolean
   settled: boolean
-  readonly finish: () => void
 }
 
 const imageExtension = /\.(?:avif|gif|jpe?g|png|svg|webp)$/i
@@ -72,6 +78,7 @@ function revokeObjectUrl(url: string | undefined): void {
  */
 export class ParallelUploadQueue {
   private readonly records = new Map<string, UploadRecord>()
+  private readonly batches = new Set<UploadBatch>()
   private readonly thumbnailsByAttachment = new Map<string, string>()
   private readonly filesByAttachment = new Map<string, File>()
   private listener: (() => void) | undefined
@@ -144,18 +151,14 @@ export class ParallelUploadQueue {
   enqueue(sessionId: string, files: readonly File[], runner: UploadRunner): Promise<void> {
     if (this.disposed || files.length === 0) return Promise.resolve()
 
-    let remaining = files.length
     let resolveAll: () => void = () => {}
     const done = new Promise<void>(resolve => {
       resolveAll = resolve
     })
+    const batch: UploadBatch = { pending: new Set(), resolve: resolveAll, resolved: false }
+    this.batches.add(batch)
 
     for (const file of files) {
-      const finish = () => {
-        if (remaining <= 0) return
-        remaining -= 1
-        if (remaining === 0) resolveAll()
-      }
       const previewUrl = isImageFile(file) ? createObjectUrl(file) : undefined
       const record: UploadRecord = {
         id: this.nextId(),
@@ -164,6 +167,7 @@ export class ParallelUploadQueue {
         name: file.name,
         byteSize: file.size,
         runner,
+        batch,
         state: 'queued',
         previewUrl,
         errorCode: undefined,
@@ -171,9 +175,9 @@ export class ParallelUploadQueue {
         started: false,
         removed: false,
         settled: false,
-        finish,
       }
       this.records.set(record.id, record)
+      batch.pending.add(record)
     }
 
     this.notify()
@@ -188,7 +192,10 @@ export class ParallelUploadQueue {
     record.errorCode = undefined
     record.retry = true
     record.started = false
-    record.settled = false
+    if (record.settled) {
+      record.settled = false
+      record.batch.pending.add(record)
+    }
     this.notify()
     this.schedule()
   }
@@ -200,10 +207,7 @@ export class ParallelUploadQueue {
     revokeObjectUrl(record.previewUrl)
     record.previewUrl = undefined
     this.records.delete(id)
-    if (record.state !== 'uploading') {
-      record.settled = true
-      record.finish()
-    }
+    if (record.state !== 'uploading') this.settle(record)
     this.notify()
   }
 
@@ -224,11 +228,12 @@ export class ParallelUploadQueue {
     for (const record of this.records.values()) {
       revokeObjectUrl(record.previewUrl)
       record.previewUrl = undefined
-      if (!record.settled) {
-        record.settled = true
-        record.finish()
-      }
+      this.settle(record)
     }
+    for (const batch of this.batches) {
+      for (const record of batch.pending) this.settle(record)
+    }
+    this.batches.clear()
     this.records.clear()
     for (const url of this.thumbnailsByAttachment.values()) revokeObjectUrl(url)
     this.thumbnailsByAttachment.clear()
@@ -271,7 +276,13 @@ export class ParallelUploadQueue {
   private settle(record: UploadRecord): void {
     if (record.settled) return
     record.settled = true
-    record.finish()
+    const batch = record.batch
+    batch.pending.delete(record)
+    if (batch.pending.size === 0 && !batch.resolved) {
+      batch.resolved = true
+      this.batches.delete(batch)
+      batch.resolve()
+    }
   }
 
   private complete(record: UploadRecord, result: UploadOutcome): void {

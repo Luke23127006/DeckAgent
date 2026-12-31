@@ -179,6 +179,88 @@ function nodes(tree: unknown, tag: string): Record<string, unknown>[] {
   return found
 }
 
+function localNameOf(name: string): string {
+  const index = name.lastIndexOf(':')
+  return (index >= 0 ? name.slice(index + 1) : name).toLowerCase()
+}
+
+function xmlCodePoint(value: string, radix: number): string {
+  const code = Number.parseInt(value, radix)
+  if (!Number.isSafeInteger(code) || code < 0 || code > 0x10ffff || (code >= 0xd800 && code <= 0xdfff)) fail()
+  return String.fromCodePoint(code)
+}
+
+function xmlEntity(name: string): string {
+  if (name === 'amp') return '&'
+  if (name === 'lt') return '<'
+  if (name === 'gt') return '>'
+  if (name === 'quot') return '"'
+  if (name === 'apos') return "'"
+  return fail()
+}
+
+function decodeXmlEntities(value: string): string {
+  let current = value
+  for (let pass = 0; pass < 4; pass++) {
+    const next = current
+      .replace(/&#x([0-9a-f]+);/gi, (_, hex: string) => xmlCodePoint(hex, 16))
+      .replace(/&#([0-9]+);/g, (_, decimal: string) => xmlCodePoint(decimal, 10))
+      .replace(/&(amp|lt|gt|quot|apos);/g, (_, name: string) => xmlEntity(name))
+    if (next === current) return current
+    current = next
+  }
+  return current
+}
+
+function validateCssUrls(value: string): void {
+  if (!value.toLowerCase().includes('url(')) return
+  const pattern = /url\(\s*(?:"([^"]*)"|'([^']*)'|([^)]*?))\s*\)/gi
+  for (const match of value.matchAll(pattern)) {
+    const target = (match[1] ?? match[2] ?? match[3] ?? '').trim()
+    if (!target.startsWith('#') || /[\s\\]/.test(target)) fail()
+  }
+  if (value.replace(pattern, '').toLowerCase().includes('url(')) fail()
+}
+
+function validateSvgAttribute(name: string, raw: unknown): void {
+  const value = decodeXmlEntities(String(raw))
+  validateCssUrls(value)
+  const local = localNameOf(name.startsWith('@_') ? name.slice(2) : name)
+  if (local === 'href' || local === 'src') {
+    const target = value.trim()
+    if (!/^#[^\s\\]*$/.test(target)) fail()
+  }
+}
+
+function validateSvgTree(tree: unknown): void {
+  const pending: { value: unknown; depth: number; inStyle: boolean }[] = [{ value: tree, depth: 0, inStyle: false }]
+  while (pending.length) {
+    const item = pending.pop()
+    if (!item) break
+    if (item.depth > 256) fail('PARSING_LIMIT_EXCEEDED')
+    if (Array.isArray(item.value)) {
+      for (let index = item.value.length - 1; index >= 0; index--)
+        pending.push({ value: item.value[index], depth: item.depth + 1, inStyle: item.inStyle })
+      continue
+    }
+    if (!record(item.value)) continue
+    for (const [key, value] of Object.entries(item.value)) {
+      if (key === ':@') {
+        if (record(value)) for (const [attribute, raw] of Object.entries(value)) validateSvgAttribute(attribute, raw)
+        continue
+      }
+      if (key === '#text') {
+        if (item.inStyle) validateCssUrls(decodeXmlEntities(String(value)))
+        continue
+      }
+      const local = localNameOf(key)
+      if (local === 'script' || local === 'foreignobject') fail()
+      if (Array.isArray(value) || record(value))
+        pending.push({ value, depth: item.depth + 1, inStyle: item.inStyle || local === 'style' })
+    }
+  }
+}
+
 function runText(tree: unknown, tag: string): string {
   return nodes(tree, tag)
     .map(node =>
@@ -563,21 +645,7 @@ async function extract(name: string, bytes: Uint8Array, budget: Budget, entry?: 
       )
         fail()
     }
-    if (extension === '.svg') {
-      let svgText: string
-      try {
-        svgText = new TextDecoder('utf-8', { fatal: true }).decode(bytes)
-      } catch {
-        fail()
-      }
-      if (
-        /<\s*script\b/i.test(svgText) ||
-        /<\s*foreignObject\b/i.test(svgText) ||
-        /<!DOCTYPE|<!ENTITY/i.test(svgText) ||
-        /(?:^|[\s<])(?:xlink:)?href\s*=\s*["']?\s*https?:/i.test(svgText)
-      )
-        fail()
-    }
+    if (extension === '.svg') validateSvgTree(xml(bytes))
 
     const { default: sharp } = await import('sharp')
     const image = sharp(bytes, { failOn: 'warning', limitInputPixels: limits.pixels })

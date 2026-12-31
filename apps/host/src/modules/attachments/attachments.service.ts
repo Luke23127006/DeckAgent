@@ -374,19 +374,63 @@ export class AttachmentService implements DeckAttachments {
     }
   }
 
-  /** Per-chat bulk cleanup for Task 02 chat deletion before the SQL rows are removed. */
-  async deleteChat(sessionId: string): Promise<void> {
+  /** Stops uploads and preparations of a chat before its SQL rows are deleted; files and drafts stay intact. */
+  async prepareDeleteChat(sessionId: string): Promise<readonly string[]> {
     this.removedSessions.add(sessionId)
-    await this.withChatLock(sessionId, async () => {
-      const jobs = [...this.preparing.entries()].filter(([, job]) => job.sessionId === sessionId)
-      for (const [, job] of jobs) job.abort.abort()
-      await Promise.allSettled(jobs.map(([, job]) => job.work))
+    try {
+      return await this.withChatLock(sessionId, async () => {
+        const jobs = [...this.preparing.entries()].filter(([, job]) => job.sessionId === sessionId)
+        for (const [, job] of jobs) job.abort.abort()
+        await Promise.allSettled(jobs.map(([, job]) => job.work))
 
-      await this.files.cancelSession(sessionId)
-      const ids = new Set<string>(this.attachments.allIds(sessionId))
-      for (const id of this.drafts.snapshot(sessionId).attachmentIds) ids.add(id)
-      this.drafts.delete(sessionId)
-      await this.files.eraseAttachments([...ids])
+        await this.files.cancelSession(sessionId)
+        const ids = new Set<string>(this.attachments.allIds(sessionId))
+        for (const id of this.drafts.snapshot(sessionId).attachmentIds) ids.add(id)
+        return [...ids]
+      })
+    } catch (error) {
+      this.removedSessions.delete(sessionId)
+      throw error
+    }
+  }
+
+  /** Allows the chat to keep receiving uploads when the store delete did not commit. */
+  restoreDeleteChat(sessionId: string): void {
+    this.removedSessions.delete(sessionId)
+  }
+
+  /** Erases draft rows and managed files after the chat deletion transaction has committed. */
+  async finishDeleteChat(sessionId: string, attachmentIds: readonly string[]): Promise<void> {
+    this.drafts.delete(sessionId)
+    if (attachmentIds.length) await this.files.eraseAttachments(attachmentIds)
+  }
+
+  /** Per-chat bulk cleanup for callers that delete a chat in one step. */
+  async deleteChat(sessionId: string, attachmentIds?: readonly string[]): Promise<void> {
+    const ids = attachmentIds ?? (await this.prepareDeleteChat(sessionId))
+    await this.finishDeleteChat(sessionId, ids)
+  }
+
+  /** Deletes unlinked attachment rows, sources and managed files of removed queued turns. */
+  async discardUnsentAttachments(sessionId: string, attachmentIds: readonly string[]): Promise<void> {
+    if (!attachmentIds.length) return
+    await this.chat(sessionId)
+    await this.withChatLock(sessionId, async () => {
+      const draftIds = new Set(this.drafts.snapshot(sessionId).attachmentIds)
+      const ids: string[] = []
+      for (const id of attachmentIds) {
+        if (draftIds.has(id)) continue
+        try {
+          this.attachments.get(sessionId, id)
+        } catch {
+          continue
+        }
+        await this.cancel(id)
+        ids.push(id)
+      }
+      if (!ids.length) return
+      this.attachments.deleteUnsentByIds(ids)
+      await this.files.eraseAttachments(ids)
     })
   }
 
@@ -437,9 +481,12 @@ export class AttachmentService implements DeckAttachments {
     if (ids.length && input.draftRevision === undefined) throw new AttachmentError('DRAFT_CONFLICT')
     if (!input.input.trim() && !ids.length) throw new AttachmentError('REQUEST_EMPTY')
 
-    const admitted = admit(input)
-    if (input.draftRevision !== undefined) this.drafts.clear(input.sessionId, input.draftRevision)
-    return admitted
+    return this.inDraftTransaction(() => {
+      const admitted = admit(input)
+      if (input.draftRevision !== undefined && !this.drafts.clear(input.sessionId, input.draftRevision))
+        throw new AttachmentError('DRAFT_CONFLICT')
+      return admitted
+    })
   }
 
   private admitRetry<TInput extends DraftAdmitInput, TResult>(
@@ -459,9 +506,16 @@ export class AttachmentService implements DeckAttachments {
       safeError(error)
     }
 
-    const admitted = admit(input)
-    if (input.draftRevision !== undefined) this.drafts.clear(input.sessionId, input.draftRevision)
-    return admitted
+    return this.inDraftTransaction(() => {
+      const admitted = admit(input)
+      if (input.draftRevision !== undefined && !this.drafts.clear(input.sessionId, input.draftRevision))
+        throw new AttachmentError('DRAFT_CONFLICT')
+      return admitted
+    })
+  }
+
+  private inDraftTransaction<T>(operation: () => T): T {
+    return this.drafts.transaction ? this.drafts.transaction(operation) : operation()
   }
 
   async close(): Promise<void> {

@@ -14,7 +14,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import test from 'node:test'
-import { ChatDatabase, SqliteRunStore } from '../../../apps/host/lib/types/db/index.js'
+import { ChatDatabase, DatabaseError, SqliteRunStore } from '../../../apps/host/lib/types/db/index.js'
 import { SqliteAttachmentStore } from '../../../apps/host/lib/types/modules/attachments/index.js'
 import {
   ChatError,
@@ -63,7 +63,13 @@ async function openQueueStorage(path, notices = []) {
     },
     beforeQueuedAdmit: input => {
       chats.requireSessionInTx(input.owner.id)
-      const ready = (input.attachmentIds ?? []).map(id => attachments.get(input.owner.id, id))
+      const ready = (input.attachmentIds ?? []).map(id => {
+        const item = attachments.get(input.owner.id, id)
+        if (item.state === 'rejected')
+          throw new DatabaseError('ATTACHMENT_REJECTED', 'Remove the rejected attachment before sending')
+        if (item.state !== 'ready') throw new DatabaseError('ATTACHMENT_NOT_READY', 'Wait for attachment preparation')
+        return item
+      })
       return chats.admitUserMessageInTx(input.owner.id, input.input, ready, input.markedRegions ?? [])
     },
     afterQueuedAdmit: (input, messageSequence) => {
@@ -475,6 +481,159 @@ test('two racing drainNextQueued calls claim only one queued row', async t => {
   gate.resolve()
   await waitFor(() => controller.get(item1.requestId).status === 'completed')
   await waitFor(() => controller.get(item2.requestId).status === 'completed')
+})
+
+test('drainNextQueued fails a queued turn whose attachment became rejected and continues with the next turn', async t => {
+  const fixture = await createQueueFixture(t)
+  const { requests, chat, controller, storage } = fixture
+  const sessionId = chat.sessionId
+  const attachment = storage.attachments.create(sessionId, 'notes.txt')
+  storage.attachments.received(sessionId, attachment.attachmentId, {
+    byteSize: 5,
+    fingerprint: 'a'.repeat(64),
+  })
+  storage.attachments.ready(sessionId, attachment.attachmentId, 'text/plain')
+  const broken = await requests.enqueue(sessionId, {
+    sessionId,
+    input: 'with a file',
+    attachmentIds: [attachment.attachmentId],
+  })
+  storage.db.db
+    .prepare("UPDATE attachments SET state = 'rejected', rejection_code = 'ATTACHMENT_UNREADABLE' WHERE id = ?")
+    .run(attachment.attachmentId)
+  const next = await requests.enqueue(sessionId, { sessionId, input: 'next prompt' })
+
+  const started = await requests.drainNextQueued(sessionId)
+  assert.equal(started.requestId, next.requestId)
+  assert.equal(started.status, 'active')
+  assert.equal(controller.get(broken.requestId).status, 'failed')
+  assert.equal(controller.get(broken.requestId).errorCode, 'ATTACHMENT_REJECTED')
+  await waitFor(() => controller.get(next.requestId).status === 'completed')
+})
+
+test('lastCompletedRequestId ignores queued rows when another turn starts', async t => {
+  const fixture = await createQueueFixture(t)
+  const { chat, storage } = fixture
+  const owner = { kind: 'chat', id: chat.sessionId }
+  storage.runs.admit({ requestId: 'req-active', owner, input: 'active', selection })
+  storage.runs.enqueue({ requestId: 'req-q1', owner, selection, input: 'q1' })
+  storage.runs.enqueue({ requestId: 'req-q2', owner, selection, input: 'q2' })
+  storage.runs.finish('req-active', 'completed')
+  const claimed = storage.runs.claimNextQueued(owner)
+  assert.equal(claimed.requestId, 'req-q1')
+  assert.equal(storage.runs.lastCompletedRequestId(`chat:${chat.sessionId}`, 'req-q1'), 'req-active')
+})
+
+test('settling without assistant text and interruptActive both bump the chats change version', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'deckagent-run-queue-notices-'))
+  const notices = []
+  const storage = await openQueueStorage(join(dir, 'sessions.sqlite'), notices)
+  t.after(async () => {
+    storage.db.close()
+    await rm(dir, { recursive: true, force: true })
+  })
+  const chat = await storage.chats.create('default', selection)
+  const owner = { kind: 'chat', id: chat.sessionId }
+  for (const [requestId, status] of [
+    ['req-failed', 'failed'],
+    ['req-stopped', 'stopped'],
+    ['req-paused', 'paused'],
+  ]) {
+    storage.runs.admit({ requestId, owner, input: `prompt ${status}`, selection })
+    notices.length = 0
+    storage.runs.finish(requestId, status)
+    assert.equal(notices.length, 1, `${status} bumps the chats version`)
+  }
+  storage.runs.admit({ requestId: 'req-interrupted', owner, input: 'interrupt', selection })
+  notices.length = 0
+  assert.equal(storage.runs.interruptActive(), 1)
+  assert.equal(notices.length, 1, 'interruptActive bumps the chats version')
+})
+
+test('sendQueuedNow returns the active snapshot for an already started target', async t => {
+  const fixture = await createQueueFixture(t)
+  const { requests, chat, controller, calls } = fixture
+  const sessionId = chat.sessionId
+  const firstGate = deferred()
+  const secondGate = deferred()
+  fixture.setBehavior(async (input, sink) => {
+    if (calls.length === 1) {
+      await abortableHold(firstGate.promise, input.signal)
+      if (input.signal.aborted)
+        return { status: 'failed', usage: { modelCalls: 1 }, error: { category: 'stopped', code: 'STOPPED' } }
+    } else if (calls.length === 2) {
+      await abortableHold(secondGate.promise, input.signal)
+      if (input.signal.aborted)
+        return { status: 'failed', usage: { modelCalls: 1 }, error: { category: 'stopped', code: 'STOPPED' } }
+    }
+    await sink.emit({ kind: 'text', part: 'answer', text: `reply ${lastPrompt(input)}` })
+    return { status: 'completed', usage: { modelCalls: 1 } }
+  })
+  const active = await requests.submit({ sessionId, input: 'active prompt' })
+  await waitFor(() => calls.length === 1)
+  const target = await requests.enqueue(sessionId, { sessionId, input: 'target prompt' })
+  const started = await requests.sendQueuedNow(sessionId, target.requestId)
+  assert.equal(started.requestId, target.requestId)
+  assert.equal(started.status, 'active')
+  await waitFor(() => calls.length === 2)
+  const again = await requests.sendQueuedNow(sessionId, target.requestId)
+  assert.equal(again.requestId, target.requestId)
+  assert.equal(again.status, 'active')
+  assert.equal(controller.get(active.requestId).status, 'stopped')
+  secondGate.resolve()
+  await waitFor(() => controller.get(target.requestId).status === 'completed')
+})
+
+test('sendQueuedNow serializes with a concurrent queue drain after completion', async t => {
+  const fixture = await createQueueFixture(t)
+  const { requests, chat, controller, calls } = fixture
+  const sessionId = chat.sessionId
+  const firstGate = deferred()
+  const hold = deferred()
+  fixture.setBehavior(async (input, sink) => {
+    if (calls.length === 1) {
+      await abortableHold(firstGate.promise, input.signal)
+      if (input.signal.aborted)
+        return { status: 'failed', usage: { modelCalls: 1 }, error: { category: 'stopped', code: 'STOPPED' } }
+      await sink.emit({ kind: 'text', part: 'answer', text: 'active done' })
+      return { status: 'completed', usage: { modelCalls: 1 } }
+    }
+    await abortableHold(hold.promise, input.signal)
+    if (input.signal.aborted)
+      return { status: 'failed', usage: { modelCalls: 1 }, error: { category: 'stopped', code: 'STOPPED' } }
+    await sink.emit({ kind: 'text', part: 'answer', text: `reply ${lastPrompt(input)}` })
+    return { status: 'completed', usage: { modelCalls: 1 } }
+  })
+  const active = await requests.submit({ sessionId, input: 'active prompt' })
+  await waitFor(() => calls.length === 1)
+  const first = await requests.enqueue(sessionId, { sessionId, input: 'queued one' })
+  const target = await requests.enqueue(sessionId, { sessionId, input: 'queued two' })
+  firstGate.resolve()
+  await waitFor(() => controller.get(active.requestId).status === 'completed')
+  const [, sent] = await Promise.all([
+    requests.drainNextQueued(sessionId),
+    requests.sendQueuedNow(sessionId, target.requestId),
+  ])
+  assert.equal(sent.requestId, target.requestId)
+  assert.equal(sent.status, 'active')
+  hold.resolve()
+  await waitFor(() => controller.get(target.requestId).status === 'completed')
+  await waitFor(() => controller.get(first.requestId).status !== 'queued')
+})
+
+test('stopAndWaitIdle does not stop a claimed row that is still starting', async t => {
+  const fixture = await createQueueFixture(t)
+  const { requests, chat, controller, storage } = fixture
+  const sessionId = chat.sessionId
+  const item = await requests.enqueue(sessionId, { sessionId, input: 'claimed' })
+  const owner = { kind: 'chat', id: sessionId }
+  const claimed = controller.claimNextQueued(owner)
+  assert.equal(claimed.requestId, item.requestId)
+  assert.equal(storage.runs.get(item.requestId).status, 'active')
+  await controller.stopAndWaitIdle(owner)
+  assert.equal(storage.runs.get(item.requestId).status, 'active')
+  controller.failClaimed(item.requestId, 'REQUEST_NOT_SAVED')
+  assert.equal(storage.runs.get(item.requestId).status, 'failed')
 })
 
 test('queue HTTP routes list, enqueue, edit, reorder, remove and reject mismatched input', async t => {

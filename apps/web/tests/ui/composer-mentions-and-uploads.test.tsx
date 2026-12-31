@@ -468,12 +468,16 @@ it('selects a workspace file and a slide from @mention, strips the token, and se
   expect(within(chips).getByText('report.md')).toBeInTheDocument()
   expect(within(chips).getByText('Quarter report')).toBeInTheDocument()
 
+  inputText(textarea, 'Summarize these sources')
   fireEvent.click(screen.getByRole('button', { name: 'Send request' }))
   await waitFor(() => expect(state.requests).toHaveLength(1))
-  expect(state.requests[0]?.contextRefs).toEqual([
-    { kind: 'workspace-file', path: 'docs/report.md', label: 'report.md' },
-    { kind: 'slide', slideId: 'slide-1', label: 'Quarter report' },
-  ])
+  expect(state.requests[0]).toMatchObject({
+    input: 'Summarize these sources',
+    contextRefs: [
+      { kind: 'workspace-file', path: 'docs/report.md', label: 'report.md' },
+      { kind: 'slide', slideId: 'slide-1', label: 'Quarter report' },
+    ],
+  })
   expect(
     state.saves.some(
       save =>
@@ -483,6 +487,127 @@ it('selects a workspace file and a slide from @mention, strips the token, and se
         JSON.stringify(save.contextRefs).includes('docs/report.md'),
     ),
   ).toBe(true)
+})
+
+it('keeps Send unavailable when only @mention context references are present', async () => {
+  await mountChat()
+  const textarea = screen.getByLabelText('Request text')
+  inputText(textarea, '@report')
+  const fileOption = await screen.findByRole('option', { name: 'report.md' }, { timeout: 4000 })
+  fireEvent.click(fileOption)
+  expect(textarea).toHaveValue('')
+  expect(screen.getByLabelText(mentionText.label)).toHaveTextContent('report.md')
+  const send = screen.getByRole('button', { name: 'Send request' })
+  expect(send).toHaveAttribute('aria-disabled', 'true')
+  fireEvent.click(send)
+  await waitFor(() => expect(state.requests).toHaveLength(0))
+})
+
+it('does not consume an unsaved synthetic draft when submitting @mention context references from the unsent page', async () => {
+  let createdDraft: ChatDraft = {
+    sessionId: 'created-chat',
+    text: '',
+    revision: 0,
+    attachmentIds: [],
+    attachments: [],
+  }
+  const savedBodies: unknown[] = []
+  const requestBodies: AgentRequest[] = []
+  server.use(
+    http.get(`${origin}/api/sessions`, () => HttpResponse.json([])),
+    http.post(`${origin}/api/sessions`, () =>
+      HttpResponse.json(
+        chat('created-chat', {
+          title: 'New chat',
+          messageCount: 0,
+          hasSlides: false,
+          selection: { provider: 'openai', model: 'o3' },
+        }),
+        { status: 201 },
+      ),
+    ),
+    http.get(`${origin}/api/sessions/created-chat/draft`, () => HttpResponse.json(createdDraft)),
+    http.put(`${origin}/api/sessions/created-chat/draft`, async ({ request }) => {
+      const body = (await request.json()) as {
+        readonly text: string
+        readonly expectedRevision: number
+        readonly contextRefs?: ChatDraft['contextRefs']
+      }
+      savedBodies.push(body)
+      if (body.expectedRevision !== createdDraft.revision)
+        return HttpResponse.json({ error: { code: 'DRAFT_CONFLICT' } }, { status: 409 })
+      createdDraft = {
+        ...createdDraft,
+        text: body.text,
+        revision: createdDraft.revision + 1,
+        ...(body.contextRefs === undefined ? {} : { contextRefs: body.contextRefs }),
+      }
+      return HttpResponse.json(createdDraft)
+    }),
+    http.get(`${origin}/api/sessions/created-chat/history`, () => HttpResponse.json([])),
+    http.get(`${origin}/api/sessions/created-chat/activities`, () => HttpResponse.json([])),
+    http.get(`${origin}/api/sessions/created-chat/requests`, () => HttpResponse.json([])),
+    http.get(`${origin}/api/sessions/created-chat/queue`, () =>
+      HttpResponse.json({ sessionId: 'created-chat', items: [] }),
+    ),
+    http.get(`${origin}/api/sessions/created-chat/outline`, () =>
+      HttpResponse.json({
+        sessionId: 'created-chat',
+        active: false,
+        version: 0,
+        currentId: null,
+        confirmedId: null,
+        proposals: [],
+      }),
+    ),
+    http.get(`${origin}/api/sessions/created-chat/brief`, () =>
+      HttpResponse.json({ sessionId: 'created-chat', brief: null, version: 0 }),
+    ),
+    http.get(`${origin}/api/sessions/created-chat/interview`, () =>
+      HttpResponse.json({
+        brief: { sessionId: 'created-chat', version: 0, current: null, locked: false, sourceStates: [] },
+        state: { questions: [], blockers: [], readyForOutline: false, skipAllowed: true, notice: 'Ready.' },
+      }),
+    ),
+    http.get(`${origin}/api/sessions/created-chat/deck`, () =>
+      HttpResponse.json({ sessionId: 'created-chat', revision: 0, slides: [] }),
+    ),
+    http.get(`${origin}/api/sessions/created-chat/deck/events`, () => new HttpResponse(null, { status: 401 })),
+    http.get(`${origin}/api/sessions/created-chat/changes`, () => new HttpResponse(null, { status: 401 })),
+    http.post(`${origin}/api/requests`, async ({ request }) => {
+      requestBodies.push((await request.json()) as AgentRequest)
+      return HttpResponse.json(
+        { requestId: 'req-created', sessionId: 'created-chat', status: 'active', text: '', sequence: 0 },
+        { status: 202 },
+      )
+    }),
+  )
+
+  configureApiClient({ origin, token: 'task12-token' })
+  const user = userEvent.setup()
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <MemoryRouter initialEntries={['/']}>
+        <AppRoutes />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  )
+  await screen.findByLabelText('Request text')
+  await user.click(screen.getByRole('button', { name: 'Select model' }))
+  await user.click(await screen.findByRole('button', { name: /^o3/ }))
+  const textarea = screen.getByLabelText('Request text')
+  inputText(textarea, '@report')
+  const fileOption = await screen.findByRole('option', { name: 'report.md' }, { timeout: 4000 })
+  fireEvent.click(fileOption)
+  inputText(textarea, 'Summarize the report')
+  fireEvent.click(screen.getByRole('button', { name: 'Send request' }))
+  await waitFor(() => expect(requestBodies).toHaveLength(1))
+  expect(requestBodies[0]).toMatchObject({
+    input: 'Summarize the report',
+    contextRefs: [{ kind: 'workspace-file', path: 'docs/report.md', label: 'report.md' }],
+  })
+  expect(requestBodies[0]).not.toHaveProperty('draftRevision')
+  expect(savedBodies).toEqual([])
 })
 
 it('caps uploads at four concurrently, shows an image thumbnail, and retries only the failed file', async () => {
