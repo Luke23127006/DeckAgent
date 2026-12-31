@@ -3,6 +3,7 @@ import {
   type BackgroundId,
   backgroundIds,
   decodeModelSelection,
+  decodePreferencesSaveBody,
   type ModelSelection,
   type NotificationPreferences,
   type SendKeyMode,
@@ -18,10 +19,14 @@ export interface PreferencesChange {
   readonly sendKey?: SendKeyMode
   readonly notifications?: NotificationPreferences
   readonly defaultModel?: ModelSelection | null
+  readonly utilityModel?: ModelSelection | null
+  readonly allowedLocalHosts?: readonly string[]
+  readonly favoriteModels?: readonly ModelSelection[]
   readonly onboardingDismissed?: boolean
 }
 
-const preferenceKeys = "'theme', 'background', 'sendKey', 'notifications', 'defaultModel', 'onboardingDismissed'"
+const preferenceKeys =
+  "'theme', 'background', 'sendKey', 'notifications', 'defaultModel', 'utilityModel', 'allowedLocalHosts', 'favoriteModels', 'onboardingDismissed'"
 
 function isBackground(value: unknown): value is BackgroundId {
   return typeof value === 'string' && (backgroundIds as readonly string[]).includes(value)
@@ -52,7 +57,7 @@ function parseNotifications(value: unknown): NotificationPreferences {
   return { desktop: false, sound: false }
 }
 
-function parseDefaultModel(value: unknown): ModelSelection | null {
+function parseModelSelection(value: unknown): ModelSelection | null {
   if (typeof value !== 'string') return null
   try {
     return decodeModelSelection(JSON.parse(value))
@@ -61,18 +66,69 @@ function parseDefaultModel(value: unknown): ModelSelection | null {
   }
 }
 
-function modelSelectionPayload(value: ModelSelection): string {
-  const stored: ModelSelection = {
+function parseAllowedLocalHosts(value: unknown): readonly string[] {
+  if (typeof value !== 'string') return []
+  try {
+    const parsed: unknown = JSON.parse(value)
+    if (!Array.isArray(parsed)) return []
+    const decoded = decodePreferencesSaveBody({ allowedLocalHosts: parsed, expectedVersion: 0 })
+    return decoded.allowedLocalHosts ?? []
+  } catch {
+    return []
+  }
+}
+
+function parseFavoriteModels(value: unknown): readonly ModelSelection[] {
+  if (typeof value !== 'string') return []
+  try {
+    const parsed: unknown = JSON.parse(value)
+    if (!Array.isArray(parsed)) return []
+    const decoded = decodePreferencesSaveBody({ favoriteModels: parsed, expectedVersion: 0 })
+    return decoded.favoriteModels ?? []
+  } catch {
+    return []
+  }
+}
+
+function storedModelSelection(value: ModelSelection): ModelSelection {
+  return {
     ...(value.runtimeId === undefined ? {} : { runtimeId: value.runtimeId }),
     provider: value.provider,
     model: value.model,
     ...(value.reasoningEffort === undefined ? {} : { reasoningEffort: value.reasoningEffort }),
   }
-  return JSON.stringify(stored)
+}
+
+function modelSelectionPayload(value: ModelSelection): string {
+  return JSON.stringify(storedModelSelection(value))
 }
 
 function invalidPreference(): never {
   throw new Error('Invalid preference value')
+}
+
+function validateModelPreference(value: unknown): void {
+  try {
+    decodePreferencesSaveBody({ utilityModel: value, expectedVersion: 0 })
+  } catch {
+    invalidPreference()
+  }
+}
+
+function validateAllowedLocalHosts(value: unknown): void {
+  try {
+    decodePreferencesSaveBody({ allowedLocalHosts: value, expectedVersion: 0 })
+  } catch {
+    invalidPreference()
+  }
+}
+
+function validateFavoriteModels(value: unknown): void {
+  try {
+    decodePreferencesSaveBody({ favoriteModels: value, expectedVersion: 0 })
+  } catch {
+    invalidPreference()
+  }
 }
 
 /** Durable SQLite store for Host preferences and last model selection in `web.sqlite`. */
@@ -102,7 +158,10 @@ export class SqliteSettingsStore {
       background: isBackground(background) ? background : 'none',
       sendKey: isSendKey(sendKey) ? sendKey : 'enter',
       notifications: parseNotifications(stored('notifications')),
-      defaultModel: parseDefaultModel(stored('defaultModel')),
+      defaultModel: parseModelSelection(stored('defaultModel')),
+      utilityModel: parseModelSelection(stored('utilityModel')),
+      allowedLocalHosts: parseAllowedLocalHosts(stored('allowedLocalHosts')),
+      favoriteModels: parseFavoriteModels(stored('favoriteModels')),
       onboardingDismissed: onboardingDismissed === '1',
       version: this.preferencesVersion(),
     }
@@ -120,6 +179,9 @@ export class SqliteSettingsStore {
         typeof change.defaultModel.model !== 'string')
     )
       invalidPreference()
+    if (change.utilityModel !== undefined && change.utilityModel !== null) validateModelPreference(change.utilityModel)
+    if (change.allowedLocalHosts !== undefined) validateAllowedLocalHosts(change.allowedLocalHosts)
+    if (change.favoriteModels !== undefined) validateFavoriteModels(change.favoriteModels)
     if (change.onboardingDismissed !== undefined && typeof change.onboardingDismissed !== 'boolean') invalidPreference()
 
     this.db.exec('BEGIN IMMEDIATE')
@@ -139,6 +201,12 @@ export class SqliteSettingsStore {
         )
       if (change.defaultModel === null) this.db.prepare("DELETE FROM preferences WHERE key = 'defaultModel'").run()
       else if (change.defaultModel !== undefined) save.run('defaultModel', modelSelectionPayload(change.defaultModel))
+      if (change.utilityModel === null) this.db.prepare("DELETE FROM preferences WHERE key = 'utilityModel'").run()
+      else if (change.utilityModel !== undefined) save.run('utilityModel', modelSelectionPayload(change.utilityModel))
+      if (change.allowedLocalHosts !== undefined)
+        save.run('allowedLocalHosts', JSON.stringify(change.allowedLocalHosts))
+      if (change.favoriteModels !== undefined)
+        save.run('favoriteModels', JSON.stringify(change.favoriteModels.map(storedModelSelection)))
       if (change.onboardingDismissed !== undefined)
         save.run('onboardingDismissed', change.onboardingDismissed ? '1' : '0')
       this.db

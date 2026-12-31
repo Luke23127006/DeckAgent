@@ -1353,13 +1353,16 @@ test('POST /api/settings/runtime/check calls rescan and returns updated runtime 
 
   const unavailable = await host.request('POST', '/api/settings/runtime/check')
   assert.equal(unavailable.status, 200)
-  assert.deepEqual(unavailable.body, { available: false, reason: 'RUNTIME_UNAVAILABLE' })
+  assert.deepEqual(unavailable.body, {
+    runtime: { available: false, reason: 'RUNTIME_UNAVAILABLE' },
+    runtimes: [],
+  })
   assert.equal(rescanCalls, 1)
 
   available = true
   const ready = await host.request('POST', '/api/settings/runtime/check')
   assert.equal(ready.status, 200)
-  assert.deepEqual(ready.body, { available: true })
+  assert.deepEqual(ready.body, { runtime: { available: true }, runtimes: [] })
   assert.equal(rescanCalls, 2)
 })
 

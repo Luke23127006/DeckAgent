@@ -28,6 +28,7 @@ export interface ProviderConnection {
   readonly id: string
   readonly protocol: ProviderProtocol
   readonly baseUrl: string
+  readonly apiVersion?: string
   /** Name of an environment variable, never the key itself. */
   readonly apiKeyEnv?: string
 }
@@ -37,6 +38,7 @@ interface SavedProvider {
   readonly displayName: string
   readonly protocol: ProviderProtocol
   readonly baseUrl: string
+  readonly apiVersion?: string
   readonly models: readonly string[]
   /** Opaque reference into the credential store; SQLite never holds key bytes. */
   readonly credentialRef?: string
@@ -48,6 +50,7 @@ interface ProviderInput {
   readonly displayName: string
   readonly protocol: ProviderProtocol
   readonly baseUrl: string
+  readonly apiVersion?: string
   readonly models: readonly string[]
   /** `undefined` keeps the saved key; `''` removes it (custom model API only). */
   readonly key?: string
@@ -77,16 +80,31 @@ export interface ProviderServiceOptions {
   readonly modelsRemoved?: (provider: string, models: readonly string[] | undefined) => Promise<void>
   /** Runs after each committed write of the provider table, before `modelsRemoved`. */
   readonly onProvidersChanged?: (version: number) => void
+  /** Exact LAN hostnames or IP literals allowed for plain `http:` base URLs. */
+  readonly readAllowedLocalHosts?: () => readonly string[]
+  /** Runs once when the total number of selectable models goes from zero to at least one. */
+  readonly onFirstModelAdded?: (selection: ModelSelection) => void
+  /** Preferred utility model; attached to run settings when it is selectable on OpenCode. */
+  readonly readUtilityModel?: () => ModelSelection | null | undefined
 }
 
 function record(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === 'object' && !Array.isArray(value)
 }
 
-function endpointFor(protocol: ProviderProtocol, baseUrl: string): ProviderEndpoint {
+const apiVersionText = /^[A-Za-z0-9._-]{1,40}$/
+
+function endpointFor(
+  protocol: ProviderProtocol,
+  baseUrl: string,
+  apiVersion: string | undefined,
+  allowedLocalHosts: readonly string[],
+): ProviderEndpoint {
   if (!isProviderProtocol(protocol)) throw new ProviderError('INVALID_PROVIDER')
-  if (!validBaseUrl(baseUrl)) throw new ProviderError('INVALID_PROVIDER', { field: 'baseUrl' })
-  return { protocol, baseUrl }
+  if (!validBaseUrl(baseUrl, allowedLocalHosts)) throw new ProviderError('INVALID_PROVIDER', { field: 'baseUrl' })
+  if (apiVersion !== undefined && !apiVersionText.test(apiVersion))
+    throw new ProviderError('INVALID_PROVIDER', { field: 'apiVersion' })
+  return { protocol, baseUrl, ...(apiVersion === undefined ? {} : { apiVersion }) }
 }
 
 function draftKey(value: string | undefined): string | undefined {
@@ -106,16 +124,20 @@ function sanitizeKey(value: string): string {
   return value.replace(keyEdges, '')
 }
 
-function parse(id: string, value: unknown): ProviderInput {
+function parse(id: string, value: unknown, allowedLocalHosts: readonly string[]): ProviderInput {
   if (
     !record(value) ||
-    Object.keys(value).some(key => !['displayName', 'protocol', 'baseUrl', 'models', 'key', 'new'].includes(key)) ||
+    Object.keys(value).some(
+      key => !['displayName', 'protocol', 'baseUrl', 'apiVersion', 'models', 'key', 'new'].includes(key),
+    ) ||
     !providerId.test(id) ||
     typeof value.displayName !== 'string' ||
     !value.displayName.trim() ||
     value.displayName.length > 100 ||
     !isProviderProtocol(value.protocol) ||
     typeof value.baseUrl !== 'string' ||
+    (value.apiVersion !== undefined &&
+      (typeof value.apiVersion !== 'string' || !apiVersionText.test(value.apiVersion))) ||
     !Array.isArray(value.models) ||
     value.models.length > 100 ||
     value.models.some(model => typeof model !== 'string' || !modelId.test(model)) ||
@@ -129,7 +151,7 @@ function parse(id: string, value: unknown): ProviderInput {
     key = sanitizeKey(value.key)
     if (key !== '' && !keyText.test(key)) throw new ProviderError('INVALID_PROVIDER')
   }
-  if (!validBaseUrl(value.baseUrl)) throw new ProviderError('INVALID_PROVIDER', { field: 'baseUrl' })
+  if (!validBaseUrl(value.baseUrl, allowedLocalHosts)) throw new ProviderError('INVALID_PROVIDER', { field: 'baseUrl' })
 
   const protocol = value.protocol
   const models = value.models.map(model => String(model))
@@ -140,6 +162,7 @@ function parse(id: string, value: unknown): ProviderInput {
     displayName: value.displayName.trim(),
     protocol,
     baseUrl: value.baseUrl,
+    ...(typeof value.apiVersion === 'string' ? { apiVersion: value.apiVersion } : {}),
     models,
     ...(key !== undefined ? { key } : {}),
     isNew: value.new === true,
@@ -196,17 +219,29 @@ export class ProviderService {
         credentialRef = await this.credentials.adopt(data.encryptedKey)
       }
       const connection = record(data.connection) ? data.connection : data
-      const parsed = parse(id, {
-        displayName: data.displayName,
-        protocol: connection.protocol,
-        baseUrl: connection.baseUrl,
-        models: data.models,
-      })
+      const apiVersion =
+        typeof data.apiVersion === 'string'
+          ? data.apiVersion
+          : typeof connection.apiVersion === 'string'
+            ? connection.apiVersion
+            : undefined
+      const parsed = parse(
+        id,
+        {
+          displayName: data.displayName,
+          protocol: connection.protocol,
+          baseUrl: connection.baseUrl,
+          ...(apiVersion === undefined ? {} : { apiVersion }),
+          models: data.models,
+        },
+        this.allowedLocalHosts(),
+      )
       const saved: SavedProvider = {
         id,
         displayName: parsed.displayName,
         protocol: parsed.protocol,
         baseUrl: parsed.baseUrl,
+        ...(parsed.apiVersion === undefined ? {} : { apiVersion: parsed.apiVersion }),
         models: parsed.models,
         ...(credentialRef ? { credentialRef } : {}),
       }
@@ -232,7 +267,8 @@ export class ProviderService {
       if (
         connection &&
         providerProtocols.includes(connection.protocol) &&
-        validBaseUrl(connection.baseUrl) &&
+        validBaseUrl(connection.baseUrl, this.allowedLocalHosts()) &&
+        (connection.apiVersion === undefined || apiVersionText.test(connection.apiVersion)) &&
         providerId.test(connection.id)
       ) {
         this.providers.set(connection.id, {
@@ -240,6 +276,7 @@ export class ProviderService {
           displayName: connection.id,
           protocol: connection.protocol,
           baseUrl: connection.baseUrl,
+          ...(connection.apiVersion === undefined ? {} : { apiVersion: connection.apiVersion }),
           models: [initial.model],
           bootstrap: true,
         })
@@ -250,24 +287,35 @@ export class ProviderService {
   }
 
   providerSettings(): readonly ProviderSettings[] {
-    return [...this.providers.values()].map(value => ({
-      id: value.id,
-      displayName: value.displayName,
-      protocol: value.protocol,
-      baseUrl: value.baseUrl,
-      models: [...value.models],
-      modelDescriptors: value.models.map(model => ({
-        id: model,
-        capabilities: resolveModelCapabilities(value.protocol, model),
-      })),
-      hasKey: !!value.credentialRef || this.keys.has(value.id),
-      keyAvailable: this.keys.has(value.id),
-      builtIn: builtInProviders.some(template => template.id === value.id),
-    }))
+    return [...this.providers.values()].map(value => {
+      const template = builtInProviders.find(provider => provider.id === value.id)
+      const apiVersion = value.apiVersion ?? template?.apiVersion
+      return {
+        id: value.id,
+        displayName: value.displayName,
+        protocol: value.protocol,
+        baseUrl: value.baseUrl,
+        ...(apiVersion === undefined ? {} : { apiVersion }),
+        ...(template ? { defaultBaseUrl: template.baseUrl } : {}),
+        ...(template?.keyless === undefined ? {} : { keyless: template.keyless }),
+        models: [...value.models],
+        modelDescriptors: value.models.map(model => ({
+          id: model,
+          capabilities: resolveModelCapabilities(value.protocol, model),
+        })),
+        hasKey: !!value.credentialRef || this.keys.has(value.id),
+        keyAvailable: this.keys.has(value.id),
+        builtIn: !!template,
+      }
+    })
   }
 
   list(): readonly ProviderSettings[] {
     return this.providerSettings()
+  }
+
+  allowedLocalHosts(): readonly string[] {
+    return this.options.readAllowedLocalHosts?.() ?? []
   }
 
   /** The current version of the provider configurations; `load` and a refused write keep it. */
@@ -290,6 +338,19 @@ export class ProviderService {
 
   /** Capture the settings of one request; later changes do not reach it (FR-042). */
   runSettings(selection: ModelSelection): ProviderRunSettings {
+    const base = this.runSettingsFor(selection)
+    const utility = this.options.readUtilityModel?.()
+    if (!utility || (utility.runtimeId !== undefined && utility.runtimeId !== 'opencode') || !this.selectable(utility))
+      return base
+    try {
+      return { ...base, utilityProvider: this.runSettingsFor(utility) }
+    } catch (error) {
+      if (error instanceof ProviderError) return base
+      throw error
+    }
+  }
+
+  private runSettingsFor(selection: ModelSelection): ProviderRunSettings {
     const saved = this.providers.get(selection.provider)
     if (!saved || !saved.models.includes(selection.model)) throw new ProviderError('MODEL_NOT_SELECTABLE')
     const key = this.keys.get(saved.id)
@@ -299,6 +360,7 @@ export class ProviderService {
       protocol: saved.protocol,
       baseUrl: saved.baseUrl,
       model: selection.model,
+      ...(saved.apiVersion === undefined ? {} : { apiVersion: saved.apiVersion }),
       ...(key ? { key } : {}),
       auth: { kind: 'api-key', ...(key ? { key } : {}) },
       ...(selection.reasoningEffort !== undefined ? { reasoningEffort: selection.reasoningEffort } : {}),
@@ -314,31 +376,43 @@ export class ProviderService {
     return this.serialize(async () => {
       if (expectedVersion !== this.store.version()) throw new ProviderError('PROVIDERS_STALE')
 
-      const input = parse(id, value)
+      const input = parse(id, value, this.allowedLocalHosts())
       const previous = this.providers.get(id)
       const template = builtInProviders.find(provider => provider.id === id)
       // BR-008: one saved configuration per provider ID; built-in IDs are reserved even before they are saved.
       if (input.isNew && previous) throw new ProviderError('PROVIDER_ID_TAKEN', { provider: previous.displayName })
-      if (template && (input.protocol !== template.protocol || input.baseUrl !== template.baseUrl))
-        throw new ProviderError('PROVIDER_ID_TAKEN', { provider: template.displayName, builtIn: true })
+      if (template) {
+        const allowedProtocols: readonly ProviderProtocol[] =
+          template.id === 'openai' ? ['chat-completions', 'responses'] : [template.protocol]
+        if (!allowedProtocols.includes(input.protocol))
+          throw new ProviderError('PROVIDER_ID_TAKEN', { provider: template.displayName, builtIn: true })
+      }
       if ([...this.providers.values()].some(other => other.id !== id && other.displayName === input.displayName))
         throw new ProviderError('PROVIDER_NAME_EXISTS')
-      if (previous && previous.protocol !== input.protocol) throw new ProviderError('PROTOCOL_IMMUTABLE')
 
       const hadKey = !!previous && (!!previous.credentialRef || this.keys.has(id))
       const endpointChanged = !!previous && previous.baseUrl !== input.baseUrl
       // A saved key is never sent to a new endpoint the user did not give a key for.
-      if (endpointChanged && hadKey && input.key === undefined) throw new ProviderError('NEW_ENDPOINT_REQUIRES_KEY')
-      if (template && input.key === '') throw new ProviderError('PROVIDER_KEY_REQUIRED', { missing: 'key' })
+      if (endpointChanged && hadKey && (input.key === undefined || input.key === ''))
+        throw new ProviderError('NEW_ENDPOINT_REQUIRES_KEY')
+      const keylessTemplate = template?.keyless === true
+      if (template && !keylessTemplate && input.key === '')
+        throw new ProviderError('PROVIDER_KEY_REQUIRED', { missing: 'key' })
 
       const key = input.key === undefined ? this.keys.get(id) : input.key || undefined
-      if (template && !key) throw new ProviderError('PROVIDER_KEY_REQUIRED', { missing: 'key' })
+      if (template && !keylessTemplate && !key) throw new ProviderError('PROVIDER_KEY_REQUIRED', { missing: 'key' })
       if (!key && input.protocol !== 'chat-completions')
         throw new ProviderError('PROVIDER_KEY_REQUIRED', { missing: 'key' })
       if (input.key && !this.credentials.persistent) throw new ProviderError('CREDENTIAL_STORE_UNAVAILABLE')
 
+      const apiVersion =
+        input.apiVersion ?? (input.protocol === 'azure' ? previous?.apiVersion : undefined) ?? template?.apiVersion
       if (this.options.check && (!previous || endpointChanged || input.key !== undefined)) {
-        const endpoint = { protocol: input.protocol, baseUrl: input.baseUrl }
+        const endpoint: ProviderEndpoint = {
+          protocol: input.protocol,
+          baseUrl: input.baseUrl,
+          ...(apiVersion === undefined ? {} : { apiVersion }),
+        }
         try {
           await this.options.check(endpoint, key)
         } catch (error) {
@@ -368,9 +442,11 @@ export class ProviderService {
         displayName: input.displayName,
         protocol: input.protocol,
         baseUrl: input.baseUrl,
+        ...(apiVersion === undefined ? {} : { apiVersion }),
         models: input.models,
         ...(credentialRef ? { credentialRef } : {}),
       }
+      const beforeModels = this.totalSelectableModels()
       let version: number
 
       try {
@@ -384,6 +460,13 @@ export class ProviderService {
       this.deleted.delete(id)
       if (input.key) this.keys.set(id, input.key)
       else if (input.key === '') this.keys.delete(id)
+      const firstModel = input.models[0]
+      if (beforeModels === 0 && firstModel !== undefined)
+        this.options.onFirstModelAdded?.({
+          runtimeId: 'opencode',
+          provider: id,
+          model: firstModel,
+        })
       this.options.onProvidersChanged?.(version)
       if (previous?.credentialRef && previous.credentialRef !== credentialRef)
         await this.credentials.remove(previous.credentialRef).catch(() => {})
@@ -417,7 +500,11 @@ export class ProviderService {
     if (!saved) throw new ProviderError('PROVIDER_NOT_FOUND')
     if (!this.options.catalog) throw new ProviderError('CATALOG_UNAVAILABLE', { reason: 'no-answer' })
 
-    const endpoint = { protocol: saved.protocol, baseUrl: saved.baseUrl }
+    const endpoint: ProviderEndpoint = {
+      protocol: saved.protocol,
+      baseUrl: saved.baseUrl,
+      ...(saved.apiVersion === undefined ? {} : { apiVersion: saved.apiVersion }),
+    }
     const key = this.keys.get(id)
 
     try {
@@ -442,7 +529,7 @@ export class ProviderService {
       'providerId' in request
         ? this.savedEndpoint(request.providerId)
         : {
-            endpoint: endpointFor(request.protocol, request.baseUrl),
+            endpoint: endpointFor(request.protocol, request.baseUrl, request.apiVersion, this.allowedLocalHosts()),
             key: draftKey(request.key),
           }
     const execute =
@@ -452,7 +539,7 @@ export class ProviderService {
         targetKey: string | undefined,
         model: string | undefined,
         targetSignal: AbortSignal,
-      ) => testProviderConnection(target, targetKey, model, targetSignal))
+      ) => testProviderConnection(target, targetKey, model, targetSignal, this.allowedLocalHosts()))
 
     try {
       return await execute(endpoint, key, request.model, requestSignal)
@@ -469,7 +556,7 @@ export class ProviderService {
       'providerId' in request
         ? this.savedEndpoint(request.providerId)
         : {
-            endpoint: endpointFor(request.protocol, request.baseUrl),
+            endpoint: endpointFor(request.protocol, request.baseUrl, request.apiVersion, this.allowedLocalHosts()),
             key: draftKey(request.key),
           }
     const load =
@@ -505,7 +592,20 @@ export class ProviderService {
     if (!saved) throw new ProviderError('PROVIDER_NOT_FOUND')
     const key = this.keys.get(saved.id)
     if (saved.credentialRef && !key) throw new ProviderError('PROVIDER_KEY_UNAVAILABLE')
-    return { endpoint: { protocol: saved.protocol, baseUrl: saved.baseUrl }, key }
+    return {
+      endpoint: {
+        protocol: saved.protocol,
+        baseUrl: saved.baseUrl,
+        ...(saved.apiVersion === undefined ? {} : { apiVersion: saved.apiVersion }),
+      },
+      key,
+    }
+  }
+
+  private totalSelectableModels(): number {
+    let total = 0
+    for (const provider of this.providers.values()) total += provider.models.length
+    return total
   }
 
   private requestSignal(signal?: AbortSignal): AbortSignal {

@@ -117,6 +117,9 @@ test('case 1: SqliteSettingsStore persists extended preferences, deletes null de
     sendKey: 'enter',
     notifications: { desktop: false, sound: false },
     defaultModel: null,
+    utilityModel: null,
+    allowedLocalHosts: [],
+    favoriteModels: [],
     onboardingDismissed: false,
     version: 0,
   })
@@ -136,6 +139,9 @@ test('case 1: SqliteSettingsStore persists extended preferences, deletes null de
     sendKey: 'mod-enter',
     notifications: { desktop: true, sound: true },
     defaultModel: { provider: 'openai', model: 'gpt-4.1', reasoningEffort: 'high' },
+    utilityModel: null,
+    allowedLocalHosts: [],
+    favoriteModels: [],
     onboardingDismissed: true,
     version: 1,
   })
@@ -162,6 +168,9 @@ test('case 1: SqliteSettingsStore persists extended preferences, deletes null de
     sendKey: 'mod-enter',
     notifications: { desktop: true, sound: true },
     defaultModel: { provider: 'openai', model: 'gpt-4.1', reasoningEffort: 'high' },
+    utilityModel: null,
+    allowedLocalHosts: [],
+    favoriteModels: [],
     onboardingDismissed: true,
     version: 1,
   })
@@ -565,14 +574,17 @@ test('case 5: POST /api/settings/runtime/check maps missing and present runtime 
 
   const missing = await host.request('POST', '/api/settings/runtime/check')
   assert.equal(missing.status, 200)
-  assert.deepEqual(decodeSettings(await settings.read()).runtime, missing.body)
+  assert.deepEqual(decodeSettings(await settings.read()).runtime, missing.body.runtime)
   assert.deepEqual(missing.body, {
-    available: false,
-    reason: 'RUNTIME_UNAVAILABLE',
-    detail: {
-      searchedLocations: ['C:\\DeckAgent\\resources\\opencode', 'C:\\tools\\opencode.exe'],
-      fixHint: 'Install OpenCode or set DECKAGENT_OPENCODE',
+    runtime: {
+      available: false,
+      reason: 'RUNTIME_UNAVAILABLE',
+      detail: {
+        searchedLocations: ['C:\\DeckAgent\\resources\\opencode', 'C:\\tools\\opencode.exe'],
+        fixHint: 'Install OpenCode or set DECKAGENT_OPENCODE',
+      },
     },
+    runtimes: [],
   })
 
   availability = {
@@ -582,24 +594,33 @@ test('case 5: POST /api/settings/runtime/check maps missing and present runtime 
   const present = await host.request('POST', '/api/settings/runtime/check')
   assert.equal(present.status, 200)
   assert.deepEqual(present.body, {
-    available: true,
-    detail: { executablePath: 'C:\\tools\\opencode.exe', version: '1.19.5' },
+    runtime: {
+      available: true,
+      detail: { executablePath: 'C:\\tools\\opencode.exe', version: '1.19.5' },
+    },
+    runtimes: [],
   })
-  assert.deepEqual(decodeSettings(await settings.read()).runtime, present.body)
+  assert.deepEqual(decodeSettings(await settings.read()).runtime, present.body.runtime)
 
   availability = { available: false, code: 'RUNTIME_VERSION_UNSUPPORTED', detail: { version: '0.0.1' } }
   const unsupported = await host.request('POST', '/api/settings/runtime/check')
   assert.equal(unsupported.status, 200)
   assert.deepEqual(unsupported.body, {
-    available: false,
-    reason: 'RUNTIME_VERSION_UNSUPPORTED',
-    detail: { version: '0.0.1' },
+    runtime: {
+      available: false,
+      reason: 'RUNTIME_VERSION_UNSUPPORTED',
+      detail: { version: '0.0.1' },
+    },
+    runtimes: [],
   })
 
   availability = { available: false, code: 'RUNTIME_UNAVAILABLE' }
   const plain = await host.request('POST', '/api/settings/runtime/check')
   assert.equal(plain.status, 200)
-  assert.deepEqual(plain.body, { available: false, reason: 'RUNTIME_UNAVAILABLE' })
+  assert.deepEqual(plain.body, {
+    runtime: { available: false, reason: 'RUNTIME_UNAVAILABLE' },
+    runtimes: [],
+  })
 })
 
 test('case 3/4 seam: createDiagnosticsRoutes serves system info and export without query strings', async t => {

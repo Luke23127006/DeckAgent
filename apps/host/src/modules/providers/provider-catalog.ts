@@ -13,6 +13,7 @@ export type { ProviderRunSettings } from '../../runs/ports.ts'
 export interface ProviderEndpoint {
   readonly protocol: ProviderProtocol
   readonly baseUrl: string
+  readonly apiVersion?: string
 }
 
 /** Why a check or a catalog lookup failed. Never holds a provider response body, a URL or a key. */
@@ -69,23 +70,35 @@ function isCertificateCode(code: string): boolean {
   )
 }
 
-/** HTTPS, or HTTP to this computer only (a local model service); no credentials, query or fragment in the URL. */
-export function validBaseUrl(value: string): boolean {
+function normalizedHost(value: string): string {
+  const inner = value.startsWith('[') && value.endsWith(']') ? value.slice(1, -1) : value
+  const bare = value.startsWith('[') && value.endsWith(']') && inner.includes(':') ? inner : value
+  return bare.toLowerCase()
+}
+
+function allowedHostEntry(value: string): string | undefined {
+  if (!value || value.includes('*') || /\s/.test(value) || /[/\\?#@]/.test(value)) return undefined
+  return normalizedHost(value)
+}
+
+/**
+ * HTTPS, or HTTP to this computer or an explicitly allowlisted LAN host; no credentials,
+ * query or fragment in the URL.
+ */
+export function validBaseUrl(value: string, allowedLocalHosts: readonly string[] = []): boolean {
+  if (value.length === 0 || value.length > 2048) return false
   let url: URL
   try {
     url = new URL(value)
   } catch {
     return false
   }
-  return (
-    !url.username &&
-    !url.password &&
-    !url.search &&
-    !url.hash &&
-    value.length <= 2048 &&
-    (url.protocol === 'https:' ||
-      (url.protocol === 'http:' && ['127.0.0.1', '[::1]', 'localhost'].includes(url.hostname)))
-  )
+  if (url.username || url.password || url.search || url.hash) return false
+  if (url.protocol === 'https:') return true
+  if (url.protocol !== 'http:') return false
+  const host = normalizedHost(url.hostname)
+  if (host === '127.0.0.1' || host === '::1' || host === 'localhost') return true
+  return allowedLocalHosts.some(entry => allowedHostEntry(entry) === host)
 }
 
 function headers(protocol: ProviderProtocol, key: string | undefined): Record<string, string> {
@@ -95,9 +108,11 @@ function headers(protocol: ProviderProtocol, key: string | undefined): Record<st
     ...(key
       ? protocol === 'gemini'
         ? { 'x-goog-api-key': key }
-        : anthropic
-          ? { 'x-api-key': key }
-          : { authorization: `Bearer ${key}` }
+        : protocol === 'azure'
+          ? { 'api-key': key }
+          : anthropic
+            ? { 'x-api-key': key }
+            : { authorization: `Bearer ${key}` }
       : {}),
   }
 }
@@ -200,6 +215,7 @@ export async function listModelDescriptors(
   ])
   const gemini = endpoint.protocol === 'gemini'
   const anthropic = endpoint.protocol === 'anthropic-messages'
+  const azure = endpoint.protocol === 'azure'
   const descriptors = new Map<string, ModelDescriptor>()
   const seen = new Set<string>()
   let cursor: string | undefined
@@ -207,6 +223,7 @@ export async function listModelDescriptors(
   try {
     for (let page = 0; page < (options.pages ?? 10); page++) {
       const url = new URL(`${endpoint.baseUrl.replace(/\/+$/, '')}/models`)
+      if (azure) url.searchParams.set('api-version', endpoint.apiVersion ?? '2024-10-21')
       if (cursor) url.searchParams.set(gemini ? 'pageToken' : 'after_id', cursor)
       const response = await fetch(url, {
         signal,
@@ -287,15 +304,30 @@ interface TestRequest {
 
 function testRequest(endpoint: ProviderEndpoint, key: string | undefined, model: string | undefined): TestRequest {
   const base = endpoint.baseUrl.replace(/\/+$/, '')
+  const apiVersion = endpoint.apiVersion ?? '2024-10-21'
   if (model === undefined) {
     return {
-      url: `${base}/models`,
+      url:
+        endpoint.protocol === 'azure'
+          ? `${base}/models?api-version=${encodeURIComponent(apiVersion)}`
+          : `${base}/models`,
       method: 'GET',
       headers: headers(endpoint.protocol, key),
     }
   }
 
   const jsonHeaders = { ...headers(endpoint.protocol, key), 'content-type': 'application/json' }
+  if (endpoint.protocol === 'azure') {
+    return {
+      url: `${base}/deployments/${encodeURIComponent(model)}/chat/completions?api-version=${encodeURIComponent(apiVersion)}`,
+      method: 'POST',
+      headers: jsonHeaders,
+      body: JSON.stringify({
+        messages: [{ role: 'user', content: 'Reply with OK.' }],
+        max_tokens: 16,
+      }),
+    }
+  }
   if (endpoint.protocol === 'chat-completions') {
     return {
       url: `${base}/chat/completions`,
@@ -435,8 +467,9 @@ export async function testProviderConnection(
   key: string | undefined,
   model: string | undefined,
   signal?: AbortSignal,
+  allowedLocalHosts: readonly string[] = [],
 ): Promise<ProviderTestResponse> {
-  if (!validBaseUrl(endpoint.baseUrl)) throw new ProviderCheckError('INVALID_PROVIDER')
+  if (!validBaseUrl(endpoint.baseUrl, allowedLocalHosts)) throw new ProviderCheckError('INVALID_PROVIDER')
   const started = performance.now()
   const request = testRequest(endpoint, key, model)
   const combined = AbortSignal.any([AbortSignal.timeout(testTimeoutMs), ...(signal ? [signal] : [])])
