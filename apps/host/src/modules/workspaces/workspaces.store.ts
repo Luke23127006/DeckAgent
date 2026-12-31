@@ -3,7 +3,13 @@ import { mkdirSync } from 'node:fs'
 import { basename, dirname } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import type { SQLOutputValue } from 'node:sqlite'
-import type { PublishChange, RecentFolderView } from '@deckagent/host-contracts'
+import type {
+  ApprovalOperation,
+  PublishChange,
+  RecentFolderView,
+  WorkspaceGrantView,
+  WorkspaceLinkedFolderView,
+} from '@deckagent/host-contracts'
 import { defaultWorkspaceId } from './workspace.types.ts'
 import type { FolderStatus, Workspace, WorkspaceState } from './workspace.types.ts'
 import { FolderPolicy } from './folder-policy.ts'
@@ -30,6 +36,7 @@ export interface AddResult {
 type Row = Record<string, SQLOutputValue>
 
 const recentFoldersLimit = 8
+const linkedFoldersLimit = 10
 
 /**
  * The single Workspace registry. Stores folder references and identity, never folder contents:
@@ -71,12 +78,190 @@ export class SqliteWorkspaceStore {
         .prepare('SELECT * FROM workspaces WHERE removed_at IS NULL ORDER BY is_default DESC, created_at, id')
         .all(),
     )
-    return Promise.all(rows.map(async row => ({ ...this.workspace(row), folderStatus: await this.status(row) })))
+    return Promise.all(
+      rows.map(async row => ({
+        ...this.workspace(row),
+        folderStatus: await this.status(row),
+        linkedFolders: await this.listLinkedFolders(String(row.id)),
+      })),
+    )
   }
 
   async get(id: string): Promise<WorkspaceState> {
     const row = this.access(() => this.row(id))
-    return { ...this.workspace(row), folderStatus: await this.status(row) }
+    return {
+      ...this.workspace(row),
+      folderStatus: await this.status(row),
+      linkedFolders: await this.listLinkedFolders(id),
+    }
+  }
+
+  async listLinkedFolders(workspaceId: string): Promise<readonly WorkspaceLinkedFolderView[]> {
+    const rows = this.access(() => {
+      this.row(workspaceId)
+      return this.db
+        .prepare(
+          'SELECT id, folder, dev, ino, added_at FROM workspace_linked_folders WHERE workspace_id = ? ORDER BY added_at, id',
+        )
+        .all(workspaceId)
+    })
+    return Promise.all(
+      rows.map(async row => ({
+        id: String(row.id),
+        folder: String(row.folder),
+        name: nameFromFolder(basename(String(row.folder)), 'Folder'),
+        folderStatus: await this.status({ folder: row.folder ?? null, dev: row.dev ?? '', ino: row.ino ?? '' }),
+        addedAt: String(row.added_at),
+      })),
+    )
+  }
+
+  async addLinkedFolder(
+    workspaceId: string,
+    folder: unknown,
+    expectedVersion?: number,
+  ): Promise<WorkspaceLinkedFolderView> {
+    this.access(() => {
+      this.assertVersion(expectedVersion)
+      this.row(workspaceId)
+    })
+    const identity = await this.policy.inspect(folder)
+    const key = this.policy.key(identity.path)
+    const saved = this.access(() =>
+      this.transaction(() => {
+        const next = this.bumpVersion(expectedVersion)
+        const workspace = this.row(workspaceId)
+        if (
+          workspace.folder !== null &&
+          (String(workspace.folder_key) === key ||
+            (String(workspace.dev) === identity.dev && String(workspace.ino) === identity.ino))
+        )
+          throw new WorkspaceError('WORKSPACE_LINKED_FOLDER_DUPLICATE', 'The workspace already uses this folder')
+        const duplicate = this.db
+          .prepare(
+            'SELECT id FROM workspace_linked_folders WHERE workspace_id = ? AND (folder_key = ? OR (dev = ? AND ino = ?))',
+          )
+          .get(workspaceId, key, identity.dev, identity.ino)
+        if (duplicate) throw new WorkspaceError('WORKSPACE_LINKED_FOLDER_DUPLICATE', 'The linked folder is set up')
+        const countRow = this.db
+          .prepare('SELECT COUNT(*) AS count FROM workspace_linked_folders WHERE workspace_id = ?')
+          .get(workspaceId)
+        if (Number(countRow?.count ?? 0) >= linkedFoldersLimit)
+          throw new WorkspaceError(
+            'WORKSPACE_LINKED_FOLDER_LIMIT',
+            `A workspace has at most ${linkedFoldersLimit} linked folders`,
+          )
+        const id = `linked-${randomUUID()}`
+        const addedAt = new Date().toISOString()
+        this.db
+          .prepare(
+            'INSERT INTO workspace_linked_folders (id, workspace_id, folder, folder_key, dev, ino, added_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+          )
+          .run(id, workspaceId, identity.path, key, identity.dev, identity.ino, addedAt)
+        this.writeRecentFolder(identity.path)
+        return { id, addedAt, version: next }
+      }),
+    )
+    this.publishVersion(saved.version)
+    return {
+      id: saved.id,
+      folder: identity.path,
+      name: nameFromFolder(basename(identity.path), 'Folder'),
+      folderStatus: 'available',
+      addedAt: saved.addedAt,
+    }
+  }
+
+  removeLinkedFolder(workspaceId: string, linkedFolderId: string, expectedVersion?: number): void {
+    const version = this.access(() =>
+      this.transaction(() => {
+        this.row(workspaceId)
+        const row = this.db
+          .prepare('SELECT id FROM workspace_linked_folders WHERE id = ? AND workspace_id = ?')
+          .get(linkedFolderId, workspaceId)
+        if (!row) throw new WorkspaceError('WORKSPACE_LINKED_FOLDER_NOT_FOUND', 'Linked folder is not set up')
+        const next = this.bumpVersion(expectedVersion)
+        this.db
+          .prepare('DELETE FROM workspace_linked_folders WHERE id = ? AND workspace_id = ?')
+          .run(linkedFolderId, workspaceId)
+        return next
+      }),
+    )
+    this.publishVersion(version)
+  }
+
+  listGrants(workspaceId: string): readonly WorkspaceGrantView[] {
+    return this.access(() => {
+      this.row(workspaceId)
+      return this.db
+        .prepare(
+          'SELECT id, operation, scope_key, created_at FROM workspace_grants WHERE workspace_id = ? ORDER BY created_at, id',
+        )
+        .all(workspaceId)
+        .map(row => this.grant(row))
+    })
+  }
+
+  addGrant(workspaceId: string, operation: ApprovalOperation, scopeKey: string): WorkspaceGrantView {
+    if (
+      !['read-file', 'mcp-tool-call', 'web-fetch'].includes(operation) ||
+      typeof scopeKey !== 'string' ||
+      !scopeKey.trim() ||
+      scopeKey.length > 4096
+    )
+      throw new WorkspaceError('WORKSPACE_GRANT_NOT_FOUND', 'Invalid workspace grant')
+    const result = this.access(() =>
+      this.transaction(() => {
+        this.row(workspaceId)
+        const existing = this.db
+          .prepare(
+            'SELECT id, operation, scope_key, created_at FROM workspace_grants WHERE workspace_id = ? AND operation = ? AND scope_key = ?',
+          )
+          .get(workspaceId, operation, scopeKey)
+        if (existing) return { grant: this.grant(existing), version: undefined }
+        const next = this.bumpVersion()
+        const grant: WorkspaceGrantView = {
+          id: `grant-${randomUUID()}`,
+          operation,
+          scopeKey,
+          createdAt: new Date().toISOString(),
+        }
+        this.db
+          .prepare(
+            'INSERT INTO workspace_grants (id, workspace_id, operation, scope_key, created_at) VALUES (?, ?, ?, ?, ?)',
+          )
+          .run(grant.id, workspaceId, operation, scopeKey, grant.createdAt)
+        return { grant, version: next }
+      }),
+    )
+    if (result.version !== undefined) this.publishVersion(result.version)
+    return result.grant
+  }
+
+  hasGrant(workspaceId: string, operation: ApprovalOperation, scopeKey: string): boolean {
+    if (!['read-file', 'mcp-tool-call', 'web-fetch'].includes(operation) || typeof scopeKey !== 'string') return false
+    return this.access(() => {
+      const row = this.db
+        .prepare('SELECT 1 FROM workspace_grants WHERE workspace_id = ? AND operation = ? AND scope_key = ? LIMIT 1')
+        .get(workspaceId, operation, scopeKey)
+      return row !== undefined
+    })
+  }
+
+  revokeGrant(workspaceId: string, grantId: string, expectedVersion?: number): boolean {
+    const version = this.access(() =>
+      this.transaction(() => {
+        this.row(workspaceId)
+        const changed = this.db
+          .prepare('DELETE FROM workspace_grants WHERE id = ? AND workspace_id = ?')
+          .run(grantId, workspaceId)
+        if (Number(changed.changes) === 0)
+          throw new WorkspaceError('WORKSPACE_GRANT_NOT_FOUND', 'Workspace grant is not set up')
+        return this.bumpVersion(expectedVersion)
+      }),
+    )
+    this.publishVersion(version)
+    return true
   }
 
   activeIds(): readonly string[] {
@@ -294,6 +479,8 @@ export class SqliteWorkspaceStore {
         const next = this.bumpVersion(expectedVersion)
         this.mutable(id)
         this.db.prepare('UPDATE workspaces SET removed_at = ? WHERE id = ?').run(new Date().toISOString(), id)
+        this.db.prepare('DELETE FROM workspace_linked_folders WHERE workspace_id = ?').run(id)
+        this.db.prepare('DELETE FROM workspace_grants WHERE workspace_id = ?').run(id)
         const selected = this.db.prepare("SELECT value FROM registry_state WHERE key = 'selected'").get()
         if (!selected || String(selected.value) === id) this.setSelected(defaultWorkspaceId)
         return next
@@ -334,6 +521,18 @@ export class SqliteWorkspaceStore {
       name: String(row.name),
       folder: row.folder === null ? null : String(row.folder),
       isDefault: Number(row.is_default) === 1,
+    }
+  }
+
+  private grant(row: Row): WorkspaceGrantView {
+    const operation = String(row.operation)
+    if (operation !== 'read-file' && operation !== 'mcp-tool-call' && operation !== 'web-fetch')
+      throw new WorkspaceError('WORKSPACE_GRANT_NOT_FOUND', 'Workspace grant is unreadable')
+    return {
+      id: String(row.id),
+      operation,
+      scopeKey: String(row.scope_key),
+      createdAt: String(row.created_at),
     }
   }
 

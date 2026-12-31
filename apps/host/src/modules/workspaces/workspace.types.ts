@@ -1,3 +1,5 @@
+import type { WorkspaceLinkedFolderView } from '@deckagent/host-contracts'
+
 /** Workspace types. A Workspace groups chats and refers to one project folder; it never holds app data. */
 export const defaultWorkspaceId = 'default'
 
@@ -19,6 +21,7 @@ export interface Workspace {
 
 export interface WorkspaceState extends Workspace {
   readonly folderStatus: FolderStatus
+  readonly linkedFolders: readonly WorkspaceLinkedFolderView[]
 }
 
 export type FolderRefusal = 'drive-root' | 'system' | 'user-folder' | 'key-folder' | 'deckagent-data'

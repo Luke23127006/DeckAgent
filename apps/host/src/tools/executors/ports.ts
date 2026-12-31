@@ -8,7 +8,16 @@ export interface ToolSessionInfo {
 
 /** Project folders the executors may read; the composition supplies the workspace registry. */
 export interface ToolWorkspaceLookup {
-  readonly get: (id: string) => Promise<{ readonly folderStatus: string; readonly folder?: string | null }>
+  readonly get: (id: string) => Promise<{
+    readonly folderStatus: string
+    readonly folder?: string | null
+    readonly linkedFolders?: readonly {
+      readonly id: string
+      readonly name: string
+      readonly folder: string
+      readonly folderStatus: string
+    }[]
+  }>
   readonly folders: () => readonly string[]
 }
 
@@ -21,6 +30,7 @@ export interface ToolAttachmentReader {
 /** One public research capability, bound at request admission. */
 export interface ToolResearchSession {
   readonly revision: string
+  readonly provider?: string
   search(query: string, requestId: string, sessionId: string, signal: AbortSignal): Promise<readonly unknown[]>
 }
 
@@ -96,9 +106,17 @@ export interface ToolAttachmentRecords {
   get(sessionId: string, attachmentId: string): ToolAttachmentRecord
 }
 
+export interface ToolWebFetchRecordInput {
+  readonly title: string
+  readonly url: string
+  readonly content: string
+  readonly query: string
+}
+
 /** Run source records that the source tools read and write. `SqliteRunStore` implements it. */
 export interface ToolRuns {
   sourceCatalogue(sessionId: string): readonly ToolSourceCatalogueItem[]
   researchSources(sessionId: string): readonly ToolResearchSource[]
   recordSourceRead(requestId: string, value: ToolSourceReadInput): ToolSourceReadReceipt
+  recordWebFetch?(requestId: string, value: ToolWebFetchRecordInput): ToolResearchSource
 }

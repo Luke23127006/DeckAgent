@@ -22,6 +22,10 @@ export type WorkspaceErrorCode =
   | 'WORKSPACE_FILE_NOT_FOUND'
   | 'WORKSPACE_FILE_FORBIDDEN'
   | 'WORKSPACE_FILE_UNREADABLE'
+  | 'WORKSPACE_LINKED_FOLDER_LIMIT'
+  | 'WORKSPACE_LINKED_FOLDER_DUPLICATE'
+  | 'WORKSPACE_LINKED_FOLDER_NOT_FOUND'
+  | 'WORKSPACE_GRANT_NOT_FOUND'
 
 export interface WorkspaceErrorDetail {
   /** Name of the workspace that already has the folder. */
@@ -66,6 +70,10 @@ const workspaceStatus: Readonly<Record<WorkspaceErrorCode, number>> = {
   WORKSPACE_FILE_NOT_FOUND: 404,
   WORKSPACE_FILE_FORBIDDEN: 403,
   WORKSPACE_FILE_UNREADABLE: 422,
+  WORKSPACE_LINKED_FOLDER_LIMIT: 400,
+  WORKSPACE_LINKED_FOLDER_DUPLICATE: 409,
+  WORKSPACE_LINKED_FOLDER_NOT_FOUND: 404,
+  WORKSPACE_GRANT_NOT_FOUND: 404,
 }
 
 /** Safe details only: a workspace name, a chat ID or a refusal reason, never a path. */

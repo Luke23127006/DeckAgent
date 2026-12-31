@@ -98,8 +98,15 @@ export interface SourceAccess {
   ): Promise<{ readonly entries: readonly SourceListEntry[]; readonly truncated: boolean }>
 }
 
+export interface SourceLinkedRoot {
+  readonly id: string
+  readonly name: string
+  readonly path: string
+}
+
 export interface SourceAccessOptions {
   readonly root?: string
+  readonly linkedRoots?: readonly SourceLinkedRoot[]
   readonly deniedRoots: readonly string[] | (() => readonly string[])
   /** Rechecked before and after every operation, including after an approval wait. */
   readonly validate?: () => Promise<void>

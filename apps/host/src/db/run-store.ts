@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
 import type { MarkedSlideRegion, SessionGrantView } from '@deckagent/host-contracts'
 import type {
@@ -323,10 +323,71 @@ export class SqliteRunStore implements RunStore {
     query: string,
     result: {
       readonly requestId?: string
+      readonly provider?: ResearchSource['provider']
       readonly results: readonly { readonly title: string; readonly url: string; readonly content: string }[]
     },
+    provider?: ResearchSource['provider'],
   ): readonly ResearchSource[] {
-    return this.sessionDb.transaction(() => saveResearchResults(this.db, requestId, sessionId, query, result))
+    const resolvedProvider = provider ?? result.provider ?? 'tavily'
+    if (!['tavily', 'brave', 'exa', 'searxng', 'web-fetch'].includes(resolvedProvider))
+      throw new DatabaseError('INVALID_REQUEST', 'Invalid research provider')
+    return this.sessionDb.transaction(() => {
+      const sources = saveResearchResults(this.db, requestId, sessionId, query, result)
+      if (resolvedProvider === 'tavily') return sources
+      return sources.map(source => {
+        const updated: ResearchSource = { ...source, provider: resolvedProvider }
+        this.db
+          .prepare('UPDATE research_sources SET payload = ? WHERE id = ?')
+          .run(JSON.stringify(updated), source.sourceId)
+        return updated
+      })
+    })
+  }
+
+  recordWebFetch(
+    requestId: string,
+    value: {
+      readonly title: string
+      readonly url: string
+      readonly content: string
+      readonly query: string
+    },
+  ): ResearchSource {
+    if (
+      typeof value.title !== 'string' ||
+      value.title.length > 300 ||
+      typeof value.url !== 'string' ||
+      value.url.length > 2048 ||
+      !/^https?:\/\//.test(value.url) ||
+      typeof value.content !== 'string' ||
+      value.content.length > 65_536 ||
+      typeof value.query !== 'string' ||
+      value.query.length > 2048
+    )
+      throw new DatabaseError('INVALID_REQUEST', 'Invalid web fetch source')
+    return this.sessionDb.transaction(() => {
+      const request = requireRequest(this.db, requestId)
+      if (request.status !== 'active' || request.owner.kind !== 'chat')
+        throw new DatabaseError('REQUEST_CLOSED', 'Request is not active')
+      const source: ResearchSource = {
+        sourceId: `src-${randomUUID()}`,
+        version: 1,
+        kind: 'research',
+        provider: 'web-fetch',
+        query: value.query,
+        title: value.title || value.url,
+        url: value.url,
+        content: value.content,
+        partial: true,
+        fingerprint: createHash('sha256').update(value.content).digest('hex'),
+        retrievedAt: new Date().toISOString(),
+        location: { kind: 'research-result', start: 0, end: value.content.length },
+      }
+      this.db
+        .prepare('INSERT INTO research_sources (id, request_id, session_id, payload) VALUES (?, ?, ?, ?)')
+        .run(source.sourceId, requestId, request.owner.id, JSON.stringify(source))
+      return source
+    })
   }
 
   researchSources(sessionId: string): readonly ResearchSource[] {
