@@ -1,0 +1,66 @@
+import type { McpTemplate } from '@deckagent/host-contracts'
+
+export const mcpTemplates: readonly McpTemplate[] = [
+  {
+    id: 'notion',
+    label: 'Notion',
+    description: 'Search and update Notion pages and databases through the hosted MCP server.',
+    category: 'docs',
+    transport: 'http',
+    authMode: 'oauth',
+    url: 'https://mcp.notion.com/mcp',
+  },
+  {
+    id: 'figma',
+    label: 'Figma',
+    description: 'Read Figma design context through the hosted MCP server.',
+    category: 'design',
+    transport: 'http',
+    authMode: 'oauth',
+    url: 'https://mcp.figma.com/mcp',
+  },
+  {
+    id: 'linear',
+    label: 'Linear',
+    description: 'Read and manage Linear issues through the hosted MCP server.',
+    category: 'issues',
+    transport: 'http',
+    authMode: 'oauth',
+    url: 'https://mcp.linear.app/mcp',
+  },
+  {
+    id: 'github',
+    label: 'GitHub',
+    description: 'Use the GitHub MCP server with a personal access token.',
+    category: 'code',
+    transport: 'http',
+    authMode: 'none',
+    url: 'https://api.githubcopilot.com/mcp/',
+    headerFields: [
+      {
+        key: 'Authorization',
+        label: 'Personal Access Token (Bearer ...)',
+        secret: true,
+        required: true,
+      },
+    ],
+  },
+  {
+    id: 'custom-remote',
+    label: 'Custom remote server',
+    description: 'Connect to a remote Streamable HTTP or SSE MCP server with Host-managed OAuth.',
+    category: 'web',
+    transport: 'http',
+    authMode: 'oauth',
+  },
+  {
+    id: 'custom-stdio',
+    label: 'Custom local server',
+    description: 'Launch a local MCP server process over stdio with npx.',
+    category: 'local',
+    transport: 'stdio',
+    authMode: 'none',
+    command: 'npx',
+    args: ['-y', '<package>'],
+  },
+]
