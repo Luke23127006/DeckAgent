@@ -12,3 +12,5 @@ export { WorkspaceError, mapWorkspaceError } from './workspaces.errors.ts'
 export type { WorkspaceErrorCode, WorkspaceErrorDetail } from './workspaces.errors.ts'
 
 export type WorkspaceLookup = Pick<SqliteWorkspaceStore, 'selectedId' | 'get' | 'folders'>
+export type { FolderIdentity, FolderPolicyOptions } from './folder-policy.ts'
+export type { Workspace, WorkspaceState } from './workspace.types.ts'

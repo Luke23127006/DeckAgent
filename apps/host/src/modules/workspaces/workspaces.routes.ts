@@ -1,6 +1,9 @@
 import { HttpError, json, param, params, readJson, route } from '../../http/route-helpers.ts'
 import {
   RequestValidationError,
+  decodeGrantRevokeBody,
+  decodeLinkedFolderAddBody,
+  decodeLinkedFolderRemoveBody,
   decodeWorkspaceAddBody,
   decodeWorkspaceDeleteBody,
   decodeWorkspaceFileListBody,
@@ -102,11 +105,56 @@ export function createWorkspaceRoutes(workspaces: WorkspaceService, files: Works
   )
 
   router.post(
+    '/api/workspaces/:workspaceId/linked-folders',
+    notSelected,
+    route(async (req, res) => {
+      const body = parseBody(decodeLinkedFolderAddBody, await readJson(req))
+      json(res, 201, await workspaces.addLinkedFolder(param(req, 'workspaceId'), body.folder, body.expectedVersion))
+    }),
+  )
+
+  router.delete(
+    '/api/workspaces/:workspaceId/linked-folders/:linkedFolderId',
+    notSelected,
+    route(async (req, res) => {
+      const body = parseBody(decodeLinkedFolderRemoveBody, await readJson(req))
+      json(
+        res,
+        200,
+        await workspaces.removeLinkedFolder(
+          param(req, 'workspaceId'),
+          param(req, 'linkedFolderId'),
+          body.expectedVersion,
+        ),
+      )
+    }),
+  )
+
+  router.get(
+    '/api/workspaces/:workspaceId/grants',
+    notSelected,
+    route(async (req, res) => {
+      json(res, 200, { grants: workspaces.listGrants(param(req, 'workspaceId')) })
+    }),
+  )
+
+  router.delete(
+    '/api/workspaces/:workspaceId/grants/:grantId',
+    notSelected,
+    route(async (req, res) => {
+      const body = parseBody(decodeGrantRevokeBody, await readJson(req))
+      const id = param(req, 'grantId')
+      workspaces.revokeGrant(param(req, 'workspaceId'), id, body.expectedVersion)
+      json(res, 200, { deleted: true, id })
+    }),
+  )
+
+  router.post(
     '/api/workspaces/:workspaceId/files/list',
     notSelected,
     route(async (req, res) => {
       const body = parseBody(decodeWorkspaceFileListBody, await readJson(req))
-      json(res, 200, await files.list(param(req, 'workspaceId'), body.path))
+      json(res, 200, await files.list(param(req, 'workspaceId'), body.path, undefined, body.linkedFolderId))
     }),
   )
 
@@ -115,7 +163,11 @@ export function createWorkspaceRoutes(workspaces: WorkspaceService, files: Works
     notSelected,
     route(async (req, res) => {
       const body = parseBody(decodeWorkspaceFileSearchBody, await readJson(req))
-      json(res, 200, await files.search(param(req, 'workspaceId'), body.query, body.limit))
+      json(
+        res,
+        200,
+        await files.search(param(req, 'workspaceId'), body.query, body.limit, undefined, body.linkedFolderId),
+      )
     }),
   )
 
@@ -124,7 +176,7 @@ export function createWorkspaceRoutes(workspaces: WorkspaceService, files: Works
     notSelected,
     route(async (req, res) => {
       const body = parseBody(decodeWorkspaceFilePreviewBody, await readJson(req))
-      json(res, 200, await files.preview(param(req, 'workspaceId'), body.path))
+      json(res, 200, await files.preview(param(req, 'workspaceId'), body.path, undefined, body.linkedFolderId))
     }),
   )
 

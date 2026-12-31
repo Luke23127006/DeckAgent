@@ -57,10 +57,16 @@ export class WorkspaceFileService {
     private readonly reads?: WorkspaceFileReads,
   ) {}
 
-  async list(workspaceId: string, path?: string, signal?: AbortSignal): Promise<WorkspaceFileListResponse> {
-    const folder = await this.availableFolder(workspaceId)
-    const result = await this.run(() => this.access.list(folder, path, signal ?? new AbortController().signal))
-    const labels = await this.agentLabels(workspaceId)
+  async list(
+    workspaceId: string,
+    path?: string,
+    signalOrLinked?: AbortSignal | string,
+    linkedFolderId?: string,
+  ): Promise<WorkspaceFileListResponse> {
+    const target = this.target(signalOrLinked, linkedFolderId)
+    const folder = await this.availableFolder(workspaceId, target.linkedFolderId)
+    const result = await this.run(() => this.access.list(folder, path, target.signal))
+    const labels = await this.agentLabels(workspaceId, target.linkedFolderId)
     return {
       workspaceId,
       path: path ?? '',
@@ -72,14 +78,16 @@ export class WorkspaceFileService {
   async search(
     workspaceId: string,
     query: string,
-    limit?: number,
-    signal?: AbortSignal,
+    limitOrLinked?: number | string,
+    signalOrLinked?: AbortSignal | string,
+    linkedFolderId?: string,
   ): Promise<WorkspaceFileSearchResponse> {
-    const folder = await this.availableFolder(workspaceId)
-    const result = await this.run(() =>
-      this.access.search(folder, query, limit, signal ?? new AbortController().signal),
-    )
-    const labels = await this.agentLabels(workspaceId)
+    const limit = typeof limitOrLinked === 'string' ? undefined : limitOrLinked
+    const linkedFromLimit = typeof limitOrLinked === 'string' ? limitOrLinked : undefined
+    const target = this.target(signalOrLinked, linkedFromLimit ?? linkedFolderId)
+    const folder = await this.availableFolder(workspaceId, target.linkedFolderId)
+    const result = await this.run(() => this.access.search(folder, query, limit, target.signal))
+    const labels = await this.agentLabels(workspaceId, target.linkedFolderId)
     return {
       workspaceId,
       entries: this.markRead(result.entries, labels),
@@ -87,9 +95,15 @@ export class WorkspaceFileService {
     }
   }
 
-  async preview(workspaceId: string, path: string, signal?: AbortSignal): Promise<WorkspaceFilePreviewResponse> {
-    const folder = await this.availableFolder(workspaceId)
-    const result = await this.run(() => this.access.preview(folder, path, signal ?? new AbortController().signal))
+  async preview(
+    workspaceId: string,
+    path: string,
+    signalOrLinked?: AbortSignal | string,
+    linkedFolderId?: string,
+  ): Promise<WorkspaceFilePreviewResponse> {
+    const target = this.target(signalOrLinked, linkedFolderId)
+    const folder = await this.availableFolder(workspaceId, target.linkedFolderId)
+    const result = await this.run(() => this.access.preview(folder, path, target.signal))
     return {
       workspaceId,
       path,
@@ -102,8 +116,24 @@ export class WorkspaceFileService {
     }
   }
 
-  private async availableFolder(workspaceId: string): Promise<string> {
+  private target(
+    signalOrLinked?: AbortSignal | string,
+    linkedFolderId?: string,
+  ): { readonly signal: AbortSignal; readonly linkedFolderId?: string } {
+    const signal = signalOrLinked instanceof AbortSignal ? signalOrLinked : new AbortController().signal
+    const linked = typeof signalOrLinked === 'string' ? signalOrLinked : linkedFolderId
+    return { signal, ...(linked === undefined ? {} : { linkedFolderId: linked }) }
+  }
+
+  private async availableFolder(workspaceId: string, linkedFolderId?: string): Promise<string> {
     const workspace = await this.workspaces.get(workspaceId)
+    if (linkedFolderId !== undefined) {
+      const linked = workspace.linkedFolders.find(item => item.id === linkedFolderId)
+      if (!linked) throw new WorkspaceError('WORKSPACE_LINKED_FOLDER_NOT_FOUND', 'Linked folder is not set up')
+      if (linked.folderStatus !== 'available')
+        throw new WorkspaceError('WORKSPACE_FILE_UNREADABLE', 'The linked folder is not available', {}, 409)
+      return linked.folder
+    }
     if (!workspace.folder || workspace.folderStatus !== 'available')
       throw new WorkspaceError('WORKSPACE_FILE_UNREADABLE', 'The workspace folder is not available', {}, 409)
     return workspace.folder
@@ -117,12 +147,20 @@ export class WorkspaceFileService {
     }
   }
 
-  private async agentLabels(workspaceId: string): Promise<ReadonlySet<string> | undefined> {
+  private async agentLabels(workspaceId: string, linkedFolderId?: string): Promise<ReadonlySet<string> | undefined> {
     if (!this.reads) return undefined
     try {
       const reads = this.reads
       const labels = typeof reads === 'function' ? await reads(workspaceId) : await reads.readByAgent(workspaceId)
-      return new Set(labels.map(label => label.replaceAll('\\', '/')))
+      if (linkedFolderId === undefined) return new Set(labels.map(label => label.replaceAll('\\', '/')))
+      const linked = (await this.workspaces.get(workspaceId)).linkedFolders.find(item => item.id === linkedFolderId)
+      if (!linked) return new Set()
+      const prefix = `@linked/${linked.name}/`
+      return new Set(
+        labels
+          .filter(label => label.replaceAll('\\', '/').startsWith(prefix))
+          .map(label => label.replaceAll('\\', '/').slice(prefix.length)),
+      )
     } catch {
       return new Set()
     }

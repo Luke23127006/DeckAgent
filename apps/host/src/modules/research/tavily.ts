@@ -36,15 +36,24 @@ export interface ImageSearchCandidate {
   readonly description: string
 }
 
+export interface TavilyOptions {
+  readonly freeOnly?: boolean
+}
+
 /** Fixed endpoints, no redirects, no raw provider failures and no automatic paid fallback. */
 export class TavilyClient {
   constructor(private readonly fetcher: typeof fetch = fetch) {}
 
-  async images(key: string, query: string, signal: AbortSignal): Promise<readonly ImageSearchCandidate[]> {
+  async images(
+    key: string,
+    query: string,
+    signal: AbortSignal,
+    options?: TavilyOptions,
+  ): Promise<readonly ImageSearchCandidate[]> {
     const deadline = AbortSignal.any([signal, AbortSignal.timeout(15_000)])
     if (!query.trim() || query.length > 500 || !query.isWellFormed()) throw new TavilyError('SOURCE_ARGUMENTS_INVALID')
 
-    await this.check(key, deadline)
+    await this.check(key, deadline, options)
     const response = await this.json('search', key, deadline, {
       query,
       search_depth: 'basic',
@@ -147,8 +156,10 @@ export class TavilyClient {
     }
   }
 
-  async check(key: string, signal: AbortSignal) {
+  async check(key: string, signal: AbortSignal, options?: TavilyOptions) {
+    const freeOnly = options?.freeOnly ?? true
     const value = await this.json('usage', key, signal)
+    if (!freeOnly) return { remaining: 0 }
     const account = value.account
     const item = value.key
     if (
@@ -179,11 +190,11 @@ export class TavilyClient {
     }
   }
 
-  async search(key: string, query: string, signal: AbortSignal): Promise<ResearchResult> {
+  async search(key: string, query: string, signal: AbortSignal, options?: TavilyOptions): Promise<ResearchResult> {
     const deadline = AbortSignal.any([signal, AbortSignal.timeout(15_000)])
     if (!query.trim() || query.length > 1000 || !query.isWellFormed()) throw new TavilyError('SOURCE_ARGUMENTS_INVALID')
 
-    await this.check(key, deadline)
+    await this.check(key, deadline, options)
     const response = await this.json('search', key, deadline, {
       query,
       search_depth: 'basic',

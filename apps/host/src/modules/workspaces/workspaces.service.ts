@@ -1,5 +1,12 @@
 import { spawn } from 'node:child_process'
-import type { PickFolderResponse, WorkspaceDeleteChatAction, WorkspaceList } from '@deckagent/host-contracts'
+import type {
+  ApprovalOperation,
+  PickFolderResponse,
+  WorkspaceDeleteChatAction,
+  WorkspaceGrantView,
+  WorkspaceLinkedFolderView,
+  WorkspaceList,
+} from '@deckagent/host-contracts'
 import type { SqliteWorkspaceStore } from './workspaces.store.ts'
 import { WorkspaceError } from './workspaces.errors.ts'
 import { createWindowsFolderPicker } from './native-folder-dialog.ts'
@@ -88,6 +95,36 @@ export class WorkspaceService {
     await this.requireNoActiveRequest(id)
     await this.store.relink(id, folder, expectedVersion)
     return this.listWorkspaces()
+  }
+
+  async listLinkedFolders(id: string): Promise<readonly WorkspaceLinkedFolderView[]> {
+    return this.store.listLinkedFolders(id)
+  }
+
+  async addLinkedFolder(id: string, folder: unknown, expectedVersion?: number): Promise<WorkspaceList> {
+    await this.store.addLinkedFolder(id, folder, expectedVersion)
+    return this.listWorkspaces()
+  }
+
+  async removeLinkedFolder(id: string, linkedFolderId: string, expectedVersion?: number): Promise<WorkspaceList> {
+    this.store.removeLinkedFolder(id, linkedFolderId, expectedVersion)
+    return this.listWorkspaces()
+  }
+
+  listGrants(id: string): readonly WorkspaceGrantView[] {
+    return this.store.listGrants(id)
+  }
+
+  addGrant(id: string, operation: ApprovalOperation, scopeKey: string): WorkspaceGrantView {
+    return this.store.addGrant(id, operation, scopeKey)
+  }
+
+  hasGrant(id: string, operation: ApprovalOperation, scopeKey: string): boolean {
+    return this.store.hasGrant(id, operation, scopeKey)
+  }
+
+  revokeGrant(id: string, grantId: string, expectedVersion?: number): boolean {
+    return this.store.revokeGrant(id, grantId, expectedVersion)
   }
 
   async remove(

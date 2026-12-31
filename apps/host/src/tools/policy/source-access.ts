@@ -78,6 +78,14 @@ interface WalkedDirectory {
   readonly modifiedAt?: string
 }
 
+interface PinnedRoot {
+  readonly id?: string
+  readonly name?: string
+  readonly path: string
+  readonly identity: string
+  readonly linked: boolean
+}
+
 function listEntryOf(file: WalkedFile): SourceListEntry {
   return {
     path: file.path,
@@ -102,39 +110,96 @@ export async function createSourceAccess(options: SourceAccessOptions): Promise<
   const getRoots = () =>
     (typeof options.deniedRoots === 'function' ? options.deniedRoots() : options.deniedRoots).map(root => resolve(root))
   const roots = getRoots()
-  let root: string | undefined
-  let rootIdentity: string | undefined
+  let primary: PinnedRoot | undefined
   if (options.root) {
     try {
-      root = await realpath(options.root)
-      const info = await lstat(root, { bigint: true })
+      const path = await realpath(options.root)
+      const info = await lstat(path, { bigint: true })
       if (!info.isDirectory() || info.isSymbolicLink()) throw new SourceError('SOURCE_UNAVAILABLE')
-      rootIdentity = identity(info)
+      primary = { path, identity: identity(info), linked: false }
     } catch {
       throw new SourceError('SOURCE_UNAVAILABLE')
     }
   }
 
+  const linkedRoots: PinnedRoot[] = []
+  for (const item of options.linkedRoots ?? []) {
+    try {
+      const path = await realpath(item.path)
+      const info = await lstat(path, { bigint: true })
+      if (!info.isDirectory() || info.isSymbolicLink()) continue
+      linkedRoots.push({ id: item.id, name: item.name, path, identity: identity(info), linked: true })
+    } catch {
+      // An unavailable linked folder is not active for this access handle.
+    }
+  }
+
   const denied = (path: string) => getRoots().some(item => inside(item, path))
+
+  const verifyRoot = async (root: PinnedRoot) => {
+    const info = await lstat(root.path, { bigint: true }).catch(() => {
+      throw new SourceError('SOURCE_CHANGED')
+    })
+    if (!info.isDirectory() || info.isSymbolicLink() || identity(info) !== root.identity)
+      throw new SourceError('SOURCE_CHANGED')
+    const current = await realpath(root.path).catch(() => {
+      throw new SourceError('SOURCE_CHANGED')
+    })
+    if (current !== root.path) throw new SourceError('SOURCE_CHANGED')
+  }
+
   const check = async (signal: AbortSignal) => {
     signal.throwIfAborted()
     await options.validate?.()
-    if (root) {
-      const info = await lstat(root, { bigint: true }).catch(() => {
-        throw new SourceError('SOURCE_CHANGED')
-      })
-      if (
-        !info.isDirectory() ||
-        info.isSymbolicLink() ||
-        identity(info) !== rootIdentity ||
-        (await realpath(root)) !== root
-      )
-        throw new SourceError('SOURCE_CHANGED')
-    }
+    if (primary) await verifyRoot(primary)
+    for (const linked of linkedRoots) await verifyRoot(linked)
     signal.throwIfAborted()
   }
 
-  const inspect = async (value: string, external: boolean, kind: 'file' | 'directory', signal: AbortSignal) => {
+  const parseLinkedSelector = (
+    value: string,
+  ): { readonly selector: string; readonly relativeRaw: string } | undefined => {
+    if (value !== '@linked' && !value.startsWith('@linked/') && !value.startsWith('@linked\\')) return undefined
+    if (value === '@linked') return { selector: '', relativeRaw: '' }
+    const rest = value.slice('@linked'.length + 1)
+    const parts = rest.split(/[\\/]/)
+    return { selector: parts[0] ?? '', relativeRaw: parts.slice(1).join('/') }
+  }
+
+  const selectLinkedRoot = (selector: string): PinnedRoot => {
+    const selected = linkedRoots.find(item => item.id === selector) ?? linkedRoots.find(item => item.name === selector)
+    if (!selected) throw new SourceError('SOURCE_ACCESS_DENIED')
+    return selected
+  }
+
+  const resolveRelative = (value: string): { readonly root: PinnedRoot; readonly relativeRaw: string } => {
+    const parsed = parseLinkedSelector(value)
+    if (parsed) return { root: selectLinkedRoot(parsed.selector), relativeRaw: parsed.relativeRaw }
+    if (!primary) throw new SourceError('SOURCE_UNAVAILABLE')
+    return { root: primary, relativeRaw: value }
+  }
+
+  const containingRoot = (path: string): PinnedRoot | undefined => {
+    if (primary && inside(primary.path, path)) return primary
+    return linkedRoots.find(item => inside(item.path, path))
+  }
+
+  const displayPath = (root: PinnedRoot, canonical: string): string => {
+    const relativePath = normalizeRelative(relative(root.path, canonical))
+    if (root.linked) {
+      const base = `@linked/${root.name}`
+      return relativePath ? `${base}/${relativePath}` : base
+    }
+    return relativePath
+  }
+
+  const inspect = async (
+    value: string,
+    external: boolean,
+    kind: 'file' | 'directory',
+    signal: AbortSignal,
+    forcedRoot?: PinnedRoot,
+  ) => {
     await check(signal)
     if (
       typeof value !== 'string' ||
@@ -144,17 +209,35 @@ export async function createSourceAccess(options: SourceAccessOptions): Promise<
       value.startsWith('//')
     )
       throw new SourceError('SOURCE_ACCESS_DENIED')
-    if (!external && !root) throw new SourceError('SOURCE_UNAVAILABLE')
+    if (!external && !primary && linkedRoots.length === 0) throw new SourceError('SOURCE_UNAVAILABLE')
     if ((external && !isAbsolute(value)) || (!external && (isAbsolute(value) || win32.isAbsolute(value))))
       throw new SourceError('SOURCE_ACCESS_DENIED')
 
-    const path = external ? resolve(value) : resolve(root!, value)
-    if ((!external && !inside(root!, path)) || denied(path)) throw new SourceError('SOURCE_ACCESS_DENIED')
-
-    const lexicalRelative = !external && root ? normalizeRelative(relative(root, path)) : undefined
-    if (lexicalRelative !== undefined && lexicalRelative !== '' && isSensitivePath(lexicalRelative))
-      throw new SourceError('SOURCE_ACCESS_DENIED')
-    if (external && isSensitivePath(path)) throw new SourceError('SOURCE_ACCESS_DENIED')
+    let base: PinnedRoot | undefined
+    let path: string
+    let lexicalRelative: string | undefined
+    if (external) {
+      path = resolve(value)
+    } else {
+      if (forcedRoot) {
+        base = forcedRoot
+        lexicalRelative = normalizeRelative(value)
+        path = resolve(forcedRoot.path, value)
+      } else {
+        const selected = resolveRelative(value)
+        base = selected.root
+        lexicalRelative = normalizeRelative(selected.relativeRaw)
+        path = resolve(selected.root.path, selected.relativeRaw)
+        if (!inside(selected.root.path, path)) throw new SourceError('SOURCE_ACCESS_DENIED')
+      }
+      if (denied(path)) throw new SourceError('SOURCE_ACCESS_DENIED')
+      if (lexicalRelative !== undefined && lexicalRelative !== '' && isSensitivePath(lexicalRelative))
+        throw new SourceError('SOURCE_ACCESS_DENIED')
+    }
+    if (external) {
+      if (denied(path)) throw new SourceError('SOURCE_ACCESS_DENIED')
+      if (isSensitivePath(path)) throw new SourceError('SOURCE_ACCESS_DENIED')
+    }
 
     const parts = relative(parse(path).root, path).split(sep).filter(Boolean)
     if (
@@ -189,10 +272,10 @@ export async function createSourceAccess(options: SourceAccessOptions): Promise<
     const canonical = await realpath(path).catch(() => {
       throw new SourceError('SOURCE_UNAVAILABLE')
     })
-    if (!external) {
-      if (!inside(root!, canonical)) throw new SourceError('SOURCE_OUTSIDE_WORKSPACE')
+    if (!external && base) {
+      if (!inside(base.path, canonical)) throw new SourceError('SOURCE_OUTSIDE_WORKSPACE')
       if (denied(canonical)) throw new SourceError('SOURCE_ACCESS_DENIED')
-      const canonicalRelative = normalizeRelative(relative(root!, canonical))
+      const canonicalRelative = normalizeRelative(relative(base.path, canonical))
       if (canonicalRelative !== '' && isSensitivePath(canonicalRelative)) throw new SourceError('SOURCE_ACCESS_DENIED')
     } else {
       if (denied(canonical)) throw new SourceError('SOURCE_ACCESS_DENIED')
@@ -205,7 +288,7 @@ export async function createSourceAccess(options: SourceAccessOptions): Promise<
     if (kind === 'directory' ? !info.isDirectory() : !info.isFile()) throw new SourceError('SOURCE_UNAVAILABLE')
     signal.throwIfAborted()
 
-    return { path: canonical, stat: info }
+    return { path: canonical, stat: info, base }
   }
 
   const readGitIgnore = async (dir: string, signal: AbortSignal): Promise<string | undefined> => {
@@ -258,6 +341,7 @@ export async function createSourceAccess(options: SourceAccessOptions): Promise<
   const resolveInside = async (
     candidate: string,
     lexicalPath: string,
+    workspaceRoot: string,
     signal: AbortSignal,
   ): Promise<{ readonly canonical: string; readonly stat: BigIntStats } | undefined> => {
     signal.throwIfAborted()
@@ -265,8 +349,8 @@ export async function createSourceAccess(options: SourceAccessOptions): Promise<
     const info: BigIntStats | undefined = await stat(candidate, { bigint: true }).catch(() => undefined)
     if (!info || (!info.isDirectory() && !info.isFile())) return undefined
     const canonical = await realpath(candidate).catch(() => undefined)
-    if (!canonical || !root || !inside(root, canonical) || denied(canonical)) return undefined
-    const canonicalRelative = normalizeRelative(relative(root, canonical))
+    if (!canonical || !inside(workspaceRoot, canonical) || denied(canonical)) return undefined
+    const canonicalRelative = normalizeRelative(relative(workspaceRoot, canonical))
     if (canonicalRelative !== '' && isSensitivePath(canonicalRelative)) return undefined
     return { canonical, stat: info }
   }
@@ -276,10 +360,13 @@ export async function createSourceAccess(options: SourceAccessOptions): Promise<
     signal: AbortSignal,
   ): Promise<{ readonly entries: readonly SourceListEntry[]; readonly truncated: boolean }> => {
     const before = await inspect(value, false, 'directory', signal)
-    const requested = normalizeRelative(value)
+    const parsed = parseLinkedSelector(value)
+    const baseRoot = parsed ? selectLinkedRoot(parsed.selector) : primary
+    if (!baseRoot) throw new SourceError('SOURCE_UNAVAILABLE')
+    const requested = parsed ? normalizeRelative(parsed.relativeRaw) : normalizeRelative(value)
     if (requested.split('/').some(segment => segment && isIgnoredDirectoryName(segment)))
       return { entries: [], truncated: false }
-    const rules = await loadRulesForAncestors(root!, requested, signal)
+    const rules = await loadRulesForAncestors(baseRoot.path, requested, signal)
     const entries: SourceListEntry[] = []
     let truncated = false
     const directory = await opendir(before.path)
@@ -291,7 +378,7 @@ export async function createSourceAccess(options: SourceAccessOptions): Promise<
         if (!entry) break
         const lexical = requested ? `${requested}/${entry.name}` : entry.name
         if (isSensitivePath(lexical)) continue
-        const resolved = await resolveInside(join(before.path, entry.name), lexical, signal)
+        const resolved = await resolveInside(join(before.path, entry.name), lexical, baseRoot.path, signal)
         if (!resolved) continue
         const directoryEntry = resolved.stat.isDirectory()
         if (directoryEntry && isIgnoredDirectoryName(entry.name)) continue
@@ -336,14 +423,18 @@ export async function createSourceAccess(options: SourceAccessOptions): Promise<
     readonly files: readonly WalkedFile[]
     readonly directories: readonly WalkedDirectory[]
     readonly truncated: boolean
+    readonly root: PinnedRoot
   }> => {
     const base = await inspect(basePath, false, 'directory', signal)
-    const baseRelative = normalizeRelative(basePath)
+    const baseRoot = base.base
+    if (!baseRoot) throw new SourceError('SOURCE_UNAVAILABLE')
+    const parsed = parseLinkedSelector(basePath)
+    const baseRelative = parsed ? normalizeRelative(parsed.relativeRaw) : normalizeRelative(basePath)
     if (baseRelative.split('/').some(segment => segment && isIgnoredDirectoryName(segment)))
-      return { files: [], directories: [], truncated: false }
+      return { files: [], directories: [], truncated: false, root: baseRoot }
     const maxDepth = options.maxDepth ?? maxTraversalDepth
     const maxEntries = options.maxEntries ?? maxWalkEntries
-    const rules = await loadRulesForAncestors(root!, baseRelative, signal)
+    const rules = await loadRulesForAncestors(baseRoot.path, baseRelative, signal)
     const files: WalkedFile[] = []
     const directories: WalkedDirectory[] = []
     const visited = new Set<string>([identity(base.stat)])
@@ -363,7 +454,7 @@ export async function createSourceAccess(options: SourceAccessOptions): Promise<
         const lexical = dirLexical ? `${dirLexical}/${name}` : name
         if (isSensitivePath(lexical)) continue
         const abs = join(dirAbs, name)
-        const resolved = await resolveInside(abs, lexical, signal)
+        const resolved = await resolveInside(abs, lexical, baseRoot.path, signal)
         if (!resolved) continue
         const isDirectory = resolved.stat.isDirectory()
         if (isDirectory && isIgnoredDirectoryName(name)) continue
@@ -415,7 +506,7 @@ export async function createSourceAccess(options: SourceAccessOptions): Promise<
 
     await visit(base.path, baseRelative, 0, rules)
     await check(signal)
-    return { files, directories, truncated }
+    return { files, directories, truncated, root: baseRoot }
   }
 
   const readVerifiedBytes = async (
@@ -423,14 +514,16 @@ export async function createSourceAccess(options: SourceAccessOptions): Promise<
     external: boolean,
     signal: AbortSignal,
     readOptions: SourceReadBytesOptions = {},
+    forcedRoot?: PinnedRoot,
   ): Promise<SourceBytes> => {
     const maxBytes = readOptions.maxBytes ?? readBudget
     const truncate = readOptions.truncate === true
-    const before = await inspect(value, external, 'file', signal)
+    const before = await inspect(value, external, 'file', signal, forcedRoot)
     const pinned = fileIdentity(before.stat)
     const size = Number(before.stat.size)
     if (!truncate && size > maxBytes) throw new SourceError('SOURCE_TOO_LARGE')
-    const allowed = root !== undefined && inside(root, before.path)
+    const rootFound = external ? containingRoot(before.path) : before.base
+    const allowed = rootFound !== undefined
     const file = await open(before.path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0))
     try {
       if (fileIdentity(await file.stat({ bigint: true })) !== pinned) throw new SourceError('SOURCE_CHANGED')
@@ -448,7 +541,7 @@ export async function createSourceAccess(options: SourceAccessOptions): Promise<
       const content = buffer.subarray(0, count)
       return {
         origin: before.path,
-        target: allowed ? normalizeRelative(relative(root!, before.path)) : before.path,
+        target: allowed && rootFound ? displayPath(rootFound, before.path) : before.path,
         decision: allowed ? 'allow' : 'ask',
         identity: pinned,
         bytes: content,
@@ -462,17 +555,25 @@ export async function createSourceAccess(options: SourceAccessOptions): Promise<
 
   return {
     context: createHash('sha256')
-      .update(JSON.stringify([root ?? null, rootIdentity ?? null, roots]))
+      .update(
+        JSON.stringify([
+          primary?.path ?? null,
+          primary?.identity ?? null,
+          linkedRoots.map(root => [root.id ?? null, root.name ?? null, root.path, root.identity]),
+          roots,
+        ]),
+      )
       .digest('hex'),
     async planRead(value, external, signal): Promise<SourceReadPlan> {
       const before = await inspect(value, external, 'file', signal)
       const pinned = fileIdentity(before.stat)
-      const allowed = root !== undefined && inside(root, before.path)
+      const rootFound = external ? containingRoot(before.path) : before.base
+      const allowed = rootFound !== undefined && !denied(before.path)
       return {
         origin: before.path,
         decision: allowed ? 'allow' : 'ask',
         key: createHash('sha256').update(`read:${before.path}:${pinned}`).digest('hex'),
-        target: allowed ? normalizeRelative(relative(root!, before.path)) : before.path,
+        target: allowed && rootFound ? displayPath(rootFound, before.path) : before.path,
         identity: pinned,
         async read(readSignal) {
           const now = await inspect(value, external, 'file', readSignal)
@@ -517,7 +618,8 @@ export async function createSourceAccess(options: SourceAccessOptions): Promise<
     list,
     async find(pattern, basePath, signal, findOptions: SourceFindOptions = {}) {
       if (typeof pattern !== 'string' || !pattern.trim()) throw new SourceError('SOURCE_ARGUMENTS_INVALID')
-      const baseRelative = normalizeRelative(basePath)
+      const parsed = parseLinkedSelector(basePath)
+      const baseRelative = parsed ? normalizeRelative(parsed.relativeRaw) : normalizeRelative(basePath)
       const walk = await walkFiles(basePath, signal, {
         ...(findOptions.maxDepth === undefined ? {} : { maxDepth: findOptions.maxDepth }),
         ...(findOptions.maxEntries === undefined ? {} : { maxEntries: findOptions.maxEntries }),
@@ -539,8 +641,10 @@ export async function createSourceAccess(options: SourceAccessOptions): Promise<
     },
     async grep(query, grepOptions: SourceGrepOptions, signal) {
       if (typeof query !== 'string' || !query.trim()) throw new SourceError('SOURCE_ARGUMENTS_INVALID')
-      const baseRelative = normalizeRelative(grepOptions.path ?? '')
-      const walk = await walkFiles(grepOptions.path ?? '', signal, {
+      const grepPath = grepOptions.path ?? ''
+      const parsed = parseLinkedSelector(grepPath)
+      const baseRelative = parsed ? normalizeRelative(parsed.relativeRaw) : normalizeRelative(grepPath)
+      const walk = await walkFiles(grepPath, signal, {
         ...(grepOptions.maxDepth === undefined ? {} : { maxDepth: grepOptions.maxDepth }),
         ...(grepOptions.maxEntries === undefined ? {} : { maxEntries: grepOptions.maxEntries }),
       })
@@ -561,8 +665,9 @@ export async function createSourceAccess(options: SourceAccessOptions): Promise<
         if (grepOptions.glob && !matchesGlobPath(grepOptions.glob, relativeToBase)) continue
         let bytes: Uint8Array
         try {
-          bytes = (await readVerifiedBytes(file.path, false, signal, { maxBytes: grepFileBudget, truncate: false }))
-            .bytes
+          bytes = (
+            await readVerifiedBytes(file.path, false, signal, { maxBytes: grepFileBudget, truncate: false }, walk.root)
+          ).bytes
         } catch (error) {
           signal.throwIfAborted()
           if (error instanceof SourceError) continue
