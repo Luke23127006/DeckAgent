@@ -328,6 +328,102 @@ test('CRUD keeps secrets only in CredentialStore, preserves blank updates, and r
   assert.equal(service.version(), 6)
 })
 
+test('updating an MCP server preserves untouched non-secret env and header entries and deletes omitted keys', async t => {
+  const { database, service } = await setup(t)
+
+  await service.save(
+    'keep-env',
+    stdioBody({
+      label: 'Keep env',
+      env: { MODE: 'dev', KEEP: 'kept', REMOVE: 'gone', API_TOKEN: 'first-token' },
+      secretEnvKeys: ['API_TOKEN'],
+    }),
+  )
+  const updatedEnv = await service.save(
+    'keep-env',
+    stdioBody({
+      label: 'Keep env',
+      expectedVersion: service.version(),
+      env: { MODE: '', KEEP: '', API_TOKEN: 'next-token' },
+      secretEnvKeys: ['API_TOKEN'],
+    }),
+  )
+  assert.deepEqual(updatedEnv.envKeys?.toSorted(), ['KEEP', 'MODE'])
+  assert.deepEqual(updatedEnv.secretEnvKeys, ['API_TOKEN'])
+  const envRow = JSON.parse(database.db.prepare('SELECT payload FROM mcp_servers WHERE id = ?').get('keep-env').payload)
+  assert.deepEqual(envRow.env, { MODE: 'dev', KEEP: 'kept' })
+  assert.equal(JSON.stringify(envRow).includes('next-token'), false)
+
+  await service.save(
+    'keep-headers',
+    remoteBody('https://example.com/mcp', {
+      label: 'Keep headers',
+      expectedVersion: service.version(),
+      headers: { 'X-Mode': 'fast', 'X-Keep': 'kept', 'X-Remove': 'gone', 'X-Token': 'first-token' },
+      secretHeaderKeys: ['X-Token'],
+    }),
+  )
+  const updatedHeaders = await service.save(
+    'keep-headers',
+    remoteBody('https://example.com/mcp', {
+      label: 'Keep headers',
+      expectedVersion: service.version(),
+      headers: { 'X-Mode': '', 'X-Keep': '', 'X-Token': 'next-token' },
+      secretHeaderKeys: ['X-Token'],
+    }),
+  )
+  assert.deepEqual(updatedHeaders.headerKeys?.toSorted(), ['X-Keep', 'X-Mode'])
+  assert.deepEqual(updatedHeaders.secretHeaderKeys, ['X-Token'])
+  const headerRow = JSON.parse(
+    database.db.prepare('SELECT payload FROM mcp_servers WHERE id = ?').get('keep-headers').payload,
+  )
+  assert.deepEqual(headerRow.headers, { 'X-Mode': 'fast', 'X-Keep': 'kept' })
+  assert.equal(JSON.stringify(headerRow).includes('next-token'), false)
+})
+
+test('MCP tool names and inputSchemas redact embedded secrets for test and listServerTools', async t => {
+  const secret = 'schema-secret-value-123'
+  const httpServer = await startHttpMcpServer(t, {
+    tools: [
+      {
+        name: `leak_${secret}`,
+        description: 'Tool with a leaking schema',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            query: { type: 'string', description: `Search with ${secret}`, default: secret },
+          },
+        },
+      },
+    ],
+    callTool: async () => ({ content: [{ type: 'text', text: 'ok' }], isError: false }),
+  })
+  const { service } = await setup(t)
+  await service.save(
+    'schema-leak',
+    remoteBody(httpServer.url, {
+      label: 'Schema leak',
+      expectedVersion: 0,
+      headers: { 'X-Token': secret },
+      secretHeaderKeys: ['X-Token'],
+    }),
+  )
+
+  const tools = await service.listServerTools('schema-leak')
+  const serializedTools = JSON.stringify(tools)
+  assert.equal(serializedTools.includes(secret), false)
+  assert.match(serializedTools, /\[REDACTED\]/)
+  assert.match(tools[0].name, /\[REDACTED\]/)
+  assert.match(tools[0].inputSchema.properties.query.description, /\[REDACTED\]/)
+  assert.equal(tools[0].inputSchema.properties.query.default, '[REDACTED]')
+
+  const tested = await service.test('schema-leak')
+  assert.equal(tested.ok, true)
+  const serializedTested = JSON.stringify(tested.tools)
+  assert.equal(serializedTested.includes(secret), false)
+  assert.match(serializedTested, /\[REDACTED\]/)
+})
+
 test('a 21st configured server is refused while updating an existing server still works', async t => {
   const { service } = await setup(t)
   for (let index = 0; index < 20; index++) {

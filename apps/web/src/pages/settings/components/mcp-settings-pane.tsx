@@ -136,7 +136,7 @@ function collectRows(rows: readonly KeyValueRow[]): {
     const key = row.key.trim()
     if (!key) continue
     if (row.secret) secretKeys.push(key)
-    if (row.value.length > 0) values[key] = row.value
+    if (row.value.length > 0 || (row.saved && !row.secret)) values[key] = row.value
   }
   return {
     values: Object.keys(values).length > 0 ? values : undefined,

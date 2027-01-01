@@ -169,6 +169,8 @@ export interface ProtectedCredentialStoreOptions {
 export class ProtectedFileCredentialStore implements CredentialStore {
   readonly persistent = true
   private readonly cache = new Map<string, string>()
+  private cacheEpoch = 0
+  private readonly refEpochs = new Map<string, number>()
   private readonly protect: (bytes: Buffer) => Promise<Buffer>
   private readonly unprotect: (bytes: Buffer) => Promise<Buffer>
 
@@ -206,8 +208,17 @@ export class ProtectedFileCredentialStore implements CredentialStore {
       await rm(join(this.folder, `${name}.tmp`), { force: true }).catch(() => {})
       throw new CredentialError('CREDENTIAL_NOT_SAVED')
     }
+    this.bumpRefEpoch(name)
     if (secret.length > 0) this.cache.set(name, secret)
     return name
+  }
+
+  private refEpoch(name: string): number {
+    return this.refEpochs.get(name) ?? 0
+  }
+
+  private bumpRefEpoch(name: string): void {
+    this.refEpochs.set(name, this.refEpoch(name) + 1)
   }
 
   /** Keeps protected bytes produced by an earlier version unchanged (no plain key is ever handled here). */
@@ -222,6 +233,8 @@ export class ProtectedFileCredentialStore implements CredentialStore {
     if (!reference.test(name)) throw new CredentialError('CREDENTIAL_UNAVAILABLE')
     const cached = this.cache.get(name)
     if (cached !== undefined) return cached
+    const epoch = this.cacheEpoch
+    const refEpoch = this.refEpoch(name)
 
     let stored: string
     try {
@@ -239,7 +252,7 @@ export class ProtectedFileCredentialStore implements CredentialStore {
       throw new CredentialError('CREDENTIAL_UNAVAILABLE')
     }
     if (!secret) throw new CredentialError('CREDENTIAL_UNAVAILABLE')
-    this.cache.set(name, secret)
+    if (this.cacheEpoch === epoch && this.refEpoch(name) === refEpoch) this.cache.set(name, secret)
     return secret
   }
 
@@ -247,7 +260,12 @@ export class ProtectedFileCredentialStore implements CredentialStore {
     const unique: string[] = []
     const seen = new Set<string>()
     const resolved = new Map<string, string>()
-    const missing: { readonly name: string; readonly bytes: Buffer }[] = []
+    const missing: {
+      readonly name: string
+      readonly bytes: Buffer
+      readonly epoch: number
+      readonly refEpoch: number
+    }[] = []
 
     for (const name of references) {
       if (seen.has(name)) continue
@@ -259,6 +277,8 @@ export class ProtectedFileCredentialStore implements CredentialStore {
         resolved.set(name, cached)
         continue
       }
+      const epoch = this.cacheEpoch
+      const refEpoch = this.refEpoch(name)
       let stored: string
       try {
         stored = await readFile(join(this.folder, `${name}.key`), 'utf8')
@@ -267,7 +287,7 @@ export class ProtectedFileCredentialStore implements CredentialStore {
       }
       const bytes = decodeStoredBytes(stored)
       if (!bytes) continue
-      missing.push({ name, bytes })
+      missing.push({ name, bytes, epoch, refEpoch })
     }
 
     if (missing.length > 0) {
@@ -303,7 +323,8 @@ export class ProtectedFileCredentialStore implements CredentialStore {
         if (!item || !bytes || !bytes.length) continue
         const secret = decodeSecret(bytes)
         if (secret === undefined) continue
-        this.cache.set(item.name, secret)
+        if (this.cacheEpoch === item.epoch && this.refEpoch(item.name) === item.refEpoch)
+          this.cache.set(item.name, secret)
         resolved.set(item.name, secret)
       }
     }
@@ -318,11 +339,13 @@ export class ProtectedFileCredentialStore implements CredentialStore {
 
   async remove(name: string): Promise<void> {
     if (!reference.test(name)) return
+    this.bumpRefEpoch(name)
     this.cache.delete(name)
     await rm(join(this.folder, `${name}.key`), { force: true })
   }
 
   clearCache(): void {
+    this.cacheEpoch += 1
     this.cache.clear()
   }
 }

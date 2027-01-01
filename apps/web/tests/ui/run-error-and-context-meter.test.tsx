@@ -851,6 +851,36 @@ describe('Conversation actions', () => {
     expect(conversation.sending.size).toBe(0)
   })
 
+  it('retries a failed turn with the current chat mode and MCP server selection', async () => {
+    configureApiClient({ origin, token: 'api-token' })
+    registerChatHost()
+    const bodies: unknown[] = []
+    server.use(
+      http.post(`${origin}/api/requests`, async ({ request }) => {
+        bodies.push(await request.json())
+        return HttpResponse.json(snapshot({ requestId: 'req-2', status: 'active', text: '', sequence: 0 }), {
+          status: 202,
+        })
+      }),
+    )
+    const conversation = conversationWithFailedTurn()
+    const internal = conversation as unknown as {
+      readonly localModes: Map<string, string>
+      readonly localMcpServerIds: Map<string, readonly string[]>
+    }
+    internal.localModes.set('chat-1', 'plan')
+    internal.localMcpServerIds.set('chat-1', ['docs'])
+    await conversation.retryNow('req-1')
+    expect(bodies).toHaveLength(1)
+    expect(bodies[0]).toMatchObject({
+      sessionId: 'chat-1',
+      input: 'Retry this turn',
+      retryOfRequestId: 'req-1',
+      mode: 'plan',
+      mcpServerIds: ['docs'],
+    })
+  })
+
   it('ignores a second Retry now while the first is pending and clears sending after a failed Host reply', async () => {
     configureApiClient({ origin, token: 'api-token' })
     registerChatHost()

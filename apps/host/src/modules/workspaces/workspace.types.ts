@@ -24,4 +24,10 @@ export interface WorkspaceState extends Workspace {
   readonly linkedFolders: readonly WorkspaceLinkedFolderView[]
 }
 
-export type FolderRefusal = 'drive-root' | 'system' | 'user-folder' | 'key-folder' | 'deckagent-data'
+export type FolderRefusal =
+  | 'drive-root'
+  | 'system'
+  | 'user-folder'
+  | 'key-folder'
+  | 'sensitive-folder'
+  | 'deckagent-data'

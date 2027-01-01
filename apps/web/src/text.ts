@@ -376,6 +376,7 @@ const workspaceRefusals: Readonly<Record<string, string>> = {
   system: 'it is a Windows system folder, or it contains one',
   'user-folder': 'it is your user folder',
   'key-folder': 'it contains keys or sign-in data',
+  'sensitive-folder': 'it contains sensitive repository or secret files',
   'deckagent-data': 'it contains DeckAgent data, or it is inside DeckAgent data',
 }
 

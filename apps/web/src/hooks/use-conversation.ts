@@ -22,6 +22,7 @@ import type {
   RunUsageView,
   StoredActivity,
   StoredRequest,
+  WebPreferences,
   WebSession,
   WebSettings,
   WorkspaceList,
@@ -44,6 +45,7 @@ import { ApiClientError } from '../api/client.ts'
 import { confirmOutline, readOutlines } from '../api/deck.ts'
 import * as drafts from '../api/drafts.ts'
 import { mcpKeys } from '../api/mcp.ts'
+import { preferencesKeys } from '../api/preferences.ts'
 import { getSettings, providersKeys } from '../api/providers.ts'
 import {
   continueRequest,
@@ -62,6 +64,7 @@ import { useChatNotices } from './use-chat-notices.ts'
 import { useChats } from './use-chats.ts'
 import { ParallelUploadQueue, useParallelUploads } from './use-parallel-uploads.ts'
 import type { LocalUpload } from './use-parallel-uploads.ts'
+import { usePreferences } from './use-preferences.ts'
 import { useRequestStream } from './use-request-stream.ts'
 import { useSettings } from './use-settings.ts'
 import type {
@@ -175,6 +178,38 @@ function cliSelectionBlocked(runtime: RuntimeStatusView): string | undefined {
   return undefined
 }
 
+/** Whether a CLI subscription runtime can run a request now. */
+function readyCliRuntimes(settings: WebSettings): readonly RuntimeStatusView[] {
+  return (settings.runtimes ?? []).filter(
+    runtime =>
+      runtime.kind === 'cli-subscription' &&
+      runtime.available &&
+      runtime.authStatus !== 'missing' &&
+      (runtime.models?.length ?? 0) > 0,
+  )
+}
+
+function normalizedRuntimeId(runtimeId: string | undefined): string | undefined {
+  return runtimeId === 'opencode' ? undefined : runtimeId
+}
+
+/** Whether the settings offer `selection` as a model that can be used now. */
+function modelSelectable(settings: WebSettings, selection: ModelSelection): boolean {
+  const runtimeId = normalizedRuntimeId(selection.runtimeId)
+  if (runtimeId === 'claude-code' || runtimeId === 'codex') {
+    const runtime = settings.runtimes?.find(item => item.id === runtimeId && item.kind === 'cli-subscription')
+    return (
+      runtime !== undefined &&
+      runtime.available &&
+      runtime.authStatus !== 'missing' &&
+      (runtime.models ?? []).some(model => model.id === selection.model)
+    )
+  }
+  if (runtimeId !== undefined) return false
+  const provider = settings.providers.find(item => item.id === selection.provider)
+  return !!provider && provider.models.includes(selection.model) && !(provider.hasKey && !provider.keyAvailable)
+}
+
 /** Why Send is not offered for the open chat (FR-046, UC-003 A17); `undefined` when it is. The draft is always kept. */
 export function sendBlocked(
   chat: WebSession | undefined,
@@ -199,19 +234,25 @@ export function sendBlocked(
     return `${feedback.label}. ${feedback.detail}`
   }
 
+  const hasReadyCliRuntime = readyCliRuntimes(settings).length > 0
+
   if (chat) {
     if (chat.selectable) return undefined
-    if (!settings.providers.length) return conversationText.noProviders
-    if (!settings.providers.some(provider => provider.models.length)) return conversationText.noModels
     const removed = chat.removedSelection ?? chat.selection
+    if (!settings.providers.length)
+      return hasReadyCliRuntime && !removed ? conversationText.noModel : conversationText.noProviders
+    if (!settings.providers.some(provider => provider.models.length))
+      return hasReadyCliRuntime && !removed ? conversationText.noModel : conversationText.noModels
 
     if (removed) return conversationText.removedModel(removed.model)
 
     return conversationText.noModel
   }
 
-  if (!settings.providers.length) return conversationText.noProviders
-  if (!settings.providers.some(provider => provider.models.length)) return conversationText.noModels
+  if (!settings.providers.length)
+    return hasReadyCliRuntime && !selection ? conversationText.noModel : conversationText.noProviders
+  if (!settings.providers.some(provider => provider.models.length))
+    return hasReadyCliRuntime && !selection ? conversationText.noModel : conversationText.noModels
   const usable = (provider: WebSettings['providers'][number]) =>
     provider.models.length > 0 && !(provider.hasKey && !provider.keyAvailable)
 
@@ -235,6 +276,7 @@ export class Conversation<D extends ConversationDeck = ConversationDeck> {
   private draftWorkspaceId: string | undefined
   private unsentText = ''
   private draftModelSelection: ModelSelection | undefined
+  private unsentModelChosen = false
   private draftResearch = false
   private unsentMode: ComposerMode = 'chat'
   private unsentMcpServerIds: readonly string[] | undefined
@@ -342,6 +384,21 @@ export class Conversation<D extends ConversationDeck = ConversationDeck> {
 
   get workspaces(): WorkspaceList | undefined {
     return this.cache.getQueryData<WorkspaceList>(workspacesKeys.all)
+  }
+
+  private defaultModelSelection(): ModelSelection | undefined {
+    const preferred = this.cache.getQueryData<WebPreferences>(preferencesKeys.all)?.defaultModel
+    if (!preferred) return undefined
+    return modelSelectable(this.settings, preferred) ? preferred : undefined
+  }
+
+  /** Applies the saved default model to an unsent page when the user has not chosen another model there. */
+  hydrateDefaultModel(): void {
+    if (!this.isUnsent() || this.unsentModelChosen || this.draftModelSelection !== undefined) return
+    const preferred = this.defaultModelSelection()
+    if (!preferred) return
+    this.draftModelSelection = preferred
+    this.changed()
   }
 
   /** The open chat as the chat list shows it, with the request that is active now. */
@@ -1029,6 +1086,7 @@ export class Conversation<D extends ConversationDeck = ConversationDeck> {
     this.draftWorkspaceId = undefined
     this.unsentText = ''
     this.draftModelSelection = undefined
+    this.unsentModelChosen = false
     this.draftResearch = false
     this.unsentMode = 'chat'
     this.unsentMcpServerIds = undefined
@@ -1075,7 +1133,7 @@ export class Conversation<D extends ConversationDeck = ConversationDeck> {
     this.chatEntry = undefined
     this.draftWorkspaceId = workspaceId
     this.unsentText = ''
-    this.draftModelSelection = undefined
+    if (!this.unsentModelChosen) this.draftModelSelection = this.defaultModelSelection()
     this.draftResearch = false
     this.unsentMode = 'chat'
     this.unsentMcpServerIds = undefined
@@ -1178,6 +1236,7 @@ export class Conversation<D extends ConversationDeck = ConversationDeck> {
   async chooseModel(selection: ModelSelection): Promise<void> {
     if (this.isUnsent()) {
       this.draftModelSelection = selection
+      this.unsentModelChosen = true
       this.changed()
       return
     }
@@ -1309,6 +1368,7 @@ export class Conversation<D extends ConversationDeck = ConversationDeck> {
     this.draftWorkspaceId = undefined
     this.unsentText = ''
     this.draftModelSelection = undefined
+    this.unsentModelChosen = false
     this.draftResearch = false
     this.unsentMode = 'chat'
     this.unsentMcpServerIds = undefined
@@ -1608,12 +1668,16 @@ export class Conversation<D extends ConversationDeck = ConversationDeck> {
     this.changed()
 
     try {
+      const mode = this.mode
+      const mcpServerIds = this.mcpServerIds
       const accepted = await sendRequest({
         sessionId: id,
         input: original.content,
         ...(attachmentIds.length > 0 ? { attachmentIds } : {}),
         retryOfRequestId: stored.requestId,
         ...(stored.publicResearch === true ? { publicResearch: true } : {}),
+        ...(mode === 'chat' ? {} : { mode }),
+        ...(mcpServerIds === undefined ? {} : { mcpServerIds }),
         ...(original.markedRegions?.length ? { markedRegions: original.markedRegions } : {}),
       })
       if (this.generation === expected && this.currentId === id) {
@@ -2105,11 +2169,16 @@ export function useConversation<D extends ConversationDeck>(
 
   // The screen shows the settings and the chat list, and a newer chat list can show a request that another
   // interface started for the open chat.
-  useSettings()
+  const preferences = usePreferences()
+  const settings = useSettings()
   const chats = useChats().data
   useEffect(() => {
     if (chats) conversation.adoptListedRequest()
   }, [conversation, chats])
+  useEffect(() => {
+    if (!preferences.data || !settings.data) return
+    conversation.hydrateDefaultModel()
+  }, [conversation, preferences.data, settings.data])
 
   useChatNotices(conversation.currentId, notice => conversation.onNotice(notice))
   const streamTarget = conversation.streamTarget()

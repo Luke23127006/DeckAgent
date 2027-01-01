@@ -19,8 +19,9 @@ function modelOptionValue(selection: {
   readonly provider: string
   readonly model: string
 }) {
+  const runtimeId = selection.runtimeId === 'opencode' ? undefined : selection.runtimeId
   return JSON.stringify({
-    ...(selection.runtimeId === undefined ? {} : { runtimeId: selection.runtimeId }),
+    ...(runtimeId === undefined ? {} : { runtimeId }),
     provider: selection.provider,
     model: selection.model,
   })

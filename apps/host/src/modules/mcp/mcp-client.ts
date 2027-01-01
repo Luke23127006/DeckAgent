@@ -13,6 +13,8 @@ const maxTextBytes = 65_536
 const truncationMarker = '\n[truncated]'
 const maxImageBase64Length = 1024 * 1024
 const maxToolDescriptionLength = 4096
+const maxSchemaDepth = 16
+const maxSchemaNodes = 2000
 
 const safeStdioEnvKeys = [
   'SystemRoot',
@@ -329,16 +331,49 @@ function mapContent(items: readonly unknown[], secrets: readonly (string | undef
   return content
 }
 
+function sanitizeSchema(value: unknown, secrets: readonly (string | undefined)[]): unknown {
+  let nodes = 0
+  const active = new WeakSet<object>()
+  const visit = (current: unknown, depth: number): unknown => {
+    nodes += 1
+    if (nodes > maxSchemaNodes) return undefined
+    if (typeof current === 'string') return redactSecrets(current, secrets)
+    if (current === null || typeof current !== 'object') return current
+    if (depth >= maxSchemaDepth || active.has(current)) return undefined
+    active.add(current)
+    let result: unknown
+    if (Array.isArray(current)) {
+      const list: unknown[] = []
+      for (const item of current) {
+        const next = visit(item, depth + 1)
+        if (next !== undefined) list.push(next)
+      }
+      result = list
+    } else {
+      const object: Record<string, unknown> = {}
+      for (const [key, entry] of Object.entries(current)) {
+        const next = visit(entry, depth + 1)
+        if (next !== undefined) object[key] = next
+      }
+      result = object
+    }
+    active.delete(current)
+    return result
+  }
+  return visit(value, 0)
+}
+
 function toolFromSdk(value: unknown, secrets: readonly (string | undefined)[]): McpClientTool | undefined {
   if (!isRecord(value) || typeof value.name !== 'string') return undefined
-  const name = value.name
+  const name = redactSecrets(value.name, secrets)
   if (name.length === 0 || name.length > 200 || !name.isWellFormed()) return undefined
   const description =
     typeof value.description === 'string' && value.description.length > 0
       ? redactSecrets(value.description, secrets).slice(0, maxToolDescriptionLength)
       : undefined
   const annotations = isRecord(value.annotations) ? value.annotations : undefined
-  const inputSchema = isRecord(value.inputSchema) ? { ...value.inputSchema } : undefined
+  const sanitizedSchema = isRecord(value.inputSchema) ? sanitizeSchema(value.inputSchema, secrets) : undefined
+  const inputSchema = isRecord(sanitizedSchema) ? sanitizedSchema : undefined
   return {
     name,
     ...(description === undefined ? {} : { description }),

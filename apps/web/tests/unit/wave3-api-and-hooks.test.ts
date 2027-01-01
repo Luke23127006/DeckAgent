@@ -4,7 +4,8 @@
 // Host HTTP server, so apiFetch and apiJson run unchanged.
 // Run: corepack pnpm@11.28.5 --filter @deckagent/local-web exec vitest run --configLoader native tests/unit/wave3-api-and-hooks.test.ts
 // Expected values come from the Wave 3 Task 10 requirements and the Host HTTP contract.
-import type { ModelSelection, WebSettings, WebSession } from '@deckagent/host-contracts'
+import type { ModelSelection, WebPreferences, WebSettings, WebSession } from '@deckagent/host-contracts'
+import { QueryClient } from '@tanstack/react-query'
 import { HttpResponse, http } from 'msw'
 import { setupServer } from 'msw/node'
 import { afterAll, afterEach, beforeAll, expect, it } from 'vitest'
@@ -22,9 +23,12 @@ import {
   startMcpOAuth,
   testMcpServer,
 } from '../../src/api/mcp.ts'
+import { preferencesKeys } from '../../src/api/preferences.ts'
+import { providersKeys } from '../../src/api/providers.ts'
 import { decideApproval, enqueueRequest, sendRequest } from '../../src/api/requests.ts'
-import { sendBlocked } from '../../src/hooks/use-conversation.ts'
-import { errorText } from '../../src/text.ts'
+import { Conversation, sendBlocked } from '../../src/hooks/use-conversation.ts'
+import type { ConversationDeck } from '../../src/hooks/use-conversation.ts'
+import { conversationText, errorText } from '../../src/text.ts'
 
 const origin = 'http://127.0.0.1:4321'
 const server = setupServer()
@@ -348,6 +352,115 @@ it('sendBlocked accepts ready CLI runtimes, blocks missing CLI auth and keeps BY
   expect(missingModel).toBe(
     'This chat has no selected model. Select a model to send requests. DeckAgent keeps the draft.',
   )
+
+  const readyCliOnly: WebSettings = {
+    ...baseSettings,
+    runtime: { available: true },
+    providers: [],
+    runtimes: [claudeRuntime, codexRuntime],
+  }
+  expect(sendBlocked(undefined, readyCliOnly, undefined)).toBe(conversationText.noModel)
+  expect(sendBlocked(undefined, readyCliOnly, undefined)).not.toBe(conversationText.noProviders)
+  const noModelsByok: WebSettings = {
+    ...readyCliOnly,
+    providers: [{ ...byokSettings.providers[0]!, models: [] }],
+  }
+  expect(sendBlocked(undefined, noModelsByok, undefined)).toBe(conversationText.noModel)
+})
+
+const baseDeck: ConversationDeck = {
+  briefVersion: undefined,
+  preparingDeck: false,
+  deck: undefined,
+  openChat: () => {},
+  openWorkflow: async () => {},
+  refreshWorkflow: async () => {},
+  requestRevision: () => {},
+  command: () => undefined,
+  hasAnswers: () => false,
+  clearAnswers: () => {},
+}
+
+const preferencesWith = (defaultModel: ModelSelection | null): WebPreferences => ({
+  theme: 'light',
+  background: 'none',
+  notifications: { desktop: false, sound: false },
+  sendKey: 'enter',
+  defaultModel,
+  utilityModel: null,
+  allowedLocalHosts: [],
+  favoriteModels: [],
+  onboardingDismissed: false,
+  version: 1,
+})
+
+it('hydrates an unsent chat from a selectable preferences.defaultModel and keeps explicit or empty choices', async () => {
+  const providerSettings: WebSettings['providers'][number] = {
+    id: 'openai',
+    displayName: 'OpenAI',
+    protocol: 'responses',
+    baseUrl: 'https://api.openai.com/v1',
+    models: ['gpt-5', 'gpt-4o'],
+    hasKey: true,
+    keyAvailable: true,
+    builtIn: false,
+  }
+  const settings: WebSettings = {
+    providers: [providerSettings],
+    builtIns: [],
+    providersVersion: 1,
+    preferencesVersion: 1,
+    persistentKeys: true,
+    runtime: { available: true },
+  }
+  const defaultModel: ModelSelection = { runtimeId: 'opencode', provider: 'openai', model: 'gpt-5' }
+  const cache = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  cache.setQueryData(providersKeys.settings, settings)
+  cache.setQueryData(preferencesKeys.all, preferencesWith(defaultModel))
+  const conversation = new Conversation(cache, () => baseDeck, { openSettings: () => {}, missingChat: () => {} })
+  await conversation.newChat()
+  expect(conversation.selectedModel).toEqual(defaultModel)
+  expect(sendBlocked(undefined, settings, conversation.selectedModel)).toBeUndefined()
+
+  await conversation.chooseModel({ provider: 'openai', model: 'gpt-4o' })
+  conversation.hydrateDefaultModel()
+  expect(conversation.selectedModel).toEqual({ provider: 'openai', model: 'gpt-4o' })
+
+  const emptyCache = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  emptyCache.setQueryData(providersKeys.settings, settings)
+  emptyCache.setQueryData(preferencesKeys.all, preferencesWith(null))
+  const withoutDefault = new Conversation(emptyCache, () => baseDeck, {
+    openSettings: () => {},
+    missingChat: () => {},
+  })
+  await withoutDefault.newChat()
+  expect(withoutDefault.selectedModel).toBeUndefined()
+
+  const claudeRuntime = {
+    id: 'claude-code',
+    label: 'Claude Code (Subscription)',
+    kind: 'cli-subscription' as const,
+    available: true,
+    authStatus: 'ok' as const,
+    models: [{ id: 'sonnet', label: 'Claude Sonnet' }],
+  }
+  const cliSettings: WebSettings = {
+    ...settings,
+    providers: [],
+    runtime: { available: false, reason: 'RUNTIME_UNAVAILABLE' },
+    runtimes: [claudeRuntime],
+  }
+  const cliModel: ModelSelection = { runtimeId: 'claude-code', provider: 'claude-code', model: 'sonnet' }
+  const cliCache = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  cliCache.setQueryData(providersKeys.settings, cliSettings)
+  cliCache.setQueryData(preferencesKeys.all, preferencesWith(cliModel))
+  const cliConversation = new Conversation(cliCache, () => baseDeck, {
+    openSettings: () => {},
+    missingChat: () => {},
+  })
+  await cliConversation.newChat()
+  expect(cliConversation.selectedModel).toEqual(cliModel)
+  expect(sendBlocked(undefined, cliSettings, cliConversation.selectedModel)).toBeUndefined()
 })
 
 it('errorText has a non-empty entry for every CLIENT_ERROR_CODES member and no extras', () => {

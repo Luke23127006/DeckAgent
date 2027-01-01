@@ -161,6 +161,84 @@ test('clearCache drops cached secrets and readMany falls back to per-item unprot
   )
 })
 
+test('remove during an in-flight read does not repopulate the cache with the deleted secret', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'deckagent-credential-race-remove-'))
+  const folder = join(dir, 'credentials')
+  await mkdir(folder, { recursive: true })
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  await writeCredential(folder, 'cred-race', 'race-secret')
+  let entered
+  const started = new Promise(resolve => {
+    entered = resolve
+  })
+  let release
+  const gate = new Promise(resolve => {
+    release = resolve
+  })
+  let singleCalls = 0
+  const store = new ProtectedFileCredentialStore(folder, {
+    protect: async bytes => Buffer.from(bytes),
+    unprotect: async bytes => {
+      singleCalls += 1
+      entered()
+      await gate
+      return Buffer.from(bytes)
+    },
+  })
+
+  const pending = store.read('cred-race')
+  await started
+  await store.remove('cred-race')
+  release()
+  assert.equal(await pending, 'race-secret')
+  await assert.rejects(
+    store.read('cred-race'),
+    error => error instanceof CredentialError && error.code === 'CREDENTIAL_UNAVAILABLE',
+  )
+  assert.equal(singleCalls, 1)
+})
+
+test('clearCache during an in-flight readMany does not cache the decrypted batch results', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'deckagent-credential-race-clear-'))
+  const folder = join(dir, 'credentials')
+  await mkdir(folder, { recursive: true })
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  await writeCredential(folder, 'cred-batch', 'batch-secret')
+  let entered
+  const started = new Promise(resolve => {
+    entered = resolve
+  })
+  let release
+  const gate = new Promise(resolve => {
+    release = resolve
+  })
+  let batchCalls = 0
+  let singleCalls = 0
+  const store = new ProtectedFileCredentialStore(folder, {
+    protect: async bytes => Buffer.from(bytes),
+    unprotect: async bytes => {
+      singleCalls += 1
+      return Buffer.from(bytes)
+    },
+    unprotectBatch: async payloads => {
+      batchCalls += 1
+      entered()
+      await gate
+      return payloads.map(payload => Buffer.from(payload))
+    },
+  })
+
+  const pending = store.readMany(['cred-batch'])
+  await started
+  store.clearCache()
+  release()
+  const result = await pending
+  assert.deepEqual([...result.entries()], [['cred-batch', 'batch-secret']])
+  assert.equal(await store.read('cred-batch'), 'batch-secret')
+  assert.equal(batchCalls, 1)
+  assert.equal(singleCalls, 1)
+})
+
 test('windowsDataProtectionBatch returns an empty array without starting PowerShell for no payloads', async () => {
   assert.deepEqual(await windowsDataProtectionBatch([]), [])
 })

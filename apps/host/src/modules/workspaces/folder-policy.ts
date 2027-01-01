@@ -24,7 +24,26 @@ export interface FolderIdentity {
 
 const windowsSystemFolders = ['C:\\Windows', 'C:\\Program Files', 'C:\\Program Files (x86)']
 const keyFolders = ['.ssh', '.aws', '.gnupg', '.kube', '.docker']
+const sensitiveNames = new Set(['id_rsa', 'id_ed25519', 'id_ecdsa', '.npmrc', '.netrc'])
+const sensitiveExtensions = new Set(['.pem', '.key', '.p12', '.pfx', '.kdbx'])
 const pathLimit = 4096
+
+function hasSensitiveSegment(value: string): boolean {
+  return value
+    .replaceAll('\\', '/')
+    .split('/')
+    .filter(segment => segment.length > 0)
+    .some(segment => {
+      const name = segment.toLowerCase()
+      return (
+        name === '.git' ||
+        name === '.env' ||
+        name.startsWith('.env.') ||
+        sensitiveNames.has(name) ||
+        sensitiveExtensions.has(path.extname(name))
+      )
+    })
+}
 
 /** BR-019: folders refused as a project folder, compared after links are followed. */
 export class FolderPolicy {
@@ -76,6 +95,7 @@ export class FolderPolicy {
       return { reason: 'key-folder', allowInside: false }
     if (target === home) return { reason: 'user-folder', allowInside: true }
     if (this.inside(target, data)) return { reason: 'deckagent-data', allowInside: true }
+    if (hasSensitiveSegment(target)) return { reason: 'sensitive-folder', allowInside: false }
 
     return undefined
   }

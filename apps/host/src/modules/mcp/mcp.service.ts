@@ -289,7 +289,9 @@ function planValues(
 
   const nonSecret: Record<string, string> = {}
   for (const [key, value] of Object.entries(inputValues)) {
-    if (!secretKeys.has(key)) nonSecret[key] = value
+    if (secretKeys.has(key)) continue
+    if (value === '' && Object.hasOwn(prevNon, key)) nonSecret[key] = prevNon[key] ?? ''
+    else nonSecret[key] = value
   }
   const refs: Record<string, string> = {}
   const newSecrets: { readonly key: string; readonly value: string }[] = []

@@ -25,7 +25,7 @@ import { configureApiClient } from '../../src/api/client.ts'
 import { ModelPicker } from '../../src/components/model-picker.tsx'
 import { OnboardingCard } from '../../src/components/onboarding-card.tsx'
 import { SettingsDialog } from '../../src/pages/settings/settings-page.tsx'
-import { onboardingText, runtimesText } from '../../src/text.ts'
+import { modelPickerText, onboardingText, runtimesText } from '../../src/text.ts'
 
 const origin = 'http://localhost:4321'
 
@@ -394,6 +394,76 @@ it('saves a Default model with runtimeId claude-code and saves or clears the Uti
       expectedVersion: 7,
     }),
   )
+})
+
+it('shows an opencode-runtime defaultModel as selected in General settings', async () => {
+  const openai = {
+    id: 'openai',
+    displayName: 'OpenAI',
+    protocol: 'responses' as const,
+    baseUrl: 'https://api.openai.com/v1',
+    models: ['gpt-5'],
+    modelDescriptors: [
+      {
+        id: 'gpt-5',
+        capabilities: { supportsReasoning: true, reasoningOptions: ['default', 'low', 'high'] },
+      },
+    ],
+    hasKey: true,
+    keyAvailable: true,
+    builtIn: false,
+  }
+  renderSettings(
+    '/settings/general',
+    baseSettings({ providers: [openai] }),
+    basePreferences({ defaultModel: { runtimeId: 'opencode', provider: 'openai', model: 'gpt-5' } }),
+  )
+  const defaultSelect = await screen.findByLabelText('Default model')
+  await waitFor(() => expect(defaultSelect).toBeEnabled())
+  expect(defaultSelect).toHaveValue(JSON.stringify({ provider: 'openai', model: 'gpt-5' }))
+})
+
+it('marks an opencode-runtime BYOK selection as selected with reasoning effort in ModelPicker', async () => {
+  const openai = {
+    id: 'openai',
+    displayName: 'OpenAI',
+    protocol: 'responses' as const,
+    baseUrl: 'https://api.openai.com/v1',
+    models: ['gpt-5'],
+    modelDescriptors: [
+      {
+        id: 'gpt-5',
+        capabilities: { supportsReasoning: true, reasoningOptions: ['default', 'low', 'high'] },
+      },
+    ],
+    hasKey: true,
+    keyAvailable: true,
+    builtIn: false,
+  }
+  configureApiClient({ origin, token: 'test-token' })
+  server.use(http.get(`${origin}/api/preferences`, () => HttpResponse.json(basePreferences())))
+  render(
+    <QueryClientProvider client={client()}>
+      <ModelPicker
+        settings={baseSettings({ providers: [openai] })}
+        selection={{ runtimeId: 'opencode', provider: 'openai', model: 'gpt-5' }}
+        disabled={false}
+        running={false}
+        chatId="chat-1"
+        onChoose={() => {}}
+        onManage={() => {}}
+        onAdd={() => {}}
+      />
+    </QueryClientProvider>,
+  )
+  expect(screen.getByLabelText(modelPickerText.selected)).toHaveValue(
+    JSON.stringify({ provider: 'openai', model: 'gpt-5' }),
+  )
+  expect(screen.getByRole('button', { name: modelPickerText.choose })).toHaveTextContent('gpt-5')
+  expect(screen.getByRole('combobox', { name: modelPickerText.reasoningEffort })).toHaveValue('default')
+  const user = userEvent.setup()
+  await user.click(screen.getByRole('button', { name: modelPickerText.choose }))
+  expect(await screen.findByTitle('gpt-5')).toHaveAttribute('aria-pressed', 'true')
 })
 
 it('saves Tavily freeOnly, switches to SearXNG and runs Test search with latency status', async () => {

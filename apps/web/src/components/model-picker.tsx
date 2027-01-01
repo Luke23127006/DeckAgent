@@ -17,9 +17,14 @@ import { Button } from './ui/button.tsx'
 
 const defaultReasoningOptions: readonly ReasoningEffort[] = ['default', 'low', 'medium', 'high']
 
+function normalizedRuntimeId(runtimeId: string | undefined): string | undefined {
+  return runtimeId === 'opencode' ? undefined : runtimeId
+}
+
 function optionValue(runtimeId: string | undefined, provider: string, model: string): string {
+  const normalized = normalizedRuntimeId(runtimeId)
   return JSON.stringify({
-    ...(runtimeId === undefined ? {} : { runtimeId }),
+    ...(normalized === undefined ? {} : { runtimeId: normalized }),
     provider,
     model,
   })
@@ -51,7 +56,10 @@ function sameModel(
   left: { readonly runtimeId?: string; readonly provider: string; readonly model: string },
   right: { readonly runtimeId?: string; readonly provider: string; readonly model: string },
 ): boolean {
-  return (left.runtimeId ?? left.provider) === (right.runtimeId ?? right.provider) && left.model === right.model
+  return (
+    (normalizedRuntimeId(left.runtimeId) ?? left.provider) ===
+      (normalizedRuntimeId(right.runtimeId) ?? right.provider) && left.model === right.model
+  )
 }
 
 function selectionWithoutEffort(selection: ModelSelection): ModelSelection {
@@ -135,7 +143,8 @@ function providerOptions(
       model,
       descriptor: descriptorFor(provider, model),
       favorite: favorites.some(
-        item => item.runtimeId === undefined && item.provider === provider.id && item.model === model,
+        item =>
+          normalizedRuntimeId(item.runtimeId) === undefined && item.provider === provider.id && item.model === model,
       ),
       disabled: false,
     })),
@@ -152,7 +161,9 @@ function runtimeOptions(settings: WebSettings, favorites: readonly ModelSelectio
       subscription: true,
       model: model.id,
       descriptor: model,
-      favorite: favorites.some(item => (item.runtimeId ?? item.provider) === runtime.id && item.model === model.id),
+      favorite: favorites.some(
+        item => (normalizedRuntimeId(item.runtimeId) ?? item.provider) === runtime.id && item.model === model.id,
+      ),
       disabled: unavailable,
     }))
   })
@@ -176,7 +187,7 @@ function favoriteOptions(
     const option = allOptions.find(
       item =>
         !item.disabled &&
-        (item.runtimeId ?? item.providerId) === (favorite.runtimeId ?? favorite.provider) &&
+        (item.runtimeId ?? item.providerId) === (normalizedRuntimeId(favorite.runtimeId) ?? favorite.provider) &&
         item.model === favorite.model,
     )
     if (

@@ -21,6 +21,7 @@ import {
   prepareSourceTools,
 } from '../../../apps/host/lib/types/tools/index.js'
 import { createSourceAccess } from '../../../apps/host/lib/types/tools/policy/source-access.js'
+import { FolderPolicy } from '../../../apps/host/lib/types/modules/workspaces/folder-policy.js'
 import { SqliteWorkspaceStore, WorkspaceFileService } from '../../../apps/host/lib/types/modules/workspaces/index.js'
 
 const junctionType = process.platform === 'win32' ? 'junction' : 'dir'
@@ -272,6 +273,40 @@ test('multi-root SourceAccess reads linked files, blocks sensitive files and exp
   await writeFile(join(f.linked, 'doc.txt'), 'different folder\n')
   await assert.rejects(access.readBytes(`@linked/${added.name}/doc.txt`, false, signal), {
     code: 'SOURCE_CHANGED',
+  })
+})
+
+test('sensitive root folders are refused as workspaces and cannot be read through SourceAccess', async t => {
+  const f = await setup(t, 'deckagent-sensitive-root-')
+  const gitFolder = join(f.dir, '.git')
+  const envFolder = join(f.dir, '.env')
+  await mkdir(gitFolder, { recursive: true })
+  await mkdir(envFolder, { recursive: true })
+  await writeFile(join(gitFolder, 'config'), '[core]\nrepositoryformatversion = 0\n')
+  await writeFile(join(envFolder, 'secret'), 'SECRET=hidden\n')
+
+  const policy = new FolderPolicy({ home: f.home, dataRoot: f.dataRoot })
+  assert.equal(policy.refusal(gitFolder)?.reason, 'sensitive-folder')
+  assert.equal(policy.refusal(envFolder)?.reason, 'sensitive-folder')
+  await assert.rejects(f.store.addLinkedFolder(f.workspaceId, gitFolder, f.store.version()), {
+    code: 'WORKSPACE_FOLDER_REFUSED',
+  })
+  await assert.rejects(f.store.addLinkedFolder(f.workspaceId, envFolder, f.store.version()), {
+    code: 'WORKSPACE_FOLDER_REFUSED',
+  })
+  await assert.rejects(f.store.add(gitFolder), { code: 'WORKSPACE_FOLDER_REFUSED' })
+
+  const signal = new AbortController().signal
+  const gitAccess = await createSourceAccess({ root: gitFolder, deniedRoots: [] })
+  await assert.rejects(gitAccess.planRead('config', false, signal), { code: 'SOURCE_ACCESS_DENIED' })
+  await assert.rejects(gitAccess.readBytes('config', false, signal), { code: 'SOURCE_ACCESS_DENIED' })
+  const linkedGitAccess = await createSourceAccess({
+    root: f.project,
+    linkedRoots: [{ id: 'linked-git', name: '.git', path: gitFolder }],
+    deniedRoots: [],
+  })
+  await assert.rejects(linkedGitAccess.readBytes('@linked/linked-git/config', false, signal), {
+    code: 'SOURCE_ACCESS_DENIED',
   })
 })
 

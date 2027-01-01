@@ -395,6 +395,8 @@ export async function getOrRegisterClient(
           redirect_uris: [redirectUri],
           grant_types: ['authorization_code', 'refresh_token'],
           response_types: ['code'],
+          token_endpoint_auth_method: 'none',
+          application_type: 'web',
         }),
       },
       tokenTimeoutMs,

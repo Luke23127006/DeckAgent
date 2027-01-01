@@ -218,6 +218,8 @@ test('OAuth discovery registers and caches a client, uses PKCE S256 and resource
   assert.deepEqual(registration.parsed.redirect_uris, [start.redirectUri])
   assert.deepEqual(registration.parsed.grant_types, ['authorization_code', 'refresh_token'])
   assert.deepEqual(registration.parsed.response_types, ['code'])
+  assert.equal(registration.parsed.token_endpoint_auth_method, 'none')
+  assert.equal(registration.parsed.application_type, 'web')
 
   const cachedClient = database.db.prepare('SELECT payload FROM mcp_oauth_clients').get()
   assert.equal(cachedClient.payload.includes('client-123'), true)

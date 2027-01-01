@@ -301,6 +301,48 @@ it('deletes a server only after the in-app ConfirmDialog', async () => {
   expect(await screen.findByText(mcpSettingsText.noServers)).toBeVisible()
 })
 
+it('submits saved blank non-secret env rows so unchanged values stay and removed rows stay deleted', async () => {
+  useBaseSettingsHandlers()
+  const existing: McpServerView = {
+    id: 'local-keep',
+    label: 'Local keep',
+    transport: 'stdio',
+    enabled: true,
+    authMode: 'none',
+    oauthStatus: 'not-required',
+    command: 'node',
+    args: ['server.js'],
+    envKeys: ['MODE', 'KEEP'],
+    secretEnvKeys: ['API_TOKEN'],
+    timeoutMs: 60_000,
+    toolCount: 1,
+  }
+  const saveBodies: unknown[] = []
+  server.use(
+    http.get(`${origin}/api/mcp/servers`, () => HttpResponse.json({ servers: [existing], version: 1 })),
+    http.get(`${origin}/api/mcp/templates`, () => HttpResponse.json({ templates })),
+    http.put(`${origin}/api/mcp/servers/:id`, async ({ request }) => {
+      saveBodies.push(await request.json())
+      return HttpResponse.json(existing)
+    }),
+  )
+  renderSettings()
+  const user = userEvent.setup()
+  const secretValue = await screen.findByLabelText('Environment variables value 1')
+  expect(secretValue).toHaveValue('')
+  await user.type(secretValue, 'next-secret')
+  const removeButtons = screen.getAllByRole('button', { name: mcpSettingsText.actions.removeRow })
+  expect(removeButtons).toHaveLength(3)
+  await user.click(removeButtons[2] as HTMLElement)
+  await user.click(screen.getByRole('button', { name: mcpSettingsText.actions.save }))
+  await waitFor(() => expect(saveBodies).toHaveLength(1))
+  expect(saveBodies[0]).toMatchObject({
+    transport: 'stdio',
+    env: { API_TOKEN: 'next-secret', MODE: '' },
+    secretEnvKeys: ['API_TOKEN'],
+  })
+})
+
 function ModeChipHarness() {
   const [mode, setMode] = useState<ComposerMode>('chat')
   return (

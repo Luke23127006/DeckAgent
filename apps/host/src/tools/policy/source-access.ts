@@ -234,10 +234,8 @@ export async function createSourceAccess(options: SourceAccessOptions): Promise<
       if (lexicalRelative !== undefined && lexicalRelative !== '' && isSensitivePath(lexicalRelative))
         throw new SourceError('SOURCE_ACCESS_DENIED')
     }
-    if (external) {
-      if (denied(path)) throw new SourceError('SOURCE_ACCESS_DENIED')
-      if (isSensitivePath(path)) throw new SourceError('SOURCE_ACCESS_DENIED')
-    }
+    if (external && denied(path)) throw new SourceError('SOURCE_ACCESS_DENIED')
+    if (isSensitivePath(path)) throw new SourceError('SOURCE_ACCESS_DENIED')
 
     const parts = relative(parse(path).root, path).split(sep).filter(Boolean)
     if (
@@ -275,6 +273,7 @@ export async function createSourceAccess(options: SourceAccessOptions): Promise<
     if (!external && base) {
       if (!inside(base.path, canonical)) throw new SourceError('SOURCE_OUTSIDE_WORKSPACE')
       if (denied(canonical)) throw new SourceError('SOURCE_ACCESS_DENIED')
+      if (isSensitivePath(canonical)) throw new SourceError('SOURCE_ACCESS_DENIED')
       const canonicalRelative = normalizeRelative(relative(base.path, canonical))
       if (canonicalRelative !== '' && isSensitivePath(canonicalRelative)) throw new SourceError('SOURCE_ACCESS_DENIED')
     } else {
@@ -345,11 +344,12 @@ export async function createSourceAccess(options: SourceAccessOptions): Promise<
     signal: AbortSignal,
   ): Promise<{ readonly canonical: string; readonly stat: BigIntStats } | undefined> => {
     signal.throwIfAborted()
-    if (isSensitivePath(lexicalPath)) return undefined
+    if (isSensitivePath(lexicalPath) || isSensitivePath(candidate)) return undefined
     const info: BigIntStats | undefined = await stat(candidate, { bigint: true }).catch(() => undefined)
     if (!info || (!info.isDirectory() && !info.isFile())) return undefined
     const canonical = await realpath(candidate).catch(() => undefined)
     if (!canonical || !inside(workspaceRoot, canonical) || denied(canonical)) return undefined
+    if (isSensitivePath(canonical)) return undefined
     const canonicalRelative = normalizeRelative(relative(workspaceRoot, canonical))
     if (canonicalRelative !== '' && isSensitivePath(canonicalRelative)) return undefined
     return { canonical, stat: info }
@@ -377,7 +377,7 @@ export async function createSourceAccess(options: SourceAccessOptions): Promise<
         const entry = await directory.read()
         if (!entry) break
         const lexical = requested ? `${requested}/${entry.name}` : entry.name
-        if (isSensitivePath(lexical)) continue
+        if (isSensitivePath(lexical) || isSensitivePath(entry.name)) continue
         const resolved = await resolveInside(join(before.path, entry.name), lexical, baseRoot.path, signal)
         if (!resolved) continue
         const directoryEntry = resolved.stat.isDirectory()
@@ -452,7 +452,7 @@ export async function createSourceAccess(options: SourceAccessOptions): Promise<
         if (stopped) return
         signal.throwIfAborted()
         const lexical = dirLexical ? `${dirLexical}/${name}` : name
-        if (isSensitivePath(lexical)) continue
+        if (isSensitivePath(lexical) || isSensitivePath(name)) continue
         const abs = join(dirAbs, name)
         const resolved = await resolveInside(abs, lexical, baseRoot.path, signal)
         if (!resolved) continue

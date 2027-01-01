@@ -129,6 +129,71 @@ test('plan mode rejects deck actions with 403 PLAN_MODE_READ_ONLY and appends th
   ])
 })
 
+test('continuing a paused plan-mode request keeps its mode, current permissionMode, MCP grant and read-only instruction', async () => {
+  let permissionMode = 'ask'
+  const startedPlans = []
+  const paused = {
+    requestId: 'req-paused',
+    owner: { kind: 'chat', id: 'chat-1' },
+    status: 'paused',
+    text: '',
+    sequence: 0,
+  }
+  const { service } = requestService({
+    chats: {
+      getInfo: async id => (id === 'chat-1' ? { selection, workspaceId: 'default', permissionMode } : undefined),
+      read: async () => [],
+    },
+    resolveEnabledMcpServerIds: requested => requested ?? [],
+    runs: {
+      start: async (plan, options) => {
+        startedPlans.push({ plan, options })
+        if (startedPlans.length === 1) return paused
+        return { requestId: 'req-continued', owner: plan.owner, status: 'active', text: '', sequence: 0 }
+      },
+      get: requestId => {
+        if (requestId === paused.requestId) return paused
+        throw new Error('unexpected request lookup')
+      },
+      decide: () => {
+        throw new Error('unused')
+      },
+      events: () => [],
+      stop: () => {
+        throw new Error('unused')
+      },
+      subscribe: () => () => {},
+    },
+  })
+
+  await service.submit({
+    sessionId: 'chat-1',
+    input: 'Plan the work',
+    mode: 'plan',
+    mcpServerIds: ['notion'],
+  })
+  permissionMode = 'auto-read'
+  await service.continue(paused.requestId)
+
+  const { plan } = startedPlans.at(-1)
+  assert.equal(plan.input, 'Continue from where you paused.')
+  assert.deepEqual(plan.selection, selection)
+  assert.deepEqual(plan.grants, {
+    publicResearch: false,
+    sourceKinds: ['workspace-files', 'attachments', 'research'],
+    mode: 'plan',
+    permissionMode: 'auto-read',
+    webFetch: false,
+    mcpServerIds: ['notion'],
+  })
+  const contribution = plan.contributions.find(item => item.name === 'composer-mode')
+  assert.ok(contribution)
+  const parts = await contribution.contribute(contextOf(plan))
+  assert.deepEqual(parts.instructions, [
+    'Plan mode is active (read-only). Analyze the request and produce a concrete plan without modifying slides or invoking mutating tools.',
+  ])
+})
+
 test('research mode grants research and injects HTTPS URL ContextRefs as framed untrusted data with unavailable fallback', async () => {
   const fetched = []
   const { service, started } = requestService({
