@@ -269,8 +269,8 @@ function McpServerForm(props: {
         transport: 'stdio',
         command: trimmedCommand,
         ...(args.length > 0 ? { args } : {}),
-        ...(env.values === undefined ? {} : { env: env.values }),
-        ...(env.secretKeys.length > 0 ? { secretEnvKeys: env.secretKeys } : {}),
+        env: env.values ?? {},
+        secretEnvKeys: env.secretKeys,
       }
     }
     const trimmedUrl = url.trim()
@@ -281,8 +281,8 @@ function McpServerForm(props: {
       transport,
       url: trimmedUrl,
       authMode,
-      ...(headers.values === undefined ? {} : { headers: headers.values }),
-      ...(headers.secretKeys.length > 0 ? { secretHeaderKeys: headers.secretKeys } : {}),
+      headers: headers.values ?? {},
+      secretHeaderKeys: headers.secretKeys,
     }
   }
 

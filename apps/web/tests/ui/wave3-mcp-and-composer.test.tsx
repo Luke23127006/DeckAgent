@@ -227,6 +227,8 @@ it('saves the Notion template and runs Test & List Tools with a Read-only badge'
     expectedVersion: 0,
     url: 'https://mcp.notion.com/mcp',
     authMode: 'oauth',
+    headers: {},
+    secretHeaderKeys: [],
   })
 
   const testButton = await screen.findByRole('button', { name: mcpSettingsText.actions.test })
@@ -341,6 +343,83 @@ it('submits saved blank non-secret env rows so unchanged values stay and removed
     env: { API_TOKEN: 'next-secret', MODE: '' },
     secretEnvKeys: ['API_TOKEN'],
   })
+})
+
+it('clears all env rows and secret keys when the last rows are deleted', async () => {
+  useBaseSettingsHandlers()
+  const existing: McpServerView = {
+    id: 'local-clear',
+    label: 'Local clear',
+    transport: 'stdio',
+    enabled: true,
+    authMode: 'none',
+    oauthStatus: 'not-required',
+    command: 'node',
+    args: ['server.js'],
+    envKeys: ['MODE'],
+    secretEnvKeys: ['API_TOKEN'],
+    timeoutMs: 60_000,
+    toolCount: 1,
+  }
+  const saveBodies: unknown[] = []
+  server.use(
+    http.get(`${origin}/api/mcp/servers`, () => HttpResponse.json({ servers: [existing], version: 1 })),
+    http.get(`${origin}/api/mcp/templates`, () => HttpResponse.json({ templates })),
+    http.put(`${origin}/api/mcp/servers/:id`, async ({ request }) => {
+      saveBodies.push(await request.json())
+      return HttpResponse.json(existing)
+    }),
+  )
+  renderSettings()
+  const user = userEvent.setup()
+  await screen.findByLabelText('Environment variables value 1')
+  let removeButtons = screen.getAllByRole('button', { name: mcpSettingsText.actions.removeRow })
+  expect(removeButtons).toHaveLength(2)
+  await user.click(removeButtons[1] as HTMLElement)
+  removeButtons = screen.getAllByRole('button', { name: mcpSettingsText.actions.removeRow })
+  expect(removeButtons).toHaveLength(1)
+  await user.click(removeButtons[0] as HTMLElement)
+  await user.click(screen.getByRole('button', { name: mcpSettingsText.actions.save }))
+  await waitFor(() => expect(saveBodies).toHaveLength(1))
+  expect(saveBodies[0]).toMatchObject({ env: {}, secretEnvKeys: [] })
+})
+
+it('clears all header rows and secret keys when the last rows are deleted', async () => {
+  useBaseSettingsHandlers()
+  const existing: McpServerView = {
+    id: 'remote-clear',
+    label: 'Remote clear',
+    transport: 'http',
+    enabled: true,
+    authMode: 'none',
+    oauthStatus: 'not-required',
+    url: 'https://example.com/mcp',
+    headerKeys: ['X-Mode'],
+    secretHeaderKeys: ['X-Token'],
+    timeoutMs: 60_000,
+    toolCount: 1,
+  }
+  const saveBodies: unknown[] = []
+  server.use(
+    http.get(`${origin}/api/mcp/servers`, () => HttpResponse.json({ servers: [existing], version: 1 })),
+    http.get(`${origin}/api/mcp/templates`, () => HttpResponse.json({ templates })),
+    http.put(`${origin}/api/mcp/servers/:id`, async ({ request }) => {
+      saveBodies.push(await request.json())
+      return HttpResponse.json(existing)
+    }),
+  )
+  renderSettings()
+  const user = userEvent.setup()
+  await screen.findByLabelText('Headers value 1')
+  let removeButtons = screen.getAllByRole('button', { name: mcpSettingsText.actions.removeRow })
+  expect(removeButtons).toHaveLength(2)
+  await user.click(removeButtons[1] as HTMLElement)
+  removeButtons = screen.getAllByRole('button', { name: mcpSettingsText.actions.removeRow })
+  expect(removeButtons).toHaveLength(1)
+  await user.click(removeButtons[0] as HTMLElement)
+  await user.click(screen.getByRole('button', { name: mcpSettingsText.actions.save }))
+  await waitFor(() => expect(saveBodies).toHaveLength(1))
+  expect(saveBodies[0]).toMatchObject({ headers: {}, secretHeaderKeys: [] })
 })
 
 function ModeChipHarness() {

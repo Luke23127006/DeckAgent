@@ -381,6 +381,78 @@ test('updating an MCP server preserves untouched non-secret env and header entri
   assert.equal(JSON.stringify(headerRow).includes('next-token'), false)
 })
 
+test('saving empty env, headers and secret keys clears saved values and removes credential refs', async t => {
+  const { database, credentials, service } = await setup(t)
+
+  await service.save(
+    'clear-env',
+    stdioBody({
+      label: 'Clear env',
+      env: { MODE: 'dev', API_TOKEN: 'env-secret' },
+      secretEnvKeys: ['API_TOKEN'],
+    }),
+  )
+  assert.equal(credentials.values.size, 1)
+  const clearedEnv = await service.save(
+    'clear-env',
+    stdioBody({ label: 'Clear env', expectedVersion: service.version(), env: {}, secretEnvKeys: [] }),
+  )
+  assert.equal(clearedEnv.envKeys, undefined)
+  assert.equal(clearedEnv.secretEnvKeys, undefined)
+  assert.equal(credentials.values.size, 0)
+  const envRow = JSON.parse(
+    database.db.prepare('SELECT payload FROM mcp_servers WHERE id = ?').get('clear-env').payload,
+  )
+  assert.equal(envRow.env, undefined)
+  assert.equal(envRow.secretEnvRefs, undefined)
+
+  await service.save(
+    'clear-omitted-env',
+    stdioBody({
+      label: 'Clear omitted env',
+      expectedVersion: service.version(),
+      env: { API_TOKEN: 'omitted-secret' },
+      secretEnvKeys: ['API_TOKEN'],
+    }),
+  )
+  assert.equal(credentials.values.size, 1)
+  const clearedOmitted = await service.save(
+    'clear-omitted-env',
+    stdioBody({ label: 'Clear omitted env', expectedVersion: service.version(), secretEnvKeys: [] }),
+  )
+  assert.equal(clearedOmitted.envKeys, undefined)
+  assert.equal(clearedOmitted.secretEnvKeys, undefined)
+  assert.equal(credentials.values.size, 0)
+
+  await service.save(
+    'clear-headers',
+    remoteBody('https://example.com/mcp', {
+      label: 'Clear headers',
+      expectedVersion: service.version(),
+      headers: { 'X-Mode': 'fast', 'X-Token': 'header-secret' },
+      secretHeaderKeys: ['X-Token'],
+    }),
+  )
+  assert.equal(credentials.values.size, 1)
+  const clearedHeaders = await service.save(
+    'clear-headers',
+    remoteBody('https://example.com/mcp', {
+      label: 'Clear headers',
+      expectedVersion: service.version(),
+      headers: {},
+      secretHeaderKeys: [],
+    }),
+  )
+  assert.equal(clearedHeaders.headerKeys, undefined)
+  assert.equal(clearedHeaders.secretHeaderKeys, undefined)
+  assert.equal(credentials.values.size, 0)
+  const headerRow = JSON.parse(
+    database.db.prepare('SELECT payload FROM mcp_servers WHERE id = ?').get('clear-headers').payload,
+  )
+  assert.equal(headerRow.headers, undefined)
+  assert.equal(headerRow.secretHeaderRefs, undefined)
+})
+
 test('MCP tool names and inputSchemas redact embedded secrets for test and listServerTools', async t => {
   const secret = 'schema-secret-value-123'
   const httpServer = await startHttpMcpServer(t, {
@@ -392,6 +464,7 @@ test('MCP tool names and inputSchemas redact embedded secrets for test and listS
           type: 'object',
           properties: {
             query: { type: 'string', description: `Search with ${secret}`, default: secret },
+            [secret]: { type: 'string', description: 'Property named after a secret' },
           },
         },
       },
@@ -416,12 +489,15 @@ test('MCP tool names and inputSchemas redact embedded secrets for test and listS
   assert.match(tools[0].name, /\[REDACTED\]/)
   assert.match(tools[0].inputSchema.properties.query.description, /\[REDACTED\]/)
   assert.equal(tools[0].inputSchema.properties.query.default, '[REDACTED]')
+  assert.equal(Object.hasOwn(tools[0].inputSchema.properties, secret), false)
+  assert.equal(Object.hasOwn(tools[0].inputSchema.properties, '[REDACTED]'), true)
 
   const tested = await service.test('schema-leak')
   assert.equal(tested.ok, true)
   const serializedTested = JSON.stringify(tested.tools)
   assert.equal(serializedTested.includes(secret), false)
   assert.match(serializedTested, /\[REDACTED\]/)
+  assert.equal(Object.hasOwn(tested.tools[0].inputSchema.properties, '[REDACTED]'), true)
 })
 
 test('a 21st configured server is refused while updating an existing server still works', async t => {

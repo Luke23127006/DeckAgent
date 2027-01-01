@@ -194,6 +194,113 @@ test('continuing a paused plan-mode request keeps its mode, current permissionMo
   ])
 })
 
+test('a failed continue retry and a chained plan-mode continue keep recorded grants and read-only instructions', async () => {
+  let permissionMode = 'ask'
+  const pausedById = new Map()
+  const addPaused = requestId => {
+    const value = {
+      requestId,
+      owner: { kind: 'chat', id: 'chat-1' },
+      status: 'paused',
+      text: '',
+      sequence: 0,
+    }
+    pausedById.set(requestId, value)
+    return value
+  }
+  const initialPaused = addPaused('req-paused')
+  const startedPlans = []
+  let startCalls = 0
+  const { service } = requestService({
+    chats: {
+      getInfo: async id => (id === 'chat-1' ? { selection, workspaceId: 'default', permissionMode } : undefined),
+      read: async () => [],
+    },
+    resolveEnabledMcpServerIds: requested => requested ?? [],
+    runs: {
+      start: async (plan, options) => {
+        startedPlans.push({ plan, options })
+        startCalls += 1
+        if (startCalls === 1) return initialPaused
+        if (startCalls === 2) throw new Error('continue-start-failed')
+        if (startCalls === 3) return addPaused('req-hop-1')
+        return { requestId: 'req-hop-2', owner: plan.owner, status: 'active', text: '', sequence: 0 }
+      },
+      get: requestId => {
+        const value = pausedById.get(requestId)
+        if (value) return value
+        throw new Error('REQUEST_NOT_FOUND')
+      },
+      decide: () => {
+        throw new Error('unused')
+      },
+      events: () => [],
+      stop: () => {
+        throw new Error('unused')
+      },
+      subscribe: () => () => {},
+    },
+  })
+
+  await service.submit({
+    sessionId: 'chat-1',
+    input: 'Plan the work',
+    mode: 'plan',
+    mcpServerIds: ['notion'],
+  })
+  permissionMode = 'auto-read'
+
+  await assert.rejects(service.continue('req-paused'), /continue-start-failed/)
+  await service.continue('req-paused')
+  await service.continue('req-hop-1')
+
+  assert.deepEqual(
+    startedPlans.map(entry => entry.plan.grants),
+    [
+      {
+        publicResearch: false,
+        sourceKinds: ['workspace-files', 'attachments', 'research'],
+        mode: 'plan',
+        permissionMode: 'ask',
+        webFetch: false,
+        mcpServerIds: ['notion'],
+      },
+      {
+        publicResearch: false,
+        sourceKinds: ['workspace-files', 'attachments', 'research'],
+        mode: 'plan',
+        permissionMode: 'auto-read',
+        webFetch: false,
+        mcpServerIds: ['notion'],
+      },
+      {
+        publicResearch: false,
+        sourceKinds: ['workspace-files', 'attachments', 'research'],
+        mode: 'plan',
+        permissionMode: 'auto-read',
+        webFetch: false,
+        mcpServerIds: ['notion'],
+      },
+      {
+        publicResearch: false,
+        sourceKinds: ['workspace-files', 'attachments', 'research'],
+        mode: 'plan',
+        permissionMode: 'auto-read',
+        webFetch: false,
+        mcpServerIds: ['notion'],
+      },
+    ],
+  )
+  for (const entry of startedPlans.slice(2)) {
+    const contribution = entry.plan.contributions.find(item => item.name === 'composer-mode')
+    assert.ok(contribution)
+    const parts = await contribution.contribute(contextOf(entry.plan))
+    assert.deepEqual(parts.instructions, [
+      'Plan mode is active (read-only). Analyze the request and produce a concrete plan without modifying slides or invoking mutating tools.',
+    ])
+  }
+})
+
 test('research mode grants research and injects HTTPS URL ContextRefs as framed untrusted data with unavailable fallback', async () => {
   const fetched = []
   const { service, started } = requestService({

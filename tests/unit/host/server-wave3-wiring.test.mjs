@@ -253,7 +253,7 @@ async function startWave3App(t, extra = {}) {
   })
   t.after(async () => {
     await app.close()
-    await rm(dir, { recursive: true, force: true })
+    await rm(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 })
   })
   const call = async (path, method = 'GET', body, headers = {}) => {
     const response = await fetch(`${app.origin}/api/${path}`, {

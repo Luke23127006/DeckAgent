@@ -272,9 +272,10 @@ function planValues(
 ): SecretPlan {
   const prevNon: Record<string, string> = { ...previousNonSecret }
   const prevRefs: Record<string, string> = { ...previousRefs }
-  if (inputValues === undefined) {
+  if (inputValues === undefined && secretKeysInput === undefined) {
     return { nonSecret: prevNon, refs: prevRefs, newSecrets: [] }
   }
+  const values = inputValues ?? {}
 
   const secretKeys = new Set<string>()
   if (secretKeysInput === undefined) {
@@ -282,13 +283,13 @@ function planValues(
   } else {
     for (const key of secretKeysInput) secretKeys.add(key)
     for (const key of Object.keys(prevRefs)) {
-      const supplied = inputValues[key]
+      const supplied = values[key]
       if (!secretKeys.has(key) && supplied !== undefined && supplied.trim().length > 0) secretKeys.add(key)
     }
   }
 
   const nonSecret: Record<string, string> = {}
-  for (const [key, value] of Object.entries(inputValues)) {
+  for (const [key, value] of Object.entries(values)) {
     if (secretKeys.has(key)) continue
     if (value === '' && Object.hasOwn(prevNon, key)) nonSecret[key] = prevNon[key] ?? ''
     else nonSecret[key] = value
@@ -296,7 +297,7 @@ function planValues(
   const refs: Record<string, string> = {}
   const newSecrets: { readonly key: string; readonly value: string }[] = []
   for (const key of secretKeys) {
-    const supplied = inputValues[key]
+    const supplied = values[key]
     if (supplied !== undefined && supplied.trim().length > 0) newSecrets.push({ key, value: supplied })
     else if (prevRefs[key]) refs[key] = prevRefs[key]
   }

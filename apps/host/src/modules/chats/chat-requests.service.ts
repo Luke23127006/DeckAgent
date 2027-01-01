@@ -416,7 +416,6 @@ export class ChatRequestService {
     if (latest !== undefined && latest !== requestId) throw new ChatError('REQUEST_NOT_PAUSED')
     const sessionId = request.owner.id
     const recorded = this.continuationTurns.get(requestId)
-    this.continuationTurns.delete(requestId)
     const { selection, permissionMode } = await this.continueContext(sessionId, request, requestId)
     const continuation = await this.deps.continueGeneration?.(sessionId, requestId, selection)
     const plan: RunPlan =
@@ -451,7 +450,10 @@ export class ChatRequestService {
           })
     await this.deps.preflightResearch(plan.grants.publicResearch)
     try {
-      return toChatRequest(await this.deps.runs.start(plan, continuation?.options))
+      const started = await this.deps.runs.start(plan, continuation?.options)
+      this.continuationTurns.delete(requestId)
+      if (continuation === undefined && recorded !== undefined) this.rememberContinuationTurn(started.requestId, plan)
+      return toChatRequest(started)
     } catch (error) {
       if (error instanceof RunFailure && error.code === 'RUN_OWNER_BUSY') throw new ChatError('SESSION_BUSY')
       throw error

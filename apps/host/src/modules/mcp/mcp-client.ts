@@ -352,8 +352,9 @@ function sanitizeSchema(value: unknown, secrets: readonly (string | undefined)[]
     } else {
       const object: Record<string, unknown> = {}
       for (const [key, entry] of Object.entries(current)) {
+        const safeKey = redactSecrets(key, secrets)
         const next = visit(entry, depth + 1)
-        if (next !== undefined) object[key] = next
+        if (next !== undefined) object[safeKey] = next
       }
       result = object
     }

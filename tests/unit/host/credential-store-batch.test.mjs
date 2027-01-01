@@ -10,7 +10,9 @@
  * Expected values source: Wave 3 Task 02 batch DPAPI specification.
  */
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
 import { mkdir, mkdtemp, rm, unlink, writeFile } from 'node:fs/promises'
+import { syncBuiltinESMExports } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
@@ -237,6 +239,62 @@ test('clearCache during an in-flight readMany does not cache the decrypted batch
   assert.equal(await store.read('cred-batch'), 'batch-secret')
   assert.equal(batchCalls, 1)
   assert.equal(singleCalls, 1)
+})
+
+test('a read started during the remove deletion window does not leave a stale secret cached', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'deckagent-credential-race-window-'))
+  const folder = join(dir, 'credentials')
+  await mkdir(folder, { recursive: true })
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  await writeCredential(folder, 'cred-window', 'window-secret')
+  let readEntered
+  const readStarted = new Promise(resolve => {
+    readEntered = resolve
+  })
+  let releaseRead
+  const readGate = new Promise(resolve => {
+    releaseRead = resolve
+  })
+  const store = new ProtectedFileCredentialStore(folder, {
+    protect: async bytes => Buffer.from(bytes),
+    unprotect: async bytes => {
+      readEntered()
+      await readGate
+      return Buffer.from(bytes)
+    },
+  })
+  let removeStarted
+  const removeEntered = new Promise(resolve => {
+    removeStarted = resolve
+  })
+  let releaseRemove
+  const removeGate = new Promise(resolve => {
+    releaseRemove = resolve
+  })
+  const originalRm = fs.promises.rm
+  fs.promises.rm = async (...args) => {
+    removeStarted()
+    await removeGate
+    return originalRm.apply(fs.promises, args)
+  }
+  syncBuiltinESMExports()
+  t.after(() => {
+    fs.promises.rm = originalRm
+    syncBuiltinESMExports()
+  })
+
+  const removal = store.remove('cred-window')
+  await removeEntered
+  const reading = store.read('cred-window')
+  await readStarted
+  releaseRemove()
+  await removal
+  releaseRead()
+  assert.equal(await reading, 'window-secret')
+  await assert.rejects(
+    store.read('cred-window'),
+    error => error instanceof CredentialError && error.code === 'CREDENTIAL_UNAVAILABLE',
+  )
 })
 
 test('windowsDataProtectionBatch returns an empty array without starting PowerShell for no payloads', async () => {
