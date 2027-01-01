@@ -121,9 +121,11 @@ async function chooseChat(evaluate, id) {
   await evaluate(`document.querySelector(${JSON.stringify(selector)}).click(); true`)
   await eventually(
     () =>
-      evaluate(
-        `sessionStorage.getItem('deckagent-session')===${JSON.stringify(id)} && !document.querySelector(${JSON.stringify(selector)})?.disabled`,
-      ),
+      evaluate(`(() => {
+        if (sessionStorage.getItem('deckagent-session') !== ${JSON.stringify(id)}) return false;
+        const button = document.querySelector(${JSON.stringify(selector)});
+        return !button || (button.getAttribute('aria-current') === 'true' && !button.disabled);
+      })()`),
     'Selected Chat did not finish opening',
   )
 }
@@ -242,10 +244,14 @@ async function connect(url) {
   })
   let next = 0
   const pending = new Map()
+  const listeners = new Set()
   socket.addEventListener('message', event => {
     const response = JSON.parse(String(event.data))
     const waiter = pending.get(response.id)
-    if (!waiter) return
+    if (!waiter) {
+      for (const listener of listeners) listener(response)
+      return
+    }
     pending.delete(response.id)
     clearTimeout(waiter.timeout)
     if (response.error) waiter.reject(new Error('Browser protocol failed'))
@@ -269,6 +275,10 @@ async function connect(url) {
         pending.set(id, { resolve, reject, timeout })
         socket.send(JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) }))
       })
+    },
+    onEvent(listener) {
+      listeners.add(listener)
+      return () => listeners.delete(listener)
     },
     close: () => socket.close(),
   }
@@ -304,7 +314,20 @@ async function openBrowser(dir, width = 1600, height = 1000) {
     if (result.exceptionDetails) throw new Error(`Browser script failed: ${JSON.stringify(result.exceptionDetails)}`)
     return result.result.value
   }
-  return { browser, protocol, evaluate }
+  const pageErrors = []
+  const cspViolations = []
+  protocol.onEvent(message => {
+    if (message.method === 'Runtime.exceptionThrown') {
+      const details = message.params.exceptionDetails
+      pageErrors.push(details.exception?.description ?? details.text ?? 'Uncaught exception')
+    }
+    if (message.method === 'Log.entryAdded') {
+      const entry = message.params.entry
+      if (entry.source === 'security' || /Content Security Policy/i.test(entry.text ?? ''))
+        cspViolations.push(entry.text ?? entry.source)
+    }
+  })
+  return { browser, protocol, evaluate, pageErrors, cspViolations }
 }
 
 async function closeBrowser(session) {
@@ -370,7 +393,10 @@ test('chat and deck controls show one effective research choice and matching inp
   )
   await protocol.call('Page.navigate', { url: `${app.origin}/chats/${created.sessionId}#token=${app.token}` })
   await eventually(
-    () => evaluate(`!!document.querySelector('[data-choice="mode"]:not(:disabled)')`),
+    () =>
+      evaluate(
+        `!!document.querySelector('.workspace-page-title h1') && !!document.querySelector('[data-choice="mode"]:not(:disabled)')`,
+      ),
     'Conversation mode is not ready',
   )
   const mode = value => chooseOption(evaluate, 'mode', value)
@@ -741,8 +767,12 @@ test('Create deck UI collects missing answers, revises, confirms once, previews 
     'Composer missing',
   )
   await evaluate(`document.querySelector('[aria-label="Select model"]').click(); true`)
-  await eventually(() => evaluate(`!!document.querySelector('.model-options button:not(:disabled)')`), 'Model missing')
-  await evaluate(`document.querySelector('.model-options button:not(:disabled)').click(); true`)
+  await eventually(
+    () =>
+      evaluate(`!!document.querySelector('[data-provider-group="fixture"] button[title="workflow"]:not(:disabled)')`),
+    'Model missing',
+  )
+  await evaluate(`document.querySelector('[data-provider-group="fixture"] button[title="workflow"]').click(); true`)
   await eventually(() => evaluate(`!document.querySelector('.send-action').disabled`), 'Model not ready').catch(
     async error => {
       throw new Error(`${error.message}: ${await evaluate('document.body.innerText')}`)
@@ -1069,13 +1099,14 @@ test('web-image Outline completion clears request controls and history reopens a
     target = await create()
   session = await openBrowser(dir)
   const { protocol, evaluate } = session
-  await protocol.call('Page.navigate', { url: `${app.origin}/#token=${app.token}` })
+  await protocol.call('Page.navigate', { url: `${app.origin}/chats/${target}#token=${app.token}` })
   await eventually(
-    () => evaluate(`!!document.querySelector('.chat-navigation button[data-session-id="${target}"]')`),
-    'Target Chat missing',
+    () =>
+      evaluate(
+        `!!document.querySelector('.workspace-page-title h1') && !document.querySelector('[data-choice="mode"]').disabled`,
+      ),
+    'Deck mode not ready',
   )
-  await chooseChat(evaluate, target)
-  await eventually(() => evaluate(`!document.querySelector('[data-choice="mode"]').disabled`), 'Deck mode not ready')
   await evaluate(
     `window.__originalOutlineFetch=window.fetch.bind(window);window.__outlineFaultSeen=false;window.fetch=async (...args)=>{const url=String(args[0]);if(url.endsWith('/outline')){const requests=await (await window.__originalOutlineFetch(url.replace(/\\/outline$/,'/requests'),args[1])).json();if(requests.some(r=>r.status==='completed')){window.__outlineFaultSeen=true;throw new Error('fixture Outline refresh unavailable')}}return window.__originalOutlineFetch(...args)};true`,
   )
@@ -1089,9 +1120,8 @@ test('web-image Outline completion clears request controls and history reopens a
     () => evaluate(`document.querySelector('.stop-action').hidden && !document.querySelector('.send-action').disabled`),
     'Completed request left composer active',
   )
-  assert.equal(
-    await evaluate('window.__outlineFaultSeen'),
-    true,
+  await eventually(
+    () => evaluate('window.__outlineFaultSeen === true'),
     'The post-completion Outline failure must be exercised',
   )
   await evaluate(
@@ -1310,20 +1340,17 @@ test('saving a Custom API model ID from the input makes it available without a s
   )
   await evaluate(`document.querySelector('[aria-label="Select model"]').click();true`)
   await eventually(
-    () =>
-      evaluate(
-        `[...document.querySelectorAll('.model-tabs button')].some(button => button.textContent.startsWith('Custom fixture'))`,
-      ),
+    () => evaluate(`!!document.querySelector('[data-provider-group="custom-fixture"]')`),
     'Saved provider is missing',
   )
-  await evaluate(
-    `[...document.querySelectorAll('.model-tabs button')].find(button => button.textContent.startsWith('Custom fixture')).click();true`,
+  assert.match(
+    await evaluate(`document.querySelector('[data-provider-group="custom-fixture"]').textContent`),
+    /Custom fixture/,
+    'Saved provider display name is missing',
   )
-  await eventually(
-    () =>
-      evaluate(
-        `[...document.querySelectorAll('.model-options button')].some(button => button.textContent.includes('wizard-model'))`,
-      ),
+  assert.equal(
+    await evaluate(`!!document.querySelector('[data-provider-group="custom-fixture"] button[title="wizard-model"]')`),
+    true,
     'Saved model is missing',
   )
   assert.equal(
@@ -1382,8 +1409,11 @@ test('interactive composer: model choice, Send, live reply and Stop survive a re
     'Chat not ready for model selection',
   )
   await evaluate(`document.querySelector('[aria-label="Select model"]').click(); true`)
-  await eventually(() => evaluate(`!!document.querySelector('.model-options button')`), 'Model popover empty')
-  await evaluate(`document.querySelector('.model-options button').click(); true`)
+  await eventually(
+    () => evaluate(`!!document.querySelector('[data-provider-group="fixture"] button[title="interactive"]')`),
+    'Model popover empty',
+  )
+  await evaluate(`document.querySelector('[data-provider-group="fixture"] button[title="interactive"]').click(); true`)
   await eventually(
     () => evaluate(`document.querySelector('[aria-label="Select model"]')?.textContent.includes('interactive')`),
     'Selection not saved',
@@ -1445,11 +1475,12 @@ test('interactive composer: model choice, Send, live reply and Stop survive a re
     () => evaluate(`document.querySelector('.request-live-reply')?.textContent === 'Partial answer before Stop'`),
     'Live reply not shown',
   )
-  assert.equal(
-    await evaluate(
-      `document.querySelector('.stop-action').checkVisibility() && !document.querySelector('.send-action').hidden && !document.querySelector('.send-action').disabled`,
-    ),
-    true,
+  await eventually(
+    () =>
+      evaluate(
+        `document.querySelector('.stop-action').checkVisibility() && !document.querySelector('.send-action').hidden && !document.querySelector('.send-action').disabled`,
+      ),
+    'Send is not offered while a request runs',
   )
   await evaluate(
     `{const ta=document.querySelector('.composer textarea'); ta.value='Next draft while running'; ta.dispatchEvent(new Event('input'))} true`,
@@ -2944,18 +2975,15 @@ async function openProviderChanges(t, name) {
       await evaluate(
         `(() => { const trigger = document.querySelector('[aria-label="Select model"]'); if (trigger?.getAttribute('aria-expanded') !== 'true') trigger?.click(); return true })()`,
       )
-      return evaluate(
-        `[...document.querySelectorAll('.model-tabs button')].some(button => button.textContent.startsWith('Other'))`,
-      )
+      return evaluate(`!!document.querySelector('[data-provider-group="other"]')`)
     }, 'Browser did not show the provider of another client after the providers notice')
-    await evaluate(
-      `[...document.querySelectorAll('.model-tabs button')].find(button => button.textContent.startsWith('Other')).click();true`,
+    assert.match(
+      await evaluate(`document.querySelector('[data-provider-group="other"]').textContent`),
+      /Other/,
+      'Browser did not show the display name of another provider',
     )
     await eventually(
-      () =>
-        evaluate(
-          `[...document.querySelectorAll('.model-options button')].some(button => button.textContent.includes('other-model'))`,
-        ),
+      () => evaluate(`!!document.querySelector('[data-provider-group="other"] button[title="other-model"]')`),
       'Browser did not show the model of another provider',
     )
   }
@@ -3506,8 +3534,11 @@ test('selected interview answers go to DeckAgent as a selection, not as text in 
     'Chat not ready for model selection',
   )
   await evaluate(`document.querySelector('[aria-label="Select model"]').click(); true`)
-  await eventually(() => evaluate(`!!document.querySelector('.model-options button')`), 'Model popover empty')
-  await evaluate(`document.querySelector('.model-options button').click(); true`)
+  await eventually(
+    () => evaluate(`!!document.querySelector('[data-provider-group="fixture"] button[title="interactive"]')`),
+    'Model popover empty',
+  )
+  await evaluate(`document.querySelector('[data-provider-group="fixture"] button[title="interactive"]').click(); true`)
   await chooseOption(evaluate, 'mode', 'deck')
   await eventually(
     () => evaluate(`!!document.querySelector('[data-question="audience"] [data-value="Beginners"]')`),
@@ -3582,7 +3613,13 @@ test('Wave 2 browser shell: onboarding dismissal, inline chat CRUD via ConfirmDi
   chats.close()
   session = await openBrowser(dir)
   const { protocol, evaluate } = session
-  app = await startLocalWeb({ dataDir: join(dir, 'data'), home: join(dir, 'home'), openCode: fakeOpenCode(dir) })
+  app = await startLocalWeb({
+    dataDir: join(dir, 'data'),
+    home: join(dir, 'home'),
+    openCode: fakeOpenCode(dir),
+    claudeCode: { env: {} },
+    codex: { env: {} },
+  })
   const api = async (path, method = 'GET', body) => {
     const response = await fetch(`${app.origin}/api/${path}`, {
       method,
@@ -3749,4 +3786,297 @@ test('Wave 2 browser shell: onboarding dismissal, inline chat CRUD via ConfirmDi
       ),
     'Diagnostics export control missing',
   )
+})
+
+test('Wave 3 Settings renders three runtimes and expanded presets, and saves a configured MCP server', {
+  timeout: 90000,
+}, async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'deckagent-wave3-settings-ui-'))
+  let app, session
+  t.after(async () => {
+    await closeBrowser(session)
+    await app?.close()
+    await rm(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 })
+  })
+  app = await startLocalWeb({ dataDir: join(dir, 'data'), home: join(dir, 'home') })
+  session = await openBrowser(dir)
+  const { protocol, evaluate, pageErrors, cspViolations } = session
+  await protocol.call('Runtime.enable')
+  await protocol.call('Log.enable')
+  await protocol.call('Page.enable')
+
+  await protocol.call('Page.navigate', { url: `${app.origin}/settings/models#token=${app.token}` })
+  await eventually(
+    () =>
+      evaluate(
+        `location.pathname === '/settings/models' && !!document.querySelector('.settings-dialog[open]') && document.querySelectorAll('[data-runtime-card]').length === 3`,
+      ),
+    'Wave 3 Models settings or runtime cards missing',
+    {
+      describe: () => evaluate(`({path:location.pathname,text:document.body.innerText.slice(0,600)})`),
+    },
+  )
+  const cards = await evaluate(`(() => {
+    const result = {};
+    for (const card of document.querySelectorAll('[data-runtime-card]')) result[card.dataset.runtimeCard] = card.textContent;
+    return result;
+  })()`)
+  assert.match(cards.opencode, /OpenCode \(API Keys\)/)
+  assert.match(cards['claude-code'], /Claude Code \(Subscription\)/)
+  assert.match(cards.codex, /Codex CLI \(Subscription\)/)
+  await eventually(
+    () => evaluate(`document.querySelectorAll('.settings-start .settings-choice').length >= 13`),
+    'Expanded provider presets missing',
+  )
+  const presets = await evaluate(
+    `[...document.querySelectorAll('.settings-start .settings-choice')].map(button => button.querySelector('span')?.textContent)`,
+  )
+  for (const name of [
+    'OpenAI',
+    'Anthropic',
+    'Google Gemini',
+    'DeepSeek',
+    'OpenRouter',
+    'Azure OpenAI',
+    'Ollama',
+    'LM Studio',
+    'vLLM',
+    'xAI',
+    'Mistral',
+    'Groq',
+    'Custom model API',
+  ])
+    assert.ok(presets.includes(name), `Provider preset ${name} is missing`)
+  await evaluate(
+    `[...document.querySelectorAll('.settings-start .settings-choice')].find(button => button.textContent.startsWith('Azure OpenAI')).click(); true`,
+  )
+  await eventually(
+    () => evaluate(`!!document.querySelector('[aria-label="API version"]')`),
+    'Azure preset form missing',
+  )
+  assert.equal(await evaluate(`document.querySelector('[aria-label="API version"]').value`), '2024-10-21')
+
+  await protocol.call('Page.navigate', { url: `${app.origin}/settings/mcp#token=${app.token}` })
+  await eventually(
+    () =>
+      evaluate(
+        `location.pathname === '/settings/mcp' && !!document.querySelector('.settings-dialog[open]') && !!document.querySelector('[aria-label="Custom remote server"]')`,
+      ),
+    'MCP settings or templates missing',
+    {
+      describe: () => evaluate(`({path:location.pathname,text:document.body.innerText.slice(0,600)})`),
+    },
+  )
+  const templates = await evaluate(
+    `[...document.querySelectorAll('.settings-dialog nav[aria-label="MCP servers"] button[aria-pressed]')].map(button => button.getAttribute('aria-label'))`,
+  )
+  for (const name of ['Notion', 'Figma', 'Linear', 'GitHub', 'Custom remote server', 'Custom local server'])
+    assert.ok(templates.includes(name), `MCP template ${name} is missing`)
+  await evaluate(`document.querySelector('[aria-label="Custom remote server"]').click(); true`)
+  await eventually(() => evaluate(`!!document.querySelector('[aria-label="Server ID"]')`), 'MCP server form missing')
+  // Set fields by their exact aria-label attributes.
+  const fillField = (label, value) =>
+    evaluate(`{
+      const input = document.querySelector('[aria-label="${label}"]');
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, ${JSON.stringify(value)});
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    } true`)
+  await fillField('Server ID', 'browser-mcp')
+  await fillField('Display name', 'Browser MCP')
+  await fillField('Server URL', 'https://example.com/mcp')
+  await evaluate(`{
+    const select = document.querySelector('[aria-label="Authentication"]');
+    Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(select, 'none');
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+  } true`)
+  await evaluate(`document.querySelector('.settings-dialog form.settings-form').requestSubmit(); true`)
+  await eventually(async () => {
+    const response = await fetch(`${app.origin}/api/mcp/servers`, {
+      headers: { authorization: `Bearer ${app.token}` },
+    })
+    const body = await response.json()
+    return body.servers.some(server => server.id === 'browser-mcp')
+  }, 'MCP server was not saved through Settings')
+  const servers = await (
+    await fetch(`${app.origin}/api/mcp/servers`, { headers: { authorization: `Bearer ${app.token}` } })
+  ).json()
+  const saved = servers.servers.find(server => server.id === 'browser-mcp')
+  assert.equal(saved.label, 'Browser MCP')
+  assert.equal(saved.url, 'https://example.com/mcp')
+  assert.equal(saved.authMode, 'none')
+  assert.equal(saved.transport, 'http')
+  await eventually(
+    () =>
+      evaluate(
+        `document.querySelector('.settings-dialog nav[aria-label="MCP servers"]')?.textContent.includes('Browser MCP') && !!document.querySelector('[aria-label="Enabled: Browser MCP"]')`,
+      ),
+    'Saved MCP server missing from the list',
+  )
+  assert.equal(await evaluate(`!!document.querySelector('.settings-dialog [role=alert]')`), false)
+  assert.deepEqual(pageErrors, [])
+  assert.deepEqual(cspViolations, [])
+})
+
+test('Wave 3 Browser uses Plan and Research modes, permission mode, multi-scope approval and linked folders', {
+  timeout: 90000,
+}, async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'deckagent-wave3-chat-ui-'))
+  const outside = join(dir, 'outside-ui.txt')
+  const linkedFolder = join(dir, 'linked-ui')
+  await writeFile(outside, 'outside ui marker')
+  await mkdir(linkedFolder, { recursive: true })
+  let app, session
+  t.after(async () => {
+    await closeBrowser(session)
+    await app?.close()
+    await rm(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 })
+  })
+  session = await openBrowser(dir)
+  const { protocol, evaluate, pageErrors, cspViolations } = session
+  await protocol.call('Runtime.enable')
+  await protocol.call('Log.enable')
+  await protocol.call('Page.enable')
+  app = await startLocalWeb({
+    dataDir: join(dir, 'data'),
+    home: join(dir, 'home'),
+    ...fixtureProvider('wave3'),
+    openCode: fakeOpenCode(dir),
+  })
+  const api = async (path, method = 'GET', body) => {
+    const response = await fetch(`${app.origin}/api/${path}`, {
+      method,
+      headers: { authorization: `Bearer ${app.token}`, 'content-type': 'application/json' },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    })
+    assert.equal(response.ok, true, `${method} ${path} failed with ${response.status}`)
+    return response.json()
+  }
+  const chat = await api('sessions', 'POST', { selection: { provider: 'fixture', model: 'wave3' } })
+  const request = await api('requests', 'POST', { sessionId: chat.sessionId, input: `[mcp-external] ${outside}` })
+  await eventually(async () => (await api(`requests/${request.requestId}`)).pendingApproval, 'Approval was not saved')
+
+  await protocol.call('Page.navigate', { url: `${app.origin}/chats/${chat.sessionId}#token=${app.token}` })
+  await eventually(
+    () =>
+      evaluate(
+        `sessionStorage.getItem('deckagent-session') === ${JSON.stringify(chat.sessionId)} && !!document.querySelector('.step-approval:not([hidden])')`,
+      ),
+    'Wave 3 chat approval missing',
+    {
+      describe: () => evaluate(`document.body.innerText.slice(-900)`),
+    },
+  )
+
+  const visibleApproval = `document.querySelector('.step-approval:not([hidden])')`
+  assert.equal(await evaluate(`${visibleApproval}.getAttribute('data-approval-operation')`), 'read-file')
+  assert.equal(
+    await evaluate(`!!${visibleApproval}.querySelector('textarea[aria-label="Message for the agent (optional)"]')`),
+    true,
+  )
+  const labels = await evaluate(
+    `[...${visibleApproval}.querySelectorAll('button')].map(button => button.textContent.trim())`,
+  )
+  for (const label of ['Allow once', 'Allow in chat', 'Allow in workspace', 'Link folder', 'Refuse'])
+    assert.ok(labels.includes(label), `Approval button ${label} is missing`)
+  await evaluate(`{
+    const input = ${visibleApproval}.querySelector('textarea');
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(input, 'Use local files');
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    [...${visibleApproval}.querySelectorAll('button')].find(button => button.textContent.trim() === 'Refuse').click();
+  } true`)
+  await eventually(
+    async () => (await api(`requests/${request.requestId}`)).status === 'completed',
+    'Refused request did not continue',
+  )
+  const db = new DatabaseSync(join(app.dataDir, 'db', 'sessions.sqlite'))
+  try {
+    const approval = db
+      .prepare('SELECT state, decision_scope, guidance FROM request_approvals WHERE request_id = ?')
+      .get(request.requestId)
+    assert.deepEqual({ ...approval }, { state: 'refused', decision_scope: null, guidance: 'Use local files' })
+  } finally {
+    db.close()
+  }
+
+  await eventually(
+    () => evaluate(`!!document.querySelector('[data-choice="mode"]:not(:disabled)')`),
+    'Conversation mode is not ready after the request completes',
+  )
+  await chooseOption(evaluate, 'mode', 'plan')
+  await eventually(
+    () =>
+      evaluate(
+        `document.querySelector('[data-choice="mode"]')?.getAttribute('aria-label') === 'Conversation mode: Plan' && !!document.querySelector('[data-plan-read-only]')`,
+      ),
+    'Plan mode chip or read-only badge missing',
+  )
+  await chooseOption(evaluate, 'mode', 'research')
+  await eventually(
+    () =>
+      evaluate(
+        `document.querySelector('[data-choice="mode"]')?.getAttribute('aria-label') === 'Conversation mode: Research' && !document.querySelector('[data-plan-read-only]')`,
+      ),
+    'Research mode chip missing',
+  )
+
+  await evaluate(`{
+    const select = document.querySelector('select[aria-label="Permission mode"]');
+    Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(select, 'auto-read');
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+  } true`)
+  await eventually(
+    async () => (await api('sessions')).find(item => item.sessionId === chat.sessionId)?.permissionMode === 'auto-read',
+    'Permission mode did not save',
+  )
+  await eventually(
+    () => evaluate(`document.querySelector('select[aria-label="Permission mode"]').value === 'auto-read'`),
+    'Permission mode control did not show auto-read',
+  )
+
+  await workspaceAction(evaluate, 'linked-folders')
+  await eventually(
+    () => evaluate(`!!document.querySelector('#linked-folders-title')`),
+    'Linked folders dialog did not open',
+    {
+      describe: () => evaluate(`document.body.innerText.slice(-600)`),
+    },
+  )
+  assert.equal(await evaluate(`document.querySelector('#linked-folders-title').textContent`), 'Linked folders')
+  assert.equal(await evaluate(`document.body.innerText.includes('This workspace has no linked folders.')`), true)
+  await evaluate(`{
+    const dialog = document.querySelector('#linked-folders-title').closest('dialog');
+    const input = dialog.querySelector('input[aria-label="Folder path"]');
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, ${JSON.stringify(linkedFolder)});
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  } true`)
+  await eventually(
+    () =>
+      evaluate(
+        `!document.querySelector('#linked-folders-title').closest('dialog').querySelector('button[type="submit"]').disabled`,
+      ),
+    'Linked folder add button stayed disabled',
+  )
+  await evaluate(
+    `document.querySelector('#linked-folders-title').closest('dialog').querySelector('form').requestSubmit(); true`,
+  )
+  await eventually(
+    () =>
+      evaluate(`document.querySelector('#linked-folders-title').closest('dialog').textContent.includes('linked-ui')`),
+    'Linked folder was not added in the dialog',
+  )
+  await eventually(async () => {
+    const list = await api('workspaces')
+    const workspace = list.workspaces.find(item => item.id === list.selectedId)
+    return workspace?.linkedFolders?.some(folder => folder.name === 'linked-ui')
+  }, 'Linked folder not saved by the Host')
+  await evaluate(`{
+    const dialog = document.querySelector('#linked-folders-title').closest('dialog');
+    [...dialog.querySelectorAll('button')].find(button => button.getAttribute('aria-label') === 'Close').click();
+  } true`)
+  await eventually(
+    () => evaluate(`!document.querySelector('#linked-folders-title')`),
+    'Linked folders dialog did not close',
+  )
+  assert.deepEqual(pageErrors, [])
+  assert.deepEqual(cspViolations, [])
 })

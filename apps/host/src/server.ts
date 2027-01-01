@@ -236,6 +236,8 @@ interface RuntimeLayer {
   readonly diagnostics: DiagnosticsService
   readonly mcp: McpService
   readonly selectableModel: (selection: ModelSelection | undefined) => boolean
+  readonly prepareRuntime: (runtimeId?: string) => Promise<void>
+  readonly closeRuntimes: () => void
   readonly generationRuntime?: GenerationRuntimeOverride
 }
 
@@ -551,13 +553,20 @@ async function createRuntimeLayer(
   for (const runtime of runtimes.list()) {
     if (runtime.sweepOrphanOwnerDirs) await runtime.sweepOrphanOwnerDirs(activeOwnerKeys)
   }
-  for (const runtime of [trackedClaudeCode, trackedCodex]) {
-    try {
-      await runtime.availability()
-      if (runtime.listModels) await runtime.listModels()
-    } catch {
-      // An unavailable CLI runtime stays unselectable until a later probe succeeds.
-    }
+  // CLI probes run in the background so Host startup never waits on slow subscription CLIs.
+  const cliWarmup = Promise.allSettled([
+    trackedClaudeCode.availability(),
+    trackedClaudeCode.listModels?.(),
+    trackedCodex.availability(),
+    trackedCodex.listModels?.(),
+  ])
+  const prepareRuntime = async (runtimeId?: string): Promise<void> => {
+    if (runtimeId !== 'claude-code' && runtimeId !== 'codex') return
+    await cliWarmup
+  }
+  const closeRuntimes = (): void => {
+    claudeCode.close()
+    codex.close()
   }
   const selectableModel = (selection: ModelSelection | undefined): boolean => {
     if (!selection) return false
@@ -610,38 +619,46 @@ async function createRuntimeLayer(
     stopAndWaitIdle: (owner: { readonly kind: 'chat'; readonly id: string }) =>
       late.runs?.stopAndWaitIdle(owner) ?? Promise.resolve(),
   }
-  const chats = new ChatService(sessions.chats, chatRuns, registry, chatModels, chatMarks(decks, drafts), {
-    deck: {
-      deleteChat: sessionId => {
-        if (!late.deck) throw new Error('Deck cleanup is unavailable')
-        late.deck.deleteChat(sessionId)
+  const chats = new ChatService(
+    sessions.chats,
+    chatRuns,
+    registry,
+    chatModels,
+    chatMarks(decks, drafts),
+    {
+      deck: {
+        deleteChat: sessionId => {
+          if (!late.deck) throw new Error('Deck cleanup is unavailable')
+          late.deck.deleteChat(sessionId)
+        },
+      },
+      attachments: {
+        prepareDeleteChat: async sessionId => (late.inputs ? late.inputs.prepareDeleteChat(sessionId) : []),
+        finishDeleteChat: async (sessionId, attachmentIds) => {
+          if (late.inputs) {
+            await late.inputs.finishDeleteChat(sessionId, attachmentIds)
+            return
+          }
+          drafts.delete(sessionId)
+        },
+        restoreDeleteChat: sessionId => {
+          late.inputs?.restoreDeleteChat(sessionId)
+        },
+      },
+      runtimes: runtimes.list().map(runtime => ({
+        name: runtime.name,
+        deleteOwnerData: async (ownerKey: string) => {
+          if (runtime.deleteOwnerData) await runtime.deleteOwnerData(ownerKey)
+        },
+      })),
+      reportFailure: (sessionId, target, error, runtimeName) => {
+        const detail = error instanceof Error ? `${error.name}: ${error.message}` : String(error)
+        const label = runtimeName === undefined ? target : `${target} (${runtimeName})`
+        diagnosticsLog.error('cleanup', `Chat ${label} cleanup failed for ${sessionId}`, detail)
       },
     },
-    attachments: {
-      prepareDeleteChat: async sessionId => (late.inputs ? late.inputs.prepareDeleteChat(sessionId) : []),
-      finishDeleteChat: async (sessionId, attachmentIds) => {
-        if (late.inputs) {
-          await late.inputs.finishDeleteChat(sessionId, attachmentIds)
-          return
-        }
-        drafts.delete(sessionId)
-      },
-      restoreDeleteChat: sessionId => {
-        late.inputs?.restoreDeleteChat(sessionId)
-      },
-    },
-    runtimes: runtimes.list().map(runtime => ({
-      name: runtime.name,
-      deleteOwnerData: async (ownerKey: string) => {
-        if (runtime.deleteOwnerData) await runtime.deleteOwnerData(ownerKey)
-      },
-    })),
-    reportFailure: (sessionId, target, error, runtimeName) => {
-      const detail = error instanceof Error ? `${error.name}: ${error.message}` : String(error)
-      const label = runtimeName === undefined ? target : `${target} (${runtimeName})`
-      diagnosticsLog.error('cleanup', `Chat ${label} cleanup failed for ${sessionId}`, detail)
-    },
-  })
+    prepareRuntime,
+  )
 
   research = new ResearchService(
     researchStore,
@@ -654,7 +671,10 @@ async function createRuntimeLayer(
       changeFeed.publish({ topic: 'preferences', key: 'host', version })
       refreshStoredSecrets()
     },
-    { readAllowedLocalHosts: () => settings.allowedLocalHosts() },
+    {
+      readAllowedLocalHosts: () => settings.allowedLocalHosts(),
+      ...(options.researchAccess?.fetch ? { fetch: options.researchAccess.fetch } : {}),
+    },
   )
 
   const liveSecrets = async (): Promise<readonly (string | undefined)[]> => {
@@ -796,6 +816,8 @@ async function createRuntimeLayer(
     diagnostics,
     mcp,
     selectableModel,
+    prepareRuntime,
+    closeRuntimes,
     ...(options.generationRuntime ? { generationRuntime: options.generationRuntime } : {}),
   }
 }
@@ -1070,6 +1092,7 @@ function createHostOptions(
     preflightResearch: async selected => {
       await runtime.research.prepare(selected)
     },
+    prepareRuntime: runtimeId => runtime.prepareRuntime(runtimeId),
     resolveEnabledMcpServerIds: requested => mcp.resolveEnabledServers(requested).map(server => server.id),
     fetchWebPage: (url, signal) => webFetcher.fetchPage(url, signal),
     deckPlanner: { prepare: (request, selected) => deck.prepareRun(request, selected) },
@@ -1119,6 +1142,7 @@ function createHostOptions(
     onClose: () => {
       diagnostics.record('info', 'host', 'Host closing')
       return closeResources([
+        () => runtime.closeRuntimes(),
         () => mcp.close(),
         () => workspaceService.close(),
         () => runs.close(),
@@ -1186,6 +1210,7 @@ export async function startLocalWeb(options: LocalWebOptions = {}) {
     () => opened?.sessions.close(),
     () => opened?.settingsDb.close(),
     () => opened?.decks.close(),
+    () => runtime?.closeRuntimes(),
     () => runtime?.providers.close(),
     () => runtime?.mcp.close(),
     () => runtime?.inputs.close(),

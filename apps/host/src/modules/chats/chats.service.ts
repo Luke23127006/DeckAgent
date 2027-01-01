@@ -163,7 +163,14 @@ export class ChatService implements WorkspaceChats, AttachmentChats, ResearchCha
     private readonly models: ChatModels,
     private readonly marks: ChatMarks,
     private readonly cleanup: ChatCleanupPorts = {},
+    private readonly prepareRuntime?: (runtimeId?: string) => Promise<void>,
   ) {}
+
+  private async prepareSelection(selection: ModelSelection | undefined): Promise<void> {
+    if (!this.prepareRuntime || !selection) return
+    if (selection.runtimeId !== 'claude-code' && selection.runtimeId !== 'codex') return
+    await this.prepareRuntime(selection.runtimeId)
+  }
 
   getInfo(id: string): Promise<ChatInfo | undefined> {
     return this.store.getInfo(id)
@@ -236,6 +243,7 @@ export class ChatService implements WorkspaceChats, AttachmentChats, ResearchCha
     // FR-053: without an explicit choice, the saved default model wins, then the most recent choice.
     const resolved =
       chosen === undefined ? (this.models.resolveInitialSelection?.() ?? this.models.lastSelection()) : chosen
+    await this.prepareSelection(resolved)
     if (resolved && !this.models.selectable(resolved)) throw new ChatError('MODEL_NOT_SELECTABLE')
     try {
       const created = await this.store.create(this.registry.selectedId(), resolved)
@@ -247,6 +255,7 @@ export class ChatService implements WorkspaceChats, AttachmentChats, ResearchCha
   }
 
   async selectModel(id: string, chosen: ModelSelection): Promise<WebSession> {
+    await this.prepareSelection(chosen)
     if (!this.models.selectable(chosen)) throw new ChatError('MODEL_NOT_SELECTABLE')
     try {
       await this.store.select(id, chosen)

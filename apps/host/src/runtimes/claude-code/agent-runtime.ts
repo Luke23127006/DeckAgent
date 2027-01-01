@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
 import { lstat, mkdir, readdir, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { ModelSelection, ReasoningEffort } from '@deckagent/host-contracts'
 import type {
@@ -651,8 +652,10 @@ export class ClaudeCodeAgentRuntime implements AgentRuntime {
   readonly label: string = 'Claude Code (Subscription)'
   private readonly env: NodeJS.ProcessEnv
   private readonly launcher: readonly string[]
+  private readonly abort = new AbortController()
   private locatedExecutable: string | undefined
   private versionProbe: Promise<string | undefined> | undefined
+  private authProbeCache: Promise<RuntimeAuthProbe> | undefined
   private readonly helpProbes = new Map<string, Promise<HelpFlags>>()
 
   constructor(
@@ -691,20 +694,32 @@ export class ClaudeCodeAgentRuntime implements AgentRuntime {
   async rescan(): Promise<RuntimeAvailability> {
     this.locatedExecutable = undefined
     this.versionProbe = undefined
+    this.authProbeCache = undefined
     this.helpProbes.clear()
     return this.availability()
   }
 
-  async authProbe(): Promise<RuntimeAuthProbe> {
+  /** Aborts any in-flight CLI probe so Host shutdown leaves no child process behind. */
+  close(): void {
+    this.abort.abort()
+  }
+
+  authProbe(): Promise<RuntimeAuthProbe> {
+    if (this.authProbeCache) return this.authProbeCache
+    const probe = this.probeAuth().catch((): RuntimeAuthProbe => ({ status: 'unknown' }))
+    this.authProbeCache = probe
+    return probe
+  }
+
+  private async probeAuth(): Promise<RuntimeAuthProbe> {
     if (this.hasAcceptedApiKey()) return { status: 'ok' }
     const executable = await this.resolveExecutable()
     if (!executable) return { status: 'unknown' }
-    const shared = join(this.runtimeRoot, 'shared')
-    await mkdir(shared, { recursive: true }).catch(() => undefined)
     const result = await runProcess(executable, [...this.launcher, 'auth', 'status'], {
-      cwd: shared,
+      // Probes run outside the storage root so an abruptly ended Host cannot lock the data folder on Windows.
+      cwd: tmpdir(),
       env: this.env,
-      signal: AbortSignal.timeout(this.probeTimeout(5_000)),
+      signal: AbortSignal.any([this.abort.signal, AbortSignal.timeout(this.probeTimeout(5_000))]),
       collect: true,
       maxOutputBytes: 4096,
     }).catch(() => ({ startFailed: true, code: null, malformed: false, killed: false, stdout: '', stderr: '' }))
@@ -849,12 +864,10 @@ export class ClaudeCodeAgentRuntime implements AgentRuntime {
   private probeVersion(executable: string): Promise<string | undefined> {
     if (this.versionProbe) return this.versionProbe
     const probe = (async () => {
-      const shared = join(this.runtimeRoot, 'shared')
-      await mkdir(shared, { recursive: true }).catch(() => undefined)
       const result = await runProcess(executable, [...this.launcher, '--version'], {
-        cwd: shared,
+        cwd: tmpdir(),
         env: this.childEnv(),
-        signal: AbortSignal.timeout(this.probeTimeout(10_000)),
+        signal: AbortSignal.any([this.abort.signal, AbortSignal.timeout(this.probeTimeout(10_000))]),
         collect: true,
         maxOutputBytes: 4096,
       })
@@ -875,12 +888,10 @@ export class ClaudeCodeAgentRuntime implements AgentRuntime {
     const key = executable
     let promise: Promise<HelpFlags> | undefined
     promise = (async () => {
-      const shared = join(this.runtimeRoot, 'shared')
-      await mkdir(shared, { recursive: true }).catch(() => undefined)
       const result = await runProcess(executable, [...this.launcher, '--help'], {
-        cwd: shared,
+        cwd: tmpdir(),
         env: this.childEnv(),
-        signal: AbortSignal.any([signal, AbortSignal.timeout(this.probeTimeout(10_000))]),
+        signal: AbortSignal.any([signal, this.abort.signal, AbortSignal.timeout(this.probeTimeout(10_000))]),
         collect: true,
         maxOutputBytes: 1024 * 1024,
       }).catch(
@@ -893,7 +904,8 @@ export class ClaudeCodeAgentRuntime implements AgentRuntime {
           stderr: '',
         }),
       )
-      if (signal.aborted && this.helpProbes.get(key) === promise) this.helpProbes.delete(key)
+      if ((signal.aborted || this.abort.signal.aborted) && this.helpProbes.get(key) === promise)
+        this.helpProbes.delete(key)
       const text = result.stdout
       return {
         partial: text.includes('--include-partial-messages'),

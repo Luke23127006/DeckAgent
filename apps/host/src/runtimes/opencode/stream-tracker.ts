@@ -130,7 +130,7 @@ class StreamTracking implements StreamTracker {
     if (event.type === 'step_start') this.startStep(event)
     else if (event.type === 'step_finish') {
       this.finishStep(event)
-      this.onUsage?.(this.usage())
+      this.queueUsage()
     } else if (event.type === 'text') this.saveText(event)
     else if (event.type === 'thinking') this.saveThinking(event)
     else if (event.type === 'tool') this.recordTool(event)
@@ -204,6 +204,18 @@ class StreamTracking implements StreamTracker {
   private emit(event: RunEvent): void {
     // A refused write (the request ended or could not be saved) stops the run.
     this.writes = this.writes.then(() => this.sink.emit(event)).catch(() => this.abortLocal())
+  }
+
+  private queueUsage(): void {
+    const onUsage = this.onUsage
+    if (!onUsage) return
+    // Usage follows the events of the step it closed, in stream order, even when the sink writes asynchronously.
+    const usage = this.usage()
+    this.writes = this.writes
+      .then(() => {
+        onUsage(usage)
+      })
+      .catch(() => this.abortLocal())
   }
 
   private activity(id: string, label: string, status: 'running' | 'completed' | 'failed'): void {

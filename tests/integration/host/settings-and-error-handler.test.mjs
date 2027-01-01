@@ -94,6 +94,9 @@ test('SettingsService persists preferences, maps stale writes to 409, and filter
     sendKey: 'enter',
     notifications: { desktop: false, sound: false },
     defaultModel: null,
+    utilityModel: null,
+    allowedLocalHosts: [],
+    favoriteModels: [],
     onboardingDismissed: false,
     version: 0,
   })
@@ -103,6 +106,9 @@ test('SettingsService persists preferences, maps stale writes to 409, and filter
     sendKey: 'enter',
     notifications: { desktop: false, sound: false },
     defaultModel: null,
+    utilityModel: null,
+    allowedLocalHosts: [],
+    favoriteModels: [],
     onboardingDismissed: false,
     version: 1,
   })

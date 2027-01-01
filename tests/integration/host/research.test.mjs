@@ -157,6 +157,7 @@ test('research is opt-in through Host, retains exact sources across restart and 
     (
       await f.call('research', 'PUT', {
         key: secret,
+        freeOnly: true,
         expectedVersion: (await f.call('settings')).data.preferencesVersion,
       })
     ).status,
@@ -229,6 +230,7 @@ test('research is opt-in through Host, retains exact sources across restart and 
     (
       await f.call('research', 'PUT', {
         key: 'replacement-must-not-be-saved',
+        freeOnly: true,
         expectedVersion: (await f.call('settings')).data.preferencesVersion,
       })
     ).status,
@@ -374,8 +376,11 @@ test('ResearchService reads chats through ResearchChats and records sources thro
 
 test('research index exports ResearchService and only the operations that callers use', () => {
   assert.deepEqual(Object.keys(app).toSorted(), [
+    'BraveSearchClient',
+    'ExaSearchClient',
     'ResearchError',
     'ResearchService',
+    'SearxngSearchClient',
     'SqliteResearchStore',
     'TavilyClient',
     'createResearchRoutes',

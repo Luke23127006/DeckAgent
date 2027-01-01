@@ -514,13 +514,15 @@ test('provider writes increase the providers version and send the providers noti
   const nextNotice = await changeNotices(app, t)
   assert.deepEqual(await nextNotice('providers'), { topic: 'providers', key: 'host', version: 0 })
   assert.deepEqual(await nextNotice('preferences'), { topic: 'preferences', key: 'host', version: 0 })
+  assert.deepEqual(await nextNotice('mcp'), { topic: 'mcp', key: 'host', version: 0 })
   assert.equal((await call('settings')).data.providersVersion, 0)
 
   assert.equal(
     (await call('providers/fixture', 'PUT', { ...fixtureProvider(['a', 'b']), new: true, expectedVersion: 0 })).status,
     200,
   )
-  assert.deepEqual(await nextNotice(), { topic: 'providers', key: 'host', version: 1 })
+  assert.deepEqual(await nextNotice('preferences'), { topic: 'preferences', key: 'host', version: 1 })
+  assert.deepEqual(await nextNotice('providers'), { topic: 'providers', key: 'host', version: 1 })
   const first = await call('sessions', 'POST', { selection: { provider: 'fixture', model: 'b' } })
   assert.equal(first.status, 201)
   assert.deepEqual(await nextNotice(), { topic: 'chats', key: 'host', version: 1 })
@@ -545,7 +547,7 @@ test('provider writes increase the providers version and send the providers noti
   assert.equal((await api(restarted)('settings')).data.providersVersion, 3, 'A start keeps the version')
 })
 
-test('web.sqlite schema 1 upgrades to schema 3 in place and keeps providers and preferences', {
+test('web.sqlite schema 1 upgrades to schema 4 in place and keeps providers and preferences', {
   timeout: 30000,
 }, async t => {
   const { start, options } = await area(t)
@@ -570,7 +572,7 @@ test('web.sqlite schema 1 upgrades to schema 3 in place and keeps providers and 
   await first.close()
   const path = join(options.dataDir, 'db', 'web.sqlite')
   const old = new DatabaseSync(path)
-  old.exec('DROP TABLE change_versions; PRAGMA user_version=1')
+  old.exec('DROP TABLE mcp_servers; DROP TABLE mcp_oauth_clients; DROP TABLE change_versions; PRAGMA user_version=1')
   old.close()
 
   const second = await start({ providerAccess })
@@ -585,27 +587,31 @@ test('web.sqlite schema 1 upgrades to schema 3 in place and keeps providers and 
     background: 'none',
     sendKey: 'enter',
     notifications: { desktop: false, sound: false },
-    defaultModel: null,
+    defaultModel: { runtimeId: 'opencode', provider: 'kept', model: 'a' },
+    utilityModel: null,
+    allowedLocalHosts: [],
+    favoriteModels: [],
     onboardingDismissed: false,
     version: 0,
   })
   const check = new DatabaseSync(path, { readOnly: true })
-  assert.equal(check.prepare('PRAGMA user_version').get().user_version, 3)
+  assert.equal(check.prepare('PRAGMA user_version').get().user_version, 4)
   assert.deepEqual(
     check
-      .prepare('SELECT topic, key, version FROM change_versions')
+      .prepare('SELECT topic, key, version FROM change_versions ORDER BY topic')
       .all()
       .map(row => ({ ...row })),
     [
-      { topic: 'providers', key: 'host', version: 0 },
+      { topic: 'mcp', key: 'host', version: 0 },
       { topic: 'preferences', key: 'host', version: 0 },
+      { topic: 'providers', key: 'host', version: 0 },
     ],
   )
   check.close()
   await second.close()
 
   const future = new DatabaseSync(path)
-  future.exec('PRAGMA user_version=4')
+  future.exec('PRAGMA user_version=5')
   future.close()
   await assert.rejects(
     start({ providerAccess }),
@@ -677,6 +683,9 @@ test('preferences and research writes increase the preferences version, send not
     sendKey: 'enter',
     notifications: { desktop: false, sound: false },
     defaultModel: null,
+    utilityModel: null,
+    allowedLocalHosts: [],
+    favoriteModels: [],
     onboardingDismissed: false,
     version: 0,
   })
@@ -692,6 +701,9 @@ test('preferences and research writes increase the preferences version, send not
     sendKey: 'enter',
     notifications: { desktop: false, sound: false },
     defaultModel: null,
+    utilityModel: null,
+    allowedLocalHosts: [],
+    favoriteModels: [],
     onboardingDismissed: false,
     version: 1,
   })
@@ -731,14 +743,23 @@ test('preferences and research writes increase the preferences version, send not
     200,
   )
   assert.equal((await call('sessions', 'POST', { selection: { provider: 'fixture', model: 'a' } })).status, 201)
-  assert.equal((await call('settings')).data.preferencesVersion, 3, 'rememberSelection keeps the preferences version')
+  assert.equal(
+    (await call('settings')).data.preferencesVersion,
+    4,
+    'The first added model sets defaultModel once and rememberSelection keeps the version',
+  )
+  assert.deepEqual((await call('preferences')).data.defaultModel, {
+    runtimeId: 'opencode',
+    provider: 'fixture',
+    model: 'a',
+  })
 
   await app.close()
   const restarted = await start({ providerAccess, researchAccess })
-  assert.equal((await api(restarted)('settings')).data.preferencesVersion, 3, 'A start keeps the version')
+  assert.equal((await api(restarted)('settings')).data.preferencesVersion, 4, 'A start keeps the version')
 })
 
-test('web.sqlite schema 2 upgrades to schema 3 in place and keeps providers, providersVersion and preferences', {
+test('web.sqlite schema 2 upgrades to schema 4 in place and keeps providers, providersVersion and preferences', {
   timeout: 30000,
 }, async t => {
   const { start, options } = await area(t)
@@ -761,7 +782,9 @@ test('web.sqlite schema 2 upgrades to schema 3 in place and keeps providers, pro
 
   const path = join(options.dataDir, 'db', 'web.sqlite')
   const old = new DatabaseSync(path)
-  old.exec("DELETE FROM change_versions WHERE topic = 'preferences'; PRAGMA user_version=2")
+  old.exec(
+    "DROP TABLE mcp_servers; DROP TABLE mcp_oauth_clients; DELETE FROM change_versions WHERE topic IN ('preferences','mcp'); PRAGMA user_version=2",
+  )
   old.close()
 
   const second = await start({ providerAccess })
@@ -791,12 +814,15 @@ test('web.sqlite schema 2 upgrades to schema 3 in place and keeps providers, pro
     background: 'none',
     sendKey: 'enter',
     notifications: { desktop: false, sound: false },
-    defaultModel: null,
+    defaultModel: { runtimeId: 'opencode', provider: 'kept', model: 'a' },
+    utilityModel: null,
+    allowedLocalHosts: [],
+    favoriteModels: [],
     onboardingDismissed: false,
     version: 0,
   })
   const check = new DatabaseSync(path, { readOnly: true })
-  assert.equal(check.prepare('PRAGMA user_version').get().user_version, 3)
+  assert.equal(check.prepare('PRAGMA user_version').get().user_version, 4)
   check.close()
 })
 
@@ -828,6 +854,9 @@ test('research and preferences writes reject a stale expectedVersion with PREFER
     sendKey: 'enter',
     notifications: { desktop: false, sound: false },
     defaultModel: null,
+    utilityModel: null,
+    allowedLocalHosts: [],
+    favoriteModels: [],
     onboardingDismissed: false,
     version: 1,
   })

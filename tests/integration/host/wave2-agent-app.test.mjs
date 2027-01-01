@@ -384,7 +384,7 @@ test('chat auto-title, PATCH metadata, FTS5 search and multi-store DELETE cleanu
   const decksPath = join(dataDir, 'db', 'decks.sqlite')
   const beforeSessions = readDatabase(sessionsPath)
   try {
-    assert.equal(Number(beforeSessions.prepare('PRAGMA user_version').get().user_version), 11)
+    assert.equal(Number(beforeSessions.prepare('PRAGMA user_version').get().user_version), 12)
     assert.equal(count(beforeSessions, 'SELECT COUNT(*) AS count FROM sessions WHERE id = ?', sessionId), 1)
     assert.equal(
       count(
@@ -698,9 +698,9 @@ test('workspace file API enforces D4 policy, concurrent Office uploads survive r
   ])
 
   for (const [file, expected] of [
-    ['sessions.sqlite', 11],
-    ['workspaces.sqlite', 3],
-    ['web.sqlite', 3],
+    ['sessions.sqlite', 12],
+    ['workspaces.sqlite', 4],
+    ['web.sqlite', 4],
     ['decks.sqlite', 10],
   ]) {
     const db = readDatabase(join(f.app.dataDir, 'db', file))
@@ -784,7 +784,7 @@ test('extended preferences feed system info and a redacted diagnostics zip with 
     notifications: { desktop: true, sound: true },
     defaultModel: { provider: 'fixture', model: 'model-a' },
     onboardingDismissed: true,
-    expectedVersion: 0,
+    expectedVersion: (await f.call('preferences')).data.version,
   })
   assert.equal(preferences.status, 200, JSON.stringify(preferences.data))
   assert.deepEqual(preferences.data, {
@@ -793,8 +793,11 @@ test('extended preferences feed system info and a redacted diagnostics zip with 
     sendKey: 'mod-enter',
     notifications: { desktop: true, sound: true },
     defaultModel: { provider: 'fixture', model: 'model-a' },
+    utilityModel: null,
+    allowedLocalHosts: [],
+    favoriteModels: [],
     onboardingDismissed: true,
-    version: 1,
+    version: 2,
   })
   const reread = await f.call('preferences')
   assert.deepEqual(reread.data, preferences.data)

@@ -215,16 +215,13 @@ test('settings persist encrypted keys, keep the chat selection across restart, a
     ).data.error.code,
     'PROVIDER_NAME_EXISTS',
   )
-  assert.equal(
-    (
-      await api('providers/fixture', 'PUT', {
-        ...provider,
-        protocol: 'gemini',
-        expectedVersion: (await api('settings')).data.providersVersion,
-      })
-    ).data.error.code,
-    'PROTOCOL_IMMUTABLE',
-  )
+  const switchedProtocol = await api('providers/fixture', 'PUT', {
+    ...provider,
+    protocol: 'responses',
+    expectedVersion: (await api('settings')).data.providersVersion,
+  })
+  assert.equal(switchedProtocol.status, 200)
+  assert.equal((await api('settings')).data.providers[0].protocol, 'responses')
   const session = (await api('sessions', 'POST', { selection: { provider: 'fixture', model: 'a' } })).data
   assert.equal(
     (await api(`sessions/${session.sessionId}/selection`, 'PUT', { provider: 'fixture', model: 'b' })).status,
@@ -303,6 +300,9 @@ test('The interface theme is kept by the Host, so it survives a restart on a dif
       sendKey: 'enter',
       notifications: { desktop: false, sound: false },
       defaultModel: null,
+      utilityModel: null,
+      allowedLocalHosts: [],
+      favoriteModels: [],
       onboardingDismissed: false,
       version: 0,
     })
@@ -336,6 +336,9 @@ test('The interface theme is kept by the Host, so it survives a restart on a dif
       sendKey: 'enter',
       notifications: { desktop: false, sound: false },
       defaultModel: null,
+      utilityModel: null,
+      allowedLocalHosts: [],
+      favoriteModels: [],
       onboardingDismissed: false,
       version: 1,
     })
@@ -378,6 +381,9 @@ test('The Host keeps the backdrop next to the theme, and a write of one preferen
       sendKey: 'enter',
       notifications: { desktop: false, sound: false },
       defaultModel: null,
+      utilityModel: null,
+      allowedLocalHosts: [],
+      favoriteModels: [],
       onboardingDismissed: false,
       version: 2,
     })
@@ -394,6 +400,9 @@ test('The Host keeps the backdrop next to the theme, and a write of one preferen
       sendKey: 'enter',
       notifications: { desktop: false, sound: false },
       defaultModel: null,
+      utilityModel: null,
+      allowedLocalHosts: [],
+      favoriteModels: [],
       onboardingDismissed: false,
       version: 2,
     })
@@ -404,6 +413,9 @@ test('The Host keeps the backdrop next to the theme, and a write of one preferen
       sendKey: 'enter',
       notifications: { desktop: false, sound: false },
       defaultModel: null,
+      utilityModel: null,
+      allowedLocalHosts: [],
+      favoriteModels: [],
       onboardingDismissed: false,
       version: 3,
     })
@@ -448,6 +460,9 @@ test('An existing web.sqlite without the preferences table is upgraded in place'
       sendKey: 'enter',
       notifications: { desktop: false, sound: false },
       defaultModel: null,
+      utilityModel: null,
+      allowedLocalHosts: [],
+      favoriteModels: [],
       onboardingDismissed: false,
       version: 0,
     })

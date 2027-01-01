@@ -313,22 +313,34 @@ test('availability caches the version, authProbe reads login status and listMode
   assert.equal((await logEntries(log)).filter(entry => entry.command === 'version').length, 2)
 
   assert.deepEqual(await runtime.authProbe(), { status: 'ok' })
+  const loginProbesAfterFirst = (await logEntries(log)).filter(entry => entry.command === 'login-status').length
   await writeMode(log, { login: 'missing' })
+  assert.deepEqual(await runtime.authProbe(), { status: 'ok' })
+  assert.deepEqual(await runtime.authProbe(), { status: 'ok' })
+  assert.equal(
+    (await logEntries(log)).filter(entry => entry.command === 'login-status').length,
+    loginProbesAfterFirst,
+    'Repeated authProbe calls reuse the cached result until rescan',
+  )
+  await runtime.rescan()
   assert.deepEqual(await runtime.authProbe(), {
     status: 'missing',
     hint: 'Run `codex login` in a terminal, then click Rescan.',
   })
   await writeMode(log, { login: 'missing-zero' })
+  await runtime.rescan()
   assert.deepEqual(await runtime.authProbe(), {
     status: 'missing',
     hint: 'Run `codex login` in a terminal, then click Rescan.',
   })
   await writeMode(log, { login: 'auth' })
+  await runtime.rescan()
   assert.deepEqual(await runtime.authProbe(), {
     status: 'missing',
     hint: 'Run `codex login` in a terminal, then click Rescan.',
   })
   await writeMode(log, { login: 'unknown' })
+  await runtime.rescan()
   assert.deepEqual(await runtime.authProbe(), { status: 'unknown' })
 
   await writeMode(log, {})
@@ -351,7 +363,18 @@ test('availability caches the version, authProbe reads login status and listMode
     { id: 'gpt-5.4', label: 'GPT-5.4' },
     { id: 'gpt-5.3-codex', label: 'GPT-5.3 Codex' },
   ])
+  const modelProbesAfterFirst = (await logEntries(log)).filter(entry => entry.command === 'models').length
   await writeMode(log, { models: 'fail' })
+  assert.deepEqual(await runtime.listModels(), [
+    { id: 'gpt-5.4', label: 'GPT-5.4' },
+    { id: 'gpt-5.3-codex', label: 'GPT-5.3 Codex' },
+  ])
+  assert.equal(
+    (await logEntries(log)).filter(entry => entry.command === 'models').length,
+    modelProbesAfterFirst,
+    'Repeated listModels calls reuse the cached catalog until rescan',
+  )
+  await runtime.rescan()
   const failedModels = await runtime.listModels()
   assert.deepEqual(
     failedModels.map(model => model.id),
@@ -365,10 +388,12 @@ test('availability caches the version, authProbe reads login status and listMode
     reasoningOptions: ['default', 'off', 'minimal', 'low', 'medium', 'high', 'xhigh'],
   })
   await writeMode(log, { models: 'invalid' })
+  await runtime.rescan()
   assert.equal((await runtime.listModels()).length, 8)
   await writeMode(log, {
     modelsJson: { models: [{ slug: 'only-hidden', display_name: 'Hidden', visibility: 'hidden' }] },
   })
+  await runtime.rescan()
   assert.equal((await runtime.listModels()).length, 8)
   await writeMode(log, {
     modelsJson: {
@@ -380,6 +405,7 @@ test('availability caches the version, authProbe reads login status and listMode
       ],
     },
   })
+  await runtime.rescan()
   assert.deepEqual(await runtime.listModels(), [{ id: 'custom-model', label: 'Custom' }, { id: 'no-label' }])
 
   await writeMode(log, { versionExit: 1 })

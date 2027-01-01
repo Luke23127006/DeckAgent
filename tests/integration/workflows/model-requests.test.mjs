@@ -89,7 +89,7 @@ test('provider setup: checked before saving, failed checks save nothing, keys ne
   assert.deepEqual((await call('settings')).data.providers, [], 'A failed check saves nothing')
   assert.equal(credentials.values.size, 0)
 
-  const taken = await call('providers/openai', 'PUT', {
+  const taken = await call('providers/anthropic', 'PUT', {
     ...base,
     key,
     expectedVersion: (await call('settings')).data.providersVersion,
@@ -98,7 +98,7 @@ test('provider setup: checked before saving, failed checks save nothing, keys ne
   assert.deepEqual(taken.data.error, {
     code: 'PROVIDER_ID_TAKEN',
     message: 'Request could not be completed',
-    detail: { provider: 'OpenAI', builtIn: true },
+    detail: { provider: 'Anthropic', builtIn: true },
   })
   const missing = await call('providers/google', 'PUT', {
     displayName: 'Google Gemini',
@@ -129,7 +129,20 @@ test('provider setup: checked before saving, failed checks save nothing, keys ne
   assert.equal(JSON.stringify(settings).includes(key), false, 'No part of a saved key is returned (FR-040)')
   assert.deepEqual(
     settings.builtIns.map(item => item.id),
-    ['openai', 'anthropic', 'google', 'deepseek'],
+    [
+      'openai',
+      'anthropic',
+      'google',
+      'deepseek',
+      'openrouter',
+      'azure',
+      'ollama',
+      'lmstudio',
+      'vllm',
+      'xai',
+      'mistral',
+      'groq',
+    ],
   )
   assert.equal(
     (
@@ -232,7 +245,7 @@ test('generic requests through the OpenCode CLI: admission, events, native resum
           ? `${event.id}:${event.status}`
           : event.kind,
     ),
-    ['status:active', 'model-1:running', 'usage', 'text', 'model-1:completed', 'status:completed'],
+    ['status:active', 'model-1:running', 'text', 'model-1:completed', 'usage', 'status:completed'],
     'The repeated text frame is saved once',
   )
   assert.deepEqual(await client.history(chat.sessionId), [
@@ -327,15 +340,15 @@ test('FR-079: a conversation that outgrows the context is summarized by the runt
   assert.deepEqual(shape(longEvents), [
     'status:active',
     'model-1:running',
-    'usage',
-    'usage',
     'model-1:failed',
     'summary-1:running',
     'summary-1:completed',
     'notice:CONVERSATION_SUMMARIZED',
+    'usage',
     'model-2:running',
     'text',
     'model-2:completed',
+    'usage',
     'status:completed',
   ])
   assert.ok(runs(log)[1].resume?.startsWith('ses_'))

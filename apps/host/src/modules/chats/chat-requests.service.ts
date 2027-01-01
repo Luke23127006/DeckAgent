@@ -95,6 +95,8 @@ export interface ChatRequestDependencies extends ContextInjectionReaders {
   readonly readSlideNodeText?: SlideNodeTextResolver
   /** Keeps only the enabled MCP servers that the user selected; absent means every enabled server. */
   resolveEnabledMcpServerIds?(requested?: readonly string[]): readonly string[]
+  /** Waits for CLI runtime probes before a claude-code or codex selection is checked as selectable. */
+  prepareRuntime?(runtimeId?: string): Promise<void>
   preflightResearch(selected: boolean): Promise<void>
   /** Removes attachment records and managed files left unlinked after a queued turn is deleted. */
   discardAttachments?(sessionId: string, attachmentIds: readonly string[]): Promise<void>
@@ -227,6 +229,12 @@ export class ChatRequestService {
     }
 
     const configured = this.deps.providers.providerSettings()
+
+    if (
+      info.selection !== undefined &&
+      (info.selection.runtimeId === 'claude-code' || info.selection.runtimeId === 'codex')
+    )
+      await this.deps.prepareRuntime?.(info.selection.runtimeId)
 
     if (!info.selection || !this.deps.providers.selectable(info.selection)) {
       const reason = !configured.length

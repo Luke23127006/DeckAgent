@@ -354,19 +354,31 @@ test('availability caches the version, rescan reprobes it and authProbe reports 
 
   await writeMode(log, { auth: 'json-ok' })
   assert.deepEqual(await runtime.authProbe(), { status: 'ok' })
-  await writeMode(log, { auth: 'line-json' })
-  assert.deepEqual(await runtime.authProbe(), { status: 'ok' })
+  const authProbesAfterFirst = (await logEntries(log)).filter(entry => entry.command === 'auth-status').length
   await writeMode(log, { auth: 'json-false' })
+  assert.deepEqual(await runtime.authProbe(), { status: 'ok' })
+  assert.deepEqual(await runtime.authProbe(), { status: 'ok' })
+  assert.equal(
+    (await logEntries(log)).filter(entry => entry.command === 'auth-status').length,
+    authProbesAfterFirst,
+    'Repeated authProbe calls reuse the cached result until rescan',
+  )
+  await runtime.rescan()
   assert.deepEqual(await runtime.authProbe(), {
     status: 'missing',
     hint: 'Run `claude auth login` in a terminal, then click Rescan.',
   })
+  await writeMode(log, { auth: 'line-json' })
+  await runtime.rescan()
+  assert.deepEqual(await runtime.authProbe(), { status: 'ok' })
   await writeMode(log, { auth: 'text-missing' })
+  await runtime.rescan()
   assert.deepEqual(await runtime.authProbe(), {
     status: 'missing',
     hint: 'Run `claude auth login` in a terminal, then click Rescan.',
   })
   await writeMode(log, { authText: 'unexpected', authExit: 0 })
+  await runtime.rescan()
   assert.deepEqual(await runtime.authProbe(), { status: 'unknown' })
 
   const envKeyRuntime = new ClaudeCodeAgentRuntime(root, memoryBindings(), {

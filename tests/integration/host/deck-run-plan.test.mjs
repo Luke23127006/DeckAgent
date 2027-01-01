@@ -192,7 +192,7 @@ test('deck source grants expose the expected tool set for all sixteen flag combi
                 ? ['list_sources', 'read_source', 'find_sources', 'search_sources', 'read_external', 'read_attachment']
                 : []),
               ...((material || briefPublicResearch) && hasResearchSources ? ['read_research'] : []),
-              ...(briefPublicResearch && requestPublicResearch ? ['research_public'] : []),
+              ...(briefPublicResearch && requestPublicResearch ? ['research_public', 'fetch_url'] : []),
             ],
             JSON.stringify({ material, briefPublicResearch, requestPublicResearch, hasResearchSources }),
           )

@@ -425,7 +425,7 @@ test('run configuration applies the run step limit', () => {
   )
 })
 
-test('stream tracker reports cumulative model calls and tokens after each finished step', () => {
+test('stream tracker reports cumulative model calls and tokens after each finished step', async () => {
   const usage = []
   const tracker = createStreamTracker(
     { emit: async () => {} },
@@ -444,6 +444,7 @@ test('stream tracker reports cumulative model calls and tokens after each finish
     sessionID: 'ses_1',
     part: { messageID: 'msg_2', reason: 'stop', tokens: { input: 3 } },
   })
+  await tracker.finalize(false, false)
   assert.deepEqual(usage, [
     { modelCalls: 1, inputTokens: 4, outputTokens: 2 },
     { modelCalls: 2, inputTokens: 7, outputTokens: 2 },

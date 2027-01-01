@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { lstat, mkdir, readdir, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { ModelDescriptor, ModelSelection } from '@deckagent/host-contracts'
 import type {
@@ -565,8 +566,11 @@ export class CodexAgentRuntime implements AgentRuntime {
   readonly label: string = 'Codex CLI (Subscription)'
   private readonly env: NodeJS.ProcessEnv
   private readonly launcher: readonly string[]
+  private readonly abort = new AbortController()
   private locatedExecutable: string | undefined
   private versionProbe: Promise<string | undefined> | undefined
+  private authProbeCache: Promise<RuntimeAuthProbe> | undefined
+  private modelsCache: Promise<readonly ModelDescriptor[]> | undefined
 
   constructor(
     private readonly runtimeRoot: string,
@@ -604,19 +608,32 @@ export class CodexAgentRuntime implements AgentRuntime {
   async rescan(): Promise<RuntimeAvailability> {
     this.locatedExecutable = undefined
     this.versionProbe = undefined
+    this.authProbeCache = undefined
+    this.modelsCache = undefined
     return this.availability()
   }
 
-  async authProbe(): Promise<RuntimeAuthProbe> {
+  /** Aborts any in-flight CLI probe so Host shutdown leaves no child process behind. */
+  close(): void {
+    this.abort.abort()
+  }
+
+  authProbe(): Promise<RuntimeAuthProbe> {
+    if (this.authProbeCache) return this.authProbeCache
+    const probe = this.probeAuth().catch((): RuntimeAuthProbe => ({ status: 'unknown' }))
+    this.authProbeCache = probe
+    return probe
+  }
+
+  private async probeAuth(): Promise<RuntimeAuthProbe> {
     if (this.hasAcceptedApiKey()) return { status: 'ok' }
     const executable = await this.resolveExecutable()
     if (!executable) return { status: 'unknown' }
-    const shared = join(this.runtimeRoot, 'shared')
-    await mkdir(shared, { recursive: true }).catch(() => undefined)
     const result = await runProcess(executable, [...this.launcher, 'login', 'status'], {
-      cwd: shared,
+      // Probes run outside the storage root so an abruptly ended Host cannot lock the data folder on Windows.
+      cwd: tmpdir(),
       env: this.env,
-      signal: AbortSignal.timeout(this.probeTimeout(5_000)),
+      signal: AbortSignal.any([this.abort.signal, AbortSignal.timeout(this.probeTimeout(5_000))]),
       collect: true,
       maxOutputBytes: 4096,
     }).catch(() => ({ startFailed: true, code: null, malformed: false, killed: false, stdout: '', stderr: '' }))
@@ -635,15 +652,20 @@ export class CodexAgentRuntime implements AgentRuntime {
     return { status: 'unknown' }
   }
 
-  async listModels(): Promise<readonly ModelDescriptor[]> {
+  listModels(): Promise<readonly ModelDescriptor[]> {
+    if (this.modelsCache) return this.modelsCache
+    const probe = this.probeModels().catch((): readonly ModelDescriptor[] => codexModels())
+    this.modelsCache = probe
+    return probe
+  }
+
+  private async probeModels(): Promise<readonly ModelDescriptor[]> {
     const executable = await this.resolveExecutable()
     if (!executable) return codexModels()
-    const shared = join(this.runtimeRoot, 'shared')
-    await mkdir(shared, { recursive: true }).catch(() => undefined)
     const result = await runProcess(executable, [...this.launcher, 'debug', 'models'], {
-      cwd: shared,
+      cwd: tmpdir(),
       env: this.env,
-      signal: AbortSignal.timeout(this.probeTimeout(5_000)),
+      signal: AbortSignal.any([this.abort.signal, AbortSignal.timeout(this.probeTimeout(5_000))]),
       collect: true,
       maxOutputBytes: 1024 * 1024,
     }).catch(() => ({ startFailed: true, code: null, malformed: false, killed: false, stdout: '', stderr: '' }))
@@ -797,12 +819,10 @@ export class CodexAgentRuntime implements AgentRuntime {
   private probeVersion(executable: string): Promise<string | undefined> {
     if (this.versionProbe) return this.versionProbe
     const probe = (async () => {
-      const shared = join(this.runtimeRoot, 'shared')
-      await mkdir(shared, { recursive: true }).catch(() => undefined)
       const result = await runProcess(executable, [...this.launcher, '--version'], {
-        cwd: shared,
+        cwd: tmpdir(),
         env: this.env,
-        signal: AbortSignal.timeout(this.probeTimeout(10_000)),
+        signal: AbortSignal.any([this.abort.signal, AbortSignal.timeout(this.probeTimeout(10_000))]),
         collect: true,
         maxOutputBytes: 4096,
       })
