@@ -40,6 +40,21 @@ function stagedState(stage: Stage): string {
   return sha256Hex(JSON.stringify([stage.digest, stage.assets, stage.document, stage.provenance, stage.notes]))
 }
 
+const plainText = (text: string): string => text.replace(/\s+/g, ' ')
+
+/**
+ * The origins of the text of the slide. The model can also record a remark, for example about missing information. A
+ * remark that is not on the slide is no origin of the slide.
+ */
+function slideOrigins(stage: Stage): readonly ContentProvenance[] {
+  if (!stage.document) return stage.provenance
+  const texts = documentText(stage.document).map(plainText)
+  return stage.provenance.filter(origin => {
+    const recorded = plainText(origin.text)
+    return texts.some(text => recorded.includes(text) || text.includes(recorded))
+  })
+}
+
 /** Managed immutable files only. DeckStore owns metadata transactions and active-grant checks. */
 export class ArtifactStorage {
   private readonly imageAttempts = new WeakMap<GenerationGrant, number>()
@@ -280,7 +295,7 @@ export class ArtifactStorage {
     if (
       stage.document &&
       documentText(stage.document).some(
-        text => !stage.provenance.some(p => p.text.replace(/\s+/g, ' ').includes(text.replace(/\s+/g, ' '))),
+        text => !stage.provenance.some(p => plainText(p.text).includes(plainText(text))),
       )
     )
       throw new DeckError('PROVENANCE_REQUIRED', [
@@ -352,8 +367,7 @@ export class ArtifactStorage {
         artifact.preview,
         [
           ...requiredSlideText(slide),
-          ...(stage.document ? documentText(stage.document) : []),
-          ...stage.provenance.map(p => p.text),
+          ...(stage.document ? documentText(stage.document) : stage.provenance.map(p => p.text)),
         ],
         signal,
         'strict',
@@ -392,10 +406,11 @@ export class ArtifactStorage {
   }
 
   private manifest(stage: Stage, generation: GenerationSnapshot, slide: OutlineProposal['slides'][number]): string {
+    const provenance = slideOrigins(stage)
     return JSON.stringify({
       policyVersion: stage.descriptor?.policyVersion ?? 'b04-artifact-v1',
       ...(stage.descriptor ? { artifact: stage.descriptor } : {}),
-      ...(stage.document ? { document: stage.document } : {}),
+      ...(stage.document ? { document: { ...stage.document, provenance } } : {}),
       sourceDigest: stage.digest,
       assets: stage.assets,
       design: generation.design,
@@ -403,7 +418,7 @@ export class ArtifactStorage {
       requestId: stage.grant.requestId,
       intentId: stage.grant.intentId,
       sourceRefs: slide.sources ?? [],
-      provenance: stage.provenance,
+      provenance,
       imageOmissions: (slide.blocks ?? []).flatMap((b, index) =>
         b.kind === 'web-image' && !stage.assets.some(a => this.staging.matchesNeed(stage, a, index, b.query))
           ? [b.query]

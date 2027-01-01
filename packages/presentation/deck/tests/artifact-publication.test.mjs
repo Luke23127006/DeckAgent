@@ -124,6 +124,33 @@ test('published provenance keeps real locations and rejects facts attributed onl
   assert.equal(f.decks.content('chat', slide.slideId, 1).html.includes('concrete example'), false)
 })
 
+// Expected values source: docs/UCs/deck.md (FR-024, FR-024.c).
+test('a remark that is not on the slide does not refuse the slide and is not saved as an origin', async t => {
+  /** The rule of the real render check: the page shows each necessary text. */
+  const renderCheck = async (html, required) => {
+    const shown = html.replace(/<style[\s\S]*?<\/style>|<[^>]+>/g, ' ').replace(/\s+/g, ' ')
+    assert.deepEqual(
+      required.filter(text => !shown.includes(text)),
+      [],
+    )
+  }
+  const f = await fixture(t, { renderCheck })
+  const slideId = f.p.slides[0].slideId
+  const stage = f.cap.begin(slideId, 'title-body')
+  const origins = [
+    { text: 'Purpose', kind: 'wording', origin: 'general-knowledge' },
+    { text: 'Explain the purpose', kind: 'wording', origin: 'general-knowledge' },
+    { text: 'the purpose', kind: 'placeholder', origin: 'unknown' },
+  ]
+  const remark = { text: 'The schedule is not known yet.', kind: 'placeholder', origin: 'unknown' }
+  f.cap.provenance(stage.stageId, [...origins, remark])
+  f.cap.append(stage.stageId, { sequence: 0, text: stage.starter, final: true })
+  const input = { stageId: stage.stageId, slideId, expectedRevision: 0, publicationId: 'with-remark' }
+  assert.deepEqual(await f.cap.validate(input), [])
+  await f.cap.publish(input)
+  assert.deepEqual(f.decks.content('chat', slideId, 1).provenance, origins)
+})
+
 test('chunk retries are exact, only finalized validated artifacts publish, and late writes preserve the last-good revision', async t => {
   const f = await fixture(t)
   const slideId = f.p.slides[0].slideId

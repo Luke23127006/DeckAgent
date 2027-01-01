@@ -45,7 +45,7 @@ const operations = {
   find_slide_image:
     'Find and save a licensed Wikimedia Commons image for a confirmed web-image block. JSON {stageId,slideId,query}; query must exactly match the confirmed block. Use returned asset:<assetId>, preserve its credit and mark unknown licence. No model-generated image is available.',
   record_slide_provenance:
-    'Record content sources before publish. JSON {stageId,entries:[{text,kind:fact|wording|placeholder,evidenceId?,quote?}],notes?}. Facts require an evidenceId from a source read and a quote actually returned by that read. Wording without evidence is labeled general knowledge; placeholders remain explicit. When presenterNotes is requested, supply a separate presenter script in notes.',
+    'Record content sources before publish. JSON {stageId,entries:[{text,kind:fact|wording|placeholder,evidenceId?,quote?}],notes?}. The text of each entry is a title, a text item or a caption of the slide. Give a remark about missing information in the last message, not in an entry. Facts require an evidenceId from a source read and a quote actually returned by that read. Wording without evidence is labeled general knowledge; placeholders remain explicit. When presenterNotes is requested, supply a separate presenter script in notes.',
   read_generation_plan:
     'Read the immutable confirmed plan, theme, source receipts and compatible layout candidates. JSON {}.',
   begin_slide: 'Open a planned slide stage. JSON {slideId,layoutId}.',

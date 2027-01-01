@@ -35,3 +35,4 @@ Notable changes to this repository. The newest changes are at the top.
 - **Freeform overlay editing:** prevent spurious `update-node-box` on fractional-bound clicks, round box sizes up to avoid text wrapping, align inline textarea with moved boxes, and remove textarea scrollbar padding.
 - **Deck previews:** keep thumbnails at their intended width and prevent the mobile slide stage from covering editor controls.
 - **Editor feedback:** show the Notes pressed state across button sizes. Keep save failures and retry actions visible.
+- **Deck generation:** save a slide when the model records a remark that is not on the slide. Do not call that remark a placeholder of the slide in the last message.
