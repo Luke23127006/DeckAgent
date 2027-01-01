@@ -99,10 +99,10 @@ it('shows the logo of the sample slide at its corner and size, and no logo witho
   )
   await waitFor(() => expect(placed.container.querySelector('[data-part="sample-logo"]')).not.toBeNull())
   expect(placed.container.querySelector('[data-part="sample-logo"]')).toHaveStyle({
-    top: '0.556%',
+    top: '2.222%',
     right: '2.5%',
-    height: '3.333%',
-    width: '7.5%',
+    height: '4.444%',
+    width: '20%',
   })
   placed.unmount()
   const bottom = render(
@@ -115,7 +115,7 @@ it('shows the logo of the sample slide at its corner and size, and no logo witho
     </QueryClientProvider>,
   )
   await waitFor(() => expect(bottom.container.querySelector('[data-part="sample-logo"]')).not.toBeNull())
-  expect(bottom.container.querySelector('[data-part="sample-logo"]')).toHaveStyle({ bottom: '0.556%', left: '2.5%' })
+  expect(bottom.container.querySelector('[data-part="sample-logo"]')).toHaveStyle({ bottom: '2.222%', left: '2.5%' })
   bottom.unmount()
   const unplaced = render(
     <QueryClientProvider client={client}>

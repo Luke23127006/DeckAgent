@@ -191,7 +191,7 @@ test('A save needs a placement for the logo', { timeout: 60000 }, async t => {
   assert.equal((await upload('setup-words', 'logo.png', png)).status, 201)
   const words = await start(
     { setupId: 'setup-words', words: 'Use a small bottom-left logo. [workflow]' },
-    { ...empty, logo: { corner: 'bottom-left', size: 'small', from: null } },
+    { ...empty, logo: { corner: 'bottom-left', size: 'small', quote: 'Use a small bottom-left logo.', from: null } },
   )
   assert.equal(words.proposal.logoPlacementFrom, 'words')
   assert.deepEqual(words.proposal.brandAssets[0].placement, { corner: 'bottom-left', size: 'small' })

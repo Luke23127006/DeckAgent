@@ -653,6 +653,49 @@ test('a failed revision restores the last reviewed draft with its edits', async 
   assert.equal(service.version(), 0)
 })
 
+test('a new reading that fails or stops gives the last draft back, and a draft of the reading replaces it', async t => {
+  const db = new SettingsDatabase(':memory:')
+  t.after(() => db.close())
+  const service = system(db.db)
+  const states = new Map()
+  let next = 'completed'
+  const proposals = new DesignSystemProposals({
+    runs: {
+      async start(body) {
+        const requestId = 'run-' + (states.size + 1)
+        if (next === 'completed') {
+          const { tools } = await body.contributions[0].contribute()
+          await tools.executor.execute('propose_design_system', { json: JSON.stringify(reading) })
+        }
+        states.set(requestId, next)
+        return { requestId }
+      },
+      get: id => ({ status: states.get(id) }),
+    },
+    selectable: () => true,
+    files: new BrandFileStore({}),
+    assets: new SqliteBrandAssetStore(db.db),
+    decks: async () => [],
+    catalog: () => service.catalog(),
+    report: id => service.report(id),
+  })
+  const first = await proposals.start(input)
+  const reviewed = proposals.review(first.requestId, { tokens: { gap: 32 } })
+  for (const status of ['failed', 'stopped']) {
+    next = status
+    assert.equal((await proposals.start({ ...input, words: 'Prefer tables.' })).status, status)
+    assert.deepEqual(proposals.proposed(first.requestId), reviewed.proposal)
+  }
+  // Another setup has its own draft.
+  next = 'failed'
+  await proposals.start({ ...input, setupId: 'other' })
+  assert.deepEqual(proposals.proposed(first.requestId), reviewed.proposal)
+  next = 'completed'
+  const second = await proposals.start({ ...input, words: 'Prefer tables.' })
+  assert.equal(second.status, 'proposed')
+  assert.throws(() => proposals.proposed(first.requestId), { code: 'DESIGN_PROPOSAL_NOT_FOUND' })
+})
+
 test('two decks supply separate cover and section styles in either order', async t => {
   const title = color => [
     'rect',

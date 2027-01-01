@@ -379,6 +379,27 @@ it('shows the saved design with the detected layouts and separate exclusions', a
   expect(await screen.findByRole('article', { name: 'Garden Editorial' })).toBeVisible()
 })
 
+it.each([
+  [{ gap: 18, border: 2 }, ['18 px', '2 px'], true],
+  [{}, [], false],
+] as const)('marks only the settings %j as guidance, because the spacing unit changes the slides', async (...row) => {
+  const [tokens, values, isMarked] = row
+  const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+  const design = { ...garden, profile: { layouts: [], tokens, visual: {}, ruleKinds: ['required'] } }
+  server.use(
+    http.get(origin + '/api/design-systems', () => HttpResponse.json({ version: 3, designSystems: [neutral, design] })),
+    http.get(origin + '/api/design-systems/' + garden.id + '/report', () => HttpResponse.json(null)),
+  )
+  mount()
+  const card = await screen.findByRole('article', { name: 'Garden Editorial' })
+  await user.click(within(card).getByRole('button', { name: 'View design' }))
+  await user.click(await screen.findByRole('button', { name: /^Layout & spacing/ }))
+  expect(screen.getByText('8 px')).toBeVisible()
+  for (const value of values) expect(screen.getByText(value)).toBeVisible()
+  const note = 'The design system keeps these settings as guidance. The slides of a deck do not use them.'
+  expect(screen.queryAllByText(note)).toHaveLength(isMarked ? 1 : 0)
+})
+
 it('filters the library by search query and clears an unmatched search', async () => {
   const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
   mount()

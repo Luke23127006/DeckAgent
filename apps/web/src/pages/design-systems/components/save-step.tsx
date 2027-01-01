@@ -68,7 +68,9 @@ export function SaveStep(props: {
             size="cover"
             assets={proposal.brandAssets}
             frame={resolved.frame}
+            hasFrame={proposal.frame.length > 0}
             cover={coverStyle}
+            slideLayout={resolved.slideLayout}
           >
             {isCover ? undefined : <DesignPreview proposal={{ ...proposal, ...resolved }} kind={slideId} />}
           </DesignSample>
@@ -80,7 +82,7 @@ export function SaveStep(props: {
         </div>
 
         {target ? (
-          <p className="m-0 text-sm">{text.keepsName(target.name, target.version + 1)}</p>
+          <p className="m-0 text-sm wrap-anywhere">{text.keepsName(target.name, target.version + 1)}</p>
         ) : (
           <div className="grid min-w-0 gap-2">
             <label htmlFor={`${id}-name`} className="text-sm font-semibold">

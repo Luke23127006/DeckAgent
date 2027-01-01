@@ -164,7 +164,7 @@ test('A reading with a wrong source shape is invalid', () => {
     { ...base, rules: ['A rule.'], ruleSources: [] },
     { ...base, rules: ['A rule.'], ruleSources: [{ file: 'brand.pdf' }] },
     { ...base, rules: ['A rule.'], ruleSources: [{ ...ok, location: '  ' }] },
-    { ...base, rules: ['A rule.'], ruleSources: [{ ...ok, location: 'x'.repeat(101) }] },
+    { ...base, rules: ['A rule.'], ruleSources: [{ ...ok, location: 'x'.repeat(601) }] },
     { ...base, fileSources: { 'color.accent': ok } },
     { ...base, fileSources: { 'color.accent': null }, theme: { 'color.accent': '#F26B1D' } },
     { ...base, notUsed: [{ text: 'A rule.', reason: 'A reason.' }] },

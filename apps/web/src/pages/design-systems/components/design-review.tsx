@@ -1,6 +1,8 @@
 import {
   decodeDesignReviewPatch,
   designLayoutIds,
+  editedSizeLimits,
+  surfaceLimits,
   type DesignReviewPatch,
   type DesignSystemProposal,
 } from '@deckagent/host-contracts'
@@ -11,6 +13,7 @@ import { cn } from '../../../components/ui/cn.ts'
 import {
   designReviewText as text,
   designSystemSetupText as setupText,
+  blockingIssues,
   designSystemsText,
   reviewMessage,
   slideColorNote,
@@ -87,19 +90,13 @@ export function applyDraftPreview(proposal: DesignSystemProposal, draft: DesignR
   }
 }
 
-export function ReviewNotes({
-  warnings,
-  editing,
-}: {
-  readonly warnings: readonly string[]
-  readonly editing: boolean
-}) {
+export function ReviewNotes({ warnings }: { readonly warnings: readonly string[] }) {
   const notes: string[] = []
   const samples: { readonly label: string | undefined; readonly colors: readonly string[] }[] = []
   for (const warning of warnings) {
     const sample = slideColorNote(warning)
     if (sample) samples.push(sample)
-    else notes.push(reviewMessage(warning, editing))
+    else notes.push(reviewMessage(warning))
   }
   return (
     <aside
@@ -153,20 +150,17 @@ export function ReviewNotices(props: {
   const { words, answers } = props.input
   const { review } = props.proposal
   const questions = review?.questions ?? []
-  const issues = [...new Set(review?.blocking.map(message => reviewMessage(message, false)))]
-  const hasContrastIssue = (review?.blocking ?? []).some(message =>
-    message.startsWith('Increase contrast between color.text and '),
-  )
+  const issues = blockingIssues(review?.blocking ?? [])
 
   return (
     <div className="grid min-w-0 gap-3 text-sm">
-      {issues.map((msg, index) => (
+      {issues.map((issue, index) => (
         <div key={index} className="grid gap-2.5 rounded-xl border border-destructive/40 bg-muted/60 p-3.5 text-sm">
           <p className="m-0 flex items-start gap-2 leading-relaxed text-destructive" role="alert">
             <TriangleAlert size={16} strokeWidth={1.75} className="mt-0.5 shrink-0" aria-hidden />
-            <span>{msg}</span>
+            <span>{issue.text}</span>
           </p>
-          {hasContrastIssue && index === 0 && (
+          {issue.isColor && (
             <div>
               <Button type="button" disabled={props.busy} onClick={props.onAdjustColors}>
                 {text.adjustColors}
@@ -206,7 +200,7 @@ export function ReviewNotices(props: {
         </div>
       )}
 
-      {!!review?.warnings.length && <ReviewNotes warnings={review.warnings} editing={false} />}
+      {!!review?.warnings.length && <ReviewNotes warnings={review.warnings} />}
     </div>
   )
 }
@@ -277,6 +271,7 @@ export function RefineBar(props: {
 const ColorRowEditor = memo(function ColorRowEditor(props: {
   readonly role: keyof typeof text.colors
   readonly label: string
+  readonly note: string | undefined
   readonly value: string
   readonly originalValue: string
   readonly expanded: boolean
@@ -316,6 +311,7 @@ const ColorRowEditor = memo(function ColorRowEditor(props: {
           <span className="grid min-w-0 flex-1 gap-0.5 leading-snug">
             <strong className="truncate text-sm font-medium">{label}</strong>
             <small className="truncate text-xs font-normal text-muted-foreground">{colorName(value)}</small>
+            {props.note && <small className="text-xs font-normal text-muted-foreground">{props.note}</small>}
           </span>
           <ChevronDown
             size={15}
@@ -412,6 +408,48 @@ const ColorRowEditor = memo(function ColorRowEditor(props: {
   )
 })
 
+/**
+ * A number of the draft. It shows the characters that the user typed, because a number is not complete at each key. An
+ * empty field shows the value that stays.
+ */
+function NumberField(props: {
+  readonly name: string
+  readonly label: string
+  readonly typed: string | undefined
+  readonly value: number | undefined
+  readonly kept: number | undefined
+  readonly min: number
+  readonly max: number
+  readonly step?: number
+  readonly disabled: boolean
+  readonly onType: (value: string) => void
+}) {
+  return (
+    <label className="grid gap-1.5 text-xs font-medium">
+      <span>{props.label}</span>
+      <input
+        type="number"
+        name={props.name}
+        min={props.min}
+        max={props.max}
+        step={props.step}
+        disabled={props.disabled}
+        className={field}
+        placeholder={props.kept === undefined ? undefined : String(props.kept)}
+        value={props.typed ?? String(props.value ?? '')}
+        onChange={event => props.onType(event.target.value)}
+      />
+    </label>
+  )
+}
+
+/** The limits of the values that the user can type in this section. */
+function invalidText(section: EditorSection) {
+  if (section === 'typography') return text.invalidSizes(editedSizeLimits)
+  if (section === 'layout' || section === 'components') return text.invalidSurface(surfaceLimits)
+  return text.invalid
+}
+
 /** Focused section editor matching studio.html's inline drill-down inspector with live preview. */
 export function SectionEditor(props: {
   readonly section: EditorSection
@@ -420,6 +458,8 @@ export function SectionEditor(props: {
   readonly source: DesignSystemProposal
   readonly draft: DesignReviewPatch
   readonly busy: boolean
+  /** Why the Host refused the last change of the draft. */
+  readonly refusal: string | undefined
   readonly choice: PlacementChoice
   readonly onChoosePlacement: (choice: PlacementChoice) => void
   readonly onDraftChange: (patch: DesignReviewPatch) => void
@@ -438,6 +478,9 @@ export function SectionEditor(props: {
   const [visual, setVisual] = useState<(typeof VISUALS)[number]>('image')
   const [newRuleText, setNewRuleText] = useState('')
   const [newRuleKind, setNewRuleKind] = useState<(typeof RULE_KINDS)[number]>('preferred')
+  // The patch with each value that the user typed. The draft and its preview take it only when all values are correct.
+  const [edit, setEdit] = useState(draft)
+  const [typed, setTyped] = useState<ReadonlyMap<string, string>>(new Map())
   const [invalid, setInvalid] = useState(false)
 
   const unit = proposal.theme['space.unit']
@@ -447,7 +490,10 @@ export function SectionEditor(props: {
     modular: { gap: unit, radius: unit * 2, border: 1 },
   }
 
+  const type = (name: string, value: string) => setTyped(current => new Map(current).set(name, value))
+
   const updatePatch = (next: DesignReviewPatch, validate = true) => {
+    setEdit(next)
     if (!validate) {
       setInvalid(false)
       props.onDraftChange(next)
@@ -464,47 +510,47 @@ export function SectionEditor(props: {
 
   const setThemeValue = (
     key: keyof typeof text.colors | keyof typeof text.type,
-    value: string | number,
+    value: string | number | undefined,
     validate = true,
   ) => {
-    const nextTheme: NonNullable<DesignReviewPatch['theme']> = { ...draft.theme, [key]: value }
-    if (String(value).toUpperCase() === String(proposal.theme[key]).toUpperCase()) {
+    const nextTheme: NonNullable<DesignReviewPatch['theme']> = { ...edit.theme, [key]: value }
+    if (value === undefined || String(value).toUpperCase() === String(proposal.theme[key]).toUpperCase()) {
       delete nextTheme[key]
     }
-    const { theme: _prev, ...rest } = draft
+    const { theme: _prev, ...rest } = edit
     updatePatch(Object.keys(nextTheme).length ? { ...rest, theme: nextTheme } : rest, validate)
   }
 
   const setTokenValue = (key: (typeof TOKEN_KEYS)[number], raw: string) => {
-    const nextTokens = { ...draft.tokens }
+    const nextTokens = { ...edit.tokens }
     if (!raw.trim()) delete nextTokens[key]
     else nextTokens[key] = Number(raw)
-    const { tokens: _prev, ...rest } = draft
+    const { tokens: _prev, ...rest } = edit
     updatePatch(Object.keys(nextTokens).length ? { ...rest, tokens: nextTokens } : rest)
   }
 
   const setComponentValue = (id: (typeof COMPONENTS)[number], key: 'gap' | 'radius' | 'border', raw: string) => {
-    const existing = { ...draft.components?.[id] }
+    const existing = { ...edit.components?.[id] }
     if (!raw.trim()) delete existing[key]
     else existing[key] = Number(raw)
-    const nextComponents = { ...draft.components }
+    const nextComponents = { ...edit.components }
     if (Object.keys(existing).length) nextComponents[id] = existing
     else delete nextComponents[id]
-    const { components: _prev, ...rest } = draft
+    const { components: _prev, ...rest } = edit
     updatePatch(Object.keys(nextComponents).length ? { ...rest, components: nextComponents } : rest)
   }
 
   const setVisualValue = (id: (typeof VISUALS)[number], value: string) => {
-    const nextVisual = { ...draft.visual }
+    const nextVisual = { ...edit.visual }
     if (!value.trim()) delete nextVisual[id]
     else nextVisual[id] = value
-    const { visual: _prev, ...rest } = draft
+    const { visual: _prev, ...rest } = edit
     updatePatch(Object.keys(nextVisual).length ? { ...rest, visual: nextVisual } : rest)
   }
 
   const commit = () => {
     const candidate: DesignReviewPatch = {
-      ...draft,
+      ...edit,
       ...(section === 'rules' && newRuleText.trim() ? { rule: { text: newRuleText.trim(), kind: newRuleKind } } : {}),
     }
     try {
@@ -529,6 +575,7 @@ export function SectionEditor(props: {
             key={role}
             role={role}
             label={text.colors[role]}
+            note={text.guidanceColors[role]}
             value={live.theme[role]}
             originalValue={proposal.theme[role]}
             expanded={expandedColor === role}
@@ -554,22 +601,22 @@ export function SectionEditor(props: {
         </div>
         <div className="grid grid-cols-2 gap-3">
           {TYPE_KEYS.map(role => (
-            <label key={role} className="grid gap-1.5 text-xs font-medium">
-              <span>{text.type[role]}</span>
-              <input
-                type="number"
-                step={role === 'type.lineHeight' ? 0.05 : 1}
-                min={0}
-                name={role}
-                disabled={busy}
-                className={field}
-                value={live.theme[role]}
-                onChange={event => {
-                  const num = Number(event.target.value)
-                  if (!Number.isNaN(num)) setThemeValue(role, num)
-                }}
-              />
-            </label>
+            <NumberField
+              key={role}
+              name={role}
+              label={text.type[role]}
+              typed={typed.get(role)}
+              value={live.theme[role]}
+              kept={proposal.theme[role]}
+              min={0}
+              max={editedSizeLimits[role]}
+              step={role === 'type.lineHeight' ? 0.05 : 1}
+              disabled={busy}
+              onType={value => {
+                type(role, value)
+                setThemeValue(role, value.trim() ? Number(value) : undefined)
+              }}
+            />
           ))}
         </div>
       </div>
@@ -593,12 +640,14 @@ export function SectionEditor(props: {
                 disabled={busy}
                 onClick={() => {
                   setPreset(id)
+                  // The preset gives new values to all fields of this group except the grid columns.
+                  setTyped(current => new Map([...current].filter(([name]) => name === 'gridColumns')))
                   const opts = presetOptions[id]
                   updatePatch({
-                    ...draft,
+                    ...edit,
                     direction: text[id],
                     tokens: {
-                      ...draft.tokens,
+                      ...edit.tokens,
                       gap: Math.min(96, opts.gap),
                       radius: Math.min(96, opts.radius),
                       border: opts.border,
@@ -610,7 +659,7 @@ export function SectionEditor(props: {
               </Button>
             ))}
           </div>
-          <p className="m-0 text-xs text-muted-foreground">{text.presetHint}</p>
+          <p className="m-0 text-xs text-muted-foreground">{text.guidanceOnly}</p>
         </div>
 
         <label className="grid gap-1.5 text-xs font-medium">
@@ -620,30 +669,34 @@ export function SectionEditor(props: {
             name="direction"
             maxLength={200}
             disabled={busy}
-            value={draft.direction ?? proposal.review?.direction ?? ''}
+            placeholder={proposal.review?.direction}
+            value={typed.get('direction') ?? edit.direction ?? proposal.review?.direction ?? ''}
             onChange={event => {
-              const value = event.target.value.trim()
-              const { direction: _prev, ...rest } = draft
-              updatePatch(value ? { ...rest, direction: value } : rest)
+              const { value } = event.target
+              type('direction', value)
+              const { direction: _prev, ...rest } = edit
+              updatePatch(value.trim() ? { ...rest, direction: value } : rest)
             }}
           />
         </label>
 
         <div className="grid grid-cols-2 gap-3">
           {TOKEN_KEYS.map(key => (
-            <label key={key} className="grid gap-1.5 text-xs font-medium">
-              <span>{text.tokens[key]}</span>
-              <input
-                type="number"
-                name={key}
-                min={key === 'gridColumns' ? 1 : 0}
-                max={key === 'gridColumns' ? 24 : key === 'border' ? 8 : 96}
-                disabled={busy}
-                className={field}
-                value={live.profile?.tokens?.[key] ?? ''}
-                onChange={event => setTokenValue(key, event.target.value)}
-              />
-            </label>
+            <NumberField
+              key={key}
+              name={key}
+              label={text.tokens[key]}
+              typed={typed.get(key)}
+              value={live.profile?.tokens[key]}
+              kept={proposal.profile?.tokens[key]}
+              min={key === 'gridColumns' ? 1 : 0}
+              max={surfaceLimits[key]}
+              disabled={busy}
+              onType={value => {
+                type(key, value)
+                setTokenValue(key, value)
+              }}
+            />
           ))}
         </div>
 
@@ -653,10 +706,10 @@ export function SectionEditor(props: {
             className={field}
             name="layout"
             disabled={busy}
-            value={draft.layout ?? ''}
+            value={edit.layout ?? ''}
             onChange={event => {
               const val = designLayoutIds.find(item => item === event.target.value)
-              const { layout: _prev, ...rest } = draft
+              const { layout: _prev, ...rest } = edit
               updatePatch(val ? { ...rest, layout: val } : rest)
             }}
           >
@@ -753,22 +806,28 @@ export function SectionEditor(props: {
           </div>
         </div>
         <div className="grid grid-cols-3 gap-2.5">
-          {(['gap', 'radius', 'border'] as const).map(key => (
-            <label key={key} className="grid gap-1.5 text-xs font-medium">
-              <span>{text.tokens[key]}</span>
-              <input
-                type="number"
+          {(['gap', 'radius', 'border'] as const).map(key => {
+            const name = `${component}.${key}`
+            return (
+              <NumberField
+                key={name}
+                name={name}
+                label={text.tokens[key]}
+                typed={typed.get(name)}
+                value={live.profile?.components?.[component]?.[key]}
+                kept={proposal.profile?.components?.[component]?.[key]}
                 min={0}
-                max={key === 'border' ? 8 : 96}
-                name={`${component}.${key}`}
+                max={surfaceLimits[key]}
                 disabled={busy}
-                className={field}
-                value={live.profile?.components?.[component]?.[key] ?? ''}
-                onChange={event => setComponentValue(component, key, event.target.value)}
+                onType={value => {
+                  type(name, value)
+                  setComponentValue(component, key, value)
+                }}
               />
-            </label>
-          ))}
+            )
+          })}
         </div>
+        <p className="m-0 text-xs text-muted-foreground">{text.guidanceOnly}</p>
         {proposal.frame.length > 0 && (
           <div className="flex items-center justify-between gap-2 border-t border-border pt-3 text-sm">
             <div className="grid gap-0.5">
@@ -822,10 +881,15 @@ export function SectionEditor(props: {
             className={cn(field, 'min-h-24 resize-y')}
             name={`guidance.${visual}`}
             disabled={busy}
-            value={live.profile?.visual?.[visual] ?? ''}
-            onChange={event => setVisualValue(visual, event.target.value)}
+            placeholder={proposal.profile?.visual[visual]}
+            value={typed.get(`guidance.${visual}`) ?? live.profile?.visual[visual] ?? ''}
+            onChange={event => {
+              type(`guidance.${visual}`, event.target.value)
+              setVisualValue(visual, event.target.value)
+            }}
           />
         </label>
+        <p className="m-0 text-xs text-muted-foreground">{text.guidanceOnly}</p>
       </div>
     )
   } else if (section === 'logo') {
@@ -971,13 +1035,13 @@ export function SectionEditor(props: {
 
       <div className="min-w-0 flex-1">{editorBody}</div>
 
-      {invalid && (
+      {(invalid || props.refusal) && (
         <p role="alert" className="m-0 text-sm text-destructive">
-          {text.invalid}
+          {invalid ? invalidText(section) : props.refusal}
         </p>
       )}
 
-      <div className="sticky bottom-0 flex items-center justify-between gap-2 border-t border-border bg-card pt-3.5 pb-1">
+      <div className="sticky bottom-0 flex items-center justify-between gap-2 border-t border-border bg-(--s-card) py-3.5 @3xl/studio:-bottom-6">
         <Button type="button" variant="ghost" disabled={busy} onClick={props.onDiscard}>
           {text.cancel}
         </Button>

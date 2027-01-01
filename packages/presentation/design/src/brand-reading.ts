@@ -19,7 +19,8 @@ const FONT_ROLES = ['font.heading', 'font.body'] as const
 const READING_KEYS = ['theme', 'rules', 'notUsed', 'conflicts', 'fileSources', 'ruleSources']
 const SYSTEM_FONT = 'system-ui, sans-serif'
 const NAME_LIMIT = 200
-const LOCATION_LIMIT = 100
+// The path of a file in a ZIP file can have 512 characters, and its line numbers come before it.
+const LOCATION_LIMIT = 600
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   !!value && typeof value === 'object' && !Array.isArray(value)
@@ -183,19 +184,24 @@ export function applyBrandReading(from: DesignSystem, reading: unknown, files: r
   }
 }
 
-/** The placement of the logo that a reading gives, with the file that it comes from, or `null` (FR-099.h). */
-export function readLogoPlacement(
-  reading: unknown,
-  files: readonly string[],
-): { readonly placement: LogoPlacement; readonly from: BrandSource | null } | null {
+/** The placement of the logo that a reading gives, with its sentence and the file of the sentence. */
+export interface LogoReading {
+  readonly placement: LogoPlacement
+  readonly quote: string
+  /** `null` when the sentence is in the words of the user. */
+  readonly from: BrandSource | null
+}
+
+/** The placement of the logo that a reading gives, or `null` (FR-099.h). */
+export function readLogoPlacement(reading: unknown, files: readonly string[]): LogoReading | null {
   if (!isRecord(reading) || reading.logo === undefined || reading.logo === null) return null
   const logo = reading.logo
-  if (!isRecord(logo) || !exactly(logo, ['corner', 'size', 'from']))
-    return invalid('logo needs exactly the keys corner, size and from.')
+  if (!isRecord(logo) || !exactly(logo, ['corner', 'size', 'quote', 'from']))
+    return invalid('logo needs exactly the keys corner, size, quote and from.')
   const placement = validPlacement({ corner: logo.corner, size: logo.size })
   if (!placement)
     return invalid('logo needs a corner of ' + CORNERS.join(', ') + ' and a size of ' + SIZES.join(', ') + '.')
-  return { placement, from: optionalSource(logo.from, files) }
+  return { placement, quote: trimmed(logo.quote), from: optionalSource(logo.from, files) }
 }
 
 /** The font family of a font asset: `da-` and the first 16 hex characters of its hash. */

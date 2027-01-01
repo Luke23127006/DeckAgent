@@ -69,6 +69,9 @@ export function validateBriefDraft(value: unknown, catalog: DesignCatalog = buil
   return draft
 }
 
+const visualSelection = (draft: BriefDraft) =>
+  JSON.stringify([draft.template, draft.designSystem, draft.themeOverrides])
+
 /** Internal implementation; DeckStore owns all transactions. */
 export class BriefStorage {
   constructor(
@@ -98,7 +101,11 @@ export class BriefStorage {
     return this.decode(row)
   }
 
-  save(sessionId: string, input: { readonly expectedVersion: number; readonly draft: unknown }): BriefRecord {
+  /** Saves a new version. A draft with the visual selection of `restored` keeps the design that this Brief froze. */
+  save(
+    sessionId: string,
+    input: { readonly expectedVersion: number; readonly draft: unknown; readonly restored?: BriefRecord | undefined },
+  ): BriefRecord {
     if (!validId(sessionId) || !input || !Number.isSafeInteger(input.expectedVersion) || input.expectedVersion < 0)
       throw new DeckError('BRIEF_INVALID')
 
@@ -107,22 +114,24 @@ export class BriefStorage {
     if (previous.version !== input.expectedVersion) throw new DeckError('BRIEF_STALE')
 
     const catalog = this.catalog()
-    const draft = validateBriefDraft(input.draft, catalog)
+    const { restored } = input
+    const isFrozen =
+      !!restored?.design && visualSelection(decodeBriefDraft(input.draft)) === visualSelection(restored.draft)
+    const draft = isFrozen ? decodeBriefDraft(input.draft) : validateBriefDraft(input.draft, catalog)
     const briefId = previous.current?.briefId ?? `brief-${randomUUID()}`
     const version = previous.version + 1
     const createdAt = new Date().toISOString()
-    const design =
-      draft.generationFormat === 'html'
-        ? resolveDesign(
-            {
-              format: 'html',
-              ...(draft.template ? { template: draft.template } : {}),
-              ...(draft.designSystem ? { designSystem: draft.designSystem } : {}),
-              ...(draft.themeOverrides ? { overrides: draft.themeOverrides } : {}),
-            },
-            catalog,
-          )
-        : null
+    const live = () =>
+      resolveDesign(
+        {
+          format: 'html',
+          ...(draft.template ? { template: draft.template } : {}),
+          ...(draft.designSystem ? { designSystem: draft.designSystem } : {}),
+          ...(draft.themeOverrides ? { overrides: draft.themeOverrides } : {}),
+        },
+        catalog,
+      )
+    const design = draft.generationFormat !== 'html' ? null : isFrozen ? restored.design : live()
 
     this.db
       .prepare(

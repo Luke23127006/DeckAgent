@@ -184,11 +184,18 @@ export const BrandFilesArea = memo(function BrandFilesArea(props: { readonly fil
               >
                 <X size={14} strokeWidth={1.75} aria-hidden />
               </Button>
-              {row.kind === 'image' && row.state === 'ready' && row.use === null && row.useSource === null && (
-                <span className="w-full text-sm leading-relaxed text-muted-foreground">
-                  {row.byteSize <= LOGO_MAX_BYTES ? text.chooseImageUse : text.largeImageUse}
-                </span>
-              )}
+              {(row.kind === 'image' || row.kind === 'font') &&
+                row.state === 'ready' &&
+                row.use === null &&
+                row.useSource === null && (
+                  <span className="w-full text-sm leading-relaxed text-muted-foreground">
+                    {row.kind === 'font'
+                      ? text.chooseFontUse
+                      : row.byteSize <= LOGO_MAX_BYTES
+                        ? text.chooseImageUse
+                        : text.largeImageUse}
+                  </span>
+                )}
             </li>
           ))}
         </ul>

@@ -1,13 +1,14 @@
+import type { ReactNode } from 'react'
 import type { DesignSystemProposal } from '@deckagent/host-contracts'
-import { designReviewText as text, designSystemSetupText as setupText } from '../../../text.ts'
-import { relativeLuminance } from './design-colors.ts'
+import { type SampleDesign, SampleSlide, slidePx } from '../../../components/design-sample.tsx'
+import { designSystemSetupText as setupText } from '../../../text.ts'
 
 export type PreviewDesign = Pick<DesignSystemProposal, 'theme' | 'brandAssets' | 'frame' | 'profile' | 'review'> & {
   readonly slideLayout?: DesignSystemProposal['slideLayout']
   readonly preview?: DesignSystemProposal['preview']
 }
 
-export const SAMPLE_SLIDES = ['cover', 'content', 'cards', 'chart', 'table', 'quote'] as const
+export const SAMPLE_SLIDES = ['cover', 'content', 'cards', 'figures', 'table', 'quote'] as const
 
 export type SampleSlideId = (typeof SAMPLE_SLIDES)[number]
 
@@ -19,8 +20,8 @@ export function sampleSlideLabel(id: SampleSlideId): string {
       return setupText.contentPreview
     case 'cards':
       return setupText.cardsPreview
-    case 'chart':
-      return setupText.chartPreview
+    case 'figures':
+      return setupText.figuresPreview
     case 'table':
       return setupText.tablePreview
     case 'quote':
@@ -28,353 +29,226 @@ export function sampleSlideLabel(id: SampleSlideId): string {
   }
 }
 
-/** Miniature visual representation for slide strip thumbnails (avoids unreadable 2px text and duplicate text nodes). */
+/** A line of text of a thumbnail, as a bar. */
+function Bar(props: { readonly color: string; readonly className: string }) {
+  return <span className={`block rounded-xs ${props.className}`} style={{ backgroundColor: props.color }} />
+}
+
+/** The slide as bars and boxes at the places of the real slide, because text is not readable at this size. */
 export function ThumbnailSlide({ design, kind }: { readonly design: PreviewDesign; readonly kind: SampleSlideId }) {
   const isCover = kind === 'cover'
   const resolved = design.preview?.[isCover ? 'cover' : 'content'] ?? design
-  const { theme } = resolved
-  const { profile } = design
-  const coverStyle = isCover ? resolved.slideLayout?.cover : undefined
-  const accents = [theme['color.accent'], theme['color.accent2'], theme['color.accent3']]
-  const radius = Math.min(6, Math.round((profile?.tokens.radius ?? 8) / 3))
+  const { theme, slideLayout } = resolved
+  const gradient = isCover ? slideLayout?.cover?.gradient : undefined
+  const isCentered = slideLayout?.titleAlign === 'center'
+  const surface = {
+    backgroundColor: theme['color.surface'],
+    borderColor: theme['color.border'],
+  }
+  const title = <Bar color={theme['color.text']} className="h-1.5 w-1/2" />
+
+  let content: ReactNode
+  if (kind === 'cover')
+    content = (
+      <div className={`grid h-full content-center gap-1.5 ${isCentered ? 'justify-items-center' : ''}`}>
+        <Bar color={theme['color.text']} className="h-2 w-3/5" />
+        <Bar color={theme['color.text']} className="h-1 w-2/5" />
+      </div>
+    )
+  else if (kind === 'quote')
+    content = (
+      <div className={`grid h-full content-center gap-1.5 ${isCentered ? 'justify-items-center' : ''}`}>
+        {title}
+        <div className="grid w-full gap-1 border-l-2 pl-1.5" style={{ borderColor: theme['color.accent'] }}>
+          <Bar color={theme['color.text']} className="h-2 w-11/12" />
+          <Bar color={theme['color.text']} className="h-2 w-2/3" />
+        </div>
+        <Bar color={theme['color.muted']} className="h-1 w-1/3" />
+      </div>
+    )
+  else
+    content = (
+      <div className={`grid h-full grid-rows-[auto_1fr] gap-1 ${isCentered ? 'justify-items-center' : ''}`}>
+        {title}
+        {kind === 'content' && (
+          <div className="grid w-full content-center gap-1.5">
+            {['w-3/4', 'w-3/5', 'w-2/3'].map(width => (
+              <div key={width} className="flex items-center gap-1">
+                <Bar color={theme['color.text']} className="size-1 rounded-full" />
+                <Bar color={theme['color.text']} className={`h-1 ${width}`} />
+              </div>
+            ))}
+          </div>
+        )}
+        {(kind === 'cards' || kind === 'figures') && (
+          <div className="grid w-full grid-cols-3 content-center gap-1">
+            {[0, 1, 2].map(index => (
+              <div
+                key={index}
+                className={`grid content-center gap-1 rounded-sm border p-1 ${kind === 'figures' ? 'h-8' : 'h-6'}`}
+                style={surface}
+              >
+                <Bar color={theme['color.accent']} className={kind === 'figures' ? 'h-1.5 w-1/2' : 'h-1 w-2/3'} />
+                <Bar color={theme['color.text']} className="h-0.5 w-full" />
+              </div>
+            ))}
+          </div>
+        )}
+        {kind === 'table' && (
+          <div className="grid w-full content-center">
+            {[0, 1, 2, 3].map(row => (
+              <span
+                key={row}
+                className="block h-2 border-b"
+                style={{
+                  borderColor: theme['color.border'],
+                  backgroundColor: row === 0 ? theme['color.accent'] : undefined,
+                }}
+              />
+            ))}
+          </div>
+        )}
+      </div>
+    )
 
   return (
     <div
       aria-hidden
-      className="relative aspect-video w-full overflow-hidden border border-(--line)"
+      className="aspect-video w-full overflow-hidden border border-(--line) p-[5%]"
       style={{
         backgroundColor: theme['color.background'],
-        backgroundImage: coverStyle?.gradient
-          ? `linear-gradient(135deg, ${theme['color.background']}, ${coverStyle.gradient})`
-          : undefined,
+        backgroundImage: gradient ? `linear-gradient(135deg, ${theme['color.background']}, ${gradient})` : undefined,
       }}
     >
-      {kind === 'cover' && (
-        <svg className="absolute inset-0 size-full" viewBox="0 0 160 90">
-          <path fill={theme['color.accent']} d="M97 79V43a26 26 0 0 1 51 0v36Z" />
-          <path fill={theme['color.accent2']} d="M97 79V51a28 28 0 0 1 28 28Z" />
-          <circle fill={theme['color.accent3']} cx="135" cy="31" r="8.5" />
-          <rect x="12" y="16" width="12" height="2.5" rx="1" fill={theme['color.accent']} />
-          <rect x="12" y="34" width="54" height="7" rx="2" fill={theme['color.text']} />
-          <rect x="12" y="45" width="40" height="7" rx="2" fill={theme['color.text']} />
-          <rect x="12" y="61" width="38" height="3.5" rx="1.5" fill={theme['color.muted']} />
-        </svg>
-      )}
-      {kind === 'content' && (
-        <div className="absolute inset-[13%] grid grid-rows-[auto_1fr] gap-1.5">
-          <span className="block h-1.5 w-2/3 rounded-xs" style={{ backgroundColor: theme['color.text'] }} />
-          <div className="grid gap-1">
-            {[72, 48, 61].map((pct, index) => (
-              <div
-                key={pct}
-                className="flex items-center gap-1 rounded-xs px-1"
-                style={{ backgroundColor: index % 2 === 0 ? theme['color.surface'] : undefined }}
-              >
-                <span className="h-1 w-1/4 rounded-xs" style={{ backgroundColor: theme['color.muted'] }} />
-                <span
-                  className="block h-1.5 flex-1 overflow-hidden rounded-xs"
-                  style={{ backgroundColor: theme['color.border'] }}
-                >
-                  <span className="block h-full" style={{ width: `${pct}%`, backgroundColor: accents[index] }} />
-                </span>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-      {kind === 'cards' && (
-        <div className="absolute inset-[13%] grid grid-rows-[auto_1fr] gap-1.5">
-          <span className="block h-1.5 w-1/2 rounded-xs" style={{ backgroundColor: theme['color.text'] }} />
-          <div className="grid grid-cols-3 gap-1">
-            {accents.map((accent, index) => (
-              <div
-                key={index}
-                className="grid content-start gap-1 border p-1"
-                style={{
-                  backgroundColor: theme['color.surface'],
-                  borderColor: theme['color.border'],
-                  borderRadius: radius,
-                }}
-              >
-                <span className="block size-2 rounded-full" style={{ backgroundColor: accent }} />
-                <span className="block h-1 w-3/4 rounded-xs" style={{ backgroundColor: theme['color.text'] }} />
-                <span className="block h-0.5 w-full rounded-xs" style={{ backgroundColor: theme['color.muted'] }} />
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-      {kind === 'chart' && (
-        <div className="absolute inset-[13%] grid grid-rows-[auto_1fr] gap-1.5">
-          <span className="block h-1.5 w-1/2 rounded-xs" style={{ backgroundColor: theme['color.text'] }} />
-          <div className="grid content-center gap-1.5">
-            {[72, 48, 61].map((pct, index) => (
-              <div key={pct} className="flex items-center gap-1">
-                <span className="h-1 w-1/5 rounded-xs" style={{ backgroundColor: theme['color.muted'] }} />
-                <span
-                  className="block h-1.5 flex-1 overflow-hidden rounded-full"
-                  style={{ backgroundColor: theme['color.surface'] }}
-                >
-                  <span
-                    className="block h-full rounded-full"
-                    style={{ width: `${pct}%`, backgroundColor: accents[index] }}
-                  />
-                </span>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-      {kind === 'table' && (
-        <div className="absolute inset-[13%] grid grid-rows-[auto_1fr] gap-1.5">
-          <span className="block h-1.5 w-1/2 rounded-xs" style={{ backgroundColor: theme['color.text'] }} />
-          <div
-            className="grid grid-rows-4 overflow-hidden border"
-            style={{ borderColor: theme['color.border'], borderRadius: radius }}
-          >
-            <span className="block" style={{ backgroundColor: theme['color.accent'] }} />
-            <span className="block" style={{ backgroundColor: theme['color.background'] }} />
-            <span className="block" style={{ backgroundColor: theme['color.surface'] }} />
-            <span className="block" style={{ backgroundColor: theme['color.background'] }} />
-          </div>
-        </div>
-      )}
-      {kind === 'quote' && (
-        <div className="absolute inset-[15%] flex flex-col justify-center gap-1.5">
-          <span className="block h-0.5 w-4" style={{ backgroundColor: theme['color.accent'] }} />
-          <span className="block h-1.5 w-11/12 rounded-xs" style={{ backgroundColor: theme['color.text'] }} />
-          <span className="block h-1.5 w-3/4 rounded-xs" style={{ backgroundColor: theme['color.text'] }} />
-          <span className="block h-1 w-1/3 rounded-xs" style={{ backgroundColor: theme['color.muted'] }} />
-        </div>
-      )}
+      {content}
     </div>
   )
 }
 
-/** Sample data uses the same 16:9 frame and logo as the cover. */
+/** A line of 1 px of the slide that stays visible on a small sample. */
+const hairline = (color: string) => `max(1px, ${slidePx(1)}) solid ${color}`
+
+/**
+ * A content slide with sample text. The sizes and places are the ones of the HTML template (FR-151), so the sample
+ * shows only what a slide of a deck can show.
+ */
 export function DesignPreview({
   proposal,
   kind = 'content',
 }: {
-  readonly proposal: PreviewDesign
+  readonly proposal: SampleDesign
   readonly kind?: Exclude<SampleSlideId, 'cover'>
 }) {
-  const { theme, profile, review } = proposal
-  const layout = profile?.layouts.find(row => row.id === 'table')
-  const table = { ...profile?.tokens, ...profile?.components?.table, ...layout }
-  const card = { ...profile?.tokens, ...profile?.components?.card }
-  const chart = { ...profile?.tokens, ...profile?.components?.chart }
-  const showTable = !review?.excludedLayouts?.includes('table')
-  const accents = [theme['color.accent'], theme['color.accent2'], theme['color.accent3']]
-  const heading = { fontFamily: theme['font.heading'], fontSize: Math.min(theme['type.heading'] / 8, 5.4) + 'cqw' }
-  const gap = Math.min(3, (table.gap ?? theme['space.unit']) / 12) + 'cqw'
-  const marginPct = Math.max(5.5, Math.min(10, (proposal.slideLayout?.margin ?? theme['space.unit'] * 7) / 10))
-  const frameStyle = {
-    insetInline: `${marginPct}%`,
-    insetBlock: `${Math.max(10, marginPct * 1.4)}%`,
-    color: theme['color.text'],
-    fontFamily: theme['font.body'],
-    fontSize: Math.min(theme['type.body'] / 7.5, 3.2) + 'cqw',
+  const { theme } = proposal
+  const heading = { fontFamily: theme['font.heading'], fontSize: slidePx(theme['type.heading']) }
+  const box = {
+    padding: slidePx(32),
+    backgroundColor: theme['color.surface'],
+    border: hairline(theme['color.border']),
+    borderRadius: slidePx(16),
   }
 
-  if (kind === 'cards') {
-    const radius = ((card.radius ?? 10) / 12.8).toFixed(2) + 'cqw'
-    const borderWidth = Math.max(0.12, (card.border ?? 1) * 0.14) + 'cqw'
+  if (kind === 'quote')
     return (
-      <div
-        data-part="cards-sample"
-        className="absolute grid grid-rows-[auto_1fr] gap-[3.5cqw] leading-tight"
-        style={frameStyle}
-      >
-        <strong className="truncate" style={{ ...heading, textAlign: proposal.slideLayout?.titleAlign ?? 'left' }}>
-          {setupText.sampleCardsTitle}
-        </strong>
-        <div className="grid min-h-0 grid-cols-3 gap-[2.4cqw]">
-          {setupText.sampleCards.map(([title, body], index) => {
-            const fill = accents[index] ?? theme['color.accent']
-            const onFill = relativeLuminance(fill) > 0.35 ? theme['color.text'] : theme['color.onAccent']
-            return (
-              <div
-                key={title}
-                className="grid content-start gap-[1.8cqw] p-[2.4cqw]"
-                style={{
-                  backgroundColor: theme['color.surface'],
-                  borderColor: theme['color.border'],
-                  borderWidth,
-                  borderStyle: 'solid',
-                  borderRadius: radius,
-                }}
-              >
-                <span
-                  className="grid size-[4cqw] place-items-center rounded-full font-semibold"
-                  style={{ backgroundColor: fill, color: onFill, fontSize: '2.2cqw' }}
-                >
-                  {index + 1}
-                </span>
-                <strong className="truncate" style={{ fontFamily: theme['font.heading'], fontSize: '3cqw' }}>
-                  {title}
-                </strong>
-                <span className="leading-snug" style={{ color: theme['color.muted'], fontSize: '2.1cqw' }}>
-                  {body}
-                </span>
-              </div>
-            )
-          })}
-        </div>
-      </div>
-    )
-  }
-
-  if (kind === 'chart') {
-    const barRadius = ((chart.radius ?? 8) / 12.8).toFixed(2) + 'cqw'
-    return (
-      <div
-        data-part="chart-sample"
-        className="absolute grid grid-rows-[auto_1fr] gap-[4cqw] leading-tight"
-        style={frameStyle}
-      >
-        <strong className="truncate" style={{ ...heading, textAlign: proposal.slideLayout?.titleAlign ?? 'left' }}>
-          {setupText.sampleChartTitle}
-        </strong>
-        <div className="grid content-center gap-[3.2cqw]">
-          {setupText.sampleChartRows.map(([label, value], index) => (
-            <div key={label} className="grid grid-cols-[24%_1fr_12%] items-center gap-[2.4cqw]">
-              <span className="truncate">{label}</span>
-              <div
-                className="h-[2.6cqw] overflow-hidden"
-                style={{ backgroundColor: theme['color.surface'], borderRadius: barRadius }}
-              >
-                <div
-                  className="h-full"
-                  style={{
-                    width: `${value}%`,
-                    backgroundColor: accents[index] ?? theme['color.accent'],
-                    borderRadius: barRadius,
-                  }}
-                />
-              </div>
-              <strong className="text-right tabular-nums">{value}%</strong>
-            </div>
-          ))}
-        </div>
-      </div>
-    )
-  }
-
-  if (kind === 'table') {
-    const radius = ((table.radius ?? 8) / 12.8).toFixed(2) + 'cqw'
-    return (
-      <div
-        data-part="table-sample"
-        className="absolute grid grid-rows-[auto_1fr] gap-[3.2cqw] leading-tight"
-        style={frameStyle}
-      >
-        <strong className="truncate" style={{ ...heading, textAlign: proposal.slideLayout?.titleAlign ?? 'left' }}>
-          {setupText.sampleTableTitle}
-        </strong>
-        <div
-          className="grid min-h-0 grid-rows-4 overflow-hidden"
-          style={{
-            borderColor: theme['color.border'],
-            borderWidth: Math.max(0.12, (table.border ?? 1) * 0.14) + 'cqw',
-            borderStyle: 'solid',
-            borderRadius: radius,
-          }}
-        >
-          {setupText.sampleTableRows.map((row, rowIndex) => (
-            <div
-              key={row[0]}
-              className="grid grid-cols-[1.5fr_1fr_1fr] items-center px-[2.4cqw]"
-              style={
-                rowIndex === 0
-                  ? {
-                      backgroundColor: theme['color.accent'],
-                      color: theme['color.onAccent'],
-                      fontWeight: 600,
-                    }
-                  : {
-                      backgroundColor: rowIndex % 2 === 0 ? theme['color.surface'] : undefined,
-                      borderTopColor: theme['color.border'],
-                      borderTopWidth: '0.12cqw',
-                      borderTopStyle: 'solid',
-                    }
-              }
-            >
-              {row.map(cell => (
-                <span key={cell} className="truncate">
-                  {cell}
-                </span>
-              ))}
-            </div>
-          ))}
-        </div>
-      </div>
-    )
-  }
-
-  if (kind === 'quote') {
-    return (
-      <div
-        data-part="quote-sample"
-        className="absolute flex flex-col justify-center gap-[3.2cqw] leading-tight"
-        style={frameStyle}
-      >
-        <span className="block h-[0.7cqw] w-[6.5cqw]" style={{ backgroundColor: theme['color.accent'] }} />
-        <p
-          className="m-0 max-w-[92%] font-medium text-wrap"
-          style={{ fontFamily: theme['font.heading'], fontSize: '4.8cqw', lineHeight: 1.18 }}
-        >
-          {setupText.sampleQuote}
-        </p>
-        <span style={{ color: theme['color.muted'], fontSize: '2.2cqw' }}>{setupText.sampleQuoteBy}</span>
-      </div>
-    )
-  }
-
-  return (
-    <div
-      data-part="content-sample"
-      className="absolute inset-x-[7.5%] inset-y-[14%] grid grid-rows-[auto_1fr] gap-[3cqw] leading-tight"
-      style={{
-        color: theme['color.text'],
-        fontFamily: theme['font.body'],
-        fontSize: Math.min(theme['type.body'] / 7.5, 3.5) + 'cqw',
-      }}
-    >
-      <strong className="truncate" style={{ ...heading, textAlign: proposal.slideLayout?.titleAlign ?? 'left' }}>
-        {text.cover}
-      </strong>
-      <div
-        className="grid min-h-0 grid-rows-3 overflow-hidden"
-        style={{
-          borderColor: theme['color.border'],
-          borderWidth: showTable ? (table.border ?? 1) / 2 : 0,
-          borderRadius: showTable ? (table.radius ?? 0) / 12.8 + 'cqw' : 0,
-        }}
-      >
-        {[text.sampleA, text.sampleB, text.sampleC].map((label, index) => (
-          <div
-            key={label}
-            className="grid grid-cols-[32%_1fr_14%] items-center px-[3cqw]"
+      <SampleSlide design={proposal} part="quote-sample" className="content-center">
+        <strong style={heading}>{setupText.sampleQuoteTitle}</strong>
+        <div className="grid w-full" style={{ gap: slidePx(24) }}>
+          <p
+            className="m-0 text-wrap"
             style={{
-              gap,
-              backgroundColor: showTable && index % 2 === 0 ? theme['color.surface'] : undefined,
+              paddingLeft: slidePx(32),
+              borderLeft: `${slidePx(6)} solid ${theme['color.accent']}`,
+              fontFamily: theme['font.heading'],
+              fontSize: slidePx(theme['type.display']),
             }}
           >
-            <span className="truncate">{label}</span>
-            <div
-              className="h-[2.4cqw] overflow-hidden"
-              style={{
-                backgroundColor: theme['color.border'],
-                borderRadius: (profile?.components?.chart?.radius ?? 0) / 12.8 + 'cqw',
-              }}
-            >
-              <div className="h-full" style={{ width: text.progress[index], backgroundColor: accents[index] }} />
-            </div>
-            <strong className="text-right tabular-nums">{text.progress[index]}</strong>
+            {setupText.sampleQuote}
+          </p>
+          <span style={{ color: theme['color.muted'] }}>{setupText.sampleQuoteBy}</span>
+        </div>
+      </SampleSlide>
+    )
+
+  let title: string
+  let body: ReactNode
+  if (kind === 'cards') {
+    title = setupText.sampleCardsTitle
+    body = (
+      <div className="grid w-full grid-cols-3 content-center text-left" style={{ gap: slidePx(32) }}>
+        {setupText.sampleCards.map(([name, text]) => (
+          <div key={name} className="grid content-start" style={{ ...box, gap: slidePx(12) }}>
+            <strong style={{ color: theme['color.accent'], fontFamily: theme['font.heading'] }}>{name}</strong>
+            <span>{text}</span>
           </div>
         ))}
       </div>
-    </div>
+    )
+  } else if (kind === 'figures') {
+    title = setupText.sampleFiguresTitle
+    body = (
+      <div className="grid w-full content-center" style={{ gap: slidePx(24) }}>
+        <div className="grid grid-cols-3" style={{ gap: slidePx(24) }}>
+          {setupText.sampleFigures.map(([value, label]) => (
+            <div
+              key={label}
+              className="grid content-center"
+              style={{ ...box, minHeight: slidePx(240), gap: slidePx(20) }}
+            >
+              <strong style={{ ...heading, fontFamily: 'inherit', color: theme['color.accent'] }}>{value}</strong>
+              <span>{label}</span>
+            </div>
+          ))}
+        </div>
+        <span style={{ color: theme['color.muted'], fontSize: slidePx(theme['type.caption']) }}>
+          {setupText.sampleFiguresNote}
+        </span>
+      </div>
+    )
+  } else if (kind === 'table') {
+    title = setupText.sampleTableTitle
+    body = (
+      <div className="grid w-full content-center text-left">
+        {setupText.sampleTableRows.map((row, index) => (
+          <div
+            key={row[0]}
+            className="grid grid-cols-3"
+            style={
+              index === 0
+                ? { backgroundColor: theme['color.accent'], color: theme['color.onAccent'], fontWeight: 700 }
+                : undefined
+            }
+          >
+            {row.map(cell => (
+              <span
+                key={cell}
+                style={{ padding: `${slidePx(12)} ${slidePx(16)}`, borderBottom: hairline(theme['color.border']) }}
+              >
+                {cell}
+              </span>
+            ))}
+          </div>
+        ))}
+      </div>
+    )
+  } else {
+    title = setupText.samplePointsTitle
+    body = (
+      <ul
+        className="m-0 grid list-disc content-center text-left"
+        style={{ gap: slidePx(16), paddingLeft: slidePx(28) }}
+      >
+        {setupText.samplePoints.map(point => (
+          <li key={point} style={{ paddingLeft: slidePx(4) }}>
+            {point}
+          </li>
+        ))}
+      </ul>
+    )
+  }
+  return (
+    <SampleSlide design={proposal} part={`${kind}-sample`} className="grid-rows-[auto_minmax(0,1fr)]">
+      <strong style={heading}>{title}</strong>
+      {body}
+    </SampleSlide>
   )
 }

@@ -53,12 +53,15 @@ test('A slide without a logo placement has the same text as a slide without a lo
 test('A slide shows the logo in the margin at its corner and size', async () => {
   const data = `url(data:image/png;base64,${Buffer.from(bytes).toString('base64')})`
   const top = await build('ds-top')
-  assert.ok(top.includes('top:calc((var(--slide-margin) - min(32px, var(--slide-margin) - 8px))/2)'))
-  assert.ok(top.includes('right:calc(var(--slide-margin))'))
+  assert.ok(top.includes('--slide-margin:32px;--slide-margin-top:64px;--slide-margin-bottom:32px'))
+  assert.ok(top.includes('top:calc((var(--slide-margin-top) - 32px)/2);right:var(--slide-margin);'))
+  // The box is wide, so that a logo with a long name has its full height too.
+  assert.ok(top.includes('width:256px;height:32px;'))
   assert.ok(top.includes(`background:${data} right center/contain no-repeat`))
   const bottom = await build('ds-bottom')
-  assert.ok(bottom.includes('bottom:calc((var(--slide-margin) - min(40px, var(--slide-margin) - 8px))/2)'))
-  assert.ok(bottom.includes('left:calc(var(--slide-margin))'))
+  assert.ok(bottom.includes('--slide-margin:32px;--slide-margin-top:32px;--slide-margin-bottom:72px'))
+  assert.ok(bottom.includes('bottom:calc((var(--slide-margin-bottom) - 40px)/2);left:var(--slide-margin);'))
+  assert.ok(bottom.includes('width:320px;height:40px;'))
   assert.equal(html.read(new TextEncoder().encode(top), []).includes('body::after'), true)
 })
 

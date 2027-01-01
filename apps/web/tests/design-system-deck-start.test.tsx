@@ -262,3 +262,56 @@ it('shows the place of the logo that the reading found, and no deck when no deck
   expect(screen.getByText('brand.pdf, p. 2')).toBeVisible()
   expect(screen.getByRole('button', { name: 'Continue to save' })).toBeEnabled()
 })
+
+it('sends the chosen place of the logo with a revision, and shows the place that the revision gives', async () => {
+  const user = userEvent.setup()
+  const file = { file: 'brand.pdf', location: 'p. 2' }
+  const placed = (corner: string, size: string, from: string) =>
+    proposal({
+      deck: null,
+      brandAssets: [{ ...logo, placement: { corner, size } }],
+      logoPlacementFrom: from,
+      logoPlacementFile: from === 'file' ? file : null,
+    })
+  const drafts = [placed('top-right', 'medium', 'file'), placed('bottom-right', 'large', 'words')]
+  const bodies: unknown[] = []
+  const saves: unknown[] = []
+  server.use(
+    http.post(`${origin}/api/design-systems/proposals`, async ({ request }) => {
+      bodies.push(await request.json())
+      const draft = view('proposed', { requestId: `req-${bodies.length}`, proposal: drafts[bodies.length - 1] })
+      return HttpResponse.json(draft, { status: 202 })
+    }),
+    http.get(`${origin}/api/design-systems/proposals/:id`, ({ params }) =>
+      HttpResponse.json(
+        view('proposed', { requestId: params['id'], proposal: drafts[params['id'] === 'req-1' ? 0 : 1] }),
+      ),
+    ),
+    http.post(`${origin}/api/design-systems`, async ({ request }) => {
+      saves.push(await request.json())
+      return HttpResponse.json({
+        saved: { id: 'custom-q', version: 1 },
+        list: { version: 4, designSystems: [neutral] },
+      })
+    }),
+  )
+  mount({ from: neutral, change: false, chooseStart: false }, '/chats/chat-1')
+  await user.type(screen.getByRole('textbox', { name: 'Brand and style' }), 'Use my guide.')
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Create preview' })).toBeEnabled())
+  await user.click(screen.getByRole('button', { name: 'Create preview' }))
+  await user.selectOptions(await screen.findByRole('combobox', { name: 'Logo corner' }), 'Bottom left')
+
+  await user.type(screen.getByLabelText('What would you like to change?'), 'Large logo at the bottom right.')
+  await user.click(screen.getByRole('button', { name: 'Update preview' }))
+  await waitFor(() => expect(screen.getByRole('combobox', { name: 'Logo corner' })).toHaveDisplayValue('Bottom right'))
+  expect(screen.getByRole('combobox', { name: 'Logo size' })).toHaveDisplayValue('Large')
+  expect(bodies[1]).toEqual(
+    expect.objectContaining({ previousRequestId: 'req-1', logoPlacement: { corner: 'bottom-left', size: 'medium' } }),
+  )
+
+  await user.click(screen.getByRole('button', { name: 'Continue to save' }))
+  await user.type(screen.getByRole('textbox', { name: 'Name' }), 'Quarterly Brand')
+  await user.click(screen.getByRole('button', { name: 'Save design system' }))
+  await waitFor(() => expect(saves).toHaveLength(1))
+  expect(saves[0]).toEqual(expect.objectContaining({ logoPlacement: { corner: 'bottom-right', size: 'large' } }))
+})

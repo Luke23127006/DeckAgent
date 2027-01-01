@@ -1,4 +1,5 @@
 // Builds a brand guideline in memory as a DOCX with one paragraph for each line, or as a PDF page with these lines.
+// `pdfFile` writes the objects of any other PDF.
 import { TextReader, Uint8ArrayWriter, ZipWriter } from '@zip.js/zip.js'
 
 const wordType = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml'
@@ -38,6 +39,11 @@ export function guidelinePdf(lines, fill = '', sizes = [[612, 792]]) {
         `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${width} ${height}] /Rotate ${rotation} /Contents 3 0 R /Resources << /Font << /F1 4 0 R >> >> >>`,
     ),
   ]
+  return pdfFile(objects)
+}
+
+/** A PDF file with these objects. The first object is the catalog. */
+export function pdfFile(objects) {
   let file = '%PDF-1.4\n'
   const offsets = objects.map((object, index) => {
     const offset = file.length

@@ -40,6 +40,9 @@ export function inspectControlledLayout(): { code: string; path: string; expecte
       return issue(pair, 'Both image frames must keep the same height when captions have different lengths.')
   }
 
+  // The cells of a table touch, and the regions of the other layouts have a gap between them.
+  const gap = root.classList.contains('da3-table') ? -1 : 16
+
   for (const group of [pair, columns]) {
     if (!group) continue
     const children = [...group.children],
@@ -48,7 +51,7 @@ export function inspectControlledLayout(): { code: string; path: string; expecte
     if (
       !left ||
       !right ||
-      left.right + 16 > right.left ||
+      left.right + gap > right.left ||
       Math.abs(left.width - right.width) > 2 ||
       Math.abs(left.top - right.top) > 2
     )

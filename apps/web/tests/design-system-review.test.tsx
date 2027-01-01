@@ -253,19 +253,62 @@ it('shows the source of each value and the rules that are not used, and saves wi
 it('does not save a proposal with a conflict and goes back to the brand rules with the words', async () => {
   const conflicts = [{ subject: 'color.accent', values: ['#F26B1D', '#E4572E'] }]
   const { user } = await review(proposal({ conflicts }), { from: neutral, change: false, chooseStart: false })
-  expect(
-    screen.getByText('Choose one accent color in your request. The options are #F26B1D and #E4572E.'),
-  ).toBeVisible()
+  expect(screen.getByText('Choose one accent color. The options are #F26B1D and #E4572E.')).toBeVisible()
   expect(screen.getByText('You can save when no rules disagree.')).toBeVisible()
   expect(screen.getByRole('button', { name: 'Continue to save' })).toBeDisabled()
   await user.click(screen.getByRole('button', { name: 'Edit request' }))
   expect(screen.getByRole('textbox', { name: 'Brand and style' })).toHaveValue('Accent is #F26B1D.')
+  // The draft stays, so the user can go back to it.
+  await user.click(screen.getByRole('button', { name: 'Back to preview' }))
+  expect(screen.getByRole('heading', { name: 'Preview your design' })).toBeVisible()
+  expect(screen.getByText('Choose one accent color. The options are #F26B1D and #E4572E.')).toBeVisible()
+})
+
+it('offers each value of a conflict that the draft can take', async () => {
+  const updates = recordUpdates(proposal())
+  const conflicts = [
+    { subject: 'color.accent', values: ['#F26B1D (old.pptx, accent1)', '#E4572E (new.pptx, accent1)'] },
+    { subject: 'type.body', values: ['20', '28 (brand.pdf, page 3)'] },
+    { subject: 'layout.cards', values: ['Always use cards.', 'Never use cards.'] },
+    { subject: 'color.text', values: ['#111111', '#222222'], scope: 'cards' },
+  ]
+  const { user } = await review(proposal({ conflicts }), newDesign)
+  const options = screen.getAllByRole('button', { name: /^Use / }).map(button => button.textContent)
+  // Two texts, and two values for the cards only, need another request.
+  expect(options).toEqual(['Use #F26B1D', 'Use #E4572E', 'Use 20 px', 'Use 28 px'])
+  await user.click(screen.getByRole('button', { name: 'Use 28 px' }))
+  await waitFor(() => expect(updates).toEqual([{ theme: { 'type.body': 28 } }]))
+})
+
+it('keeps the keys of the browser and moves between the sample slides with the arrow keys', async () => {
+  const { user } = await review(proposal(), newDesign)
+  const shown = () => screen.getByRole('button', { name: 'Cover' }).getAttribute('aria-pressed')
+  expect(shown()).toBe('true')
+  await user.keyboard('{Alt>}{ArrowRight}{/Alt}')
+  expect(shown()).toBe('true')
+  await user.keyboard('{ArrowRight}')
+  expect(shown()).toBe('false')
+})
+
+it('resolves a color conflict with the option that the user selects', async () => {
+  const updates: unknown[] = []
+  server.use(
+    http.patch(`${origin}/api/design-systems/proposals/req-1/review`, async ({ request }) => {
+      updates.push(await request.json())
+      return HttpResponse.json(view('proposed', { proposal: proposal() }))
+    }),
+  )
+  const conflicts = [{ subject: 'color.accent', values: ['#F26B1D', '#E4572E'] }]
+  const { user } = await review(proposal({ conflicts }), { from: neutral, change: false, chooseStart: false })
+  await user.click(screen.getByRole('button', { name: 'Use #E4572E' }))
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Continue to save' })).toBeEnabled())
+  expect(updates).toEqual([{ theme: { 'color.accent': '#E4572E' } }])
 })
 
 it('does not save a proposal with an open question', async () => {
   const open = { blocking: [], warnings: [], inheritedRules: [], questions: ['Should the diagrams be redrawn?'] }
   await review(proposal({ review: open }), { from: neutral, change: false, chooseStart: false })
-  expect(screen.getByText('You can save when each question has an answer.')).toBeVisible()
+  expect(screen.getByText('To save, answer each question and select Update preview.')).toBeVisible()
   expect(screen.getByRole('button', { name: 'Continue to save' })).toBeDisabled()
 })
 
@@ -345,10 +388,8 @@ it('uses the cover colors, gradient, frame and alignment from the resolved previ
   const slide = () => container.querySelector('[data-part="design-sample"]')
   expect(slide()).toHaveStyle({ backgroundColor: 'rgb(17, 34, 51)' })
   expect(slide()?.getAttribute('style')).toContain('linear-gradient')
-  expect(slide()?.querySelector('[data-part="sample-title"]')).toHaveStyle({
-    textAlign: 'center',
-    color: 'rgb(255, 255, 255)',
-  })
+  expect(slide()?.querySelector('[data-part="cover-sample"]')).toHaveStyle({ textAlign: 'center' })
+  expect(slide()?.querySelector('[data-part="sample-title"]')).toHaveStyle({ color: 'rgb(255, 255, 255)' })
   expect(slide()?.querySelector('[data-part="slide-frame"]')).toBeNull()
   await user.click(screen.getByRole('button', { name: 'Content' }))
   expect(slide()).toHaveStyle({ backgroundColor: 'rgb(255, 255, 255)' })
@@ -677,16 +718,155 @@ it('previews a direction, applies it to the draft and keeps the review open', as
   expect(screen.getByRole('button', { name: 'Continue to save' })).toBeEnabled()
 })
 
-it('restores the previous draft if the model fails to revise it', async () => {
+const newDesign = { from: neutral, change: false, chooseStart: false }
+
+/** Records the changes of the draft and gives the draft back without a change. */
+function recordUpdates(draft: unknown) {
+  const updates: unknown[] = []
+  server.use(
+    http.patch(`${origin}/api/design-systems/proposals/req-1/review`, async ({ request }) => {
+      updates.push(await request.json())
+      return HttpResponse.json(view('proposed', { proposal: draft }))
+    }),
+  )
+  return updates
+}
+
+it('keeps each character that the user types in the fields of a section', async () => {
+  const draft = proposal({
+    profile: { layouts: [], tokens: { radius: 12 }, visual: { image: 'Use old maps.' }, ruleKinds: ['preferred'] },
+  })
+  const updates = recordUpdates(draft)
+  const { user } = await review(draft, newDesign)
+
+  await user.click(screen.getByRole('button', { name: /Typography/ }))
+  await user.clear(screen.getByLabelText('Heading size'))
+  await user.type(screen.getByLabelText('Heading size'), '44')
+  await user.clear(screen.getByLabelText('Line height'))
+  await user.type(screen.getByLabelText('Line height'), '1.4')
+  expect(screen.getByLabelText('Heading size')).toHaveValue(44)
+  expect(screen.getByLabelText('Line height')).toHaveValue(1.4)
+  await user.click(screen.getByRole('button', { name: 'Apply to draft' }))
+
+  await user.click(await screen.findByRole('button', { name: /Layout & spacing/ }))
+  await user.type(screen.getByLabelText('Design direction'), 'Warm paper and new light')
+  expect(screen.getByLabelText('Design direction')).toHaveValue('Warm paper and new light')
+  await user.clear(screen.getByLabelText('Corner radius'))
+  await user.type(screen.getByLabelText('Corner radius'), '20')
+  expect(screen.getByLabelText('Corner radius')).toHaveValue(20)
+  await user.click(screen.getByRole('button', { name: 'Apply to draft' }))
+
+  await user.click(await screen.findByRole('button', { name: /Images & icons/ }))
+  const guidance = screen.getByLabelText('Guidance for the selected element')
+  await user.clear(guidance)
+  expect(guidance).toHaveValue('')
+  await user.type(guidance, 'Use warm photos ')
+  expect(guidance).toHaveValue('Use warm photos ')
+  await user.click(screen.getByRole('button', { name: 'Apply to draft' }))
+  await screen.findByRole('button', { name: /Images & icons/ })
+
+  expect(updates).toEqual([
+    { theme: { 'type.heading': 44, 'type.lineHeight': 1.4 } },
+    { direction: 'Warm paper and new light', tokens: { radius: 20 } },
+    { visual: { image: 'Use warm photos' } },
+  ])
+})
+
+it('does not apply a size that no slide can show, and keeps the value of an empty field', async () => {
+  const updates = recordUpdates(proposal())
+  const { user } = await review(proposal(), newDesign)
+  await user.click(screen.getByRole('button', { name: /Typography/ }))
+  const heading = screen.getByLabelText('Heading size')
+  await user.clear(heading)
+  // The empty field shows the value that stays.
+  expect(heading).toHaveValue(null)
+  expect(heading).toHaveAttribute('placeholder', '36')
+  await user.type(heading, '3644')
+  expect(screen.getByRole('alert')).toHaveTextContent(
+    'Use up to 200 px for a text size, up to 96 px for the spacing unit and up to 3 for the line height.',
+  )
+  expect(screen.getByRole('button', { name: 'Apply to draft' })).toBeDisabled()
+  // Another correct field does not hide the wrong one.
+  await user.clear(screen.getByLabelText('Body size'))
+  await user.type(screen.getByLabelText('Body size'), '26')
+  expect(screen.getByRole('button', { name: 'Apply to draft' })).toBeDisabled()
+  await user.clear(heading)
+  await user.click(screen.getByRole('button', { name: 'Apply to draft' }))
+  await waitFor(() => expect(updates).toEqual([{ theme: { 'type.body': 26 } }]))
+})
+
+it.each([
+  [/Layout & spacing/, 'Border', '1.5'],
+  [/Layout & spacing/, 'Grid columns', '25'],
+  [/Components/, 'Corner radius', '97'],
+])('tells the limits of a number of %s when %s is %s', async (section, label, value) => {
+  const { user } = await review(proposal(), newDesign)
+  await user.click(screen.getByRole('button', { name: section }))
+  await user.clear(screen.getByLabelText(label))
+  await user.type(screen.getByLabelText(label), value)
+  expect(screen.getByRole('alert')).toHaveTextContent(
+    'Use whole numbers: up to 96 px for a radius or a spacing, up to 8 px for a border and up to 24 grid columns.',
+  )
+  expect(screen.getByRole('button', { name: 'Apply to draft' })).toBeDisabled()
+})
+
+it('tells in the editor why the Host refused the change', async () => {
+  const { user } = await review(proposal(), newDesign)
+  server.use(
+    http.patch(`${origin}/api/design-systems/proposals/req-1/review`, () =>
+      HttpResponse.json({ error: { code: 'DESIGN_PROPOSAL_NOT_FOUND', message: 'x' } }, { status: 404 }),
+    ),
+  )
+  await user.click(screen.getByRole('button', { name: /Typography/ }))
+  await user.clear(screen.getByLabelText('Body size'))
+  await user.type(screen.getByLabelText('Body size'), '26')
+  await user.click(screen.getByRole('button', { name: 'Apply to draft' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent('The proposal is no longer there.')
+  expect(screen.getByLabelText('Body size')).toHaveValue(26)
+})
+
+it('says which colors the slides do not use', async () => {
+  const { user } = await review(proposal(), newDesign)
+  await user.click(screen.getByRole('button', { name: /Colors/ }))
+  const row = (name: RegExp) => screen.getByRole('button', { name })
+  expect(row(/^Second accent/)).toHaveTextContent('Guidance, not on slides')
+  expect(row(/^Third accent/)).toHaveTextContent('Guidance, not on slides')
+  expect(row(/^Accent color/)).not.toHaveTextContent('Guidance')
+})
+
+it('tells how many parts of the files are not used, and opens their list', async () => {
+  const from = { file: 'brand.pdf', location: 'page 2' }
+  const notUsed = [
+    { kind: 'other', text: 'Animate each chart.', reason: 'Slides have no motion.', from },
+    { kind: 'other', text: 'Use a wide logo.', reason: 'No such size.', from },
+    { kind: 'font', role: 'font.heading', value: 'Bahnschrift SemiBold' },
+    { kind: 'other', text: '40', reason: 'Changed during review.', from: null },
+  ]
+  const { user } = await review(proposal({ notUsed }), newDesign)
+  const details = screen.getByText('Design details and sources').closest('details')
+  expect(details).not.toHaveAttribute('open')
+  await user.click(screen.getByRole('button', { name: '4 parts of your request or your files are not used. See why' }))
+  expect(details).toHaveAttribute('open')
+  expect(screen.getByText(/Animate each chart/)).toBeVisible()
+})
+
+it.each([
+  [
+    'DESIGN_PROPOSAL_MISSING',
+    'The model gave no design system. Nothing is saved. Try again or choose another model. Your last draft is still available.',
+  ],
+  ['RUNTIME_FAILED', 'The request did not complete. Your last draft is still available.'],
+])('restores the previous draft if the model fails to revise it (%s)', async (errorCode, message) => {
   const { user } = await review(proposal(), { from: neutral, change: false, chooseStart: false })
   server.use(
     http.post(`${origin}/api/design-systems/proposals`, () =>
-      HttpResponse.json(view('failed', { requestId: 'req-2', errorCode: 'HOST_ERROR' }), { status: 202 }),
+      HttpResponse.json(view('failed', { requestId: 'req-2', errorCode }), { status: 202 }),
     ),
   )
   await user.type(screen.getByLabelText('What would you like to change?'), 'Change the gap')
   await user.click(screen.getByRole('button', { name: 'Update preview' }))
-  expect(await screen.findByText('The revision failed. Your last draft is still available.')).toBeVisible()
+  // The message is in the toolbar, which stays in view, and it has the reason.
+  expect(await screen.findByRole('alert')).toHaveTextContent(message)
   expect(screen.getByLabelText('What would you like to change?')).toHaveValue('Change the gap')
   expect(screen.getByRole('button', { name: 'Continue to save' })).toBeEnabled()
 })
@@ -705,7 +885,9 @@ it('explains a failed contrast check once and shows the edit action without the 
     }),
     { from: neutral, change: false, chooseStart: false },
   )
-  expect(screen.getByRole('alert')).toHaveTextContent('The text is hard to read.')
+  expect(screen.getByRole('alert')).toHaveTextContent(
+    'The text is hard to read: Text color is too close to Background and Surface. Change one of these colors.',
+  )
   expect(screen.getByRole('button', { name: 'Continue to save' })).toBeDisabled()
   expect(screen.getByText('Design details and sources').closest('details')).not.toHaveAttribute('open')
   await user.click(screen.getByRole('button', { name: 'Adjust colors' }))

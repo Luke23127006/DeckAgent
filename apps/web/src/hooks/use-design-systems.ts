@@ -175,9 +175,14 @@ export function designSystemName(id: string, list: readonly DesignSystemView[] |
   return list?.find(item => item.id === id)?.name ?? deckText.brief.designSystemNames[id] ?? id
 }
 
+/** The error code that the Host answered with, or `undefined` when no answer came, as with a lost connection. */
+export function hostAnswer(error: unknown): ClientErrorCode | undefined {
+  return error instanceof ApiClientError ? error.code : undefined
+}
+
 /** The error code of a failed read or delete of the design systems. */
 export function designSystemsError(error: unknown) {
-  return error instanceof ApiClientError ? error.code : 'HOST_REQUEST_FAILED'
+  return hostAnswer(error) ?? 'HOST_REQUEST_FAILED'
 }
 
 /** Sends a change of the design system of a deck, and tells while the change runs. */

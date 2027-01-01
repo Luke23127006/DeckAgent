@@ -11,6 +11,8 @@ export {
   withBrandAssets,
 } from './brand-reading.ts'
 
+export type { LogoReading } from './brand-reading.ts'
+
 export { characteristicGroups, readCharacteristics } from './characteristics.ts'
 
 export type {

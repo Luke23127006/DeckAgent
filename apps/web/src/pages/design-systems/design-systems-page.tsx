@@ -273,7 +273,9 @@ function DesignCover({ item }: { readonly item: DesignSystemView }) {
       size="cover"
       assets={item.brandAssets}
       frame={cover.frame}
+      hasFrame={item.frame.length > 0}
       cover={cover.slideLayout?.cover}
+      slideLayout={cover.slideLayout}
     />
   )
 }
@@ -451,8 +453,8 @@ function DeleteConfirmation(props: {
   return (
     <Dialog open onClose={props.onDone}>
       <div className="grid gap-4 p-5">
-        <h2 className="m-0 text-base font-semibold">{text.deleteTitle(item.name)}</h2>
-        <p className="m-0 text-sm text-muted-foreground">{text.deleteBody(item.name)}</p>
+        <h2 className="m-0 text-base font-semibold wrap-anywhere">{text.deleteTitle(item.name)}</h2>
+        <p className="m-0 text-sm text-muted-foreground wrap-anywhere">{text.deleteBody(item.name)}</p>
         <p className="m-0 text-sm text-muted-foreground">{pricingText.deleteNote}</p>
         {code && (
           <p role="alert" className="m-0 text-sm">

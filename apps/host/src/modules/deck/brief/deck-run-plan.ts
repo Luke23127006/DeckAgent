@@ -10,7 +10,7 @@ import { DeckWorkflowError } from '../deck.errors.ts'
 import type { WebImageResearch } from '../images/index.ts'
 import type { DeckChats, DeckToolRun } from '../ports.ts'
 import { buildDeckInstructions, buildDeckWorkflowContext, buildRecoveryInstructions } from './brief-prompts.ts'
-import { emptyBriefDraft, sourceKindsForBrief } from './brief-rules.ts'
+import { emptyBriefDraft, selectedDesignSystem, sourceKindsForBrief } from './brief-rules.ts'
 import type { BriefWorkflow } from './brief-workflow.ts'
 import { createDeckImageReview, createDeckRunTools } from './deck-run-tools.ts'
 import type { DeckImageRecovery, DeckImageReview, DeckRunTools } from './deck-run-tools.ts'
@@ -75,8 +75,10 @@ export async function createDeckRunPlan(
     modelKnowledge: base.sources.modelKnowledge,
     publicResearch: request.publicResearch === true || base.sources.publicResearch,
   }
+  const selected = selectedDesignSystem(command, catalog)
   const initial = decodeBriefDraft({
     ...base,
+    ...(selected ? { designSystem: selected, designSystemMatch: undefined } : {}),
     ...(command.formatChoice ? { requestedFormat: 'html', generationFormat: 'html' } : {}),
     sources: { ...base.sources, ...choice },
     images: { ...base.images, ...(command.imageProviderChoice ? { provider: command.imageProviderChoice } : {}) },
@@ -221,7 +223,8 @@ export async function createDeckRunPlan(
         return failed(result, 'OUTLINE_PROPOSAL_REQUIRED')
 
       if (!readOnly && state.staged) {
-        const failure = await commitProposal(deps, request, command, state.staged, state.outline, review, run)
+        const previous = stored.designSystem ?? current?.brief?.draft.designSystem
+        const failure = await commitProposal(deps, request, command, state.staged, state.outline, review, run, previous)
         if (failure?.status === 'failed') return failed(result, failure.errorCode)
       }
 
@@ -245,6 +248,7 @@ async function commitProposal(
   outline: BoundOutlineDraft | undefined,
   review: DeckImageReview,
   run: DeckToolRun,
+  previous: BriefDraft['designSystem'],
 ): Promise<{ readonly status: 'failed'; readonly errorCode: string } | undefined> {
   try {
     deps.briefs.verify(request.sessionId, staged)
@@ -284,7 +288,11 @@ async function commitProposal(
     }
     run.signal.throwIfAborted()
     deps.decks.commitBriefProposal(request.sessionId, proposal, preparation)
-    const state = interviewState(staged, false, deps.briefs.catalog())
+    const catalog = deps.briefs.catalog()
+    const state = interviewState(staged, false, catalog)
+    const reason = state.questions.some(q => q.topic === 'design-system')
+      ? staleDesignSystemText(previous, catalog)
+      : ''
     const current = deps.decks.outlineSnapshot(request.sessionId).proposals.at(-1)
     await run.emit({
       kind: 'text',
@@ -295,7 +303,7 @@ async function commitProposal(
               .imageBlockers(request.sessionId)
               .map(b => b.message)
               .join('\n')}\n${state.notice}`
-          : `${state.questions.map(q => `${q.prompt}${q.suggestions.length ? ` Suggestions: ${q.suggestions.join('; ')}.` : ''}`).join('\n')}\n${state.blockers.map(b => b.message).join('\n')}\n${state.notice}`,
+          : `${reason}${state.questions.map(q => `${q.prompt}${q.suggestions.length ? ` Suggestions: ${q.suggestions.join('; ')}.` : ''}`).join('\n')}\n${state.blockers.map(b => b.message).join('\n')}\n${state.notice}`,
     })
     return undefined
   } catch (error) {
@@ -303,14 +311,25 @@ async function commitProposal(
   }
 }
 
+const isLive = (ref: NonNullable<BriefDraft['designSystem']>, catalog: DesignCatalog) =>
+  listDesignSystems(catalog).some(item => item.id === ref.id && item.version === ref.version)
+
 /** Removes the design system and the match that the live catalog no longer has, so that the interview asks again. */
 function withoutStaleDesignSystem(draft: BriefDraft, catalog: DesignCatalog): BriefDraft {
-  const live = (ref: { readonly id: string; readonly version: number } | undefined) =>
-    !!ref && listDesignSystems(catalog).some(item => item.id === ref.id && item.version === ref.version)
   const { designSystem, designSystemMatch, ...rest } = draft
   return {
     ...rest,
-    ...(designSystem && live(designSystem) ? { designSystem } : {}),
-    ...(designSystemMatch && live(designSystemMatch.designSystem) ? { designSystemMatch } : {}),
+    ...(designSystem && isLive(designSystem, catalog) ? { designSystem } : {}),
+    ...(designSystemMatch && isLive(designSystemMatch.designSystem, catalog) ? { designSystemMatch } : {}),
   }
+}
+
+/** Tells the user why the interview asks for the design system again, as one line, or gives an empty text. */
+function staleDesignSystemText(previous: BriefDraft['designSystem'], catalog: DesignCatalog): string {
+  if (!previous || isLive(previous, catalog)) return ''
+  const newer = listDesignSystems(catalog).find(item => item.id === previous.id)
+  const reason = newer
+    ? `The design system “${newer.name}” has a new version.`
+    : 'The design system of this deck is not in the list any more.'
+  return `${reason} Write the name of the design system that this deck must use.\n`
 }

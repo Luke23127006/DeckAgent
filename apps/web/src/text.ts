@@ -954,7 +954,7 @@ export const designSystemSetupText = {
   coverStyle: 'Cover style',
   contentPreview: 'Content',
   cardsPreview: 'Cards',
-  chartPreview: 'Chart',
+  figuresPreview: 'Key figures',
   tablePreview: 'Table',
   quotePreview: 'Quote',
   previousSample: 'Previous sample',
@@ -964,23 +964,30 @@ export const designSystemSetupText = {
   sampleCaptions: {
     cover: 'Cover style and logo placement · Sample content only',
     content: 'Headings, body text and spacing · Sample content only',
-    cards: 'Card fills, corners and spacing · Sample content only',
-    chart: 'Chart colors and labels · Sample data only',
+    cards: 'Card fills, borders and headings · Sample content only',
+    figures: 'Key figures and labels · Sample data only',
     table: 'Table rows and headings · Sample data only',
     quote: 'Quote and attribution · Sample content only',
   },
+  samplePointsTitle: 'Audience overview',
+  samplePoints: [
+    'Most readers open the report on a phone.',
+    'They look for the result first and for the method later.',
+    'One idea on each slide keeps their attention.',
+  ] as const,
   sampleCardsTitle: 'How we work',
   sampleCards: [
     ['Explore', 'Understand the needs of the people involved.'],
     ['Design', 'Turn ideas into a working prototype.'],
     ['Test', 'Learn from real feedback.'],
   ] as const,
-  sampleChartTitle: 'Sample chart',
-  sampleChartRows: [
-    ['Category A', 72],
-    ['Category B', 48],
-    ['Category C', 61],
+  sampleFiguresTitle: 'Results of the quarter',
+  sampleFigures: [
+    ['72%', 'Reach'],
+    ['48%', 'Engagement'],
+    ['61%', 'Retention'],
   ] as const,
+  sampleFiguresNote: 'Sample data only',
   sampleTableTitle: 'Sample project plan',
   sampleTableRows: [
     ['Phase', 'Duration', 'Team'],
@@ -988,6 +995,7 @@ export const designSystemSetupText = {
     ['Prototype', '3 weeks', 'Design'],
     ['Evaluation', '1 week', 'Product'],
   ] as const,
+  sampleQuoteTitle: 'What guides us',
   sampleQuote: '“A good presentation gives every idea room to breathe.”',
   sampleQuoteBy: 'Design team / Field notes',
   steps: ['Describe', 'Preview', 'Save'] as const,
@@ -1002,6 +1010,7 @@ export const designSystemSetupText = {
   logoHint: 'A logo appears on your slides. Describe any colors you want to use.',
   chooseImageUse: 'Choose Logo to place the image on slides. Choose Style reference to use its colors.',
   largeImageUse: 'Choose Style reference to use its colors. For a logo, choose a file up to 256 KiB.',
+  chooseFontUse: 'Choose Heading font or Body font to use this font on slides.',
   imageHint: 'To use this image for style, allow the model to see it below.',
   previewPending: 'The sample will update when your draft is ready.',
   revisionPending: 'Your current draft stays here while the changes are prepared.',
@@ -1042,6 +1051,9 @@ export const designSystemSetupText = {
   originalColor: 'Starting style',
   contextLabel: 'Add purpose, audience or style',
   backToRequest: 'Back to request',
+  backToPreview: 'Back to preview',
+  draftWaits:
+    'Your draft is still here. A change on this page needs a new preview, and that preview replaces the draft.',
   keepStyle: 'Preview this deck’s style or describe what you want to change.',
   startsFrom: (name: string) => 'Starts from ' + name,
   rulesLabel: 'Brand and style',
@@ -1065,9 +1077,10 @@ export const designSystemSetupText = {
   reviewTitle: 'Preview your design',
   stop: 'Stop',
   stopped: 'The reading stopped. Nothing is saved.',
-  revisionFailed: 'The revision failed. Your last draft is still available.',
+  draftKept: (cause: string) => cause.replace(/\.$/, '') + '. Your last draft is still available.',
   conflict: (subject: string, values: readonly string[]) =>
-    'Choose one value for ' + subject + ' in your request. The options are ' + values.join(' and ') + '.',
+    'Choose one value for ' + subject + '. The options are ' + values.join(' and ') + '.',
+  optionLabel: (value: string) => 'Use ' + value,
   answer: 'Edit request',
   sampleCaption: 'Sample slide',
   themeValues: 'Colors, fonts and spacing',
@@ -1084,6 +1097,10 @@ export const designSystemSetupText = {
   readFile: (file: string, kind: 'guideline' | 'document') =>
     file + ' \u00b7 ' + (kind === 'guideline' ? 'Brand guideline' : 'Document, not used for design rules'),
   notUsed: 'Not used',
+  unusedParts: (count: number) =>
+    (count === 1
+      ? '1 part of your request or your files is not used.'
+      : count + ' parts of your request or your files are not used.') + ' See why',
   notUsedOther: (text: string, reason: string, from: { readonly file: string; readonly location: string } | null) =>
     from === null ? text + ' · ' + reason : text + ' · ' + reason + ' · ' + from.file + ', ' + from.location,
   fromFile: (file: string, location: string) => file + ', ' + location,
@@ -1091,7 +1108,7 @@ export const designSystemSetupText = {
     value + ' for ' + role + ' · DeckAgent uses the system font in this version.',
   continueToSave: 'Continue to save',
   saveBlocked: 'You can save when no rules disagree.',
-  saveQuestions: 'You can save when each question has an answer.',
+  saveQuestions: 'To save, answer each question and select Update preview.',
   saveTitle: 'Name and save',
   name: 'Name',
   keepsName: (name: string, version: number) =>
@@ -1221,7 +1238,7 @@ export const deckText = {
     format: 'Deck format',
     formatOptions: [
       ['', 'Keep the current format request'],
-      ['html', 'HTML - HTML Basic - DeckAgent Neutral'],
+      ['html', 'HTML - HTML Basic'],
     ],
     formatShort: { '': 'Current', html: 'HTML Basic' } as Readonly<Record<string, string>>,
     action: 'Outline request type',
@@ -1592,6 +1609,9 @@ export const pricingText = {
   deleteNote: 'Deleting this design system also removes its local pricing slides.',
 }
 
+/** The slides of a deck have one accent color. The other two stay in the design system as guidance. */
+const GUIDANCE_COLOR = 'Guidance, not on slides'
+
 export const designReviewText = {
   keepBase: 'Use the starting design',
   edit: 'Edit design',
@@ -1620,10 +1640,10 @@ export const designReviewText = {
   },
   paletteRoles: {
     'color.accent': 'Primary accent',
-    'color.accent2': 'Second accent',
-    'color.accent3': 'Third accent',
+    'color.accent2': 'Second accent · ' + GUIDANCE_COLOR,
+    'color.accent3': 'Third accent · ' + GUIDANCE_COLOR,
     'color.background': 'Slide background',
-    'color.surface': 'Cards and tables',
+    'color.surface': 'Cards',
     'color.text': 'Headings and text',
     'color.muted': 'Muted text',
     'color.border': 'Borders and lines',
@@ -1663,15 +1683,16 @@ export const designReviewText = {
         : (row.status === 'mapped' ? 'Mapped to ' : 'Approximated by ') + designReviewText.layoutName(row.target)
     return `${row.sample}. ` + [row.file, unit, ...(row.unit === 'layout' ? [slides] : []), target].join(' / ')
   },
-  contrastHint: 'The text is hard to read. Open Edit design and change the text or background color.',
-  contrastEdit: 'Choose a text color that stands out against the background.',
+  textContrast: (colors: readonly string[]) =>
+    'The text is hard to read: Text color is too close to ' + colors.join(' and ') + '. Change one of these colors.',
+  frameContrast: 'The text is hard to read on the slide frame. Change Text color, or remove the slide frame.',
   typography: 'Text sizes, spacing and grid',
   layoutRules: 'Layouts and style rules',
   nameDesign: 'Give this design a name you’ll recognize in your library.',
   titleFont: 'Heading font',
   bodyFont: 'Body font',
   changeChoice: (role: string, options: readonly string[]) =>
-    'Choose one ' + role.toLowerCase() + ' in your request. The options are ' + options.join(' and ') + '.',
+    'Choose one ' + role.toLowerCase() + '. The options are ' + options.join(' and ') + '.',
   suggested: 'Model suggestion',
   inherited: 'Inherited',
   edited: 'Your edit',
@@ -1685,7 +1706,10 @@ export const designReviewText = {
   logoNeeded: 'Choose a logo corner and size before you save.',
   checkNeeded: 'Resolve the issues in the draft before you save.',
   presets: 'Explore a direction',
-  presetHint: 'These options change spacing, corners and borders. Your colors stay the same.',
+  guidanceOnly: 'The design system keeps these settings as guidance. The slides of a deck do not use them.',
+  guidanceColors: { 'color.accent2': GUIDANCE_COLOR, 'color.accent3': GUIDANCE_COLOR } as Readonly<
+    Record<string, string>
+  >,
   current: 'Original',
   minimal: 'Minimal',
   editorial: 'Editorial',
@@ -1721,12 +1745,15 @@ export const designReviewText = {
   componentBorder: 'Component border',
   visual: 'Visual guidance',
   visualNote: 'Guidance for the selected element',
-  cover: 'Audience overview',
-  progress: ['72%', '48%', '61%'],
-  sampleA: 'Reach',
-  sampleB: 'Engagement',
-  sampleC: 'Retention',
   invalid: 'Check the values and try again.',
+  invalidSizes: (limits: {
+    readonly 'type.body': number
+    readonly 'space.unit': number
+    readonly 'type.lineHeight': number
+  }) =>
+    `Use up to ${limits['type.body']} px for a text size, up to ${limits['space.unit']} px for the spacing unit and up to ${limits['type.lineHeight']} for the line height. Each value must be above 0.`,
+  invalidSurface: (limits: { readonly radius: number; readonly border: number; readonly gridColumns: number }) =>
+    `Use whole numbers: up to ${limits.radius} px for a radius or a spacing, up to ${limits.border} px for a border and up to ${limits.gridColumns} grid columns.`,
   guidance: 'For example, make headings larger and use fewer colors.',
 } as const
 
@@ -1759,10 +1786,25 @@ export function slideColorNote(message: string) {
   return { label: observedRoles[role], colors: match[2].split(/, | and /) }
 }
 
-export function reviewMessage(message: string, editing: boolean) {
+export function reviewMessage(message: string) {
   if (message === 'No preferred layout was identified.') return designReviewText.noLayout
-  if (message.startsWith('Increase contrast between color.text and ')) {
-    return editing ? designReviewText.contrastEdit : designReviewText.contrastHint
-  }
   return message.replace(/\b(?:color|type|space|font)\.\w+/g, key => themeName(key).toLowerCase())
+}
+
+const LOW_CONTRAST = 'Increase contrast between color.text and '
+const FRAME = 'the frame'
+
+/** The problems that block the save. One problem names each color that is too close to the text color. */
+export function blockingIssues(messages: readonly string[]) {
+  const behind = messages.flatMap(message =>
+    message.startsWith(LOW_CONTRAST) ? [message.slice(LOW_CONTRAST.length, -1)] : [],
+  )
+  const colors = behind.filter(item => item !== FRAME).map(themeName)
+  return [
+    ...(colors.length > 0 ? [{ text: designReviewText.textContrast(colors), isColor: true }] : []),
+    ...(behind.includes(FRAME) ? [{ text: designReviewText.frameContrast, isColor: true }] : []),
+    ...messages
+      .filter(message => !message.startsWith(LOW_CONTRAST))
+      .map(message => ({ text: reviewMessage(message), isColor: false })),
+  ]
 }

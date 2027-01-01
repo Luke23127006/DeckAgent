@@ -107,6 +107,7 @@ export interface BrandFileParser {
     readonly brandFile?: true
   }): Promise<{
     readonly parts: readonly { readonly type: string; readonly text?: string; readonly location: PartLocation }[]
+    readonly omitted?: readonly { readonly code: string; readonly entry?: string }[]
     readonly pdf?: PdfFacts
   }>
 }
@@ -133,6 +134,8 @@ interface StoredFile {
   view: BrandFileView
   readonly selected?: BrandFileUse | null
   readonly parts: BrandTextFile['parts']
+  /** The files of a ZIP file that give nothing to the design. */
+  readonly unusedEntries: readonly string[]
   readonly kept?: Pick<BrandKeptFile, 'mediaType' | 'bytes' | 'vietnameseMissing'>
   readonly pdf?: Omit<PdfSample, 'name'>
   readonly pictures?: readonly PptxPicture[]
@@ -174,6 +177,23 @@ function labelOf(location: PartLocation): string {
     label = `lines ${start}-${location.end ?? start}`
   }
   return location.entry === undefined ? label : `${label} (${location.entry})`
+}
+
+/** The reasons of the parser for a file of a ZIP file that it does not read. */
+const UNREAD_ENTRY = new Set(['TYPE_NOT_READ', 'NESTED_ZIP_NOT_READ', 'ENTRY_UNREADABLE'])
+/** The files that an operating system adds to a ZIP file. The user does not know them. */
+const SYSTEM_ENTRY = /(?:^|\/)(?:__MACOSX\/|\.|Thumbs\.db$|desktop\.ini$)/iu
+
+/**
+ * The files of a ZIP file that give nothing to the design: a file that the parser does not read, an image, and a
+ * presentation, because the Host reads the look of a presentation only from a file of its own.
+ */
+function unusedEntries({ parts, omitted = [] }: Awaited<ReturnType<BrandFileParser['parse']>>): string[] {
+  const names = [
+    ...omitted.flatMap(({ code, entry }) => (UNREAD_ENTRY.has(code) ? [entry] : [])),
+    ...parts.flatMap(({ type, location }) => (type === 'image' || location.kind === 'slide' ? [location.entry] : [])),
+  ]
+  return [...new Set(names)].flatMap(name => (name !== undefined && !SYSTEM_ENTRY.test(name) ? [name] : []))
 }
 
 function failureCode(error: unknown): string {
@@ -226,6 +246,7 @@ export class BrandFileStore {
     let state: BrandFileView['state'] = 'ready'
     let rejectionCode: string | null = null
     let parts: BrandTextFile['parts'] = []
+    let unused: readonly string[] = []
     let kept: StoredFile['kept']
     let pdf: StoredFile['pdf']
     let pictures: readonly PptxPicture[] = []
@@ -252,6 +273,7 @@ export class BrandFileStore {
         parts = parsed.parts.flatMap(part =>
           part.type === 'text' && part.text !== undefined ? [{ label: labelOf(part.location), text: part.text }] : [],
         )
+        unused = unusedEntries(parsed)
         if (type === 'pptx') {
           const bytes = new Uint8Array(Buffer.concat(chunks))
           const hash = createHash('sha256').update(bytes).digest('hex')
@@ -293,6 +315,7 @@ export class BrandFileStore {
     if (rejectionCode !== null) {
       state = 'rejected'
       parts = []
+      unused = []
       kept = undefined
       pdf = undefined
       pictures = []
@@ -316,6 +339,7 @@ export class BrandFileStore {
     const file: StoredFile = {
       view,
       parts,
+      unusedEntries: unused,
       ...(kept ? { kept } : {}),
       ...(pdf ? { pdf } : {}),
       ...(pictures.length > 0 ? { pictures } : {}),
@@ -421,6 +445,13 @@ export class BrandFileStore {
     return (this.setups.get(setupId)?.files ?? [])
       .filter(file => file.view.read)
       .map(file => ({ name: file.view.name, parts: file.parts }))
+  }
+
+  /** The files of each ZIP file that give nothing to the design, in the upload order. */
+  unusedEntries(setupId: string): readonly { readonly name: string; readonly entries: readonly string[] }[] {
+    return (this.setups.get(setupId)?.files ?? []).flatMap(file =>
+      file.unusedEntries.length > 0 ? [{ name: file.view.name, entries: file.unusedEntries }] : [],
+    )
   }
 
   private suggestedUse(file: StoredFile): BrandFileUse | null {

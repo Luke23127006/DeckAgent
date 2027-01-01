@@ -1,11 +1,24 @@
 import { DesignError, type BrandReading } from '@deckagent/design'
 import * as z from 'zod'
 import type { BrandTextFile } from './brand-files.store.ts'
-import { REPLACED_REASON } from './design-review.ts'
-import { entryName, quoteFinder, quoteWords } from './file-quotes.ts'
+import { isThemeRole, type TurnRequest } from './design-instructions.ts'
+import { isReplaced } from './design-review.ts'
+import { entryName, hasQuote, quoteFinder, quoteWords, wordKey } from './file-quotes.ts'
 import { isRecord } from './ooxml-theme.ts'
 
-const KEYS = ['theme', 'rules', 'notUsed', 'conflicts', 'fileSources', 'profile', 'insights', 'files', 'colors', 'logo']
+const KEYS = [
+  'theme',
+  'rules',
+  'notUsed',
+  'conflicts',
+  'fileSources',
+  'profile',
+  'insights',
+  'files',
+  'colors',
+  'logo',
+  'requests',
+]
 
 const COLOUR_ROLES = [
   'accent',
@@ -41,15 +54,34 @@ const colourSchema = z.object({
   from: place,
 })
 
+// The items of `colors` have the short name of a role, so a request can have it too.
+const requestSchema = z.object({
+  role: z
+    .string()
+    .transform(role => (role.includes('.') ? role : 'color.' + role))
+    .refine(isThemeRole),
+  quote: z.string().trim().min(1),
+})
+
+/** A rule that the words take away or replace. It is another form of an item of `requests`. */
+const removalSchema = z.object({ rule: z.string().trim().min(1), quote: z.string().trim().min(1) })
+
 export type ModelRule = z.infer<typeof ruleSchema>
 export type ModelFile = z.infer<typeof fileSchema>
 export type ModelColour = z.infer<typeof colourSchema>
+type ModelRequest = z.infer<typeof requestSchema>
+type ModelRemoval = z.infer<typeof removalSchema>
 
-/** One reply of the model: the rules, the kind of each file and the colors with their evidence, and all other fields. */
+/**
+ * One reply of the model: the rules, the kind of each file and the colors with their evidence, the changes that the words
+ * ask for, and all other fields.
+ */
 export interface GuideReply {
   readonly rules: readonly ModelRule[]
   readonly files: readonly ModelFile[]
   readonly colours: readonly ModelColour[]
+  readonly requests: readonly ModelRequest[]
+  readonly removals: readonly ModelRemoval[]
   readonly rest: Readonly<Record<string, unknown>>
 }
 
@@ -57,7 +89,7 @@ function invalid(reason: string): never {
   throw new DesignError('DESIGN_READING_INVALID', reason)
 }
 
-/** The items of a list that have the correct form. An item of `files` or `colors` is optional, so the Host asks for it. */
+/** The items of a list that have the correct form. An item of these lists is optional, so it does not refuse the reply. */
 function validItems<T>(value: unknown, schema: z.ZodType<T>): T[] {
   if (!Array.isArray(value)) return []
   return value.flatMap((item: unknown) => {
@@ -68,11 +100,12 @@ function validItems<T>(value: unknown, schema: z.ZodType<T>): T[] {
 
 /**
  * The parts of a reply. A rule with a wrong form refuses the reply, because its text without its kind can mislead. The
- * Host knows the kind of each `starting` rule, so such a rule can be only a text.
+ * Host knows the kind of each `starting` rule, so such a rule can be only a text. The model can also give it with other
+ * marks or capitals, and it is still the same rule.
  */
 export function decodeGuideReply(json: unknown, starting: readonly string[]): GuideReply {
   if (!isRecord(json)) return invalid('The argument json needs one object with the keys ' + KEYS.join(', ') + '.')
-  const { rules: ruleList, files, colors, ...rest } = json
+  const { rules: ruleList, files, colors, requests, ...rest } = json
   const unknown = Object.keys(rest).filter(key => !KEYS.includes(key))
   if (unknown.length > 0)
     return invalid('The reading has unknown keys: ' + unknown.join(', ') + '. Use only ' + KEYS.join(', ') + '.')
@@ -90,15 +123,30 @@ export function decodeGuideReply(json: unknown, starting: readonly string[]): Gu
     const issues = rules.error.issues.slice(0, 3)
     return invalid(issues.map(issue => ['rules', ...issue.path].join('.') + ': ' + issue.message).join('; '))
   }
+  const known = new Map(starting.map(rule => [wordKey(rule), rule]))
+  const exact = (rule: string) => known.get(wordKey(rule)) ?? rule
   return {
-    rules: rules.data,
+    rules: rules.data.map(rule => ({ ...rule, text: exact(rule.text) })),
     files: validItems(files, fileSchema),
     colours: validItems(colors, colourSchema),
+    requests: validItems(requests, requestSchema),
+    removals: validItems(requests, removalSchema).map(item => ({ ...item, rule: exact(item.rule) })),
     rest,
   }
 }
 
-const ruleId = (rule: ModelRule) => quoteWords(rule.text).join(' ')
+/** The request of a turn. An item of the model counts only when the words have its quote (FR-161.a, FR-163.a). */
+export function turnRequest(
+  words: string,
+  { requests, removals }: Pick<GuideReply, 'requests' | 'removals'>,
+): TurnRequest {
+  const isAsked = ({ quote }: { readonly quote: string }) => hasQuote(words, quote)
+  return {
+    words,
+    roles: new Set(requests.filter(isAsked).map(({ role }) => role)),
+    removedRules: removals.filter(isAsked).map(({ rule }) => rule),
+  }
+}
 
 /** The items of both lists. An item of the answer never changes an item that the reading has. */
 function withNew<T>(before: readonly T[], answer: readonly T[], id: (item: T) => string): T[] {
@@ -114,15 +162,19 @@ export function joinReplies(before: GuideReply | null, reply: GuideReply): Guide
   if (!before) return reply
   if (!Object.hasOwn(reply.rest, 'theme'))
     return {
-      rules: withNew(before.rules, reply.rules, ruleId),
+      rules: withNew(before.rules, reply.rules, item => wordKey(item.text)),
       files: withNew(before.files, reply.files, item => item.file),
       colours: withNew(before.colours, reply.colours, item => item.value),
+      requests: withNew(before.requests, reply.requests, item => item.role),
+      removals: withNew(before.removals, reply.removals, item => wordKey(item.rule)),
       rest: { ...before.rest, ...reply.rest },
     }
   return {
     rules: reply.rules.length > 0 ? reply.rules : before.rules,
     files: reply.files.length > 0 ? reply.files : before.files,
     colours: reply.colours.length > 0 ? reply.colours : before.colours,
+    requests: reply.requests.length > 0 ? reply.requests : before.requests,
+    removals: reply.removals.length > 0 ? reply.removals : before.removals,
     rest: reply.rest,
   }
 }
@@ -157,6 +209,18 @@ const ABOVE_LIMIT = 160
 
 export const REMOVED_RULE_REASON = 'You removed this rule during review.'
 
+type UnusedItem = BrandReading['notUsed'][number]
+
+/** True for the unused item of a rule that the words or an edit of the user take away. */
+export const isTakenAway = (item: UnusedItem): item is Extract<UnusedItem, { kind: 'other' }> =>
+  item.kind === 'other' && (item.reason === REMOVED_RULE_REASON || isReplaced(item))
+
+/** The unused items without a rule that the design has again, because a later turn or an edit gave it back. */
+export function withoutRestoredRules({ notUsed, rules }: Pick<BrandReading, 'notUsed' | 'rules'>): UnusedItem[] {
+  const current = new Set(rules.map(wordKey))
+  return notUsed.filter(item => !isTakenAway(item) || !current.has(wordKey(item.text)))
+}
+
 /**
  * The line above each rule in its guideline, or null. The text of a rule alone can hide its meaning, as an item below
  * the heading "Don't", so the user sees the line in the review. Another rule of the same place is not that line, also
@@ -169,9 +233,7 @@ export function linesAbove(
   const quotes = quoteFinder(files)
   const placed = [
     ...rules.map((text, index) => ({ text, from: ruleSources[index] ?? null })),
-    ...notUsed.flatMap(item =>
-      item.kind === 'other' && (item.reason === REMOVED_RULE_REASON || item.reason === REPLACED_REASON) ? [item] : [],
-    ),
+    ...notUsed.filter(isTakenAway),
   ]
   return rules.map((rule, index) => {
     const from = ruleSources[index]
@@ -211,12 +273,30 @@ export function openFacts(reply: GuideReply, files: readonly BrandTextFile[]): O
   return { files: [...open], colours: [...colours.values()] }
 }
 
-/** The question of the Host for the open facts. The Host asks one time, and the question is no repair of the model. */
-export function factsQuestion({ files, colours }: OpenFacts): string {
+/**
+ * The question of the Host for the open facts, or null. `keptRules` has the rules that the reading calls unused, but
+ * that stay, because no request of the words takes them away (FR-161.a). The Host asks one time, and the question is no
+ * repair of the model.
+ */
+export function factsQuestion({ files, colours }: OpenFacts, keptRules: readonly string[]): string | null {
+  const lists: readonly { readonly key: string; readonly text: string }[] = [
+    ...(files.length > 0 ? [{ key: 'files', text: 'files has no kind for: ' + files.join(', ') + '.' }] : []),
+    ...(colours.length > 0
+      ? [{ key: 'colors', text: 'colors has no item for: ' + colours.map(item => item.value).join(', ') + '.' }]
+      : []),
+    ...(keptRules.length > 0
+      ? [
+          {
+            key: 'requests',
+            text: `requests has no item { rule, quote } with the words that take these rules away: ${keptRules.map(rule => JSON.stringify(rule)).join(', ')}. The Host keeps each rule that the words do not take away.`,
+          },
+        ]
+      : []),
+  ]
+  if (lists.length === 0) return null
   return [
-    'The Host keeps this reading and needs two more facts. This is no error.',
-    ...(files.length > 0 ? ['files has no kind for: ' + files.join(', ') + '.'] : []),
-    ...(colours.length > 0 ? ['colors has no item for: ' + colours.map(item => item.value).join(', ') + '.'] : []),
-    'Call propose_design_system again. This time, json has only the missing items: { files, colors }.',
+    'The Host keeps this reading and needs more facts. This is no error.',
+    ...lists.map(item => item.text),
+    `Call propose_design_system again. This time, json has only the missing items: { ${lists.map(item => item.key).join(', ')} }.`,
   ].join('\n')
 }

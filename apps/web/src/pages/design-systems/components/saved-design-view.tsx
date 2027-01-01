@@ -45,7 +45,7 @@ type SectionId = 'colors' | 'typography' | 'layout' | 'components' | 'visual' | 
 type LayoutMode = 'stacked' | 'compact' | 'wide'
 
 const SECTION_SLIDE: Partial<Record<SectionId, SampleSlideId>> = {
-  colors: 'chart',
+  colors: 'figures',
   typography: 'content',
   layout: 'content',
   components: 'cards',
@@ -55,6 +55,9 @@ const SECTION_SLIDE: Partial<Record<SectionId, SampleSlideId>> = {
 }
 
 const PIXEL_ROLES = new Set(['type.display', 'type.heading', 'type.body', 'type.caption', 'space.unit'])
+
+/** The settings of a profile that the slides of a deck do not use. The spacing unit of the theme is not one of them. */
+const GUIDANCE_TOKENS = ['radius', 'gap', 'border', 'gridColumns'] as const
 
 function layoutModeFor(width: number): LayoutMode {
   if (width < 860) return 'stacked'
@@ -579,6 +582,10 @@ export function SavedDesignView(props: {
   const componentEntries = Object.entries(item.profile?.components ?? {})
   const visualEntries = Object.entries(item.profile?.visual ?? {}).filter(([, value]) => Boolean(value))
   const layoutCount = item.profile?.layouts.length ?? 0
+  const guidanceTokens = GUIDANCE_TOKENS.flatMap(key => {
+    const value = item.profile?.tokens[key]
+    return value === undefined ? [] : [[key, value] as const]
+  })
 
   const sections: readonly {
     readonly id: SectionId
@@ -700,15 +707,6 @@ export function SavedDesignView(props: {
                   value={setupText.titleAlignLine(item.slideLayout.titleAlign)}
                 />
               )}
-              {item.profile?.tokens.radius !== undefined && (
-                <PropertyRow label={reviewText.tokens.radius} value={`${item.profile.tokens.radius} px`} />
-              )}
-              {item.profile?.tokens.gap !== undefined && (
-                <PropertyRow label={reviewText.tokens.gap} value={`${item.profile.tokens.gap} px`} />
-              )}
-              {item.profile?.tokens.gridColumns !== undefined && (
-                <PropertyRow label={reviewText.tokens.gridColumns} value={String(item.profile.tokens.gridColumns)} />
-              )}
             </div>
             {!!item.slideLayout?.chrome?.length && (
               <ul className="m-0 grid list-none gap-1 p-0 text-sm text-muted-foreground">
@@ -716,6 +714,20 @@ export function SavedDesignView(props: {
                   <li key={chrome.role}>{setupText.chromeLine(chrome.role, chrome.corner)}</li>
                 ))}
               </ul>
+            )}
+            {guidanceTokens.length > 0 && (
+              <div className="grid gap-2 border-t border-border pt-3">
+                <p className="m-0 text-xs text-muted-foreground">{reviewText.guidanceOnly}</p>
+                <div className="divide-y divide-border">
+                  {guidanceTokens.map(([key, value]) => (
+                    <PropertyRow
+                      key={key}
+                      label={reviewText.tokens[key]}
+                      value={key === 'gridColumns' ? String(value) : `${value} px`}
+                    />
+                  ))}
+                </div>
+              </div>
             )}
             {!!item.profile?.layouts.length && (
               <section className="grid gap-2 border-t border-border pt-3">
@@ -754,6 +766,9 @@ export function SavedDesignView(props: {
             ) : (
               <p className="m-0 text-muted-foreground">{reviewText.noComponentStyles}</p>
             )}
+            {componentEntries.length > 0 && (
+              <p className="m-0 text-xs text-muted-foreground">{reviewText.guidanceOnly}</p>
+            )}
             {item.frame.length > 0 && (
               <PropertyRow label={setupText.frameTitle} value={setupText.frameKept(item.frame.length, item.name)} />
             )}
@@ -768,6 +783,7 @@ export function SavedDesignView(props: {
                 <p className="m-0 text-muted-foreground">{value}</p>
               </div>
             ))}
+            <p className="m-0 text-xs text-muted-foreground">{reviewText.guidanceOnly}</p>
           </div>
         ) : (
           <p className="m-0 text-sm text-muted-foreground">{reviewText.noVisualGuidance}</p>
@@ -899,7 +915,7 @@ export function SavedDesignView(props: {
             <span>{text.backToLibrary}</span>
           </Button>
         </div>
-        <h2 className="m-0 min-w-0 truncate text-base font-semibold text-wrap">{item.name}</h2>
+        <h2 className="m-0 min-w-0 truncate text-base font-semibold text-wrap wrap-anywhere">{item.name}</h2>
         <div className="flex items-center gap-2 justify-self-end">
           {props.onPricing && (
             <Button type="button" variant="ghost" className="hidden sm:inline-flex" onClick={props.onPricing}>
@@ -939,7 +955,7 @@ export function SavedDesignView(props: {
             stacked ? 'order-2 border-t border-border' : 'h-full overflow-y-auto border-r border-border',
           )}
         >
-          <h1 className="m-0 text-2xl font-semibold tracking-tight text-wrap">{item.name}</h1>
+          <h1 className="m-0 text-2xl font-semibold tracking-tight text-wrap wrap-anywhere">{item.name}</h1>
           <p className="m-0 mt-1.5 text-sm leading-relaxed text-muted-foreground text-wrap">{description}</p>
 
           <div className={cn('mt-5 grid gap-0.5', !stacked && '-mx-2')}>

@@ -1,4 +1,9 @@
-import type { DesignReviewPatch, DesignSystemProposal } from '@deckagent/host-contracts'
+import {
+  decodeDesignReviewPatch,
+  type DesignReviewPatch,
+  type DesignSystemConflict,
+  type DesignSystemProposal,
+} from '@deckagent/host-contracts'
 import {
   AlignLeft,
   ArrowLeft,
@@ -13,7 +18,7 @@ import {
   Type,
   X,
 } from 'lucide-react'
-import { useCallback, useId, useMemo, useState } from 'react'
+import { useCallback, useId, useMemo, useRef, useState } from 'react'
 import { Swatches } from '../../../components/design-sample.tsx'
 import { Button } from '../../../components/ui/button.tsx'
 import { cn } from '../../../components/ui/cn.ts'
@@ -47,13 +52,31 @@ import { SetupToolbar } from './setup-toolbar.tsx'
 const PIXEL_ROLES = new Set(['type.display', 'type.heading', 'type.body', 'type.caption', 'space.unit'])
 
 const SECTION_SLIDE: Record<EditorSection, SampleSlideId> = {
-  colors: 'chart',
+  colors: 'figures',
   typography: 'content',
   layout: 'content',
   components: 'cards',
   visual: 'cover',
   logo: 'cover',
   rules: 'content',
+}
+
+/** The options of a conflict that one change of the draft can apply. A choice between texts needs a new request. */
+function conflictOptions(conflict: DesignSystemConflict) {
+  const { subject, scope } = conflict
+  if (scope !== undefined && scope !== 'all') return []
+  return conflict.values.flatMap(option => {
+    // A value of a file has the place in the file after it, in parentheses.
+    const [value = ''] = option.split(' (')
+    try {
+      const patch = decodeDesignReviewPatch({
+        theme: { [subject]: subject.startsWith('color.') ? value.toUpperCase() : Number(value) },
+      })
+      return [{ value, patch }]
+    } catch {
+      return []
+    }
+  })
 }
 
 export function ReviewStep(props: {
@@ -71,7 +94,10 @@ export function ReviewStep(props: {
   readonly onRefine: (instructions: string, summary: string) => void
   readonly pending: boolean
   readonly refineError: unknown
+  /** How the last revision ended without a new draft. */
+  readonly revisionAlert: string | undefined
   readonly revisionNotice: string | undefined
+  readonly onDismissEnd: () => void
   readonly onContinue: () => void
 }) {
   const { proposal } = props
@@ -80,12 +106,23 @@ export function ReviewStep(props: {
   const [activeSection, setActiveSection] = useState<EditorSection | null>(null)
   const [draftPatch, setDraftPatch] = useState<DesignReviewPatch>({})
   const [detailsOpen, setDetailsOpen] = useState(false)
+  const unusedList = useRef<HTMLElement>(null)
 
   const change = useEditProposal(props.requestId)
   // The Host refuses a save with a conflict, a blocker or an open question (FR-171), so the step does the same.
   const questions = proposal.review?.questions?.length ?? 0
   const blocked = proposal.conflicts.length > 0 || !!proposal.review?.blocking.length || questions > 0
   const logo = proposal.brandAssets.find(asset => asset.kind === 'logo')
+  /** What the user must do before the save. */
+  const open = proposal.conflicts.length
+    ? text.saveBlocked
+    : questions
+      ? text.saveQuestions
+      : logo && !logo.placement
+        ? designReviewText.logoNeeded
+        : blocked
+          ? designReviewText.checkNeeded
+          : undefined
   const remove = useRemoveProposalAsset(props.requestId)
   const removeFrame = useRemoveProposalFrame(props.requestId)
   const removeSlideLayout = useRemoveProposalSlideLayout(props.requestId)
@@ -98,18 +135,28 @@ export function ReviewStep(props: {
     removeSlideLayout.isPending ||
     exclude.isPending
 
-  const removeError =
+  const error =
     props.refineError ?? change.error ?? remove.error ?? removeFrame.error ?? removeSlideLayout.error ?? exclude.error
+  const refusal = error ? errorText[designSystemsError(error)] : undefined
 
   const openSection = (section: EditorSection) => {
+    change.reset()
+    props.onDismissEnd()
     setDraftPatch({})
     setActiveSection(section)
     setSlideId(SECTION_SLIDE[section])
   }
 
   const discardSection = () => {
+    change.reset()
     setDraftPatch({})
     setActiveSection(null)
+  }
+
+  const showUnused = () => {
+    setDetailsOpen(true)
+    // The list is in the closed details, so it has a position only after this change.
+    requestAnimationFrame(() => unusedList.current?.scrollIntoView?.({ block: 'start' }))
   }
 
   const liveDesign = useMemo(
@@ -207,6 +254,7 @@ export function ReviewStep(props: {
               source={props.source}
               draft={draftPatch}
               busy={removing}
+              refusal={refusal}
               choice={props.choice}
               onChoosePlacement={props.onChoose}
               onDraftChange={setDraftPatch}
@@ -253,18 +301,6 @@ export function ReviewStep(props: {
                 </div>
               )}
 
-              {props.revisionNotice && (
-                <p role="status" className="m-0 text-sm text-muted-foreground">
-                  {props.revisionNotice}
-                </p>
-              )}
-
-              {removeError && (
-                <p role="alert" className="m-0 text-sm text-destructive">
-                  {errorText[designSystemsError(removeError)]}
-                </p>
-              )}
-
               {proposal.conflicts.map(conflict => (
                 <div
                   key={conflict.subject}
@@ -283,8 +319,25 @@ export function ReviewStep(props: {
                         : designReviewText.changeChoice(themeName(conflict.subject), conflict.values)}
                     </p>
                   </div>
-                  <div>
-                    <Button type="button" onClick={props.onAnswer}>
+                  <div className="flex flex-wrap gap-2">
+                    {conflictOptions(conflict).map(option => (
+                      <Button
+                        key={option.value}
+                        type="button"
+                        disabled={removing}
+                        onClick={() => change.mutate(option.patch)}
+                      >
+                        {conflict.subject.startsWith('color.') && (
+                          <span
+                            aria-hidden
+                            className="size-3 shrink-0 rounded-full border border-border"
+                            style={{ backgroundColor: option.value }}
+                          />
+                        )}
+                        {text.optionLabel(PIXEL_ROLES.has(conflict.subject) ? `${option.value} px` : option.value)}
+                      </Button>
+                    ))}
+                    <Button type="button" variant="ghost" onClick={props.onAnswer}>
                       {text.answer}
                     </Button>
                   </div>
@@ -483,6 +536,17 @@ export function ReviewStep(props: {
                 </section>
               )}
 
+              {proposal.notUsed.length > 0 && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  className="h-auto min-h-9 w-full justify-start px-1.5 py-1.5 text-left font-normal whitespace-normal"
+                  onClick={showUnused}
+                >
+                  {text.unusedParts(proposal.notUsed.length)}
+                </Button>
+              )}
+
               <details
                 open={detailsOpen}
                 onToggle={event => setDetailsOpen(event.currentTarget.open)}
@@ -587,7 +651,7 @@ export function ReviewStep(props: {
                   </div>
 
                   {proposal.notUsed.length > 0 && (
-                    <section className="grid gap-1.5">
+                    <section ref={unusedList} className="grid scroll-mt-4 gap-1.5">
                       <h3 className="m-0 text-xs font-semibold text-muted-foreground">{text.notUsed}</h3>
                       <ul className="m-0 grid list-none gap-1 p-0 text-xs text-muted-foreground wrap-anywhere">
                         {proposal.notUsed.map(item =>
@@ -608,7 +672,7 @@ export function ReviewStep(props: {
           )}
         </section>
 
-        <section className="order-1 min-w-0 px-5 py-5 @3xl/studio:order-2 @3xl/studio:grid @3xl/studio:h-full @3xl/studio:content-center @3xl/studio:overflow-y-auto @3xl/studio:px-8 @3xl/studio:py-6">
+        <section className="order-1 min-w-0 px-5 py-5 @3xl/studio:order-2 @3xl/studio:grid @3xl/studio:h-full @3xl/studio:content-center-safe @3xl/studio:overflow-y-auto @3xl/studio:px-8 @3xl/studio:py-6">
           <div className="mx-auto grid w-full max-w-[960px] gap-3">
             <DesignStage
               design={liveDesign}
@@ -638,17 +702,8 @@ export function ReviewStep(props: {
             {text.backToRequest}
           </Button>
         }
-        notice={
-          proposal.conflicts.length
-            ? text.saveBlocked
-            : questions
-              ? text.saveQuestions
-              : logo && !logo.placement
-                ? designReviewText.logoNeeded
-                : blocked
-                  ? designReviewText.checkNeeded
-                  : undefined
-        }
+        alert={activeSection ? undefined : (refusal ?? props.revisionAlert)}
+        notice={[props.revisionNotice, open].filter(Boolean).join(' ') || undefined}
       >
         <Button
           type="button"

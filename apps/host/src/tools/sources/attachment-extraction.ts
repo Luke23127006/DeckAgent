@@ -1,6 +1,7 @@
 import { extname, posix } from 'node:path'
 import { ZipReader, Uint8ArrayReader } from '@zip.js/zip.js'
 import { XMLParser, XMLValidator } from 'fast-xml-parser'
+import type { PDFPageProxy } from 'pdfjs-dist/legacy/build/pdf.mjs'
 import { attachmentLimits as limits, attachmentParserVersion } from './attachment.types.ts'
 import type { AttachmentLocation, AttachmentPart, ParsedAttachment, PdfFacts } from './attachment.types.ts'
 import { SourceError } from '../policy/policy.types.ts'
@@ -91,7 +92,7 @@ function xml(bytes: Uint8Array | undefined): unknown[] {
 }
 
 /** Depth is bounded independently of the parser, and visits preserve document order. */
-function nodes(tree: unknown, tag: string): Record<string, unknown>[] {
+function nodes(tree: unknown, ...tags: string[]): Record<string, unknown>[] {
   const found: Record<string, unknown>[] = []
   const pending = [{ tree, depth: 0 }]
   while (pending.length) {
@@ -100,22 +101,65 @@ function nodes(tree: unknown, tag: string): Record<string, unknown>[] {
     if (Array.isArray(item.tree)) {
       for (let i = item.tree.length - 1; i >= 0; i--) pending.push({ tree: item.tree[i], depth: item.depth + 1 })
     } else if (record(item.tree)) {
-      if (Object.hasOwn(item.tree, tag)) found.push(item.tree)
-      for (const value of Object.values(item.tree).toReversed())
+      const node = item.tree
+      if (tags.some(tag => Object.hasOwn(node, tag))) found.push(node)
+      for (const value of Object.values(node).toReversed())
         if (Array.isArray(value)) pending.push({ tree: value, depth: item.depth + 1 })
     }
   }
   return found
 }
 
-function runText(tree: unknown, tag: string): string {
-  return nodes(tree, tag)
-    .map(node =>
-      nodes(node[tag], '#text')
+/** The elements of a run that keep the words on their two sides apart. */
+const RUN_BREAKS: Readonly<Record<string, string>> = { 'w:br': '\n', 'w:cr': '\n', 'w:tab': '\t', 'a:br': '\n' }
+
+/** The text of a paragraph. A `w:tab` in the paragraph properties is a tab stop, so it is not a part of the text. */
+function paragraphText(paragraph: unknown, tag: 'w:t' | 'a:t'): string {
+  const content: unknown[] = Array.isArray(paragraph) ? paragraph : []
+  const breaks = Object.keys(RUN_BREAKS)
+  return nodes(
+    content.filter(child => !record(child) || !Object.hasOwn(child, 'w:pPr')),
+    tag,
+    ...breaks,
+  )
+    .map(node => {
+      const found = breaks.find(name => Object.hasOwn(node, name))
+      if (found) return RUN_BREAKS[found]
+      return nodes(node[tag], '#text')
         .map(item => String(item['#text']))
-        .join(''),
-    )
+        .join('')
+    })
     .join('')
+}
+
+type PdfItem = Awaited<ReturnType<PDFPageProxy['getTextContent']>>['items'][number]
+type PdfText = Extract<PdfItem, { str: string }>
+
+/** True when two texts of a PDF page do not touch. The limits are the ones of pdf.js, as parts of the font size. */
+function isApart(last: PdfText, next: PdfText): boolean {
+  const [a = 0, b = 0, , , x = 0, y = 0] = last.transform.map(Number)
+  const [, , , , nextX = 0, nextY = 0] = next.transform.map(Number)
+  const size = Math.hypot(a, b)
+  if (size === 0) return true
+  const along = ((nextX - x) * a + (nextY - y) * b) / size - last.width
+  const across = Math.abs((nextY - y) * a - (nextX - x) * b) / size
+  return along > size * 0.102 || along < size * -0.2 || across > size * 0.25
+}
+
+/**
+ * The text of a PDF page. A word can have many texts, because a program draws a letter from another font when the first
+ * font does not have it, as with many Vietnamese letters. So only a distance on the page makes a space.
+ */
+function pageText(items: readonly PdfItem[]): string {
+  let text = ''
+  let last: PdfText | null = null
+  for (const item of items) {
+    if (!('str' in item) || (item.str === '' && !item.hasEOL)) continue
+    if (last && !last.hasEOL && item.str !== '' && isApart(last, item)) text += ' '
+    text += item.hasEOL ? item.str + '\n' : item.str
+    last = item
+  }
+  return text
 }
 
 function attributes(node: Record<string, unknown>): Record<string, unknown> {
@@ -244,8 +288,7 @@ async function extract(
         }
         const page = await pdf.getPage(pageNumber)
         const content = await page.getTextContent()
-        const text = content.items.map(item => ('str' in item ? item.str + (item.hasEOL ? '\n' : ' ') : '')).join('')
-        textPart(budget, text, { kind: 'page', page: pageNumber, ...location })
+        textPart(budget, pageText(content.items), { kind: 'page', page: pageNumber, ...location })
         page.cleanup()
       }
       budget.capabilities.add('pdf-text-pages')
@@ -277,7 +320,7 @@ async function extract(
       const tree = xml(files.get(part))
       if (!nodes(tree, 'w:document').length) fail()
       const text = nodes(tree, 'w:p')
-        .map(node => runText(node['w:p'], 'w:t'))
+        .map(node => paragraphText(node['w:p'], 'w:t'))
         .join('\n')
       textPart(budget, text, { kind: 'lines', part, ...location })
       budget.capabilities.add('docx-text-tables')
@@ -305,7 +348,7 @@ async function extract(
         const slideTree = xml(files.get(part))
         if (!nodes(slideTree, 'p:sld').length) fail()
         const text = nodes(slideTree, 'a:p')
-          .map(node => runText(node['a:p'], 'a:t'))
+          .map(node => paragraphText(node['a:p'], 'a:t'))
           .join('\n')
         textPart(budget, text, { kind: 'slide', slide: index + 1, part, ...location })
       }

@@ -3,6 +3,7 @@ import type { BriefSourceRef, GenerationCapability } from '@deckagent/deck'
 import type { ToolSchema } from '../../../runs/ports.ts'
 import type { ResearchSourceRecord } from '../../research/index.ts'
 import type { DeckAttachmentRecord } from '../ports.ts'
+import { ruleKindsText } from '../rule-kinds.ts'
 
 export type GenerationPlan = ReturnType<GenerationCapability['plan']>
 
@@ -72,8 +73,21 @@ export const generationToolSchemas: readonly ToolSchema[] = Object.entries(opera
 function ruleLines({ rules, ruleKinds }: GenerationPlan['generation']['design']): string[] {
   if (!ruleKinds) return [`Design system rules: ${JSON.stringify(rules)}`]
   return [
-    'Each rule has a kind. required: obey the rule on each slide. preferred: follow the rule when it fits the content. forbidden: never do what the rule describes.',
+    ruleKindsText,
     `Design system rules: ${JSON.stringify(rules.map((rule, index) => ({ kind: ruleKinds[index], rule })))}`,
+  ]
+}
+
+/** A starter has no wrapper, so a model that looks for the logo in it tells the user that the logo is missing. */
+function hostPartsLine({ brandAssets, frame, slideLayout }: GenerationPlan['generation']['design']): string[] {
+  const parts = [
+    ...(brandAssets.some(asset => asset.kind === 'logo' && asset.placement) ? ['the logo'] : []),
+    ...(brandAssets.some(asset => asset.kind === 'font') ? ['the uploaded fonts'] : []),
+    ...(frame?.length || slideLayout ? ['the frame'] : []),
+  ]
+  if (parts.length === 0) return []
+  return [
+    `The Host adds these parts of the design system to each slide: ${parts.join(', ')}. A starter does not show them. Do not add them to a slide, and do not tell the user that they are missing or not confirmed.`,
   ]
 }
 
@@ -108,10 +122,11 @@ export function buildGenerationInstructions(plan: GenerationPlan, context: Gener
     'Read the generation plan, then finish every planned slide in order. Use only the supplied stage/image/publish tools. Never confirm, change the Brief/Outline, write user files or use native tools.',
     'The slides array lists only unfinished slides. Published slides are retained and must not be regenerated or changed. A continuation is a new user request, not a replay of previous tools.',
     'Host supplies wrapper, viewport and theme. Supply static HTML fragments and optional parsed CSS. No scripts, URLs, SVG, imports, events, custom variables or arbitrary colours/fonts. Use effective var(--color-text), var(--font-body), var(--type-body), etc; theme role dots become hyphens.',
+    ...hostPartsLine(plan.generation.design),
     'Choose one compatible layout ID. Include all planned title/content/block text and selected image captions, no hidden text. Do not truncate, silently repair, invent missing facts or substitute model memory for facts requiring sources. Preserve placeholders and provenance.',
-    'HTML Basic v3 has controlled layout geometry. Use the supplied starter structure and CSS exactly. To change content, call record_slide_content and refresh through read_slide_draft before appending. No custom layout fallback, geometry rewrite, text shrinking or truncation. Layout/capacity failures require a compatible recorded document or an explicit Outline revision.',
+    'HTML Basic has controlled layout geometry. Use the supplied starter structure and CSS exactly. To change content, call record_slide_content and refresh through read_slide_draft before appending. No custom layout fallback, geometry rewrite, text shrinking or truncation. Layout/capacity failures require a compatible recorded document or an explicit Outline revision.',
     'Use prepared selected attachment images only via attach_slide_image, then asset:<assetId>. Chunk UTF-8 text into <=8192 bytes, sequence from zero, final true on the last chunk. Publish with expectedRevision 0 for the initial slide. On validation errors correct your own stage explicitly; discard unused stages.',
-    'When presenterNotes is true, record separate presenter notes in record_slide_provenance before validation or publication; notes never enter audience HTML.',
+    'When presenterNotes is true, record separate presenter notes in record_slide_provenance before validation or publication; notes never enter audience HTML. Notes are the words that the presenter says to the audience, in the language of the deck. Never write in notes about your work. Write in them about the design system or its rules only when the deck is about them. When presenterNotes is not true and the current request does not ask for notes, omit notes.',
     'Only tool publication receipts prove success. Finish with an honest summary of published/unfinished slides, assumptions/placeholders, actual sources and limitations. Stop does not authorize continuing later.',
     'Before publishing each stage call record_slide_provenance for its content. Figures/statistics, dates, names of people/organizations, quotations and claims about the user project are facts: cite an evidenceId and exact quote returned by a source read. If no source supplies a required fact, use and label a placeholder; never invent it from model memory. Citations are origins, not proof that a claim is true.',
     'This plan uses portable content and executable templates. begin_slide returns the actual document, prepared web assets, starter and capabilities. Web images were prepared before confirmation: use the returned assets; no new image search is needed. Optional unavailable images are already recorded as omissions. Attach selected attachment images before reading the final draft. Use read_slide_draft after asset changes. Keep the executable starter unless an explicit layout correction is necessary. For added wording first record_slide_content with stable node IDs, then read the refreshed starter. Do not replace the template with guessed HTML. Preserve data-node-id bindings, all required planned text and every prepared image. record_slide_provenance stores origins/notes independently. Record an origin for every title, text item and caption in the document. Append the final starter/source, call validate_slide, then publish_slide. A validation response is not publication. Maximum four stages per slide/request.',

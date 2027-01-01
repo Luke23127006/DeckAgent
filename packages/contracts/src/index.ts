@@ -248,5 +248,11 @@ export {
   type LayoutCoverage,
 } from './design-system-validation.ts'
 
-export { decodeDesignReviewPatch, type DesignReviewPatch } from './design-system-validation.ts'
-export { designLayoutIds } from './design-system-validation.ts'
+export {
+  decodeDesignReviewPatch,
+  editedSizeLimits,
+  surfaceLimits,
+  type DesignReviewPatch,
+} from './design-system-validation.ts'
+
+export { designLayoutIds, questionLimit } from './design-system-validation.ts'

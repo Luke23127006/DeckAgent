@@ -213,7 +213,13 @@ export class DeckAuthoring {
         )
           throw new DeckError('OUTLINE_STALE')
 
-        const brief = host.briefs.save(sessionId, { expectedVersion: input.expectedBriefVersion, draft: input.draft })
+        // The live catalog can have a new version of the design system of an earlier Outline, or not have it at all.
+        const restored = state.proposals.find(p => p.outlineId === input.restoredFrom)?.brief
+        const brief = host.briefs.save(sessionId, {
+          expectedVersion: input.expectedBriefVersion,
+          draft: input.draft,
+          restored,
+        })
         fresh = true
 
         if (input.outline !== undefined) {

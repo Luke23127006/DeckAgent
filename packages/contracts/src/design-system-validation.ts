@@ -138,11 +138,13 @@ export const slideLayoutSchema = z
 /** The frame of a proposal or a deck start: empty when there is no frame. */
 const frameListSchema = z.array(frameShapeSchema).max(12)
 
-// Reuse the supported canvas size and spacing range for surface overrides.
+/** The largest whole numbers for the surfaces and the grid of a profile. They follow the canvas and spacing range. */
+export const surfaceLimits = { radius: 96, gap: 96, border: 8, gridColumns: 24 } as const
+
 const surfaceSchema = z.strictObject({
-  radius: z.int().min(0).max(96).exactOptional(),
-  gap: z.int().min(0).max(96).exactOptional(),
-  border: z.int().min(0).max(8).exactOptional(),
+  radius: z.int().min(0).max(surfaceLimits.radius).exactOptional(),
+  gap: z.int().min(0).max(surfaceLimits.gap).exactOptional(),
+  border: z.int().min(0).max(surfaceLimits.border).exactOptional(),
 })
 
 const layoutId = z.enum([
@@ -166,6 +168,7 @@ export const designLayoutIds = layoutId.options
 export type DesignLayoutId = z.infer<typeof layoutId>
 
 const shortText = z.string().trim().min(1).max(200)
+export const questionLimit = 500
 
 const designIntent = z.strictObject({
   purpose: shortText.exactOptional(),
@@ -174,7 +177,7 @@ const designIntent = z.strictObject({
 })
 
 const insightsSchema = designIntent.extend({
-  questions: z.array(shortText).exactOptional(),
+  questions: z.array(z.string().trim().min(1).max(questionLimit)).exactOptional(),
   inferred: z.array(themeFields.keyof()).exactOptional(),
   excludedLayouts: z.array(layoutId).exactOptional(),
   requiredLayouts: z.array(layoutId).exactOptional(),
@@ -242,7 +245,8 @@ const brandFileName = z.string().min(1).max(255)
 const brandFileUse = z.enum(['reference', 'logo', 'font.heading', 'font.body'])
 const useSource = z.enum(['words', 'file'])
 
-const brandSourceSchema = z.strictObject({ file: z.string().min(1).max(255), location: z.string().min(1).max(100) })
+// The location has the path of a file in a ZIP file, with at most 512 characters.
+const brandSourceSchema = z.strictObject({ file: z.string().min(1).max(255), location: z.string().min(1).max(600) })
 
 const coverageFields = {
   sample: positiveInt,
@@ -338,7 +342,7 @@ export const designProfileSchema = z.strictObject({
     )
     .refine(items => new Set(items.map(item => item.id)).size === items.length),
   tokens: surfaceSchema.extend({
-    gridColumns: z.int().positive().max(24).exactOptional(),
+    gridColumns: z.int().positive().max(surfaceLimits.gridColumns).exactOptional(),
     shadow: z.enum(['none', 'soft', 'strong']).exactOptional(),
   }),
   visual: z.partialRecord(
@@ -348,10 +352,32 @@ export const designProfileSchema = z.strictObject({
   ruleKinds: z.array(z.enum(['required', 'preferred', 'forbidden'])),
 })
 
+/** The largest sizes that a user can give in the editor of a draft: text, spacing unit and line height of a slide. */
+export const editedSizeLimits = {
+  'type.display': 200,
+  'type.heading': 200,
+  'type.body': 200,
+  'type.caption': 200,
+  'space.unit': 96,
+  'type.lineHeight': 3,
+} as const
+
+const editedThemeSchema = themeFields
+  .omit({ 'font.body': true, 'font.heading': true })
+  .extend({
+    'type.display': size.max(editedSizeLimits['type.display']),
+    'type.heading': size.max(editedSizeLimits['type.heading']),
+    'type.body': size.max(editedSizeLimits['type.body']),
+    'type.caption': size.max(editedSizeLimits['type.caption']),
+    'space.unit': size.max(editedSizeLimits['space.unit']),
+    'type.lineHeight': size.max(editedSizeLimits['type.lineHeight']),
+  })
+  .partial()
+
 const patchSchema = z.strictObject({
   keepBase: z.literal(true).exactOptional(),
   direction: shortText.exactOptional(),
-  theme: themeFields.omit({ 'font.body': true, 'font.heading': true }).partial().exactOptional(),
+  theme: editedThemeSchema.exactOptional(),
   tokens: designProfileSchema.shape.tokens.exactOptional(),
   visual: designProfileSchema.shape.visual.exactOptional(),
   components: designProfileSchema.shape.components,
@@ -458,8 +484,10 @@ const proposalStartSchema = z
     intent: designIntent.exactOptional(),
     inspectVisuals: z.boolean().exactOptional(),
     previousRequestId: wordId.exactOptional(),
+    logoPlacement: logoPlacementSchema.exactOptional(),
   })
   .refine(start => start.deck === undefined || !start.change)
+  .refine(start => start.logoPlacement === undefined || start.previousRequestId !== undefined)
 
 const proposalFields = z.strictObject({
   review: reviewSchema.exactOptional(),

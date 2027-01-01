@@ -1,11 +1,28 @@
 import { DesignError, type DesignProfile, type DesignSystem, type PptxSlideFacts } from '@deckagent/design'
 import {
+  questionLimit,
   readDesignGuidance,
   readDesignInsights,
   type DesignGuidance,
   type DesignInsights,
   type RemovedPart,
 } from '@deckagent/host-contracts'
+import { isRecord } from './ooxml-theme.ts'
+
+/** The insights with the start of each long question. A question that goes away does not block the save (FR-171). */
+function withShortQuestions(insights: unknown): unknown {
+  if (!isRecord(insights) || !Array.isArray(insights['questions'])) return insights
+  const questions = insights['questions'].map((item: unknown) => {
+    if (typeof item !== 'string' || item.trim().length <= questionLimit) return item
+    return (
+      item
+        .trim()
+        .slice(0, questionLimit - 1)
+        .toWellFormed() + '\u2026'
+    )
+  })
+  return { ...insights, questions }
+}
 
 /**
  * The profile and the insights of a reading. Each of their parts is optional, so a part with a wrong form does not
@@ -17,7 +34,7 @@ export function separateGuidance({ profile = {}, insights = {} }: Readonly<Recor
   removed: RemovedPart[]
 } {
   const guide = readDesignGuidance(profile)
-  const insight = readDesignInsights(insights)
+  const insight = readDesignInsights(withShortQuestions(insights))
   if (!guide.data) throw new DesignError('DESIGN_READING_INVALID', 'The field profile needs one object.')
   if (!insight.data) throw new DesignError('DESIGN_READING_INVALID', 'The field insights needs one object.')
   return { guidance: guide.data, insights: insight.data, removed: [...guide.removed, ...insight.removed] }

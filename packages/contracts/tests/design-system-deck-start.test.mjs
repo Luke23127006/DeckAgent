@@ -143,6 +143,17 @@ test('A start can name a deck only for a new design system', () => {
     assert.throws(() => decodeDesignSystemProposalStart(value), refused)
 })
 
+test('Only a revision can carry the place that the user chose for the logo', () => {
+  const revision = { ...start, previousRequestId: 'req-1', logoPlacement: placement }
+  assert.deepEqual(decodeDesignSystemProposalStart(revision), revision)
+  for (const value of [
+    { ...start, logoPlacement: placement },
+    { ...revision, logoPlacement: { corner: 'top-left' } },
+    { ...revision, logoPlacement: null },
+  ])
+    assert.throws(() => decodeDesignSystemProposalStart(value), refused)
+})
+
 test('A proposal names the deck and the source of the logo placement', () => {
   assert.deepEqual(decodeDesignSystemProposalView(view(proposal)), view(proposal))
   const file = { file: 'brand.pdf', location: 'p. 2' }

@@ -14,7 +14,7 @@ import type { AgentRequest } from '@deckagent/host-contracts'
 import type { DeckToolRun } from '../ports.ts'
 import type { ImageReviewRun, WebImageResearch } from '../images/index.ts'
 import type { BriefWorkflow } from './brief-workflow.ts'
-import { buildDeckToolSchemas } from './brief-prompts.ts'
+import { briefDesignRules, buildDeckToolSchemas } from './brief-prompts.ts'
 import { assertBriefChoices } from './brief-rules.ts'
 import {
   decodeDeckToolArgs,
@@ -258,8 +258,10 @@ function executeStageBrief(
   briefs: BriefWorkflow,
   state: DeckStagingState,
 ) {
-  const draft = withImageProvider(validateBriefDraft(decodeDeckToolArgs(args), briefs.catalog()), initial)
-  assertBriefChoices(draft, initial, command)
+  const catalog = briefs.catalog()
+  const valid = validateBriefDraft(decodeDeckToolArgs(args), catalog)
+  const draft = withNamedDesignSystem(withImageProvider(valid, initial), command)
+  assertBriefChoices(draft, initial, command, catalog)
   if (command.action !== 'revise' && initial.requirements.some(r => !draft.requirements.includes(r)))
     throw new DeckError('BRIEF_REQUIREMENTS_LOST')
 
@@ -269,7 +271,15 @@ function executeStageBrief(
   state.outline = undefined
   state.rejected = false
 
-  return interviewState(draft, false, briefs.catalog())
+  // The model selects the design system and writes the Outline in one request, so it gets the rules here (FR-093.h).
+  return { ...interviewState(draft, false, catalog), designRules: briefDesignRules(draft, catalog) }
+}
+
+/** The interview card closes after the first Outline, so the design system that the user names then applies directly. */
+function withNamedDesignSystem(draft: BriefDraft, command: DeckCommand): BriefDraft {
+  const { designSystemMatch, ...rest } = draft
+  if (command.action !== 'revise' || draft.designSystem || !designSystemMatch) return draft
+  return { ...rest, designSystem: designSystemMatch.designSystem }
 }
 
 function withImageProvider(draft: BriefDraft, initial: BriefDraft): BriefDraft {
@@ -350,7 +360,9 @@ async function prepareImageRecovery(
     return
 
   state.repairingImages = true
-  const recovery = JSON.stringify({ outline: state.outline, imageNeeds: pending })
+  // The instructions of the first pass can have the rules of the design system that this request replaced (FR-093.h).
+  const designRules = briefDesignRules(state.staged, options.briefs.catalog())
+  const recovery = JSON.stringify({ outline: state.outline, imageNeeds: pending, designRules })
   const recoveryId = `image-recovery-${randomUUID()}`
   const activity = (status: 'running' | 'completed' | 'failed') =>
     run.emit({ kind: 'activity', id: recoveryId, label: 'recover_slide_images', type: 'tool', status })

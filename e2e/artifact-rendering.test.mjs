@@ -20,10 +20,11 @@ test('real local renderer blocks malicious, out-of-theme, missing and moved cont
         selection: { provider: 'fixture', model: 'model' },
         async start(run) {
           const cap = run.presentation
-          const ready = stage =>
+          const ready = (stage, others = []) =>
             cap.provenance(stage.stageId, [
               { text: 'Purpose', kind: 'wording', origin: 'general-knowledge' },
               { text: 'Explain', kind: 'wording', origin: 'general-knowledge' },
+              ...others,
             ])
           const cases = [
             [html => html.replace('<h1 ', '<h1 onclick="alert(1)" '), 'ARTIFACT_UNSAFE_HTML'],
@@ -37,7 +38,8 @@ test('real local renderer blocks malicious, out-of-theme, missing and moved cont
           for (const [index, slide] of cap.plan().outline.slides.entries()) {
             const slideId = slide.slideId
             const stage = cap.begin(slideId, 'title-body')
-            ready(stage)
+            // A remark that is not on the slide does not refuse the slide (docs/UCs/deck.md, FR-024.c).
+            ready(stage, [{ text: 'The schedule is not known yet.', kind: 'placeholder', origin: 'unknown' }])
             cap.append(stage.stageId, { sequence: 0, text: stage.starter, final: true })
             await cap.publish({ stageId: stage.stageId, slideId, publicationId: `good-${index}`, expectedRevision: 0 })
             for (const [change, code] of cases.slice(index * 3, index * 3 + 3)) {

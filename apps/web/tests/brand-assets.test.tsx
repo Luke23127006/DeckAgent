@@ -89,6 +89,18 @@ it('loads each font of the design system one time and shows the logo', async () 
   expect(reads.toSorted()).toEqual([fontId, logoId].toSorted())
 })
 
+it('gives a slide a new frame when the fonts of the deck arrive, and keeps the frame for another text', () => {
+  const rule = '@font-face{font-family:"da-0123456789abcdef";src:url(data:font/ttf;base64,AAE=);font-display:block}'
+  const { container, rerender } = render(<SlideFrame title="Slide" html="<h1>Title</h1>" fontCss="" />)
+  const first = container.querySelector('iframe')
+  // A browser can keep the first document of a frame when `srcdoc` changes while that document loads.
+  rerender(<SlideFrame title="Slide" html="<h1>Title</h1>" fontCss={rule} />)
+  const second = container.querySelector('iframe')
+  expect(second).not.toBe(first)
+  rerender(<SlideFrame title="Slide" html="<h1>Other title</h1>" fontCss={rule} />)
+  expect(container.querySelector('iframe')).toBe(second)
+})
+
 it('puts the font rules of a deck into the srcdoc of a slide frame, and the slide CSP allows data fonts', () => {
   const rule = '@font-face{font-family:"da-0123456789abcdef";src:url(data:font/ttf;base64,AQID);font-display:block}'
   const { container } = render(<SlideFrame title="Slide" html="<h1>Title</h1>" fontCss={rule} />)

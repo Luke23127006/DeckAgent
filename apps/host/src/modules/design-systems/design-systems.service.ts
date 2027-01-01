@@ -89,7 +89,7 @@ export class DesignSystemService {
   ): DesignSystemSaveResult {
     const newName = proposal.target ? null : this.availableName(name)
     // The final placement comes first, so the checks see the exact data of the write.
-    const placed = placeLogo(proposal, logoPlacement)
+    const placed = { ...proposal, ...placeLogo(proposal, logoPlacement) }
     const {
       theme: _theme,
       rules: _rules,

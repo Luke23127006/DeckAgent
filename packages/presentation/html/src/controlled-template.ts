@@ -12,14 +12,14 @@ const escapeHtml = (text: string) =>
 
 const style = `
 .da3-slide{height:100%;min-width:0;display:grid;grid-template-rows:auto minmax(0,1fr);gap:32px;overflow-wrap:anywhere}
-.da3-slide h1{margin:0;max-width:100%;align-self:start}
+.da3-slide h1{margin:0;max-width:100%;align-self:start;font-size:var(--type-heading)}
 .da3-slide p,.da3-slide ul,.da3-slide figure{margin:0}
 .da3-slide ul{padding-left:28px;display:flex;flex-direction:column;gap:16px}
 .da3-slide li{padding-left:4px}
 .da3-composition{min-width:0;min-height:0}
 .da3-words{min-width:0;display:flex;flex-direction:column;gap:24px;justify-content:center}
 .da3-cover,.da3-section{display:flex;flex-direction:column;justify-content:center;gap:32px}
-.da3-cover h1,.da3-section h1{max-width:1080px}
+.da3-cover h1,.da3-section h1,.da3-closing h1{max-width:1080px;font-size:var(--type-display)}
 .da3-cover .da3-words,.da3-section .da3-words{max-width:1000px}
 .da3-section .da3-lead{font-size:var(--type-heading);font-weight:600}
 .da3-title-body .da3-words{max-width:1120px;justify-content:center;height:100%}
@@ -41,16 +41,15 @@ const style = `
 .da3-image-pair .da3-words ul{gap:8px}
 
 .da3-closing{display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;gap:32px}
-.da3-closing h1{max-width:1080px}
+.da3-closing h1{align-self:center}
 .da3-agenda ul{padding-left:0;gap:20px}
-.da3-agenda li{display:block;padding-left:20px;font-size:var(--type-heading);border-width:0 0 0 6px;border-style:solid;border-color:var(--color-accent)}
-.da3-cards .da3-column-grid{grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:32px}
+.da3-agenda li{display:block;padding-left:20px;border-width:0 0 0 6px;border-style:solid;border-color:var(--color-accent)}
+.da3-cards .da3-column-grid{grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:32px;align-items:stretch}
 .da3-cards .da3-column-grid ul{padding:32px;gap:12px;background-color:var(--color-surface);border-width:1px;border-style:solid;border-color:var(--color-border);border-radius:16px}
 .da3-cards li{display:block;padding-left:0}
-.da3-cards li:first-child{font-family:var(--font-heading);font-size:var(--type-heading);font-weight:700;color:var(--color-accent)}
+.da3-cards li:first-child{font-family:var(--font-heading);font-weight:700;color:var(--color-accent)}
 .da3-big-number .da3-metric{min-height:0;padding:0;background-color:transparent;border-width:0}
 .da3-big-number .da3-metric strong{font-size:var(--type-display)}
-.da3-big-number .da3-metric p{font-size:var(--type-heading)}
 .da3-timeline .da3-metric-grid{grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:16px}
 .da3-timeline .da3-metric{min-height:0;padding:24px 0 0;background-color:transparent;border-width:4px 0 0;border-color:var(--color-accent);border-radius:0;justify-content:flex-start;gap:12px}
 .da3-quote{display:flex;flex-direction:column;justify-content:center;gap:32px}
@@ -63,6 +62,7 @@ const style = `
 .da3-rows-6{grid-template-rows:repeat(6,auto)}
 .da3-table .da3-column-grid ul{padding:0;gap:0;display:grid;grid-row:1 / -1;grid-template-rows:subgrid}
 .da3-table li{display:block;padding:12px 16px;border-width:0 0 1px;border-style:solid;border-color:var(--color-border)}
+.da3-table .da3-rows-6 li{padding:6px 16px}
 .da3-table li:first-child{font-weight:700;background-color:var(--color-accent);color:var(--color-onAccent)}
 `
 

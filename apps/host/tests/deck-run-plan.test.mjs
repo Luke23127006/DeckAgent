@@ -16,16 +16,20 @@ import { DeckStore } from '@deckagent/deck'
 import { HtmlFormatAdapter } from '@deckagent/html-format'
 import { brief as briefFixture } from '../../../packages/presentation/deck/tests/fixtures/brief.mjs'
 import { buildDeckWorkflowContext } from '../lib/types/modules/deck/brief/brief-prompts.js'
-import { DeckService } from '../lib/types/modules/deck/index.js'
 import { RunController } from '../lib/types/runs/lifecycle/index.js'
 import { createSourceToolsContribution } from '../lib/types/tools/index.js'
+import {
+  call,
+  createDeckService,
+  openDeckChat,
+  outlineDraft as chatOutline,
+  providers,
+  readyBrief as chatBrief,
+  runStore,
+  runtime,
+  selection,
+} from './fixtures/deck-chat.mjs'
 import { waitFor } from './fixtures/wait-for.mjs'
-
-const selection = { provider: 'fixture', model: 'model-a' }
-
-const providers = {
-  resolve: async () => ({ ...selection, protocol: 'chat-completions', baseUrl: 'http://127.0.0.1:9/v1' }),
-}
 
 function sourceOptions(hasResearchSources) {
   return {
@@ -50,65 +54,6 @@ function sourceOptions(hasResearchSources) {
     attachments: { prepared: async () => undefined, read: async () => undefined },
     research: { revision: 'research-1', search: async () => [] },
   }
-}
-
-function runStore(files = []) {
-  const records = new Map()
-  const logs = new Map()
-  return {
-    admit(input) {
-      const record = { ...input, status: 'active', historyStart: 0, startedAt: '2026-01-01', lastSequence: 0 }
-      records.set(input.requestId, record)
-      logs.set(input.requestId, [])
-      return record
-    },
-    append(id, event) {
-      const record = records.get(id)
-      const saved = { ...event, requestId: id, sequence: ++record.lastSequence }
-      logs.get(id).push(saved)
-      return saved
-    },
-    finish(id, status, errorCode) {
-      Object.assign(records.get(id), { status, errorCode })
-      return [this.append(id, { kind: 'status', status })]
-    },
-    get: id => records.get(id),
-    events: id => logs.get(id) ?? [],
-    text: id =>
-      (logs.get(id) ?? [])
-        .filter(e => e.kind === 'text')
-        .map(e => e.text)
-        .join(''),
-    activeFor: owner => [...records.values()].find(r => r.owner.id === owner.id && r.status === 'active')?.requestId,
-    sourceCatalogue: () => files,
-    researchSources: () => [],
-  }
-}
-
-function createDeckService({ decks, runs = runStore(), runStarter, sourceTools, imageResearch }) {
-  return new DeckService({
-    decks,
-    chats: {
-      getInfo: async () => ({ workspaceId: 'default' }),
-      history: async () => [],
-    },
-    attachments: { sent: () => [] },
-    runs,
-    runStarter: runStarter ?? {
-      start: async () => {
-        throw new Error('unused')
-      },
-    },
-    sourceTools: sourceTools ?? {
-      prepare: async () => {
-        throw new Error('unused')
-      },
-    },
-    readSelection: async () => selection,
-    runtimeAvailability: async () => ({ available: true }),
-    preflightResearch: async () => {},
-    ...(imageResearch ? { imageResearch } : {}),
-  })
 }
 
 function readyBrief(images = false) {
@@ -141,10 +86,6 @@ function outlineDraft(images = false) {
       },
     ],
   }
-}
-
-function runtime(run) {
-  return { name: 'fixture', availability: async () => ({ available: true }), run }
 }
 
 async function execute(controller, plan, options) {
@@ -500,3 +441,31 @@ test('generation plan restricts selected sources, records evidence, finishes inc
   assert.equal(decks.generation('chat').state, 'incomplete')
   assert.match(result.text, /Saved 0\/1 slides/)
 })
+
+for (const presenterNotes of [true, false])
+  test(`the notes of a slide stay when the Brief ${presenterNotes ? 'asks' : 'does not ask'} for them`, async t => {
+    const chat = await openDeckChat(t)
+    const draft = chatBrief({ designSystem: { id: 'deckagent-neutral', version: 1 }, presenterNotes })
+    await chat.send({ action: 'collect' }, async input => {
+      await call(input, 'stage_brief', draft)
+      await call(input, 'stage_outline', chatOutline())
+    })
+    const seen = {}
+    await chat.confirm(async input => {
+      const plan = await call(input, 'read_generation_plan', {})
+      const { stageId } = await call(input, 'begin_slide', { slideId: plan.slides[0].slideId, layoutId: 'title-body' })
+      const record = more =>
+        input.tools.call('record_slide_provenance', {
+          json: JSON.stringify({ stageId, entries: [{ text: 'Purpose', kind: 'wording' }], ...more }),
+        })
+      const missing = await record({})
+      seen.code = missing.isError ? JSON.parse(missing.content[0].text).code : 'none'
+      await record({ notes: 'Welcome. Today I explain the purpose.' })
+      seen.notes = (await call(input, 'read_slide_draft', { stageId })).document.notes
+    })
+    // A continuation can ask for notes that the Brief does not have (FR-130).
+    assert.deepEqual(seen, {
+      code: presenterNotes ? 'PRESENTER_NOTES_REQUIRED' : 'none',
+      notes: 'Welcome. Today I explain the purpose.',
+    })
+  })

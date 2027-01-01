@@ -100,6 +100,10 @@ it('draws the texts over an HTML slide with CSS', () => {
   const srcdoc = container.querySelector('iframe')?.getAttribute('srcdoc') ?? ''
   expect(srcdoc).toContain('html::before{content:"Say \\"hi\\""')
   expect(srcdoc).toContain('right:var(--slide-margin, calc(var(--space-unit)*4))')
+  // The text is in the middle of the top margin. A stored slide without that margin has one margin on each side.
+  expect(srcdoc).toContain(
+    'top:calc((var(--slide-margin-top, var(--slide-margin, calc(var(--space-unit)*4))) - var(--type-caption)*1.35)/2)',
+  )
   expect(srcdoc.indexOf('html::before')).toBeLessThan(srcdoc.indexOf('<p>Slide</p>'))
 })
 

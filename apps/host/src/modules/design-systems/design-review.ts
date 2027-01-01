@@ -27,9 +27,16 @@ import {
   type RuleKind,
   type DesignInstruction,
 } from './design-instructions.ts'
+import { hasQuote, wordKey } from './file-quotes.ts'
 import type { GuidelineColours } from './guideline-colours.ts'
 
-export const REPLACED_REASON = 'Replaced by your rules.'
+const REPLACED_REASON = 'Replaced by your rules.'
+
+type UnusedText = Extract<BrandReading['notUsed'][number], { kind: 'other' }>
+
+/** True for the unused item of a rule that the words of the user replace. The model can explain it after the reason. */
+export const isReplaced = (item: BrandReading['notUsed'][number]): item is UnusedText =>
+  item.kind === 'other' && item.reason.startsWith(REPLACED_REASON)
 
 /** The color of a fill with an opacity over a background: each RGB channel is `alpha * fill + (1 - alpha) * background`. */
 function blend(fill: string, background: string, alpha: number) {
@@ -43,6 +50,12 @@ function blend(fill: string, background: string, alpha: number) {
       .toUpperCase()
   )
 }
+
+/** The lowest contrast of large text and of a graphic (WCAG 2.2, 1.4.3 and 1.4.11). */
+const LARGE_TEXT_CONTRAST = 3
+
+/** 14 pt on a slide of 1280 px, which is 960 pt wide, in full pixels. */
+const READABLE_BODY = 19
 
 // The layouts with their own frame and colors. A closing slide uses the cover style.
 const FRAME_LAYOUTS = ['title-body', 'cover', 'section'] as const
@@ -76,6 +89,10 @@ export function checkDesign(draft: DraftFields, review?: DesignReview): { blocki
       blocking.push('Increase contrast between color.text and ' + background + '.')
     if (contrast(theme['color.muted'], theme[background]) < MIN_CONTRAST)
       warnings.push('Check muted text against ' + background + '.')
+    if (contrast(theme['color.accent'], theme[background]) < LARGE_TEXT_CONTRAST)
+      warnings.push(
+        `Check the accent color against the ${background} color. Big numbers and card titles use the accent.`,
+      )
   }
   if (contrast(theme['color.onAccent'], theme['color.accent']) < MIN_CONTRAST)
     warnings.push('Check the text color on the accent background.')
@@ -85,6 +102,8 @@ export function checkDesign(draft: DraftFields, review?: DesignReview): { blocki
     theme['type.body'] < theme['type.caption']
   )
     warnings.push('Check the order of display, heading, body and caption sizes.')
+  if (theme['type.body'] < READABLE_BODY)
+    warnings.push(`The type.body is small for a slide. A size of ${READABLE_BODY} px or more is easier to read.`)
   let snapshot: DesignSnapshot | null = null
   try {
     snapshot = draftSnapshot(draft)
@@ -200,8 +219,8 @@ export function scopedRules(
 
 /**
  * The reading with the inherited rules that later turns do not replace (FR-161). A replaced rule leaves the rules,
- * also when the model repeats it, and stays once in `notUsed`. The new rules come first, then the inherited rules in
- * their order. Each rule keeps its source.
+ * also when the model repeats it, and stays once in `notUsed`. `removed` has the rules that the words take away
+ * (FR-161.a). The new rules come first, then the inherited rules in their order. Each rule keeps its source.
  */
 export function preserveRules(
   from: DesignSystem,
@@ -209,36 +228,59 @@ export function preserveRules(
   refining: boolean,
   history: readonly DesignInstruction[],
   kinds: ReadonlyMap<string, RuleKind>,
+  removed: readonly string[],
 ): BrandReading {
-  const isReplaced = (rule: string) => supersededRule(rule, history, kinds.get(rule))
   const rows = reading.rules.map((rule, index) => ({ rule, source: reading.ruleSources[index] ?? null }))
+  // The model can also name a new rule of the words. Such a rule has no source, and the words do not take it away.
+  const known = new Set([...from.rules, ...rows.flatMap(row => (row.source ? [row.rule] : []))].map(wordKey))
+  const taken = new Set(removed.map(wordKey).filter(rule => known.has(rule)))
+  const isSuperseded = (rule: string) => taken.has(wordKey(rule)) || supersededRule(rule, history, kinds.get(rule))
   const inheriting = refining || from.id !== 'deckagent-neutral'
-  const extra = inheriting
-    ? from.rules.filter(
-        rule =>
-          !reading.rules.includes(rule) &&
-          !reading.notUsed.some(item => item.kind === 'other' && item.text === rule && item.reason === REPLACED_REASON),
-      )
-    : []
-  const kept = rows.filter(row => !isReplaced(row.rule))
-  const replaced = [
-    ...new Set([...rows.filter(row => !kept.includes(row)).map(row => row.rule), ...extra.filter(isReplaced)]),
-  ]
-  const added = extra.filter(rule => !replaced.includes(rule))
+  const extra = inheriting ? from.rules.filter(rule => !reading.rules.includes(rule)) : []
+  const kept = rows.filter(row => !isSuperseded(row.rule))
+  const replaced = new Map(
+    [...rows.filter(row => !kept.includes(row)).map(row => row.rule), ...extra.filter(isSuperseded)].map(
+      rule => [wordKey(rule), rule] as const,
+    ),
+  )
+  const added = extra.filter(rule => !replaced.has(wordKey(rule)))
   return {
     ...reading,
     rules: [...kept.map(row => row.rule), ...added],
     ruleSources: [...kept.map(row => row.source), ...added.map(() => null)],
     notUsed: [
-      ...reading.notUsed,
-      ...replaced.map(text => ({
+      // The model can explain a replaced rule in its own words. The item of the Host tells the same.
+      ...reading.notUsed.filter(item => item.kind !== 'other' || !replaced.has(wordKey(item.text))),
+      ...Array.from(replaced, ([words, text]) => ({
         kind: 'other' as const,
         text,
         reason: REPLACED_REASON,
-        from: rows.find(row => row.rule === text)?.source ?? null,
+        from: rows.find(row => wordKey(row.rule) === words)?.source ?? null,
       })),
     ],
   }
+}
+
+/**
+ * The open conflicts after a change of the rules. A rule that leaves the draft is no value of a conflict any more, and
+ * a conflict needs two values, so the user answers it when one of its two rules goes (UC-010.A7, FR-096.p). A value can
+ * have the place of its rule after the text, so its rule is the longest one with all its words in the value.
+ */
+export function withoutGoneRules(
+  conflicts: BrandReading['conflicts'],
+  before: readonly string[],
+  after: readonly string[],
+): BrandReading['conflicts'] {
+  const now = new Set(after.map(wordKey))
+  const rules = [...new Set([...before, ...after].map(wordKey))].toSorted((a, b) => b.length - a.length)
+  const isGone = (value: string) => {
+    const rule = rules.find(item => hasQuote(value, item))
+    return rule !== undefined && !now.has(rule)
+  }
+  return conflicts.flatMap(conflict => {
+    const values = conflict.values.filter(value => !isGone(value))
+    return values.length > 1 ? [{ ...conflict, values }] : []
+  })
 }
 
 // A literal instruction takes precedence over a value read from a file (UC-010.A12). Only a role with one distinct
@@ -434,12 +476,13 @@ export function retainEvidence(prior: BrandReading, reading: BrandReading): Bran
   // A replaced rule stays once in notUsed, with the source of the rule in the prior reading.
   const notUsed = [...prior.notUsed]
   for (const item of reading.notUsed) {
-    if (item.kind !== 'other' || item.reason !== REPLACED_REASON) {
+    if (!isReplaced(item)) {
       notUsed.push(item)
       continue
     }
-    if (notUsed.some(old => old.kind === 'other' && old.reason === REPLACED_REASON && old.text === item.text)) continue
-    notUsed.push({ ...item, from: item.from ?? prior.ruleSources[prior.rules.indexOf(item.text)] ?? null })
+    if (notUsed.some(old => isReplaced(old) && old.text === item.text)) continue
+    const at = prior.rules.findIndex(rule => wordKey(rule) === wordKey(item.text))
+    notUsed.push({ ...item, from: item.from ?? prior.ruleSources[at] ?? null })
   }
   for (const key of Object.keys(sources) as (keyof typeof sources)[]) {
     const same = sameThemeValue(reading.theme[key], prior.theme[key])

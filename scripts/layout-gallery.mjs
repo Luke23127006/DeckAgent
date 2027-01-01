@@ -29,7 +29,7 @@ export async function renderLayoutGallery(output, options = {}) {
       .join('')
     await writeFile(
       join(root, 'index.html'),
-      `<!doctype html><html lang="en"><meta charset="utf-8"><title>HTML Basic v3 layout gallery</title><style>body{font-family:system-ui;margin:32px;background:#eee;color:#111}main{display:grid;gap:32px;grid-template-columns:repeat(auto-fit,minmax(480px,1fr))}img{width:100%;display:block}article{min-width:0}p{max-width:900px}li{overflow-wrap:anywhere}</style><h1>HTML Basic v3</h1><p>Seven controlled layouts with the unchanged DeckAgent Neutral theme. Reference images demonstrate composition; they do not establish automated image relevance. Open a slide to view its 1280×720 artifact.</p><main>${links.join('')}</main><footer><h2>Reference image credits</h2><ul>${credits || '<li>Generated colour fixtures used for geometry checks.</li>'}</ul></footer></html>`,
+      `<!doctype html><html lang="en"><meta charset="utf-8"><title>HTML Basic v4 layout gallery</title><style>body{font-family:system-ui;margin:32px;background:#eee;color:#111}main{display:grid;gap:32px;grid-template-columns:repeat(auto-fit,minmax(480px,1fr))}img{width:100%;display:block}article{min-width:0}p{max-width:900px}li{overflow-wrap:anywhere}</style><h1>HTML Basic v4</h1><p>Fourteen controlled layouts with the unchanged DeckAgent Neutral theme. Reference images demonstrate composition; they do not establish automated image relevance. Open a slide to view its 1280×720 artifact.</p><main>${links.join('')}</main><footer><h2>Reference image credits</h2><ul>${credits || '<li>Generated colour fixtures used for geometry checks.</li>'}</ul></footer></html>`,
     )
   } finally {
     await browser.close()

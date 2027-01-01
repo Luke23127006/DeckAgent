@@ -29,10 +29,10 @@ export function buildValidationExpression(requiredText: readonly string[], mode:
         const userEdit=${JSON.stringify(userEdit)};
         const warnings=[];
         const seenWarnings=new Set();
-        const failure=(code,element)=>{
+        const failure=(code,element,limit='Visible bounds inside 1280x720')=>{
           const binding=element?.closest('[data-node-id]')?.getAttribute('data-node-id');
           const rect=element?.getBoundingClientRect();
-          return {code,path:binding?'document.'+binding:'nativeSource.'+(element?.tagName.toLowerCase()??'body'),expected:rect?'Visible bounds inside 1280x720; measured '+[rect.left,rect.top,rect.right,rect.bottom].map(n=>Math.round(n)).join(','):'All required text and images visible inside 1280x720'};
+          return {code,path:binding?'document.'+binding:'nativeSource.'+(element?.tagName.toLowerCase()??'body'),expected:rect?limit+'; measured '+[rect.left,rect.top,rect.right,rect.bottom].map(n=>Math.round(n)).join(','):'All required text and images visible inside 1280x720'};
         };
         const recordWarning=(issue)=>{
           if(warnings.length>=100) return;
@@ -96,6 +96,23 @@ export function buildValidationExpression(requiredText: readonly string[], mode:
         if(!text && !images.length) return failure('ARTIFACT_EMPTY');
         const required=${JSON.stringify(requiredText)};
         if(required.some(t=>!text.includes(normalize(t)))) return failure('ARTIFACT_REQUIRED_CONTENT_MISSING');
+        // The logo is the background of a pseudo-element, so its picture has no box of its own.
+        const logo=await (async()=>{
+          const s=getComputedStyle(document.body,'::after');
+          const source=/^url\\("(data:[^"]+)"\\)$/.exec(s.backgroundImage)?.[1];
+          if(!source) return null;
+          const [left,top,width,height]=[s.left,s.top,s.width,s.height].map(parseFloat);
+          const picture=new Image();picture.src=source;
+          const isRead=await picture.decode().then(()=>picture.naturalHeight>0,()=>false);
+          const drawn=isRead?Math.min(width,height*picture.naturalWidth/picture.naturalHeight):width;
+          const x=s.backgroundPositionX==='100%'?left+width-drawn:left;
+          return {left:x,top,right:x+drawn,bottom:top+height};
+        })();
+        const isOnLogo=rects=>!!logo && [...rects].some(r=>r.right>logo.left+1 && r.left<logo.right-1 && r.bottom>logo.top+1 && r.top<logo.bottom-1);
+        const overflow=(element,rect,rects)=>{
+          if(isOnLogo(rects)) return failure('ARTIFACT_OVERFLOW',element,'No content on the logo at '+[logo.left,logo.top,logo.right,logo.bottom].map(n=>Math.round(n)).join(','));
+          return rect.left<0 || rect.top<0 || rect.right>1281 || rect.bottom>721 ? failure('ARTIFACT_OVERFLOW',element) : null;
+        };
         const walker=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT);
         while(walker.nextNode()){
           const n=walker.currentNode;
@@ -104,30 +121,30 @@ export function buildValidationExpression(requiredText: readonly string[], mode:
           const rect=range.getBoundingClientRect();
           const s=getComputedStyle(n.parentElement);
           if(!rect.width || !rect.height || s.visibility!=='visible' || s.color==='rgba(0, 0, 0, 0)') return failure('ARTIFACT_UNREADABLE',n.parentElement);
-          if(rect.left<0 || rect.top<0 || rect.right>1281 || rect.bottom>721){
-            const issue=failure('ARTIFACT_OVERFLOW',n.parentElement);
-            if(!userEdit) return issue;
-            recordWarning(issue);
+          const outside=overflow(n.parentElement,rect,range.getClientRects());
+          if(outside){
+            if(!userEdit) return outside;
+            recordWarning(outside);
           }
-          let background='rgb(255, 255, 255)';
+          let background=null;
           for(let e=n.parentElement;e;e=e.parentElement){
             const p=getComputedStyle(e);const r=e.getBoundingClientRect();
             if(Number(p.opacity)===0 || p.visibility!=='visible') return failure('ARTIFACT_UNREADABLE',n.parentElement);
-            if(background==='rgb(255, 255, 255)' && p.backgroundColor!=='rgba(0, 0, 0, 0)') background=p.backgroundColor;
+            if(background===null && p.backgroundColor!=='rgba(0, 0, 0, 0)') background=p.backgroundColor;
             if(['hidden','clip','auto','scroll'].includes(p.overflow) && (rect.right>r.right+1 || rect.bottom>r.bottom+1 || rect.left<r.left-1 || rect.top<r.top-1)){
               const issue=failure('ARTIFACT_OVERFLOW',n.parentElement);
               if(!userEdit) return issue;
               recordWarning(issue);
             }
           }
-          if(s.color===background) return failure('ARTIFACT_UNREADABLE',n.parentElement);
+          if(s.color===(background??'rgb(255, 255, 255)')) return failure('ARTIFACT_UNREADABLE',n.parentElement);
         }
         for(const image of document.images){
           const r=image.getBoundingClientRect();
-          if(!r.width||!r.height||r.left<0||r.top<0||r.right>1281||r.bottom>721){
-            const issue=failure('ARTIFACT_OVERFLOW',image);
-            if(!userEdit) return issue;
-            recordWarning(issue);
+          const outside=!r.width||!r.height?failure('ARTIFACT_OVERFLOW',image):overflow(image,r,[r]);
+          if(outside){
+            if(!userEdit) return outside;
+            recordWarning(outside);
           }
         }
         const layoutIssue = (${inspectControlledLayout.toString()})();

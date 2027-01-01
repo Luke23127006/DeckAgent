@@ -12,6 +12,8 @@ export function SetupToolbar(props: {
   readonly step?: 0 | 1 | 2
   readonly lead: ReactNode
   readonly notice?: string | undefined
+  /** Why the last action failed. It is here because this header stays in view when the page scrolls. */
+  readonly alert?: string | undefined
   readonly children: ReactNode
 }) {
   const slot = useContext(ToolbarSlot)
@@ -57,6 +59,11 @@ export function SetupToolbar(props: {
         <h2 className="m-0 min-w-0 truncate text-base font-semibold">{props.title}</h2>
       )}
       <div className="flex min-w-0 items-center gap-2 justify-self-end">{props.children}</div>
+      {props.alert && (
+        <p role="alert" className="col-span-3 m-0 text-center text-sm text-destructive wrap-anywhere">
+          {props.alert}
+        </p>
+      )}
       {props.notice && (
         <p role="status" className="col-span-3 m-0 text-center text-sm text-muted-foreground">
           {props.notice}

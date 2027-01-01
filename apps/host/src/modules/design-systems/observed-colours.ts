@@ -11,8 +11,14 @@ import {
 import type { DesignSystemProposal } from '@deckagent/host-contracts'
 import type { BrandTextFile, PptxSample } from './brand-files.store.ts'
 import { declaredColors, declaredConflicts } from './declared-conflicts.ts'
-import { sameThemeValue } from './design-evidence.ts'
-import { asksForColor, namedRoles, questionTopics, type DesignInstruction } from './design-instructions.ts'
+import { sameThemeValue, unaskedValue } from './design-evidence.ts'
+import {
+  asksForColor,
+  questionTopics,
+  requestedRoles,
+  type DesignInstruction,
+  type TurnRequest,
+} from './design-instructions.ts'
 import type { GuidelineColours } from './guideline-colours.ts'
 
 const OBSERVED_ROLES = ['background', 'surface', 'accent', 'heading', 'body'] as const
@@ -218,7 +224,7 @@ type SlideColor = (typeof SLIDE_COLORS)[number]
 
 const REPLACED_REASON = 'Replaced by observed use.'
 
-const HEX_TOKEN = /#[0-9a-f]{6}(?![\p{L}\p{N}])/giu
+const HEX_TOKEN = /#[0-9a-f]{6}(?![\p{LC}\p{N}])/giu
 /** The parts of a list of colors with their use, as `Shape fill colours #F2DC1E and #E6EFD6`. */
 const COLOR_LIST = /#[0-9a-f]{6}|\b(?:a|accents?\d?|and|as|colou?rs?|fills?|shapes?|text)\b|[\s,.]/giu
 
@@ -465,15 +471,15 @@ function withoutUsed({ notUsed, theme }: BrandReading): BrandReading['notUsed'] 
   })
 }
 
-/** An unused item for each file color of the model that the draft does not use. */
+/** An unused item for each color of the model that the draft does not use: a file color, or a color without a request. */
 function replacedColors(model: BrandReading, theme: DesignSystem['theme']): BrandReading['notUsed'] {
   const used = new Set(SLIDE_COLORS.map(key => theme[key].toUpperCase()))
   return SLIDE_COLORS.flatMap(key => {
     const text = model.theme[key].toUpperCase()
     const from = model.fileSources[key]
-    if (!from || used.has(text)) return []
+    if ((!from && model.sources[key] !== 'inferred') || used.has(text)) return []
     used.add(text)
-    return [{ kind: 'other' as const, text, reason: REPLACED_REASON, from }]
+    return [from ? { kind: 'other' as const, text, reason: REPLACED_REASON, from } : unaskedValue(key, text)]
   })
 }
 
@@ -517,13 +523,13 @@ export function applyObserved(
   parts: readonly BrandTextFile[],
   guide: GuidelineColours,
   active: readonly DesignInstruction[],
-  words: string,
+  request: TurnRequest,
 ): BrandReading {
   const theme = { ...reading.theme },
     sources = { ...reading.sources },
     fileSources = { ...reading.fileSources }
   let conflicts = reading.conflicts
-  const named = { all: namedRoles(words), specific: namedRoles(words, 'specific') }
+  const named = { all: requestedRoles(request), specific: requestedRoles(request, 'specific') }
   // A color that the user asks for in another accent role is not the accent.
   const taken = OTHER_ACCENTS.flatMap(key => requests(active, key)).map(item => String(item.value).toUpperCase())
   for (const role of MAPPED) {
@@ -543,7 +549,7 @@ export function applyObserved(
     // before a color of the slides.
     const requested =
       role === 'accent' && isSeen
-        ? sources[key] !== 'kept' && asksForColor(words, key)
+        ? sources[key] !== 'kept' && asksForColor(request, key)
         : sources[key] === 'inferred' && (isSeen ? named.specific : named.all).has(key)
     // The accent that the Host takes is not the color of the text (FR-166.b).
     const used = new Set(role === 'accent' ? [...taken, theme['color.text'].toUpperCase()] : [])

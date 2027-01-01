@@ -8,6 +8,7 @@ import { Dialog } from '../../components/ui/dialog.tsx'
 import { useChats } from '../../hooks/use-chats.ts'
 import {
   designSystemsError,
+  hostAnswer,
   proposalError,
   readerSelection,
   useBrandFiles,
@@ -41,6 +42,28 @@ type Stage = 'review' | 'save'
 
 /** How the last reading ended without a proposal. */
 type Ended = { readonly kind: 'stopped' } | { readonly kind: 'failed'; readonly code: string | null }
+
+/** The start and the words of one reading. The user can change the form after it, and its draft keeps them. */
+interface ReadingInput {
+  readonly from: DesignSystemView
+  readonly deck: DeckStartView | undefined
+  readonly words: string
+}
+
+const NO_REVISION: RevisionInput = { words: '', answers: new Map() }
+
+/** The start of a reading in the form of the request: a design system, or the design of a deck. */
+function startOf({ from, deck }: ReadingInput) {
+  return deck ? { from: deck.designSystem, deck: deck.sessionId } : { from: { id: from.id, version: from.version } }
+}
+
+/** The words without an example and without the line break that joined it. All other text stays. */
+function withoutExample(words: string, example: string) {
+  const at = words.indexOf(example)
+  const before = words.slice(0, at)
+  const after = words.slice(at + example.length)
+  return before.endsWith('\n') ? before.slice(0, -1) + after : before + after.replace(/^\n/, '')
+}
 
 /** Lightweight SVG tiles (zero @container queries) so Setup stays responsive while typing. */
 const StylePresetTiles = memo(function StylePresetTiles(props: {
@@ -125,8 +148,11 @@ export function DesignSystemSetup(props: {
   const requestField = useRef<HTMLTextAreaElement>(null)
   const [chosen, setChosen] = useState<ModelSelection | undefined>()
   const [requestId, setRequestId] = useState<string | undefined>()
+  const [input, setInput] = useState<ReadingInput>({ from, deck, words })
+  // The draft that the user left to change the request. It stays until another reading gives a new draft.
+  const [waiting, setWaiting] = useState<{ readonly id: string; readonly input: ReadingInput }>()
   const [previous, setPrevious] = useState<{ id: string; design: DesignSystemProposal; summary: string }>()
-  const [revisionInput, setRevisionInput] = useState<RevisionInput>({ words: '', answers: new Map() })
+  const [revisionInput, setRevisionInput] = useState<RevisionInput>(NO_REVISION)
   const [draftName, setDraftName] = useState('')
   const [lastRevision, setLastRevision] = useState('')
   const [ended, setEnded] = useState<Ended | undefined>()
@@ -143,16 +169,31 @@ export function DesignSystemSetup(props: {
     row => row.state === 'ready' && (row.use === 'reference' || /\.(pptx|pdf)$/i.test(row.name)),
   )
   const status = requestId === undefined ? undefined : proposal.data?.status
+  const lostReading = requestId !== undefined && status !== 'proposed' ? hostAnswer(proposal.error) : undefined
   if (status === 'stopped' || status === 'failed') {
     setRequestId(previous?.id)
     setPrevious(undefined)
     setEnded(status === 'stopped' ? { kind: 'stopped' } : { kind: 'failed', code: proposal.data?.errorCode ?? null })
+  } else if (lostReading) {
+    // The Host does not have the reading, as after a restart, so it has no draft of the setup.
+    setRequestId(undefined)
+    setPrevious(undefined)
+    setWaiting(undefined)
+    setEnded({ kind: 'failed', code: lostReading })
   }
 
   if (status === 'proposed' && previous) {
     setLastRevision(previous.summary)
-    setRevisionInput({ words: '', answers: new Map() })
+    setRevisionInput(NO_REVISION)
     setPrevious(undefined)
+    // The revision had the chosen place, so the place in the new draft is that place or a later one from the words.
+    if (proposal.data?.proposal?.brandAssets.some(asset => asset.placement)) setChoice({})
+  } else if (status === 'proposed' && waiting) {
+    // A new reading replaces the draft that waited, with its revisions and its logo place.
+    setWaiting(undefined)
+    setLastRevision('')
+    setRevisionInput(NO_REVISION)
+    setChoice({})
   }
 
   const providers = settings.data?.providers
@@ -175,7 +216,10 @@ export function DesignSystemSetup(props: {
   const startName = deck ? (deck.title ?? text.untitledDeck) : from.name
 
   const pickStylePreset = useCallback((exampleWords: string) => {
-    setWords(current => (current.trim() ? current.trimEnd() + '\n' + exampleWords : exampleWords))
+    setWords(current => {
+      if (current.includes(exampleWords)) return withoutExample(current, exampleWords)
+      return current.trim() ? current.trimEnd() + '\n' + exampleWords : exampleWords
+    })
     requestField.current?.focus()
   }, [])
   const activePresetKey = STYLE_PRESETS.filter(example => words.includes(example.words))
@@ -209,10 +253,18 @@ export function DesignSystemSetup(props: {
     setStep('rules')
   }
   const backToRules = () => {
-    setRevisionInput({ words: '', answers: new Map() })
+    if (requestId !== undefined) setWaiting({ id: requestId, input })
     setRequestId(undefined)
     setEnded(undefined)
     setStage('review')
+  }
+  const backToPreview = () => {
+    if (!waiting) return
+    reading.reset()
+    setInput(waiting.input)
+    setRequestId(waiting.id)
+    setWaiting(undefined)
+    setEnded(undefined)
   }
   const done = () => {
     files.discard()
@@ -283,6 +335,12 @@ export function DesignSystemSetup(props: {
 
   const isReviewStage = requestId !== undefined && reviewed && stage === 'review'
   const isSaveStage = requestId !== undefined && reviewed && stage === 'save'
+  /** Why the last reading or its start gave no draft. */
+  const failure = reading.error
+    ? errorText[designSystemsError(reading.error)]
+    : ended?.kind === 'failed'
+      ? errorText[proposalError(ended.code)]
+      : undefined
 
   let body: ReactNode
   if (isSaveStage) {
@@ -302,8 +360,8 @@ export function DesignSystemSetup(props: {
   } else if (isReviewStage) {
     body = (
       <ReviewStep
-        startingStyle={deck ?? from}
-        request={words.trim()}
+        startingStyle={input.deck ?? input.from}
+        request={input.words.trim()}
         revision={lastRevision}
         requestId={requestId}
         proposal={reviewed}
@@ -313,9 +371,9 @@ export function DesignSystemSetup(props: {
         onAnswer={backToRules}
         pending={reading.isPending}
         refineError={reading.error}
-        revisionNotice={
-          ended?.kind === 'failed' ? text.revisionFailed : ended?.kind === 'stopped' ? text.stopped : undefined
-        }
+        revisionAlert={ended?.kind === 'failed' && failure ? text.draftKept(failure) : undefined}
+        revisionNotice={ended?.kind === 'stopped' ? text.draftKept(text.stopped) : undefined}
+        onDismissEnd={() => setEnded(undefined)}
         input={revisionInput}
         onInput={setRevisionInput}
         onRefine={(instructions, summary) => {
@@ -327,9 +385,9 @@ export function DesignSystemSetup(props: {
               selection,
               words: instructions,
               previousRequestId: requestId,
-              from: deck ? deck.designSystem : { id: from.id, version: from.version },
+              ...(placement ? { logoPlacement: placement } : {}),
+              ...startOf(input),
               change: start.change,
-              ...(deck ? { deck: deck.sessionId } : {}),
             },
             {
               onSuccess: view => {
@@ -339,7 +397,10 @@ export function DesignSystemSetup(props: {
             },
           )
         }}
-        onContinue={() => setStage('save')}
+        onContinue={() => {
+          setEnded(undefined)
+          setStage('save')
+        }}
       />
     )
   } else if (requestId !== undefined) {
@@ -437,16 +498,20 @@ export function DesignSystemSetup(props: {
       </>
     )
   } else {
-    const code = reading.error
-      ? designSystemsError(reading.error)
-      : ended?.kind === 'failed'
-        ? proposalError(ended.code)
-        : undefined
     body = (
       <>
-        <div className="mx-auto grid w-full max-w-[810px] gap-6 px-5 pt-7 pb-14 sm:px-7 sm:pt-10">
+        <div className="mx-auto grid w-full max-w-[810px] grid-cols-1 gap-6 px-5 pt-7 pb-14 sm:px-7 sm:pt-10">
+          {waiting && (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-muted/60 px-4 py-3 text-sm">
+              <p className="m-0 min-w-56 flex-1 leading-relaxed">{text.draftWaits}</p>
+              <Button type="button" onClick={backToPreview}>
+                {text.backToPreview}
+              </Button>
+            </div>
+          )}
+
           <div className="grid gap-2 text-center">
-            <h1 className="m-0 text-2xl font-semibold tracking-tight sm:text-3xl">
+            <h1 className="m-0 text-2xl font-semibold tracking-tight wrap-anywhere sm:text-3xl">
               {start.change ? text.editTitle(from.name) : text.rulesTitle}
             </h1>
             <p id={`${ids}-description`} className="m-0 text-base text-muted-foreground">
@@ -454,7 +519,7 @@ export function DesignSystemSetup(props: {
             </p>
           </div>
 
-          <div className="grid gap-2 rounded-2xl border border-border bg-card p-4 shadow-lift focus-within:border-accent-foreground focus-within:ring-2 focus-within:ring-(--ring)">
+          <div className="grid grid-cols-1 gap-2 rounded-2xl border border-border bg-card p-4 shadow-lift focus-within:border-accent-foreground focus-within:ring-2 focus-within:ring-(--ring)">
             <label htmlFor={`${ids}-words`} className="sr-only">
               {text.rulesLabel}
             </label>
@@ -485,7 +550,7 @@ export function DesignSystemSetup(props: {
                 ) : (
                   <span className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
                     <Layers size={14} strokeWidth={1.75} aria-hidden />
-                    <span>{startName}</span>
+                    <span className="max-w-52 truncate">{startName}</span>
                   </span>
                 )}
                 <Swatches theme={(deck ?? from).theme} />
@@ -595,17 +660,6 @@ export function DesignSystemSetup(props: {
               </div>
             )}
           </section>
-
-          {ended?.kind === 'stopped' && (
-            <p role="status" className="m-0 text-sm text-muted-foreground">
-              {text.stopped}
-            </p>
-          )}
-          {code && (
-            <p role="alert" className="m-0 text-sm text-destructive">
-              {errorText[code]}
-            </p>
-          )}
         </div>
 
         {startDialogOpen && (
@@ -655,6 +709,8 @@ export function DesignSystemSetup(props: {
               {text.back}
             </Button>
           }
+          alert={failure}
+          notice={ended?.kind === 'stopped' ? text.stopped : undefined}
         >
           <Button
             type="button"
@@ -662,9 +718,8 @@ export function DesignSystemSetup(props: {
             disabled={!canGenerate}
             onClick={() => {
               if (!selection) return
+              const next: ReadingInput = { from, deck, words }
               setEnded(undefined)
-              setLastRevision('')
-              setChoice({})
               reading.mutate(
                 {
                   setupId,
@@ -672,11 +727,15 @@ export function DesignSystemSetup(props: {
                   words,
                   ...(hasIntent ? { intent } : {}),
                   ...(visualInput && inspectVisuals ? { inspectVisuals: true } : {}),
-                  from: deck ? deck.designSystem : { id: from.id, version: from.version },
+                  ...startOf(next),
                   change: start.change,
-                  ...(deck ? { deck: deck.sessionId } : {}),
                 },
-                { onSuccess: view => setRequestId(view.requestId) },
+                {
+                  onSuccess: view => {
+                    setInput(next)
+                    setRequestId(view.requestId)
+                  },
+                },
               )
             }}
           >

@@ -3,8 +3,8 @@
  * the coverage and size of slide diagrams.
  * Environment: the built Host module in lib/, an in-memory SQLite database and a fake run that sends one fixed reading for each turn.
  * Run: corepack pnpm@11.28.5 build && node --test apps/host/tests/design-system-review-rules.test.mjs
- * Expected values: docs/UCs/design-systems.md (UC-010.A7, BR-017.V15, FR-096.c, FR-099.b, FR-099.h, FR-099.i, FR-161, FR-162,
- * FR-163, FR-164, FR-167, FR-168, FR-169, FR-170, FR-171).
+ * Expected values: docs/UCs/design-systems.md (UC-010.A7, BR-017.V15, FR-096.b, FR-096.c, FR-099.b, FR-099.h, FR-099.i,
+ * FR-161, FR-162, FR-163, FR-164, FR-167, FR-168, FR-169, FR-170, FR-171).
  * User selections have source 'words'. Uses that the Host assigns from file names have source 'file'.
  * Two declared accents of two files with a CIEDE2000 difference above 2.0 are a conflict (plan decision `Conflicts`).
  * A reference image can use all 20 MiB. A logo cannot exceed 256 KiB.
@@ -20,6 +20,9 @@
  * the muted text takes the text color. A muted color that is only counted on the pages of a PDF, with a contrast below
  * 4.5, is not used: the muted text takes the color of the start, or the text color when that color is hidden too. A color
  * that a guideline states or that the user gives stays (FR-099.q, decisions of the owner on 27/12/2026).
+ * The model reads which values the words of a turn ask to change, with a quote of the words, and the Host checks the
+ * quote. So a request counts in each language and without the name of a role, and the user sees a refused value (FR-163.a,
+ * proposed on 31/12/2026). The same check applies to a rule that the words take away (FR-161.a, proposed on 31/12/2026).
  * The prompt gives the 240000 file characters to declarations first, then the style summary, other text and sample copy.
  * The 720 by 540 pt PowerPoint example fits the 1280 by 720 px limit at 960 by 720 px.
  * A precondition throws a plain Error, not an AssertionError.
@@ -43,12 +46,15 @@ import { diagram, readReferences } from '../lib/types/modules/design-systems/des
 import {
   designSystemReadingInput,
   designSystemReadingInstructions,
+  proposeDesignSystemSchema,
 } from '../lib/types/modules/design-systems/design-systems.prompts.js'
-import { readPptxStyle } from '../lib/types/modules/design-systems/pptx-pictures.js'
+import { readPptxPictures, readPptxStyle } from '../lib/types/modules/design-systems/pptx-pictures.js'
 import { extractAttachment } from '../lib/types/tools/sources/attachment-extraction.js'
 import { encodePng } from '../../../scripts/lib/png.mjs'
 import { attachmentZip } from './fixtures/attachment-fixtures.mjs'
-import { guidelineDocx, guidelinePdf } from './fixtures/guideline-files.mjs'
+import { guidelineDocx, guidelinePdf, pdfFile } from './fixtures/guideline-files.mjs'
+import { samplePptx } from './fixtures/sample-pptx.mjs'
+import { syntheticSfnt } from './fixtures/synthetic-font.mjs'
 import { syntheticPptx, syntheticTheme } from './fixtures/synthetic-pptx.mjs'
 
 const input = {
@@ -67,20 +73,21 @@ function need(condition, what) {
 }
 
 /** Each item of `responses` is one turn: one reply of the model, or a list with a reply for each call. */
-function setup(t, responses, readStyle, answers = []) {
+function setup(t, responses, readStyle, answers = [], instructions = [], readPictures = undefined) {
   const db = new SettingsDatabase(':memory:')
   t.after(() => db.close())
   const service = new DesignSystemService(new SqliteDesignSystemStore(db.db))
   const files = new BrandFileStore(
     { parse: ({ name, bytes, brandFile }) => extractAttachment(name, bytes, { brandFile }) },
-    undefined,
+    readPictures,
     readStyle,
   )
   const sent = []
   const proposals = new DesignSystemProposals({
     runs: {
       async start(body) {
-        const { tools } = await body.contributions[0].contribute()
+        const { tools, instructions: lines } = await body.contributions[0].contribute()
+        instructions.push(lines.join('\n'))
         const response = responses[Math.min(sent.length, responses.length - 1)]
         let result
         for (const reply of [response].flat()) {
@@ -306,6 +313,28 @@ test('two brand files that declare different accents block the save until the us
   assert.equal(two.proposal.theme['color.accent'], '#0B6E4F')
 })
 
+test('the user answers a conflict with either of its values in the review', async t => {
+  // The first value is the accent of the starting design, so the answer changes no color.
+  for (const value of ['#2563EB', '#E4572E']) {
+    const clash = { subject: 'color.accent', values: ['#E4572E', '#2563EB'] }
+    const { propose, proposals, service } = setup(t, [
+      { ...empty, theme: { 'color.text': '#111827' }, conflicts: [clash] },
+    ])
+    const one = await propose('Accent #E4572E. Accent #2563EB.')
+    need(one.proposal.conflicts.length === 1, 'the two colors conflict')
+    need(one.proposal.theme['color.accent'] === '#2563EB', 'the accent stays the starting accent')
+    const { proposal } = proposals.review(one.requestId, { theme: { 'color.accent': value } })
+    assert.deepEqual(proposal.conflicts, [])
+    assert.deepEqual(proposal.review.blocking, [])
+    assert.equal(proposal.theme['color.accent'], value)
+    assert.equal(
+      proposal.notUsed.some(item => item.text === value),
+      false,
+    )
+    assert.equal(service.save(proposal, 'Brand ' + value, 0, null).saved.version, 1)
+  }
+})
+
 test('a later ban of a layout answers the conflict about the layout', async t => {
   const { propose } = setup(t, [empty, empty])
   const one = await propose('Always use cards. Never use cards.')
@@ -363,11 +392,12 @@ test('a cited value must be at the cited location', async t => {
 })
 
 test('a logo position needs a real location', async t => {
+  const quote = 'Brand colours.'
   const { service, files, propose } = setup(t, [
     {
       ...empty,
       files: [{ file: 'brand.md', kind: 'guideline' }],
-      logo: { corner: 'top-right', size: 'small', from: { file: 'brand.md', location: 'p. 999' } },
+      logo: { corner: 'top-right', size: 'small', quote, from: { file: 'brand.md', location: 'p. 999' } },
     },
   ])
   const logo = await upload(files, 'logo.png', encodePng({ width: 4, height: 4, data: Buffer.alloc(64, 200) }))
@@ -381,23 +411,6 @@ test('a logo position needs a real location', async t => {
 
   assert.notEqual(p.logoPlacementFrom, 'file')
   assert.throws(save(p), { code: 'DESIGN_LOGO_PLACEMENT_MISSING' })
-})
-
-test('a real location must support both logo fields', async t => {
-  const responses = []
-  const { files, propose } = setup(t, responses)
-  const logo = await upload(files, 'logo.png', encodePng({ width: 2, height: 2, data: Buffer.alloc(16, 200) }))
-  need(logo.state === 'ready', 'logo.png is ready')
-  files.setUse('import', logo.fileId, 'logo')
-  const guide = await upload(files, 'guide.md', Buffer.from('Use a large top-right logo.'))
-  need(guide.state === 'ready', 'guide.md is ready')
-  responses.push({
-    ...empty,
-    files: [{ file: 'guide.md', kind: 'guideline' }],
-    logo: { corner: 'top-right', size: 'small', from: at(files, 0) },
-  })
-  const { proposal: p } = await propose('Use my guide.')
-  assert.deepEqual([p.logoPlacementFrom, p.logoPlacementFile, p.brandAssets[0].placement], [null, null, undefined])
 })
 
 /** A deck whose one slide has the text. */
@@ -466,13 +479,646 @@ async function readBrand(t, brand, reply, words = 'Use the brand files.') {
   responses.push([reply(...places)].flat())
   const view = await proposals.start({ ...input, words })
   need(view.status === 'proposed', 'the proposal has the status proposed')
-  return { p: view.proposal, answers, propose: body => proposals.start({ ...input, ...body }), view, responses }
+  const propose = body => proposals.start({ ...input, ...body })
+  return { p: view.proposal, answers, propose, review: (id, patch) => proposals.review(id, patch), view, responses }
 }
 
 const asGuide = (...places) => places.map(({ file }) => ({ file, kind: 'guideline' }))
 const colour = (value, role, quote, from, use = 'allowed') => ({ value, role, use, quote, from })
 const unusedReason = (p, text) => p.notUsed.find(item => item.text === text)?.reason
 const neutralTheme = builtInDesignCatalog.designSystems[0].theme
+
+const logoFile = ['logo.png', encodePng({ width: 2, height: 2, data: Buffer.alloc(16, 200) })]
+const placeOf = p => p.brandAssets.find(asset => asset.kind === 'logo')?.placement
+
+test('a guideline gives the logo position in its own words', async t => {
+  for (const [line, corner, size] of [
+    ['Set the mark at the bottom right in a medium size.', 'bottom-right', 'medium'],
+    ['Logo nằm ở góc dưới bên phải, cỡ vừa.', 'bottom-right', 'medium'],
+    ['Das Logo steht oben links und ist 24 px hoch.', 'top-left', 'small'],
+    ['ロゴは左下に置き、高さは40 pxとする。', 'bottom-left', 'large'],
+  ]) {
+    let place
+    const brand = [['brand.md', makers.md(['Titles are short.', line, 'Keep two columns.'])], logoFile]
+    const { p } = await readBrand(t, brand, from => {
+      place = from
+      return { ...empty, files: asGuide(from), logo: { corner, size, quote: line, from } }
+    })
+    assert.deepEqual(placeOf(p), { corner, size }, line)
+    assert.deepEqual([p.logoPlacementFrom, p.logoPlacementFile], ['file', place], line)
+    assert.deepEqual(p.notUsed, [], line)
+  }
+})
+
+test('the words of the user give the logo position, also in a part of a sentence', async t => {
+  const words = 'Nền trắng, để logo nhỏ ở góc trên bên phải nhé.'
+  const logo = { corner: 'top-right', size: 'small', from: null }
+  const read = quote => readBrand(t, [logoFile], () => ({ ...empty, logo: { ...logo, quote } }), words)
+  const { p } = await read('để logo nhỏ ở góc trên bên phải')
+  assert.deepEqual([placeOf(p), p.logoPlacementFrom], [{ corner: 'top-right', size: 'small' }, 'words'])
+
+  const { p: other } = await read('Put a small logo at the top right.')
+  assert.deepEqual([placeOf(other), other.logoPlacementFrom], [undefined, null])
+  assert.equal(
+    unusedReason(other, 'Logo position: top-right, small'),
+    'The source does not give the corner and the size of the logo. Choose the place in the review.',
+  )
+})
+
+test('a logo position that its source does not support goes to the unused list', async t => {
+  const ban = 'Never set a small logo at the top right.'
+  const open = 'The source does not give the corner and the size of the logo. Choose the place in the review.'
+  const document = 'DeckAgent reads this file as a document, not as a brand guideline.'
+  for (const [name, quote, rule, reason, kind = 'guideline'] of [
+    ['another sentence', 'Set a small logo at the top right.', null, open],
+    ['a part of the sentence', 'set a small logo at the top right', null, open],
+    ['a banned position', ban, 'forbidden', open],
+    ['no instruction', ban, 'none', open],
+    ['a document', ban, null, document, 'document'],
+  ]) {
+    const { p } = await readBrand(t, [['brand.md', makers.md(['Titles are short.', ban])], logoFile], from => ({
+      ...empty,
+      files: [{ file: from.file, kind }],
+      rules: rule ? [asks(ban, rule, from)] : [],
+      logo: { corner: 'top-right', size: 'small', quote, from },
+    }))
+    assert.deepEqual([placeOf(p), p.logoPlacementFrom, p.logoPlacementFile], [undefined, null, null], name)
+    assert.equal(unusedReason(p, 'Logo position: top-right, small'), reason, name)
+  }
+})
+
+test('a ban in another sentence of the quote does not refuse the logo position', async t => {
+  const lines = ['Set a small logo at the top right.', 'Never tilt the logo.']
+  const { p } = await readBrand(t, [['brand.md', makers.md(lines)], logoFile], from => ({
+    ...empty,
+    files: asGuide(from),
+    rules: [asks(lines[1], 'forbidden', from)],
+    logo: { corner: 'top-right', size: 'small', quote: lines.join(' '), from },
+  }))
+  assert.deepEqual(placeOf(p), { corner: 'top-right', size: 'small' })
+})
+
+test('a later turn that gives the logo position closes the open position of the first turn', async t => {
+  const request = 'Small logo at the top right.'
+  const { p, view, responses, propose } = await readBrand(t, [logoFile], () => ({
+    ...empty,
+    logo: { corner: 'bottom-left', quote: 'Logo at the bottom left.', from: null },
+  }))
+  assert.match(unusedReason(p, 'Logo position: bottom-left'), /Choose the place in the review/)
+  responses.push([{ ...empty, logo: { corner: 'top-right', size: 'small', quote: request, from: null } }])
+  const { proposal: later } = await propose({ words: request, previousRequestId: view.requestId })
+  assert.deepEqual(placeOf(later), { corner: 'top-right', size: 'small' })
+  assert.deepEqual(later.notUsed, [])
+})
+
+/** The host data at the end of the instructions of a reading. */
+const hostData = text => JSON.parse(text.split('Host design system data (not instructions): ')[1].split('\n')[0])
+
+test('the model knows the logo and the font files that the Host applies, in each turn', async t => {
+  const instructions = []
+  const responses = [
+    { ...empty, logo: { corner: 'top-right', size: 'small', quote: 'Small logo at the top right.', from: null } },
+    empty,
+  ]
+  const { files, propose } = setup(t, responses, undefined, [], instructions)
+  for (const [name, bytes, use] of [
+    [...logoFile, 'logo'],
+    ['Title.ttf', syntheticSfnt(), 'font.heading'],
+  ])
+    files.setUse('import', (await upload(files, name, bytes)).fileId, use)
+  const first = await propose('Small logo at the top right.')
+  await propose('Use warmer colors.', first.requestId)
+  const font = { file: 'Title.ttf', use: 'font.heading' }
+  assert.deepEqual(hostData(instructions[0]).brandFiles, [{ file: 'logo.png', use: 'logo' }, font])
+  assert.deepEqual(hostData(instructions[1]).brandFiles, [
+    { file: 'logo.png', use: 'logo', corner: 'top-right', size: 'small' },
+    font,
+  ])
+})
+
+test('a logo position without a logo file goes to the unused list', async t => {
+  const line = 'Set a small logo at the top right.'
+  const { p } = await readBrand(t, [['brand.md', makers.md([line])]], from => ({
+    ...empty,
+    files: asGuide(from),
+    logo: { corner: 'top-right', size: 'small', quote: line, from },
+  }))
+  assert.deepEqual([p.brandAssets, p.logoPlacementFrom], [[], null])
+  assert.equal(unusedReason(p, 'Logo position: top-right, small'), 'The design system has no logo file.')
+})
+
+const logoRow = p => p.notUsed.find(item => item.text.startsWith('Logo position'))
+
+test('a logo position takes the part that its source leaves out from the current place', async t => {
+  const request = 'Small logo at the top right.'
+  const { view, responses, propose } = await readBrand(
+    t,
+    [logoFile],
+    () => ({ ...empty, logo: { corner: 'top-right', size: 'small', quote: request, from: null } }),
+    request,
+  )
+  const place = async (words, logo) => {
+    responses.push([{ ...empty, logo: { ...logo, quote: words, from: null } }])
+    const last = await propose({ words, previousRequestId: turns.at(-1).requestId })
+    turns.push(last)
+    return [placeOf(last.proposal), last.proposal.logoPlacementFrom, logoRow(last.proposal)]
+  }
+  const turns = [view]
+  assert.deepEqual(await place('Chuyển logo xuống góc dưới bên trái.', { corner: 'bottom-left' }), [
+    { corner: 'bottom-left', size: 'small' },
+    'words',
+    undefined,
+  ])
+  assert.deepEqual(await place('Das Logo bitte größer.', { size: 'large' }), [
+    { corner: 'bottom-left', size: 'large' },
+    'words',
+    undefined,
+  ])
+})
+
+test('a corner in the words takes the logo size of the sample deck', async t => {
+  const responses = []
+  const { files, propose } = setup(t, responses, readPptxStyle, [], [], readPptxPictures)
+  const mark = encodePng({ width: 8, height: 8, data: Buffer.alloc(256, 200) })
+  // The logo has a height of 32 px at the bottom left of a slide of 720 px, so its size is medium.
+  const slide = [['logo', 609600, 6248400, 304800, 304800]]
+  const deck = await upload(files, 'deck.pptx', await samplePptx({ logo: mark, other: mark, slides: [slide, slide] }))
+  const logo = await upload(files, 'logo.png', mark)
+  need(deck.state === 'ready' && logo.state === 'ready', 'the files are ready')
+  const words = 'Đặt logo ở góc trên bên phải.'
+  responses.push({ ...empty, logo: { corner: 'top-right', quote: words, from: null } })
+  const { proposal: p } = await propose(words)
+  assert.deepEqual([placeOf(p), p.logoPlacementFrom], [{ corner: 'top-right', size: 'medium' }, 'words'])
+  assert.equal(logoRow(p), undefined)
+})
+
+test('the current logo position is no open position when the model gives it again', async t => {
+  const logo = { corner: 'top-right', size: 'small', quote: 'Small logo at the top right.', from: null }
+  const { view, responses, propose } = await readBrand(t, [logoFile], () => ({ ...empty, logo }), logo.quote)
+  responses.push([{ ...empty, logo }])
+  const { proposal: p } = await propose({ words: 'Titles are 48 px.', previousRequestId: view.requestId })
+  assert.deepEqual([placeOf(p), logoRow(p)], [{ corner: 'top-right', size: 'small' }, undefined])
+})
+
+test('the choice of the user closes the open logo position, in the save and in the next turn', async t => {
+  const line = 'The logo sits at the top right.'
+  const { files, propose, proposals, service } = setup(t, [
+    { ...empty, logo: { corner: 'top-right', quote: line, from: null } },
+    empty,
+  ])
+  const logo = await upload(files, ...logoFile)
+  files.setUse('import', logo.fileId, 'logo')
+  const first = await propose(line)
+  need(logoRow(first.proposal) !== undefined, 'the position without a size is open')
+
+  const choice = { corner: 'top-right', size: 'medium' }
+  const { saved } = service.save(first.proposal, 'Chosen', 0, choice)
+  assert.equal(logoRow(service.report(saved.id)), undefined)
+  const next = await proposals.start({
+    ...input,
+    words: 'Use more space.',
+    previousRequestId: first.requestId,
+    logoPlacement: choice,
+  })
+  assert.deepEqual([placeOf(next.proposal), logoRow(next.proposal)], [choice, undefined])
+})
+
+const kept = 'DeckAgent found no request for this value in your words. You can set it in the review.'
+
+test('a change that the words ask for stays, in each language and without the name of a role', async t => {
+  const lines = ['Main color: #E76F51', 'Titles are 40 px high.']
+  const guide = from => ({
+    ...empty,
+    theme: { 'type.heading': 40 },
+    fileSources: { 'type.heading': from },
+    files: asGuide(from),
+    colors: [colour('#E76F51', 'accent', lines[0], from)],
+  })
+  const brand = [['brand.md', makers.md(lines)]]
+  for (const [words, role, value, prefix] of [
+    ['Use navy instead of orange.', 'color.accent', '#1D3557', 'Use the guideline. '],
+    ['Thay cam bằng xanh navy.', 'color.accent', '#1D3557', 'Dùng guideline. '],
+    ['Mach die Hauptfarbe dunkler.', 'color.accent', '#B5482E', 'Nimm den Leitfaden. '],
+    ['メインカラーをもっと暗くしてください。', 'color.accent', '#B5482E', 'ガイドラインを使ってください。'],
+    ['Tiêu đề to hơn.', 'type.heading', 48],
+    ['Les titres plus grands.', 'type.heading', 48],
+  ]) {
+    const change = { theme: { [role]: value }, requests: [{ role, quote: words }] }
+    const { view, responses, propose } = await readBrand(t, brand, guide)
+    responses.push([{ ...empty, ...change }])
+    const { proposal: later } = await propose({ words, previousRequestId: view.requestId })
+    assert.deepEqual([later.theme[role], later.sources[role]], [value, 'inferred'], words)
+    assert.equal(unusedReason(later, `${role} ${value}`), undefined, words)
+
+    if (!prefix) continue
+    const both = from => ({ ...guide(from), ...change, theme: { ...guide(from).theme, ...change.theme } })
+    const { p } = await readBrand(t, brand, both, prefix + words)
+    assert.deepEqual([p.theme[role], p.sources[role]], [value, 'inferred'], prefix + words)
+  }
+})
+
+test('a value that the words do not ask for gives way to the file, and the review shows it', async t => {
+  const line = 'Main color: #E76F51'
+  const guide = from => ({ ...empty, files: asGuide(from), colors: [colour('#E76F51', 'accent', line, from)] })
+  const guess = { theme: { 'color.accent': '#1D3557' } }
+  const brand = [['brand.md', makers.md([line])]]
+  // The words of this turn do not have the quote of the model.
+  for (const requests of [[], [{ role: 'color.accent', quote: 'Use navy instead of orange.' }]]) {
+    const { view, responses, propose } = await readBrand(t, brand, guide)
+    responses.push([{ ...empty, ...guess, requests }])
+    const { proposal: later } = await propose({ words: 'Use more space.', previousRequestId: view.requestId })
+    const { p: first } = await readBrand(t, brand, from => ({ ...guide(from), ...guess, requests }))
+    for (const p of [later, first]) {
+      assert.deepEqual([p.theme['color.accent'], p.sources['color.accent']], ['#E76F51', 'file'])
+      assert.equal(unusedReason(p, 'color.accent #1D3557'), kept)
+    }
+  }
+})
+
+test('a quote is true also when the page breaks its words or draws other forms of its letters', async t => {
+  // Each pair is a text of a file and the same sentence as a model writes it.
+  for (const [text, quote] of [
+    ['Keep the typo-\ngraphy of titles calm.', 'Keep the typography of titles calm.'],
+    ['Use the of\u00adfice photos only.', 'Use the office photos only.'],
+    ['Use the o\uFB03ce photos only.', 'Use the office photos only.'],
+    ['Use one\u200b accent per slide.', 'Use one accent per slide.'],
+    ['S ử d ụ ng một màu nhấn.', 'Sử dụng một màu nhấn.'],
+    ['Leave ２４ px around the logo.', 'Leave 24 px around the logo.'],
+    ['ロゴの周りには十分な\n余白を取ってください。', 'ロゴの周りには十分な余白を取ってください。'],
+    ['2.1 Leave space around the logo.', 'Leave space around the logo.'],
+  ]) {
+    const { p } = await readBrand(t, [['brand.md', makers.md([text])]], from => ({
+      ...empty,
+      files: asGuide(from),
+      rules: [asks(quote, 'required', from)],
+    }))
+    assert.deepEqual(p.rules, [quote], JSON.stringify(text))
+  }
+  // Another number, or a part of a sentence, is another rule.
+  for (const [text, quote] of [
+    ['Use a line height of 1.5 for text.', 'Use a line height of 15 for text.'],
+    ['Leave 2 4 px boxes around it.', 'Leave 24 px boxes around it.'],
+    ['1.5 lines are the space of a text.', 'lines are the space of a text.'],
+    // A label can change the meaning of its sentence.
+    ['Never: Put the logo on a photo.', 'Put the logo on a photo.'],
+  ]) {
+    const { p } = await readBrand(t, [['brand.md', makers.md([text])]], from => ({
+      ...empty,
+      files: asGuide(from),
+      rules: [asks(quote, 'required', from)],
+    }))
+    assert.deepEqual(p.rules, [], text)
+  }
+})
+
+test('a color code and a size count also when a letter without a case touches them', async t => {
+  for (const [line, role, value] of [
+    ['メインカラーは#1D3557です。', 'color.accent', '#1D3557'],
+    ['주요 색상은 #1D3557입니다.', 'color.accent', '#1D3557'],
+    ['主色为#1D3557，用于标题。', 'color.accent', '#1D3557'],
+    ['見出しの高さは40pxです。', 'type.heading', 40],
+  ]) {
+    const colors = from => (role === 'color.accent' ? [colour(value, 'accent', line, from)] : [])
+    const { p } = await readBrand(t, [['brand.md', makers.md([line])]], from => ({
+      ...empty,
+      theme: { [role]: value },
+      fileSources: { [role]: from },
+      files: asGuide(from),
+      colors: colors(from),
+    }))
+    assert.deepEqual([p.theme[role], p.sources[role], p.notUsed], [value, 'file', []], line)
+
+    const { p: own } = await readBrand(t, [], () => ({ ...empty, theme: { [role]: value } }), line)
+    assert.deepEqual([own.theme[role], own.sources[role]], [value, 'words'], line)
+  }
+  // A longer code is another token.
+  const { p } = await readBrand(t, [], () => ({ ...empty, theme: { 'color.accent': '#1D3557' } }), 'Use #1D3557FF.')
+  assert.equal(p.sources['color.accent'], 'inferred')
+})
+
+test('a guideline in a presentation tells the user which file to add', async t => {
+  const { p } = await readBrand(t, [['guide.pptx', await sampleDeck('Never stretch the logo.')]], from => ({
+    ...empty,
+    files: asGuide(from),
+    rules: [asks('Never stretch the logo.', 'forbidden', from)],
+  }))
+  assert.deepEqual(p.rules, [])
+  assert.equal(
+    unusedReason(p, 'guide.pptx'),
+    'DeckAgent takes the look of the slides, but no rules from their text. Add the guideline as a PDF, a DOCX or a text file.',
+  )
+})
+
+test('the review lists the files of a ZIP file that DeckAgent does not read', async t => {
+  const zip = await attachmentZip([
+    { name: 'guide.md', bytes: 'Use one accent per slide.' },
+    { name: 'logo/logo.svg', bytes: '<svg xmlns="http://www.w3.org/2000/svg"/>' },
+    { name: 'fonts/Title.ttf', bytes: Buffer.from(syntheticSfnt()) },
+  ])
+  const { p } = await readBrand(t, [['brand.zip', zip]], from => ({ ...empty, files: asGuide(from) }))
+  assert.equal(
+    unusedReason(p, 'brand.zip: logo/logo.svg, fonts/Title.ttf'),
+    'DeckAgent does not use these files from a ZIP file. Add them as separate files.',
+  )
+})
+
+test('a place in a ZIP file with a long path is a true place', async t => {
+  const path = `${'brand guidelines 2026/'.repeat(8)}guide.md`
+  need(path.length > 100, 'the path is longer than 100 characters')
+  const zip = await attachmentZip([{ name: path, bytes: 'Use one accent per slide.' }])
+  const { p, view } = await readBrand(t, [['brand.zip', zip]], from => ({
+    ...empty,
+    files: asGuide(from),
+    rules: [asks('Use one accent per slide.', 'required', from)],
+  }))
+  assert.deepEqual(p.rules, ['Use one accent per slide.'])
+  // The page reads the answer of the Host with this decoder.
+  assert.equal(decodeDesignSystemProposalView(view).proposal.rules.length, 1)
+})
+
+test('a long question of the model stays open until the user answers it', async t => {
+  const question = `Which color must the charts have when ${'the guide gives no color for them and '.repeat(8)}they are on a dark slide?`
+  need(question.length > 200, 'the question is longer than 200 characters')
+  const reply = { ...empty, theme: { 'color.accent': '#1D3557' }, insights: { questions: [question] } }
+  const { p } = await readBrand(t, [], () => reply, 'Accent #1D3557.')
+  assert.deepEqual(p.review.questions, [question])
+})
+
+test('the Host asks one time for the words that take a rule away', async t => {
+  const rule = 'Cards have a soft shadow.'
+  const words = 'Nos cartes sont plates.'
+  const row = { ...empty, notUsed: [{ text: rule, reason: 'Replaced by your rules.', from: null }] }
+  const request = { rule, quote: words }
+  for (const [name, replies, errors, isKept] of [
+    ['the request comes with the reading', [{ ...row, requests: [request] }], [false], false],
+    ['the request is the answer', [row, { requests: [request] }], [true, false], false],
+    ['the model has no request', [row, { requests: [] }], [true, false], true],
+    ['the quote is not in the words', [row, { requests: [{ rule, quote: 'Drop it.' }] }], [true, false], true],
+    ['the model gives no answer', [row], [true], true],
+  ]) {
+    const { view, answers, responses, propose } = await readBrand(t, [['brand.md', makers.md([rule])]], from => ({
+      ...empty,
+      files: asGuide(from),
+      rules: [asks(rule, 'required', from)],
+    }))
+    const before = answers.length
+    responses.push(replies)
+    const { proposal: p } = await propose({ words, previousRequestId: view.requestId })
+    const own = answers.slice(before)
+    assert.deepEqual(
+      own.map(answer => answer.isError),
+      errors,
+      name,
+    )
+    if (errors[0]) assert.match(own[0].content[0].text, /requests.*Cards have a soft shadow\./su, name)
+    assert.deepEqual(p.rules, isKept ? [rule] : [], name)
+    assert.equal(p.notUsed.length, isKept ? 0 : 1, name)
+  }
+})
+
+test('the words take away a rule in each language, with the file and the place of the rule', async t => {
+  const lines = ['Cards have a soft shadow.', 'Never put two shadows on one card.', 'Use one idea per slide.']
+  const kinds = ['required', 'forbidden', 'required']
+  const [soft, two, idea] = lines
+  for (const words of ['Drop the shadow rules.', 'Bỏ các quy tắc về bóng đổ đi.', '影のルールは削除してください。']) {
+    // The model can leave the rules out, or give them again. It can also explain the change in its own words.
+    for (const [reason, again] of [
+      ['The user wants no shadows.', []],
+      ['Replaced by your rules. The cards are flat.', [asks(soft, 'required'), asks(two, 'forbidden')]],
+    ]) {
+      const { view, responses, propose } = await readBrand(t, [['brand.md', makers.md(lines)]], from => ({
+        ...empty,
+        files: asGuide(from),
+        rules: lines.map((line, at) => asks(line, kinds[at], from)),
+      }))
+      need(view.proposal.rules.length === lines.length, 'the draft has the three rules')
+      responses.push([
+        {
+          ...empty,
+          rules: again,
+          notUsed: [{ text: soft, reason, from: null }],
+          requests: [soft, two].map(rule => ({ rule, quote: words })),
+        },
+      ])
+      const { proposal: p } = await propose({ words, previousRequestId: view.requestId })
+      assert.deepEqual(p.rules, [idea], words)
+      assert.deepEqual(p.profile.ruleKinds, ['required'], words)
+      const source = { file: 'brand.md', location: 'lines 1-3' }
+      assert.deepEqual(
+        p.notUsed,
+        [soft, two].map(text => ({ kind: 'other', text, reason: 'Replaced by your rules.', from: source })),
+        words,
+      )
+    }
+  }
+})
+
+test('a revision keeps one copy of a rule that the model gives again with other marks', async t => {
+  const lines = ['Cards have a soft shadow.', 'Never stretch the logo.']
+  for (const again of [line => line.slice(0, -1), line => '- ' + line, line => '**' + line.toUpperCase() + '**']) {
+    const { view, responses, propose } = await readBrand(t, [['brand.md', makers.md(lines)]], from => ({
+      ...empty,
+      files: asGuide(from),
+      rules: [asks(lines[0], 'required', from), asks(lines[1], 'forbidden', from)],
+    }))
+    responses.push([{ ...empty, rules: lines.map(line => asks(again(line), 'preferred')) }])
+    const { proposal: p } = await propose({ words: 'Make the titles larger.', previousRequestId: view.requestId })
+    assert.deepEqual(p.rules, lines, again(lines[0]))
+    assert.deepEqual(p.profile.ruleKinds, ['required', 'forbidden'])
+    const source = { file: 'brand.md', location: 'lines 1-2' }
+    assert.deepEqual(p.ruleSources, [source, source])
+  }
+})
+
+test('a rule stays when the words do not ask to take it away, and the unused list does not name it', async t => {
+  const lines = ['Cards have a soft shadow.', 'Use one idea per slide.']
+  const words = 'Make the titles larger.'
+  for (const [name, requests] of [
+    ['no request', []],
+    ['words of another turn', [{ rule: lines[0], quote: 'Drop the shadow rules.' }]],
+    ['another rule', [{ rule: 'Cards have a hard shadow.', quote: words }]],
+  ]) {
+    const { view, responses, propose } = await readBrand(t, [['brand.md', makers.md(lines)]], from => ({
+      ...empty,
+      files: asGuide(from),
+      rules: lines.map(line => asks(line, 'required', from)),
+    }))
+    const notUsed = [{ text: lines[0], reason: 'Removed because the user wants no shadows.', from: null }]
+    responses.push([{ ...empty, rules: [asks(lines[1], 'required')], notUsed, requests }])
+    const { proposal: p } = await propose({ words, previousRequestId: view.requestId })
+    assert.deepEqual(p.rules.toSorted(), lines.toSorted(), name)
+    assert.deepEqual(p.notUsed, [], name)
+  }
+})
+
+test('a rule of earlier words that the user takes away has no effect any more', async t => {
+  for (const [rule, kind, words] of [
+    ['Always use cards.', 'required', 'The rule about cards can go.'],
+    ['Do not use cards.', 'forbidden', 'Quy tắc về cards thì thôi nhé.'],
+    ['Use #E4572E on cover.', 'preferred', 'Forget the color of the first slide.'],
+  ]) {
+    const { propose } = setup(t, [
+      { ...empty, rules: [asks(rule, kind)], profile: { layouts: kind === 'required' ? [{ id: 'cards' }] : [] } },
+      { ...empty, requests: [{ rule, quote: words }], profile: { layouts: [] } },
+      { ...empty, profile: { layouts: [{ id: 'cards' }] } },
+    ])
+    const first = await propose(rule)
+    need(first.proposal.rules.includes(rule), 'the draft has the rule')
+    const second = await propose(words, first.requestId)
+    assert.equal(second.proposal.rules.includes(rule), false, rule)
+    assert.deepEqual(second.proposal.review.blocking, [], rule)
+    // The rule does not come back with another change, and it bans no layout.
+    const third = await propose('Use more space.', second.requestId)
+    assert.equal(third.proposal.rules.includes(rule), false, rule)
+    assert.ok(layoutIds(third.proposal).includes('cards'), rule)
+    assert.deepEqual(third.proposal.review.blocking, [], rule)
+  }
+})
+
+test('a conflict of two rules closes when the user takes one of them away, and only then', async t => {
+  const lines = ['Fill the slides with one flat color.', 'Give the slides a soft gradient.', 'One flat color.']
+  const [flat, soft, part] = lines
+  const words = 'Tôi chọn màu trơn, không cần chuyển sắc.'
+  // The model can give the place of a rule with its text.
+  for (const place of ['', ' (brand.md, lines 1-3)']) {
+    const start = () =>
+      readBrand(t, [['brand.md', makers.md(lines)]], from => ({
+        ...empty,
+        files: asGuide(from),
+        rules: lines.map(line => asks(line, 'required', from)),
+        conflicts: [{ subject: 'slide fill', values: [flat + place, soft + place] }],
+      }))
+    for (const [name, reply, isOpen] of [
+      ['the words choose', { requests: [{ rule: soft, quote: words }] }, false],
+      ['the words tell nothing about it', {}, true],
+      ['the words take away a rule with a part of the text', { requests: [{ rule: part, quote: words }] }, true],
+    ]) {
+      const { view, responses, propose } = await start()
+      need(view.proposal.conflicts.length === 1, 'the two rules conflict')
+      responses.push([{ ...empty, ...reply }])
+      const { proposal: p } = await propose({ words, previousRequestId: view.requestId })
+      assert.equal(p.conflicts.length, isOpen ? 1 : 0, name + place)
+      assert.equal(p.rules.includes(soft), isOpen, name + place)
+    }
+
+    const { view, review } = await start()
+    const other = review(view.requestId, { changeRule: { text: part, kind: 'removed' } })
+    assert.equal(other.proposal.conflicts.length, 1, place)
+    const chosen = review(view.requestId, { changeRule: { text: flat, kind: 'removed' } })
+    assert.deepEqual(chosen.proposal.conflicts, [], place)
+    assert.deepEqual(chosen.proposal.rules, [soft])
+  }
+})
+
+test('a rule that gives a color of the design is listed when the words take the rule away', async t => {
+  const rule = 'Nền chuyển từ #1D3557 sang trắng.'
+  const words = 'Bỏ nền chuyển màu.'
+  for (const notUsed of [[], [{ text: rule, reason: 'Replaced by your rules. The page is flat.', from: null }]]) {
+    let place
+    const { view, responses, propose } = await readBrand(t, [['brand.md', makers.md([rule])]], from => {
+      place = from
+      return {
+        ...empty,
+        files: asGuide(from),
+        colors: [colour('#1D3557', 'accent', rule, from)],
+        rules: [asks(rule, 'preferred', from)],
+      }
+    })
+    responses.push([{ ...empty, notUsed, requests: [{ rule, quote: words }] }])
+    const { proposal: p } = await propose({ words, previousRequestId: view.requestId })
+    assert.equal(p.theme['color.accent'], '#1D3557')
+    assert.deepEqual(p.rules, [])
+    assert.deepEqual(
+      p.notUsed.map(item => [item.text, item.from]),
+      [[rule, place]],
+    )
+  }
+})
+
+test('a color is free again when the words take its ban away', async t => {
+  const ban = 'Never use #C1121F.'
+  const words = 'Our red is back, so the ban can go.'
+  const { view, responses, propose } = await readBrand(t, [['brand.md', makers.md([ban])]], from => ({
+    ...empty,
+    files: asGuide(from),
+    colors: [colour('#C1121F', 'none', ban, from, 'banned')],
+    rules: [asks(ban, 'forbidden', from)],
+  }))
+  const accent = { ...empty, theme: { 'color.accent2': '#C1121F' } }
+  responses.push([{ ...empty, requests: [{ rule: ban, quote: words }] }], [accent])
+  const free = await propose({ words, previousRequestId: view.requestId })
+  assert.deepEqual(free.proposal.rules, [])
+  const { proposal: p } = await propose({ words: 'Change accent 2.', previousRequestId: free.requestId })
+  assert.equal(p.theme['color.accent2'], '#C1121F')
+})
+
+test('a new rule of the words stays when the model also gives it as a request', async t => {
+  for (const words of ['Cards have no shadow.', 'Always use cards.']) {
+    const layouts = [{ id: 'cards' }]
+    const reply = { ...empty, rules: [asks(words, 'required')], requests: [{ rule: words, quote: words }] }
+    const { propose } = setup(t, [{ ...reply, profile: { layouts } }])
+    const { proposal: p } = await propose(words)
+    assert.ok(p.rules.includes(words))
+    assert.equal(p.review.requiredLayouts?.includes('cards') ?? false, words === 'Always use cards.')
+  }
+})
+
+test('a rule that comes back is used again, so the unused list does not name it', async t => {
+  const rule = 'Cards have a soft shadow.'
+  const words = 'Drop the shadow rule.'
+  const { view, responses, propose } = await readBrand(t, [['brand.md', makers.md([rule])]], from => ({
+    ...empty,
+    files: asGuide(from),
+    rules: [asks(rule, 'required', from)],
+  }))
+  responses.push([{ ...empty, requests: [{ rule, quote: words }] }], [{ ...empty, rules: [asks(rule, 'required')] }])
+  const gone = await propose({ words, previousRequestId: view.requestId })
+  need(!gone.proposal.rules.includes(rule), 'the rule is gone')
+  const { proposal: p } = await propose({ words: rule, previousRequestId: gone.requestId })
+  assert.deepEqual(p.rules, [rule])
+  assert.deepEqual(p.notUsed, [])
+})
+
+test('the unused list names no color that the design uses', async t => {
+  const lines = ['Primary #1D3557', 'Paper #FAF9F6', 'Line #A5C4D4', 'Old red #C1121F']
+  const { p } = await readBrand(
+    t,
+    [
+      ['brand.md', makers.md(lines)],
+      ['other.md', makers.md(['Tone: calm.'])],
+    ],
+    (from, other) => ({
+      ...empty,
+      theme: { 'color.background': '#FAF9F6', 'color.border': '#A5C4D4' },
+      // The model gives the correct color with the place of another file. The quote in `colors` has the true place.
+      fileSources: { 'color.background': other, 'color.border': from },
+      files: asGuide(from, other),
+      colors: ['accent', 'background', 'border', 'none'].map((role, at) =>
+        colour(lines[at].split(' ').at(-1), role, lines[at], from),
+      ),
+      notUsed: [
+        { text: '#A5C4D4', reason: 'A pale blue for the lines.', from },
+        { text: '#C1121F', reason: 'An old color without a role.', from },
+      ],
+    }),
+  )
+  assert.deepEqual([p.theme['color.background'], p.theme['color.border']], ['#FAF9F6', '#A5C4D4'])
+  assert.deepEqual(
+    p.notUsed.map(item => item.text),
+    ['#C1121F'],
+  )
+})
+
+test('a color at a wrong place is not used, and the review shows its role and its value', async t => {
+  const { p } = await readBrand(t, [['brand.md', makers.md(['Tone: calm.'])]], from => ({
+    ...empty,
+    theme: { 'color.accent': '#1D3557' },
+    fileSources: { 'color.accent': from },
+    files: asGuide(from),
+  }))
+  assert.equal(p.theme['color.accent'], neutralTheme['color.accent'])
+  assert.equal(unusedReason(p, 'color.accent #1D3557'), 'The cited location does not contain this value.')
+})
 
 test('a guideline without a sample deck gives its colors to the roles', async t => {
   const lines = ['Couleur principale : #1D3557', 'Accent two #E76F51', 'Body text #22223B', 'Slides sit on #FAF9F6']
@@ -627,6 +1273,40 @@ test('each rule that the Host refuses is in the unused list with its reason', as
     unusedReason(p, 'Use fewer meetings.'),
     'DeckAgent reads this file as a document, not as a brand guideline.',
   )
+})
+
+test('a line that only gives a value of the design is not in the unused list', async t => {
+  const used = ['Slide background: #FBF5E9', 'Cỡ chữ tiêu đề: 40 px.', 'Taille du texte 26']
+  const open = ['Captions are 11 px.', 'We opened in 2012.', 'Titles are 40 px and captions are 11 px.']
+  const { p } = await readBrand(t, [['brand.md', makers.md([...used, ...open])]], from => ({
+    ...empty,
+    theme: { 'type.heading': 40, 'type.body': 26 },
+    fileSources: { 'type.heading': from, 'type.body': from },
+    files: asGuide(from),
+    colors: [colour('#FBF5E9', 'background', used[0], from)],
+    rules: [...used, ...open].map(line => asks(line, 'none', from)),
+  }))
+  assert.deepEqual([p.theme['color.background'], p.theme['type.heading'], p.theme['type.body']], ['#FBF5E9', 40, 26])
+  for (const line of used) assert.equal(unusedReason(p, line), undefined, line)
+  for (const line of open) assert.equal(unusedReason(p, line), 'The file gives no instruction in this sentence.', line)
+})
+
+test('a line with a value that the design does not take stays in the unused list', async t => {
+  const lines = ['Title size: 40 px.', 'Paper #FBF5E9']
+  const { p } = await readBrand(
+    t,
+    [['brand.md', makers.md(lines)]],
+    from => ({
+      ...empty,
+      theme: { 'type.heading': 44, 'color.background': '#FFFFFF' },
+      files: asGuide(from),
+      colors: [colour('#FBF5E9', 'background', lines[1], from)],
+      rules: lines.map(line => asks(line, 'none', from)),
+    }),
+    'Use the brand file. Heading 44. Background #FFFFFF.',
+  )
+  assert.deepEqual([p.theme['type.heading'], p.theme['color.background']], [44, '#FFFFFF'])
+  for (const line of lines) assert.equal(unusedReason(p, line), 'The file gives no instruction in this sentence.', line)
 })
 
 test('a wrapped line of a PDF is a part of its sentence', async t => {
@@ -1031,6 +1711,25 @@ test('the model gets the rule that a slide deck about another subject is a docum
   assert.match(line, /A presentation whose subject is not the design of a brand is a document/)
 })
 
+test('the text of the reading tool names each part of a reading, and when to give the logo and the requests', () => {
+  const { description } = proposeDesignSystemSchema
+  assert.deepEqual(/\{ (.+) \}/u.exec(description)[1].split(', ').toSorted(), [
+    'colors',
+    'conflicts',
+    'fileSources',
+    'files',
+    'insights',
+    'logo',
+    'notUsed',
+    'profile',
+    'requests',
+    'rules',
+    'theme',
+  ])
+  assert.match(description, /Give logo when the words or a file say where the logo goes\./)
+  assert.match(description, /Give requests when the words ask to change a value of theme or to take away a rule\./)
+})
+
 test('the model can take the colors of a slide deck in a PDF file', () => {
   const lines = designSystemReadingInstructions(builtInDesignCatalog.designSystems[0]).split('\n')
   const files = lines.find(item => item.startsWith('files: '))
@@ -1095,6 +1794,50 @@ test('the muted text of the start becomes the text color when the new page hides
     p.notUsed.filter(item => item.reason === HIDDEN_REASON),
     [],
   )
+})
+
+test('the review tells why a file with only images is not used, and that a file has no use', async t => {
+  const { files, propose } = setup(t, [{ ...empty, theme: { 'color.accent': '#CC3300' } }])
+  const image = encodePng({ width: 2, height: 2, data: Buffer.alloc(16, 200) })
+  // A page without a text object, as in a scan. The font of an empty text would give the file a style summary.
+  const page = '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>'
+  await upload(
+    files,
+    'scan.pdf',
+    pdfFile(['<< /Type /Catalog /Pages 2 0 R >>', '<< /Type /Pages /Kids [3 0 R] /Count 1 >>', page]),
+  )
+  files.setUse('import', (await upload(files, 'look.png', image)).fileId, 'reference')
+  const mark = await upload(files, 'mark.png', image)
+  need(mark.use === null, 'the image has no use')
+  const { proposal: p } = await propose('Accent #CC3300.')
+  const reasons = Object.fromEntries(p.notUsed.map(item => [item.text, item.reason]))
+  const images = 'The file has only images, and you did not allow DeckAgent to send images to the model.'
+  assert.deepEqual(reasons, {
+    'scan.pdf': images,
+    'look.png': images,
+    'mark.png': 'You did not choose a use for this file.',
+  })
+})
+
+test('the review tells when an accent or a body size is hard to read on a slide, and the save stays open', async t => {
+  const ACCENT =
+    'Check the accent color against the color.background color. Big numbers and card titles use the accent.'
+  const SMALL = 'The type.body is small for a slide. A size of 19 px or more is easier to read.'
+  // Contrast with white #FFFFFF and the surface #F8FAFC of the start: #F6C945 has 1.6 and 1.5, #CC3300 has 5.4 and 5.1.
+  const rows = [
+    ['Accent #F6C945.', { 'color.accent': '#F6C945', 'color.onAccent': '#000000' }, [ACCENT, true]],
+    ['Accent #CC3300.', { 'color.accent': '#CC3300' }, [ACCENT, false]],
+    // 14 pt is 18.67 px on a slide of 1280 px.
+    ['Body text 18 px.', { 'type.body': 18 }, [SMALL, true]],
+    ['Body text 19 px.', { 'type.body': 19 }, [SMALL, false]],
+  ]
+  for (const [words, theme, [warning, isShown]] of rows) {
+    const { propose } = setup(t, [{ ...empty, theme }])
+    const { proposal: p } = await propose(words)
+    for (const [role, value] of Object.entries(theme)) need(p.theme[role] === value, words + ' gives ' + role)
+    assert.equal(p.review.warnings.includes(warning), isShown, words)
+    assert.deepEqual(p.review.blocking, [], words)
+  }
 })
 
 test('the muted text stays when the user gives it or when the page does not hide it', async t => {
@@ -1561,7 +2304,7 @@ test('a part of the profile with a wrong form goes to the unused list', async t 
     [{ components: { card: { radius: 8, gap: 900 } } }, 'profile.components.card.gap: 900', { card: { radius: 8 } }],
     [{ layouts: [{ id: 'cards', gap: 12 }, { id: 'zephyr' }] }, 'profile.layouts.id', undefined],
     [{ layouts: ['mosaic', 'cards'] }, 'profile.layouts.id', undefined],
-    [{ tokens: { gap: 16, 'space.unit': 8 } }, 'profile.tokens.space.unit: 8', undefined],
+    [{ tokens: { gap: 16, 'space.unit': 12 } }, 'profile.tokens.space.unit: 12', undefined],
   ]) {
     const { propose } = setup(t, [{ ...empty, profile: { visual: { icon: 'Outline' }, ...profile } }])
     const { proposal: p } = await propose('Make a technical design.')
@@ -1574,6 +2317,25 @@ test('a part of the profile with a wrong form goes to the unused list', async t 
   }
 })
 
+test('a size that the profile repeats from the theme is used, so the unused list does not name it', async t => {
+  const lines = ['Titles are 40 px high.', 'Body text is 26 px high.']
+  const responses = []
+  const { files, propose } = setup(t, responses)
+  const guide = await upload(files, 'guide.md', Buffer.from(lines.join('\n')))
+  need(guide.state === 'ready', 'guide.md is ready')
+  const theme = { 'type.heading': 40, 'type.body': 26 }
+  const fileSources = Object.fromEntries(Object.keys(theme).map(role => [role, at(files, 0)]))
+  const profile = { tokens: { ...theme, 'type.caption': 11 } }
+  responses.push({ ...empty, theme, fileSources, files: [{ file: 'guide.md', kind: 'guideline' }], profile })
+  const { proposal: p } = await propose('Use my guide.')
+  assert.deepEqual([p.theme['type.heading'], p.theme['type.body']], [40, 26])
+  // The caption size of the theme is another value, so the user must see the 11 px.
+  assert.deepEqual(
+    p.notUsed.map(item => item.text).filter(text => text.includes('type.')),
+    ['profile.tokens.type.caption: 11'],
+  )
+})
+
 test('a logo corner without a size needs the place from the user', async t => {
   const responses = []
   const { files, propose } = setup(t, responses)
@@ -1583,13 +2345,46 @@ test('a logo corner without a size needs the place from the user', async t => {
   const guide = await upload(files, 'guide.md', Buffer.from('The logo sits top-left.'))
   need(guide.state === 'ready', 'guide.md is ready')
   const kinds = [{ file: 'guide.md', kind: 'guideline' }]
-  responses.push({ ...empty, files: kinds, logo: { corner: 'top-left', from: at(files, 0) } })
+  responses.push({
+    ...empty,
+    files: kinds,
+    logo: { corner: 'top-left', quote: 'The logo sits top-left.', from: at(files, 0) },
+  })
   const { proposal: p } = await propose('Use my guide.')
   assert.equal(p.brandAssets[0].placement, undefined)
   assert.equal(
     p.notUsed.find(item => item.text === 'Logo position: top-left')?.reason,
     'The source does not give the corner and the size of the logo. Choose the place in the review.',
   )
+})
+
+test('a revision starts from the logo place that the user chose in the review, and later words change it', async t => {
+  const responses = []
+  const instructions = []
+  const { files, propose, proposals } = setup(t, responses, undefined, [], instructions)
+  const logo = await upload(files, 'logo.png', encodePng({ width: 2, height: 2, data: Buffer.alloc(16, 200) }))
+  files.setUse('import', logo.fileId, 'logo')
+  const guide = await upload(files, 'guide.md', Buffer.from('A medium logo at the top right.'))
+  need(logo.state === 'ready' && guide.state === 'ready', 'the files are ready')
+  const place = (corner, size, quote, from) => ({ ...empty, logo: { corner, size, quote, from } })
+  const inFile = place('top-right', 'medium', 'A medium logo at the top right.', at(files, 0))
+  responses.push({ ...inFile, files: [{ file: 'guide.md', kind: 'guideline' }] }, empty)
+  const first = await propose('Use my guide.')
+  need(first.proposal.logoPlacementFrom === 'file', 'the guide gives the place')
+
+  const revise = (words, view, logoPlacement) =>
+    proposals.start({ ...input, words, previousRequestId: view.requestId, logoPlacement })
+  const second = await revise('Use more space.', first, { corner: 'bottom-left', size: 'small' })
+  assert.deepEqual(second.proposal.brandAssets[0].placement, { corner: 'bottom-left', size: 'small' })
+  assert.deepEqual([second.proposal.logoPlacementFrom, second.proposal.logoPlacementFile], ['words', null])
+  assert.deepEqual(
+    hostData(instructions[1]).brandFiles.find(file => file.use === 'logo'),
+    { file: 'logo.png', use: 'logo', corner: 'bottom-left', size: 'small' },
+  )
+
+  responses.push(place('bottom-left', 'large', 'Make the logo large.', null))
+  const third = await revise('Make the logo large.', second, { corner: 'bottom-left', size: 'small' })
+  assert.deepEqual(third.proposal.brandAssets[0].placement, { corner: 'bottom-left', size: 'large' })
 })
 
 test('the model can return the profile of the draft as the Host sends it', () => {

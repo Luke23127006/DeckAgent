@@ -216,8 +216,9 @@ test('A sample PPTX gives the logo placement, and the words come first', async t
   assert.deepEqual(placed.brandAssets.find(item => item.kind === 'logo').placement, { corner: 'top-right', size: 'large' })
   assert.equal(placed.logoPlacementFrom, 'file')
   assert.deepEqual(placed.logoPlacementFile, { file: 'brand.pptx', location: 'slide master 1' })
-  const words = (await read('setup-p', { ...empty, logo: { corner: 'bottom-right', size: 'small', from: null } },
-    neutral, false, 'Use a small bottom-right logo. [workflow]')).proposal
+  const request = 'Use a small bottom-right logo.'
+  const words = (await read('setup-p', { ...empty, logo: { corner: 'bottom-right', size: 'small', quote: request, from: null } },
+    neutral, false, request + ' [workflow]')).proposal
   assert.deepEqual(words.brandAssets.find(item => item.kind === 'logo').placement, { corner: 'bottom-right', size: 'small' })
   assert.equal(words.logoPlacementFrom, 'words')
 })

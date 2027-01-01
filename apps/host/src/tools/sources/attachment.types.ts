@@ -17,7 +17,7 @@ export const attachmentLimits = Object.freeze({
 })
 
 /** Versioned with the extraction behavior; historical results never acquire new capabilities implicitly. */
-export const attachmentParserVersion = 'b03-parser-v1'
+export const attachmentParserVersion = 'b03-parser-v2'
 
 export interface AttachmentLocation {
   readonly kind: 'lines' | 'page' | 'slide' | 'image'

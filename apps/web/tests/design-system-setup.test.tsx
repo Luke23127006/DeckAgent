@@ -218,6 +218,10 @@ it('starts with an editable description and keeps the user’s own words when th
   await user.click(screen.getByRole('button', { name: 'Calm' }))
   expect(input).toHaveValue('Slide cho lớp học.\nUse soft greens, a light background and plenty of space.')
   expect(input).toHaveFocus()
+  // A second click takes the words of the example away, so they are not there two times.
+  await user.click(screen.getByRole('button', { name: 'Calm' }))
+  expect(input).toHaveValue('Slide cho lớp học.')
+  await user.click(screen.getByRole('button', { name: 'Calm' }))
   await user.type(input, ' Keep titles short.')
   await user.click(screen.getByRole('button', { name: 'Create preview' }))
   await waitFor(() =>
@@ -256,13 +260,12 @@ it('keeps the words and names the reason when the reading fails', async () => {
   await waitFor(() => expect(screen.getByRole('combobox', { name: 'Model' })).toHaveDisplayValue('River · river-small'))
   await user.type(screen.getByRole('textbox', { name: 'Brand and style' }), 'Use more white space.')
   await user.click(screen.getByRole('button', { name: 'Create preview' }))
-  expect(
-    await screen.findByText(
-      'The model gave no design system. Nothing is saved. Try again or choose another model.',
-      {},
-      { timeout: 3000 },
-    ),
-  ).toBeVisible()
+  const reason = await screen.findByRole('alert', {}, { timeout: 3000 })
+  expect(reason).toHaveTextContent(
+    'The model gave no design system. Nothing is saved. Try again or choose another model.',
+  )
+  // The toolbar stays in view when the page scrolls.
+  expect(reason.closest('header')).not.toBeNull()
   expect(screen.getByRole('textbox', { name: 'Brand and style' })).toHaveValue('Use more white space.')
   expect(bodies).toEqual([
     expect.objectContaining({
@@ -271,6 +274,28 @@ it('keeps the words and names the reason when the reading fails', async () => {
       change: true,
     }),
   ])
+})
+
+it('waits through a lost connection, and tells when the Host does not have the reading any more', async () => {
+  const user = userEvent.setup()
+  let polls = 0
+  server.use(
+    http.post(`${origin}/api/design-systems/proposals`, () => HttpResponse.json(view('reading'), { status: 202 })),
+    http.get(`${origin}/api/design-systems/proposals/req-1`, () => {
+      polls += 1
+      if (polls === 1) return HttpResponse.error()
+      // A Host that started again has no reading.
+      return HttpResponse.json({ error: { code: 'DESIGN_PROPOSAL_NOT_FOUND', message: 'x' } }, { status: 404 })
+    }),
+  )
+  mount({ from: neutral, change: false, chooseStart: false })
+  await user.type(screen.getByRole('textbox', { name: 'Brand and style' }), 'Accent is #F26B1D.')
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Create preview' })).toBeEnabled())
+  await user.click(screen.getByRole('button', { name: 'Create preview' }))
+  await waitFor(() => expect(polls).toBe(1), { timeout: 2000 })
+  expect(screen.getByRole('heading', { name: 'Creating your preview' })).toBeVisible()
+  expect(await screen.findByRole('alert', {}, { timeout: 3000 })).toHaveTextContent('The proposal is no longer there.')
+  expect(screen.getByRole('textbox', { name: 'Brand and style' })).toHaveValue('Accent is #F26B1D.')
 })
 
 it('stops the reading and keeps the words', async () => {
@@ -289,7 +314,9 @@ it('stops the reading and keeps the words', async () => {
   await waitFor(() => expect(screen.getByRole('button', { name: 'Create preview' })).toBeEnabled())
   await user.click(screen.getByRole('button', { name: 'Create preview' }))
   await user.click(await screen.findByRole('button', { name: 'Stop' }))
-  expect(await screen.findByText('The reading stopped. Nothing is saved.')).toBeVisible()
+  const stopped = await screen.findByText('The reading stopped. Nothing is saved.')
+  expect(stopped).toBeVisible()
+  expect(stopped.closest('header')).not.toBeNull()
   expect(screen.getByRole('textbox', { name: 'Brand and style' })).toHaveValue('Accent is #F26B1D.')
   expect(stops).toBe(1)
 })
@@ -427,6 +454,18 @@ it('explains optional reference files in a tooltip', () => {
   expect(screen.getByText('(optional)')).toBeVisible()
   expect(screen.getByRole('img', { name: note })).toBeVisible()
   expect(screen.queryByText(note)).toBeNull()
+})
+
+it('tells what to do with a font file that has no use', async () => {
+  const user = userEvent.setup()
+  server.use(
+    http.post(`${origin}/api/design-systems/setups/:setupId/files`, () =>
+      HttpResponse.json(fileView('Inter.ttf', 'bf-inter', { read: false, kind: 'font' }), { status: 201 }),
+    ),
+  )
+  mount({ from: neutral, change: false, chooseStart: false })
+  await user.upload(screen.getByLabelText('Choose logos, images or fonts'), new File(['x'], 'Inter.ttf'))
+  expect(await screen.findByText('Choose Heading font or Body font to use this font on slides.')).toBeVisible()
 })
 
 it('sets the use of a font file from its row', async () => {

@@ -62,6 +62,8 @@ export function slidePartNumber(
 }
 
 const MARGIN = 'var(--slide-margin, calc(var(--space-unit)*4))'
+/** The top or bottom margin. A slide from before these margins has one margin on each side. */
+const edgeMargin = (edge: 'top' | 'bottom') => `var(--slide-margin-${edge}, ${MARGIN})`
 const PSEUDO = ['html::before', 'html::after', 'body::before'] as const
 
 const cssString = (value: string) => `"${value.replaceAll('\\', '\\\\').replaceAll('"', '\\"')}"`
@@ -71,13 +73,13 @@ function chromeCss(texts: readonly ChromeText[], part: string | undefined): stri
   const number =
     part === undefined
       ? ''
-      : `h1::before{content:${cssString(part)};position:absolute;top:${MARGIN};left:${MARGIN};font-family:var(--font-heading);font-size:var(--type-display);font-weight:700;line-height:1;color:var(--color-text);pointer-events:none}`
+      : `h1::before{content:${cssString(part)};position:absolute;top:${edgeMargin('top')};left:${MARGIN};font-family:var(--font-heading);font-size:var(--type-display);font-weight:700;line-height:1;color:var(--color-text);pointer-events:none}`
   return (
     texts
       .map((item, at) => {
         const vertical = item.corner.startsWith('top') ? 'top' : 'bottom'
         const side = item.corner.endsWith('left') ? 'left' : 'right'
-        return `${PSEUDO[at]}{content:${cssString(item.text)};position:absolute;${vertical}:calc((${MARGIN} - var(--type-caption)*1.35)/2);${side}:${MARGIN};font-family:var(--font-body);font-size:var(--type-caption);line-height:1.35;color:var(--color-muted);white-space:nowrap;pointer-events:none}`
+        return `${PSEUDO[at]}{content:${cssString(item.text)};position:absolute;${vertical}:calc((${edgeMargin(vertical)} - var(--type-caption)*1.35)/2);${side}:${MARGIN};font-family:var(--font-body);font-size:var(--type-caption);line-height:1.35;color:var(--color-muted);white-space:nowrap;pointer-events:none}`
       })
       .join('') + number
   )
@@ -151,6 +153,9 @@ export function SlideFrame(props: {
   const effectiveHtml = props.preview?.kind === 'html' ? props.preview.html : props.html
   return (
     <iframe
+      // A frame can keep its first document when `srcdoc` changes while that document loads. The fonts of the deck
+      // arrive at that time, so they get a new frame. The length is a short key of the font rules.
+      key={props.fontCss?.length}
       sandbox=""
       referrerPolicy="no-referrer"
       title={props.title}

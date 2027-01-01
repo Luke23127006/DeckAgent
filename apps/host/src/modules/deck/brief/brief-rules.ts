@@ -1,5 +1,6 @@
 import { DeckError } from '@deckagent/deck'
 import type { BriefDraft } from '@deckagent/deck'
+import { listDesignSystems, type DesignCatalog } from '@deckagent/design'
 import type { AgentRequest } from '@deckagent/host-contracts'
 import type { SourceKind } from '../../../runs/index.ts'
 
@@ -23,7 +24,27 @@ const throwChoice = (code: string, path: string, message: string, expected: stri
   throw new DeckError(code, choiceIssue(code, path, message, expected))
 }
 
-export function assertBriefChoices(draft: BriefDraft, initial: BriefDraft, command: DeckCommand): void {
+/** The design system that the user selected in the interview card, or undefined when no single one has that name. */
+export function selectedDesignSystem(command: DeckCommand, catalog: DesignCatalog): BriefDraft['designSystem'] {
+  const name = command.answers?.find(answer => answer.topic === 'design-system')?.value
+  const [found, ...more] = listDesignSystems(catalog).filter(item => item.name === name)
+  return found && !more.length ? { id: found.id, version: found.version } : undefined
+}
+
+export function assertBriefChoices(
+  draft: BriefDraft,
+  initial: BriefDraft,
+  command: DeckCommand,
+  catalog: DesignCatalog,
+): void {
+  const selected = selectedDesignSystem(command, catalog)
+  if (selected && (draft.designSystem?.id !== selected.id || draft.designSystem.version !== selected.version))
+    throwChoice(
+      'DESIGN_SYSTEM_CHOICE_REQUIRED',
+      'designSystem',
+      'The user selected another design system in the interview card.',
+      `Use designSystem ${JSON.stringify(selected)}.`,
+    )
   if (
     command.formatChoice &&
     (draft.generationFormat !== 'html' || (draft.requestedFormat !== undefined && draft.requestedFormat !== 'html'))

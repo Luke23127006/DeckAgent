@@ -1,5 +1,5 @@
 import type { DeckSnapshot, DesignChangeResult } from '@deckagent/host-contracts'
-import { Palette } from 'lucide-react'
+import { Check, Palette } from 'lucide-react'
 import {
   designSystemName,
   designSystemsError,
@@ -10,6 +10,7 @@ import { useMenu } from '../hooks/use-menu.ts'
 import { deckDesignText as text, errorText } from '../text.ts'
 import { DesignSample, Swatches } from './design-sample.tsx'
 import { Button } from './ui/button.tsx'
+import { MenuSurface } from './ui/menu-surface.tsx'
 
 export type DesignOutcome =
   | { readonly kind: 'changed'; readonly name: string; readonly result: DesignChangeResult }
@@ -26,7 +27,7 @@ export function DeckDesignPicker(props: {
   readonly onOutcome: (outcome: DesignOutcome) => void
 }) {
   const list = useDesignSystemList()
-  const menu = useMenu({ width: 280 })
+  const menu = useMenu({ width: 360 })
   const deckDesign = useDeckDesignChange()
   const current = props.design?.designSystem
   const name = current ? designSystemName(current.id, list) : ''
@@ -61,12 +62,7 @@ export function DeckDesignPicker(props: {
         <Palette size={16} strokeWidth={1.75} aria-hidden className="shrink-0" />
         <span className="max-w-40 truncate">{name}</span>
       </Button>
-      <div
-        {...menu.menuProps}
-        role="menu"
-        aria-label={text.button(name)}
-        className="fixed z-50 grid gap-0.5 overflow-auto rounded-2xl border border-(--edge) bg-(--card) p-1 text-(length:--t-sm) text-(--ink) shadow-(--pop) transition-[opacity,transform] duration-150 ease-(--ease-out) data-[side=above]:origin-bottom-right data-[side=below]:origin-top-right starting:scale-95 starting:opacity-0 motion-reduce:transition-none"
-      >
+      <MenuSurface {...menu.menuProps} role="menu" aria-label={text.button(name)}>
         {(list ?? []).map(item => {
           const same = item.id === current?.id
           const unchanged = same && item.version === current?.version
@@ -79,6 +75,7 @@ export function DeckDesignPicker(props: {
               role="menuitemradio"
               aria-checked={same}
               aria-disabled={unchanged ? 'true' : undefined}
+              title={item.name}
               onClick={() => {
                 if (!unchanged) void choose(item)
               }}
@@ -87,10 +84,16 @@ export function DeckDesignPicker(props: {
               <span className="min-w-0 flex-1 truncate">{item.name}</span>
               {newer && <span className="text-xs text-(--mut)">{text.newerVersion(item.version)}</span>}
               <Swatches theme={item.theme} />
+              <Check
+                size={16}
+                strokeWidth={1.75}
+                aria-hidden
+                className={same ? 'shrink-0 text-(--accent-text)' : 'invisible shrink-0'}
+              />
             </Button>
           )
         })}
-      </div>
+      </MenuSurface>
     </>
   )
 }

@@ -1,4 +1,5 @@
 import { DesignError, validPlacement } from '@deckagent/design'
+import type { LogoPlacement } from '@deckagent/host-contracts'
 import { isRecord } from './ooxml-theme.ts'
 
 const TOOL_ARGS_LIMIT = 128 * 1024
@@ -122,21 +123,29 @@ export function decodeToolReading(args: unknown): unknown {
   }
 }
 
-const LOGO_REASON = 'The source does not give the corner and the size of the logo. Choose the place in the review.'
+export const LOGO_REASON =
+  'The source does not give the corner and the size of the logo. Choose the place in the review.'
 
 /**
- * The fields of a reading without a logo place that has no size or no known corner. The user chooses the place in the
- * review (FR-099.h), so such a place does not refuse the reading. `unused` tells the corner that the source gives.
+ * The fields of a reading without a logo place that has no size or no known corner. A source can give only one of them,
+ * as in "Make the logo larger", so the other one comes from the `current` place. Without it the user chooses the place in
+ * the review (FR-099.h), so such a place does not refuse the reading. `unused` tells the corner that the source gives.
  */
-export function separateLogo(fields: Readonly<Record<string, unknown>>): {
+export function separateLogo(
+  fields: Readonly<Record<string, unknown>>,
+  current: LogoPlacement | undefined,
+): {
   readonly fields: Readonly<Record<string, unknown>>
   readonly unused: { readonly text: string; readonly reason: string } | null
 } {
   const { logo, ...rest } = fields
   if (logo === undefined || logo === null) return { fields: rest, unused: null }
   if (!isRecord(logo)) return { fields: rest, unused: { text: 'Logo position', reason: LOGO_REASON } }
-  const { corner, size } = logo
-  if (validPlacement({ corner, size })) return { fields: { ...rest, logo: { from: null, ...logo } }, unused: null }
+  const isEmpty = (logo['corner'] ?? logo['size'] ?? null) === null
+  const corner = logo['corner'] ?? (isEmpty ? undefined : current?.corner)
+  const size = logo['size'] ?? (isEmpty ? undefined : current?.size)
+  if (validPlacement({ corner, size }))
+    return { fields: { ...rest, logo: { from: null, ...logo, corner, size } }, unused: null }
   const place = validPlacement({ corner, size: 'small' }) ? `Logo position: ${String(corner)}` : 'Logo position'
   return { fields: rest, unused: { text: place, reason: LOGO_REASON } }
 }

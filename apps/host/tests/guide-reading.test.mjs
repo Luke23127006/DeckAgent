@@ -204,7 +204,8 @@ test('a guideline color replaces a color of the model, but not a color of the us
     notUsed: [],
     conflicts: [],
   })
-  const accent = (source, fill) => applyGuide(base, reading(source), guide, [], '', fill).theme['color.accent']
+  const request = { words: '', roles: new Set() }
+  const accent = (source, fill) => applyGuide(base, reading(source), guide, [], request, fill).theme['color.accent']
   assert.equal(accent('file', 'all'), '#1D3557')
   assert.equal(accent('words', 'all'), '#D9531E')
   assert.equal(accent('file', 'none'), '#D9531E')

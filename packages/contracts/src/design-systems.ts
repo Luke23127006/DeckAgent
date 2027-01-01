@@ -51,6 +51,8 @@ export interface DesignSystemProposalStart {
   readonly change: boolean
   /** The session ID of a deck to start from, in place of `from` (UC-010.A11). */
   readonly deck?: string
+  /** The place that the user chose for the logo in the review of the previous draft. Only a revision has it. */
+  readonly logoPlacement?: LogoPlacement
 }
 
 export type DesignSystemThemeRole = keyof ThemeValues

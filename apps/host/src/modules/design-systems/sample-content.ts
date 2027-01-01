@@ -1,4 +1,4 @@
-import type { BrandReading, BrandSource, DesignSystem, ThemeRole } from '@deckagent/design'
+import type { BrandReading, BrandSource, DesignSystem, LogoReading, ThemeRole } from '@deckagent/design'
 import type { DesignGuidance } from '@deckagent/host-contracts'
 import type { BrandTextFile, PdfSample } from './brand-files.store.ts'
 import {
@@ -8,8 +8,9 @@ import {
   type DesignInstruction,
   type RuleKind,
 } from './design-instructions.ts'
-import { quoteFinder, quoteWords, type QuoteFinder } from './file-quotes.ts'
+import { hasQuote, quoteFinder, quoteWords, type QuoteFinder } from './file-quotes.ts'
 import { fileKind, isGuideText, type ModelFile, type ModelRule } from './guide-reply.ts'
+import { LOGO_REASON } from './reading-forms.ts'
 
 /**
  * The words, numbers and colors of the sample slides and of the documents. `copy` has each token outside the style
@@ -57,7 +58,9 @@ const PAGE_ROLES: ReadonlySet<ThemeRole> = new Set(['color.background', 'color.s
 
 type Token = { readonly value: string; readonly kind: 'word' | 'number' | 'color'; readonly unit: boolean }
 
-const TOKEN = /#[0-9a-f]{6}(?![\p{L}\p{N}])|(\d+(?:[.,]\d+)?)(px|pt)?(?![\p{L}\p{N}])|[\p{L}\p{N}]+/gu
+// Letters without a case, as in Japanese, can touch a color, a number or a Latin word without a space.
+const TOKEN =
+  /#[0-9a-f]{6}(?![\p{LC}\p{N}])|(\d+(?:[.,]\d+)?)(px|pt)?(?![\p{LC}\p{N}])|[\p{LC}\p{N}]+|[\p{Lo}\p{Lm}]+/gu
 
 /** The tokens of a text: NFC, lower case, whole Unicode words, decimal numbers and hex colors. */
 function tokens(text: string): Token[] {
@@ -75,7 +78,7 @@ const isSize = (items: readonly Token[], at: number) =>
 
 // A color, or a number that ends its clause, with the quotes or the marks of Markdown and tables around it.
 const STATED_VALUE =
-  '["\'`*|\\s]*(?:#[0-9a-f]{6}(?![\\p{L}\\p{N}])|\\d+(?:[.,]\\d+)?(?:\\s*(?:px|pt))?["\'`*|\\s]*(?:$|[!?;,.()}\\]\\n\\r]))'
+  '["\'`*|\\s]*(?:#[0-9a-f]{6}(?![\\p{LC}\\p{N}])|\\d+(?:[.,]\\d+)?(?:\\s*(?:px|pt))?["\'`*|\\s]*(?:$|[!?;,.()}\\]\\n\\r]))'
 
 // The colon between a name and its value ends no clause, as in `Accent: #112233` or `"type.body": 22`.
 const CLAUSE_END = new RegExp(`[!?;\\n\\r()]+|:(?!${STATED_VALUE})|[.,](?!\\d)|(?<!\\d)[.,]`, 'iu')
@@ -160,7 +163,7 @@ const KIND_OF: Readonly<Record<DesignInstruction['operator'], RuleKind>> = {
 const REPLACED_REASON = 'Replaced by your rules.'
 const DOCUMENT_REASON = 'DeckAgent reads this file as a document, not as a brand guideline.'
 const QUOTE_REASON = 'The cited location does not contain this sentence.'
-const NONE_REASON = 'The file gives no instruction in this sentence.'
+export const NONE_REASON = 'The file gives no instruction in this sentence.'
 const SAMPLE_BAN_REASON = 'A sample slide cannot ban something for the design.'
 const COPY_REASON = 'The rule has sample content of a brand file.'
 /** The text of an unused rule with sample content. The report does not keep the content (FR-167). */
@@ -182,6 +185,29 @@ function placeOf(from: BrandSource | null, files: readonly ModelFile[]): 'words'
   if (!from) return 'words'
   if (!isGuideText(from.file, from.location)) return 'sample'
   return fileKind(files, from.file, from.location) === 'document' ? 'document' : 'guideline'
+}
+
+/**
+ * The reason that the design does not use the logo position of a reading, or null (FR-099.h, FR-168.a). The model reads
+ * the corner and the size. The Host checks that a file has the complete sentence at its place, or that the words of the
+ * user have the quote, so the check is the same for each language. A sentence that the model also gives as a ban or as
+ * no instruction gives no position.
+ */
+export function logoRefusal(
+  { quote, from }: LogoReading,
+  { words, files, quotes }: Pick<RuleEvidence, 'words' | 'files' | 'quotes'>,
+  rules: readonly ModelRule[],
+): string | null {
+  if (placeOf(from, files) === 'document') return DOCUMENT_REASON
+  const isStated = from ? quotes.has(quote, from) : hasQuote(words, quote)
+  const isRefused = rules.some(
+    rule =>
+      (rule.kind === 'forbidden' || rule.kind === 'none') &&
+      rule.from?.file === from?.file &&
+      rule.from?.location === from?.location &&
+      hasQuote(rule.text, quote),
+  )
+  return isStated && !isRefused ? null : LOGO_REASON
 }
 
 /**

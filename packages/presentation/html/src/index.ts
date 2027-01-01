@@ -248,7 +248,7 @@ export class HtmlFormatAdapter implements FormatAdapter {
       rules: [
         ...(controlled
           ? [
-              'HTML Basic v3 owns layout geometry. Use the exact starter structure and CSS. Change content through record_slide_content, then read_slide_draft; do not add wrappers, styles or inline geometry. Images use contain to preserve the full image.',
+              'HTML Basic owns layout geometry. Use the exact starter structure and CSS. Change content through record_slide_content, then read_slide_draft; do not add wrappers, styles or inline geometry. Images use contain to preserve the full image.',
             ]
           : []),
         `Allowed HTML tags: ${htmlCapabilities.tags.join(', ')}.`,

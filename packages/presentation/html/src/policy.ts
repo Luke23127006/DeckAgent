@@ -184,18 +184,13 @@ export function compileArtifact(
     })
     if (assets.some(asset => !usedAssets.has(asset.assetId))) throw new DeckError('ARTIFACT_ASSET_INVALID')
     const look = layoutId ? designForLayout(design, layoutId) : design
-    const margin = look.slideLayout?.margin ?? look.theme['space.unit'] * 4
     const vars = Object.entries(look.theme)
       .map(
         ([role, value]) =>
           `--${role.replaceAll('.', '-')}:${value}${typeof value === 'number' && role !== 'type.lineHeight' ? 'px' : ''}`,
       )
       .join(';')
-    const titleRule =
-      look.slideLayout?.titleAlign === 'center'
-        ? 'section.da3-slide h1,section.da3-slide .da3-words{text-align:center;align-self:center}'
-        : ''
-    const theme = `:root{${vars};--slide-margin:${margin}px}*{box-sizing:border-box}html,body{margin:0;width:1280px;height:720px;background:var(--color-background);color:var(--color-text);font-family:var(--font-body);font-size:var(--type-body);line-height:var(--type-lineHeight)}body{padding:var(--slide-margin)}h1{font-family:var(--font-heading);font-size:var(--type-display)}h2,h3{font-family:var(--font-heading);font-size:var(--type-heading)}small,figcaption{font-size:var(--type-caption)}img{max-width:100%;max-height:100%;object-fit:contain}${titleRule}${backgroundRule(look.frame, layoutId ? slideKindStyle(design, layoutId)?.gradient : undefined)}${logo ? logoRule(logo) : ''}`
+    const theme = `:root{${vars};${marginVariables(design, logo?.placement)}}*{box-sizing:border-box}html,body{margin:0;width:1280px;height:720px;background:var(--color-background);color:var(--color-text);font-family:var(--font-body);font-size:var(--type-body);line-height:var(--type-lineHeight)}body{padding:var(--slide-margin-top) var(--slide-margin) var(--slide-margin-bottom)}h1{font-family:var(--font-heading);font-size:var(--type-display)}h2,h3{font-family:var(--font-heading);font-size:var(--type-heading)}small,figcaption{font-size:var(--type-caption)}img{max-width:100%;max-height:100%;object-fit:contain}${alignRule(look.slideLayout?.titleAlign)}${backgroundRule(look.frame, layoutId ? slideKindStyle(design, layoutId)?.gradient : undefined)}${logo ? logoRule(logo) : ''}`
     const layoutPolicy =
       design.template.id === 'html-basic' ? '<meta name="deckagent-layout-policy" content="html-layout-v3">' : ''
     return `<!doctype html><html><head><meta charset="utf-8">${layoutPolicy}<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; font-src data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"><style>${theme}</style></head><body>${serialize(root)}</body></html>`
@@ -204,7 +199,30 @@ export function compileArtifact(
   }
 }
 
-/** The rule that draws the frame as the first background layer of the slide. It adds no element (BR-017.V9). */
+/**
+ * The margins of the slide. The slide layout gives the left and right margin (BR-017.V10). The top and bottom margins
+ * have the height that the full layouts need. With a frame they are as wide as the sides, so the content stays away
+ * from the bands of the frame. A margin with the logo is higher when the logo needs it (BR-017.V8, BR-017.V17). The
+ * frame of the design system decides for each slide, so the logo has one place in the deck.
+ */
+function marginVariables({ slideLayout, theme, frame }: DesignSnapshot, logo: LogoPlacement | undefined): string {
+  const side = slideLayout?.margin ?? Math.min(96, Math.max(24, theme['space.unit'] * 4))
+  const plain = frame?.length ? side : EDGE_MARGIN
+  const edge = (name: 'top' | 'bottom') =>
+    logo?.corner.startsWith(name) ? Math.max(plain, LOGO_HEIGHT[logo.size] + 2 * LOGO_SPACE) : plain
+  return `--slide-margin:${side}px;--slide-margin-top:${edge('top')}px;--slide-margin-bottom:${edge('bottom')}px`
+}
+
+/** The title alignment that the design system states. A list keeps its text at its markers (BR-017.V10). */
+function alignRule(align: 'left' | 'center' | undefined): string {
+  if (align === 'center')
+    return 'section.da3-slide h1,section.da3-slide .da3-words{text-align:center;align-self:center}section.da3-slide .da3-words ul{text-align:left;align-self:center}section.da3-title-body .da3-words{margin:0 auto}'
+  // The template centres only the closing slide.
+  return align === 'left'
+    ? 'section.da3-closing h1,section.da3-closing .da3-words{text-align:left;align-self:start}'
+    : ''
+}
+
 /** The body background: the frame over the colour or the 135° gradient of the slide kind (BR-017.V9, BR-017.V10). */
 function backgroundRule(frame: readonly FrameShape[] | undefined, gradient: string | undefined): string {
   const base = gradient ? `linear-gradient(135deg,var(--color-background),${gradient})` : 'var(--color-background)'
@@ -221,14 +239,19 @@ export interface EmbeddedLogo {
 }
 
 const LOGO_HEIGHT = { small: 24, medium: 32, large: 40 } as const
+/** The width of the logo box, in heights of the logo. A picture with a wider shape is lower than its size. */
+const LOGO_RATIO = 8
+/** The free space above and below the logo, so it is not at the edge of the slide or at the title (BR-017.V17). */
+const LOGO_SPACE = 16
+const EDGE_MARGIN = 32
 
-/** The rule that draws the logo in the margin of the slide. It adds no element, so no content moves. */
-function logoRule(logo: EmbeddedLogo): string {
-  const box = `min(${LOGO_HEIGHT[logo.placement.size]}px, var(--slide-margin) - 8px)`
-  const vertical = logo.placement.corner.startsWith('top') ? 'top' : 'bottom'
-  const side = logo.placement.corner.endsWith('left') ? 'left' : 'right'
-  const data = Buffer.from(logo.bytes).toString('base64')
-  return `body::after{content:"";position:absolute;${vertical}:calc((var(--slide-margin) - ${box})/2);${side}:calc(var(--slide-margin));width:calc(${box}*4);height:${box};background:url(data:${logo.mediaType};base64,${data}) ${side} center/contain no-repeat;pointer-events:none}`
+/** The rule that draws the logo in the top or bottom margin of the slide. It adds no element. */
+function logoRule({ placement, mediaType, bytes }: EmbeddedLogo): string {
+  const height = LOGO_HEIGHT[placement.size]
+  const edge = placement.corner.startsWith('top') ? 'top' : 'bottom'
+  const side = placement.corner.endsWith('left') ? 'left' : 'right'
+  const data = Buffer.from(bytes).toString('base64')
+  return `body::after{content:"";position:absolute;${edge}:calc((var(--slide-margin-${edge}) - ${height}px)/2);${side}:var(--slide-margin);width:${height * LOGO_RATIO}px;height:${height}px;background:url(data:${mediaType};base64,${data}) ${side} center/contain no-repeat;pointer-events:none}`
 }
 
 /** A font that a slide embeds: the family of the theme value and the bytes of the font asset. */

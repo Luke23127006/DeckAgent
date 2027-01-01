@@ -58,7 +58,9 @@ function SlideCanvas(props: {
       size="cover"
       assets={props.design.brandAssets}
       frame={resolved.frame}
+      hasFrame={props.design.frame.length > 0}
       cover={coverStyle}
+      slideLayout={resolved.slideLayout}
       logoSlots={!!props.logoSlots}
     >
       {isCover ? undefined : <DesignPreview proposal={{ ...props.design, ...resolved }} kind={props.kind} />}
@@ -202,6 +204,8 @@ export const DesignStage = memo(function DesignStage(props: {
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
+      // With a modifier, the key belongs to the browser, as Alt and the left arrow to go back.
+      if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
       const target = event.target
       if (
         target instanceof HTMLElement &&

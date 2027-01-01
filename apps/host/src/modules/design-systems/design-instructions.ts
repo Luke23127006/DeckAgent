@@ -56,7 +56,7 @@ const THEME_KEYS = Object.keys(THEME_ROLES)
   .join('|')
 
 const TOKEN = new RegExp(
-  `#[0-9a-f]{6}(?![\\p{L}\\p{N}])|(?:${THEME_KEYS})(?![\\p{L}\\p{N}])|\\d+(?:\\.\\d+)?|[\\p{L}\\p{M}\\p{N}]+(?:['\\u2019-][\\p{L}\\p{M}\\p{N}]+)*|\\n|\\S`,
+  `#[0-9a-f]{6}(?![\\p{LC}\\p{N}])|(?:${THEME_KEYS})(?![\\p{L}\\p{N}])|\\d+(?:\\.\\d+)?|[\\p{L}\\p{M}\\p{N}]+(?:['\\u2019-][\\p{L}\\p{M}\\p{N}]+)*|\\n|\\S`,
   'giu',
 )
 
@@ -859,6 +859,21 @@ export function namedRoles(words: string, extent: 'all' | 'specific' = 'all'): S
   return found
 }
 
+/**
+ * The words of one turn, the roles that they ask to change, and the rules that they take away. The model reads the
+ * roles and the rules, so a request counts in each language and without the name of a role. The Host checks the quote
+ * of each one (FR-161.a, FR-163.a).
+ */
+export interface TurnRequest {
+  readonly words: string
+  readonly roles: ReadonlySet<ThemeRole>
+  readonly removedRules: readonly string[]
+}
+
+/** The roles that the words name or ask to change. */
+export const requestedRoles = ({ words, roles }: TurnRequest, extent?: 'all' | 'specific'): ReadonlySet<ThemeRole> =>
+  new Set([...namedRoles(words, extent), ...roles])
+
 const SENTENCE_MARKS = new Set(['.', ',', ';', '!', '?', '\n'])
 const DETERMINERS = new Set([...ARTICLES, 'one', 'm\u1ed9t'])
 
@@ -904,7 +919,8 @@ function isUse(tokens: readonly Token[], start: number, end: number): boolean {
  * True when the words ask for a color of the role without its code, as in "Make the accent green". The Host knows no
  * names of colors, so each sentence with the role asks for one, but not a sentence about its use or its source.
  */
-export function asksForColor(words: string, role: ThemeRole): boolean {
+export function asksForColor({ words, roles }: TurnRequest, role: ThemeRole): boolean {
+  if (roles.has(role)) return true
   const tokens = tokenize(words.normalize('NFC'))
   for (let at = 0; at < tokens.length; ) {
     const color = colorAt(tokens, at)
@@ -916,7 +932,7 @@ export function asksForColor(words: string, role: ThemeRole): boolean {
   return false
 }
 
-function isThemeRole(key: string): key is ThemeRole {
+export function isThemeRole(key: string): key is ThemeRole {
   return Object.hasOwn(THEME_ROLES, key)
 }
 

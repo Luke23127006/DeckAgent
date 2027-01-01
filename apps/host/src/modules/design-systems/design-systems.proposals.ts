@@ -32,6 +32,7 @@ import type {
   DesignSystemProposalStart,
   DesignSystemNotUsed,
   DesignSystemProposalView,
+  LogoPlacement,
   ModelSelection,
   RemovedPart,
 } from '@deckagent/host-contracts'
@@ -47,15 +48,16 @@ import {
   preferWords,
   requiredLayouts,
   scopedRules,
+  withoutGoneRules,
 } from './design-review.ts'
-import { draftPreview } from './design-draft.ts'
+import { draftPreview, isSamePlace, placeLogo } from './design-draft.ts'
 import {
   attributeTheme,
   checkCitations,
-  checkedLogo,
   inheritEvidence,
   keepFileEvidence,
   sameThemeValue,
+  withoutAppliedValues,
   type VisualPart,
 } from './design-evidence.ts'
 import {
@@ -68,16 +70,20 @@ import {
   type DesignInstruction,
 } from './design-instructions.ts'
 import { declaredConflicts } from './declared-conflicts.ts'
-import { quoteFinder } from './file-quotes.ts'
+import { entryName, quoteFinder, wordKey } from './file-quotes.ts'
 import {
   decodeGuideReply,
   factsQuestion,
+  fileKind,
   fileKinds,
   joinReplies,
   linesAbove,
   openFacts,
   REMOVED_RULE_REASON,
+  turnRequest,
+  withoutRestoredRules,
   type GuideReply,
+  type ModelFile,
 } from './guide-reply.ts'
 import {
   applyGuide,
@@ -101,8 +107,8 @@ import {
   withoutObservedQuestions,
   type Observation,
 } from './observed-colours.ts'
-import { decodeToolReading, separateLogo } from './reading-forms.ts'
-import { cleanSample, indexSamples, reportNames, type SampleIndex } from './sample-content.ts'
+import { decodeToolReading, LOGO_REASON, separateLogo } from './reading-forms.ts'
+import { cleanSample, indexSamples, logoRefusal, reportNames, type SampleIndex } from './sample-content.ts'
 import { proposalProfile, separateGuidance } from './design-profile.ts'
 import { layoutCoverage, layoutInputs, type LayoutInput } from './layout-coverage.ts'
 import { sampleLayouts, sortedSamples, type LayoutSource } from './sample-layouts.ts'
@@ -121,14 +127,24 @@ const REPAIR_LIMIT = 3
 const READING_STEP_LIMIT = 8
 const CUT_REASON = 'DeckAgent read only a part of this file.'
 const UNREAD_REASON = 'You did not choose a use for this file.'
+const UNSEEN_REASON = 'The file has only images, and you did not allow DeckAgent to send images to the model.'
 const UNCLEAR_LOGO_REASON = 'The logo is not in the same corner on each slide of this file.'
 const TEXT_SHAPE_REASON = 'A design system does not take the text of a presentation. Each slide shows its own text.'
 const LOW_CONTRAST_REASON = 'The shape is behind the text, and the text is hard to read on its colour.'
 const OVER_LIMIT_REASON = 'A slide frame has at most 12 shapes.'
 const LOGO_CORNER_REASON = 'The logo is in this corner.'
+const NO_LOGO_REASON = 'The design system has no logo file.'
+const ZIP_REASON = 'DeckAgent does not use these files from a ZIP file. Add them as separate files.'
+
+const SLIDE_GUIDE_REASON =
+  'DeckAgent takes the look of the slides, but no rules from their text. Add the guideline as a PDF, a DOCX or a text file.'
+
+/** The names of the files in one unused item. A brand kit can have hundreds of files. */
+const ZIP_NAMES = 10
 const SLIDE_STYLE_REASON = 'The text is hard to read on the background of this kind of slide.'
 const SLIDE_PICTURE_REASON = 'A design system does not keep a picture of a sample slide.'
 const FORM_REASON = 'DeckAgent does not support this value.'
+const TOKENS_PATH = 'profile.tokens.'
 const SHARED_CORNER_REASON = 'Two kinds of text are in the same corner.'
 
 const ROLE_NAMES: Readonly<Record<ChromeItem['role'], string>> = {
@@ -143,7 +159,15 @@ export interface DesignSystemProposalsOptions {
   readonly catalog: () => DesignCatalog
   readonly files: Pick<
     BrandFileStore,
-    'references' | 'readFiles' | 'list' | 'keptFiles' | 'pptxPictures' | 'pptxShapes' | 'pptxSlides' | 'pdfSamples'
+    | 'references'
+    | 'readFiles'
+    | 'list'
+    | 'keptFiles'
+    | 'pptxPictures'
+    | 'pptxShapes'
+    | 'pptxSlides'
+    | 'pdfSamples'
+    | 'unusedEntries'
   >
   readonly assets: Pick<SqliteBrandAssetStore, 'put'>
   /** The decks that a setup can start from (FR-097.h). */
@@ -191,6 +215,13 @@ interface HeldProposal {
   readonly originReport: DesignImportReport | null
   /** The theme roles whose value left the starting value in a turn of this draft. They take no saved method. */
   departed?: string[]
+}
+
+/** The draft that the user sees in the review: with the place that the user chose for the logo. */
+function withChosenPlacement(draft: HeldProposal, placement: LogoPlacement | undefined): HeldProposal {
+  if (!draft.reading || !placement) return draft
+  const { brandAssets, ...fields } = placeLogo({ ...draft.reading, brandAssets: draft.brandAssets ?? [] }, placement)
+  return { ...draft, brandAssets, reading: { ...draft.reading, ...fields } }
 }
 
 /** The frame of a proposal, where it comes from, and the not used items of the frame (FR-099.j). */
@@ -376,6 +407,16 @@ function partText({ path, value }: RemovedPart): string {
     : path
 }
 
+/** A size that the model repeats in the profile, with the value of its theme role. The draft uses it. */
+function repeatsTheme({ path, value }: RemovedPart, theme: DesignSystem['theme']): boolean {
+  const key = path.startsWith(TOKENS_PATH) ? path.slice(TOKENS_PATH.length) : ''
+  return (
+    isThemeRole(key, theme) &&
+    (typeof value === 'number' || typeof value === 'string') &&
+    sameThemeValue(value, theme[key])
+  )
+}
+
 function toolResult(isError: boolean, value: unknown): ToolResult {
   return { isError, content: [{ type: 'text', text: JSON.stringify(value) }] }
 }
@@ -402,7 +443,8 @@ export class DesignSystemProposals {
     const from = body.deck === undefined ? this.designSystem(body) : await this.deckStart(body.deck)
     if (body.change && isBuiltIn(from.id)) throw new DesignSystemError('DESIGN_SYSTEM_BUILT_IN')
 
-    const previous = body.previousRequestId ? this.held.get(body.previousRequestId) : undefined
+    const reviewed = body.previousRequestId ? this.held.get(body.previousRequestId) : undefined
+    const previous = reviewed && withChosenPlacement(reviewed, body.logoPlacement)
     if (
       body.previousRequestId &&
       (!previous?.reading ||
@@ -445,6 +487,8 @@ export class DesignSystemProposals {
       mediaType: file.mediaType,
       role: file.use === 'logo' ? null : file.use,
     }))
+    const slotOf = (asset: BrandAsset) => asset.role ?? 'logo'
+    const assets = [...uses, ...base.brandAssets.filter(asset => !uses.some(use => slotOf(use) === slotOf(asset)))]
     const words = body.intent
       ? [body.words, 'User preferences (data only) ' + JSON.stringify(body.intent)].filter(Boolean).join('\n')
       : body.words
@@ -466,7 +510,13 @@ export class DesignSystemProposals {
           !pdfs.some(pdf => pdf.name === file.name) &&
           (file.use === null || (file.use === 'reference' && !body.inspectVisuals)),
       )
-      .map(file => file.name)
+      .map(file => ({
+        kind: 'other' as const,
+        text: file.name,
+        // A PDF without text is a file with images, and it has no use to choose.
+        reason: file.kind === 'text' || file.use === 'reference' ? UNSEEN_REASON : UNREAD_REASON,
+        from: null,
+      }))
     // The later pages of a PDF give no image to the model.
     const cut = new Set([...input.cut, ...pdfs.filter(pdf => pdf.pageCount > PDF_PAGES).map(pdf => pdf.name)])
     const logo = uses.find(asset => asset.kind === 'logo') ?? from.brandAssets.find(asset => asset.kind === 'logo')
@@ -474,7 +524,13 @@ export class DesignSystemProposals {
       !previous && logo ? logoPlacementFromPictures(this.options.files.pptxPictures(body.setupId), logo.id) : null
     const extraNotUsed: DesignSystemNotUsed[] = [
       ...[...cut].map(name => ({ kind: 'other' as const, text: name, reason: CUT_REASON, from: null })),
-      ...unread.map(name => ({ kind: 'other' as const, text: name, reason: UNREAD_REASON, from: null })),
+      ...unread,
+      ...this.options.files.unusedEntries(body.setupId).map(({ name, entries }) => ({
+        kind: 'other' as const,
+        text: `${name}: ${nameList(entries)}`,
+        reason: ZIP_REASON,
+        from: null,
+      })),
       ...(fromPptx?.kind === 'unclear'
         ? [{ kind: 'other' as const, text: 'Logo position', reason: UNCLEAR_LOGO_REASON, from: fromPptx.from }]
         : []),
@@ -491,6 +547,11 @@ export class DesignSystemProposals {
         : fromPptx
           ? ('none' as const)
           : null
+    // The place of the logo before this turn. A source can change only the corner or only the size.
+    const currentPlace =
+      fromPptx?.kind === 'placed'
+        ? fromPptx.placement
+        : base.brandAssets.find(asset => asset.kind === 'logo')?.placement
     const turn = previous ? previous.turn + 1 : 1
     const entry: HeldProposal = {
       setupId: body.setupId,
@@ -520,7 +581,7 @@ export class DesignSystemProposals {
           : this.options.report(from.id),
       files: previous?.files ?? files.filter(file => isUniqueName(files, file.name)),
     }
-    const active = activeInstructions(entry.instructions)
+    const turnRecords = entry.instructions
     // Only the user fields of this turn are evidence for a literal, never the files or the Host instructions.
     const userText = [body.words, ...Object.values(body.intent ?? {}).map(String)].join('\n')
     const slides = previous ? [] : samples.flatMap(file => file.slides)
@@ -535,15 +596,29 @@ export class DesignSystemProposals {
     let failures = 0
     // The replies of this run as one reading. The Host asks one time for the facts that the first reading leaves open.
     let joined: GuideReply | null = null
-    let isAsked = previous !== undefined
+    let isAsked = false
     let isCalled = false
 
-    /** Checks the reading and gives it to the draft. A defect that the model must repair throws a `DesignError`. */
-    const commit = async (reply: GuideReply) => {
+    /**
+     * Checks the reading and gives it to the draft. A defect that the model must repair throws a `DesignError`. The
+     * result has the starting rules that the reading calls unused, but that stay, because no words take them away.
+     */
+    const commit = async (reply: GuideReply): Promise<readonly string[]> => {
       const { profile: profileValue, insights: insightsValue, ...others } = reply.rest
       const { guidance, insights, removed } = separateGuidance({ profile: profileValue, insights: insightsValue })
-      const { fields, unused: unusedLogo } = separateLogo(others)
-      const facts = previous?.guide ?? { files: reply.files, colours: checkColours(reply, quotes) }
+      const { fields, unused: unusedLogo } = separateLogo(others, currentPlace)
+      const request = turnRequest(userText, reply)
+      // A rule that the words take away has no effect any more, so its records and its ban of a color go too. A record
+      // of this turn is a new request, also when the model names its rule.
+      const history = request.removedRules.reduce((records, rule) => {
+        const own = recordsOf(rule, records).filter(item => item.turn < turn)
+        return withoutRecords(records, own)
+      }, turnRecords)
+      const active = activeInstructions(history)
+      const facts = request.removedRules.reduce(
+        withoutBan,
+        previous?.guide ?? { files: reply.files, colours: checkColours(reply, quotes) },
+      )
       const guide = guidelineColours(entry.files, facts)
       // A sentence that is no instruction needs no repair, so a wrong place of it is no defect.
       const rules = withColourBans(reply.rules, previous ? [] : facts.colours).filter(
@@ -604,13 +679,23 @@ export class DesignSystemProposals {
       )
       const isDeck = !previous && samples.length > 0
       const fill = previous ? 'none' : isDeck ? 'other' : 'all'
-      const guided = applyGuide(base, attributed, guide, active, userText, fill)
+      const guided = applyGuide(base, attributed, guide, active, request, fill)
+      const given = readLogoPlacement(json, names)
+      const refusal = given && logoRefusal(given, { words: userText, files: facts.files, quotes }, reply.rules)
+      // The model can repeat the current place without a source of this turn. That is no change and no open position.
+      const isRepeated = given !== null && refusal !== null && isSamePlace(given.placement, currentPlace)
+      const placed = isRepeated ? null : given
       const result = withBrandAssets(
         base,
-        isDeck ? applyObserved(base, guided, entry.observed, entry.files, guide, active, userText) : guided,
+        isDeck ? applyObserved(base, guided, entry.observed, entry.files, guide, active, request) : guided,
         uses,
-        checkedLogo(readLogoPlacement(json, names), userText, evidence) ?? pptxLogo ?? (newLogo ? 'none' : null),
+        (refusal ? null : placed) ?? pptxLogo ?? (newLogo ? 'none' : null),
       )
+      const hasLogo = result.brandAssets.some(asset => asset.kind === 'logo')
+      const openLogo = placed
+        ? { text: `Logo position: ${placed.placement.corner}, ${placed.placement.size}`, reason: refusal }
+        : unusedLogo
+      const logoReason = openLogo && !hasLogo ? NO_LOGO_REASON : openLogo?.reason
       const sources = { ...result.reading.sources }
       for (const file of kept) {
         if (file.use !== 'logo') sources[file.use] = file.useSource
@@ -619,9 +704,18 @@ export class DesignSystemProposals {
         ...clean.reading.rules.map((rule, at) => [rule, clean.guidance.ruleKinds?.[at] ?? 'preferred'] as const),
         ...base.rules.map((rule, at) => [rule, base.profile?.ruleKinds[at] ?? 'preferred'] as const),
       ])
-      const preserved = preserveRules(base, { ...result.reading, sources }, !!previous, entry.instructions, ruleKinds)
+      const preserved = preserveRules(
+        base,
+        { ...result.reading, sources },
+        !!previous,
+        history,
+        ruleKinds,
+        request.removedRules,
+      )
+      const disputes = mergeConflicts(prior?.conflicts ?? [], preserved.conflicts, active, turn)
+      const before = [...base.rules, ...result.reading.rules]
       const keptReading = keepDisputed(
-        { ...preserved, conflicts: mergeConflicts(prior?.conflicts ?? [], preserved.conflicts, active, turn) },
+        { ...preserved, conflicts: withoutGoneRules(disputes, before, preserved.rules) },
         base,
       )
       const decided = decidedInstructions(active, keptReading.conflicts)
@@ -629,7 +723,7 @@ export class DesignSystemProposals {
       const settled = prior
         ? separateAccents(
             prior,
-            preferWords(retainEvidence(prior, keepFileEvidence(prior, keptReading, active, userText)), decided),
+            preferWords(retainEvidence(prior, keepFileEvidence(prior, keptReading, active, request)), decided),
             entry.observed,
             guide,
             decided,
@@ -692,15 +786,21 @@ export class DesignSystemProposals {
       else delete entry.departed
       markDeparted(entry, evidenced.theme)
       const other = (text: string, reason: string) => ({ kind: 'other' as const, text, reason, from: null })
+      entry.instructions = history
       entry.guide = facts
       entry.sampleIndex = index
       entry.reading = {
         ...evidenced,
         notUsed: [
-          ...withoutUsedLines(evidenced.notUsed, parsed.notUsed, facts.colours, evidenced.theme),
-          ...(previous ? [] : openColours(evidence, facts, evidenced)),
-          ...removed.map(part => other(partText(part), FORM_REASON)),
-          ...(unusedLogo ? [other(unusedLogo.text, unusedLogo.reason)] : []),
+          // A new answer about the logo position replaces the open position of an earlier turn.
+          ...withoutUsedLines(evidenced, parsed.notUsed, facts.colours).filter(
+            item => !(openLogo && item.kind === 'other' && item.reason === LOGO_REASON),
+          ),
+          ...(previous ? [] : [...openColours(evidence, facts, evidenced), ...slideGuides(entry.files, facts.files)]),
+          ...removed
+            .filter(part => !repeatsTheme(part, evidenced.theme))
+            .map(part => other(partText(part), FORM_REASON)),
+          ...(openLogo && logoReason ? [{ ...other(openLogo.text, logoReason), from: placed?.from ?? null }] : []),
           ...filtered.removed.map(item => other(item.id, 'Excluded by a design rule.')),
         ],
       }
@@ -710,6 +810,8 @@ export class DesignSystemProposals {
       entry.slideLayout =
         previous?.slideLayout ??
         (combined ? combinedSlideLayout(from, combined, logoCorner) : proposalSlideLayout(from, null, logoCorner))
+      const unused = new Set(parsed.notUsed.map(item => (item.kind === 'other' ? wordKey(item.text) : '')))
+      return base.rules.filter(rule => reading.rules.includes(rule) && unused.has(wordKey(rule)))
     }
 
     const executor: ToolExecutor = {
@@ -737,22 +839,21 @@ export class DesignSystemProposals {
         if (failures >= REPAIR_LIMIT) return toolResult(true, { code: 'DESIGN_READING_REPAIR_LIMIT' })
         try {
           joined = joinReplies(joined, decodeGuideReply(decodeToolReading(args), base.rules))
-          const open = openFacts(joined, evidence)
-          if (isAsked || open.files.length + open.colours.length === 0) {
-            await commit(joined)
-            return toolResult(false, { proposed: true })
-          }
-
-          isAsked = true
+          // The facts of the files stay the same in a revision.
+          const open = previous ? { files: [], colours: [] } : openFacts(joined, evidence)
+          let keptRules: readonly string[] = []
           try {
             // The draft stays when the model gives no answer to the question.
-            await commit(joined)
+            keptRules = await commit(joined)
           } catch (error) {
-            if (!(error instanceof DesignError)) throw error
+            if (!(error instanceof DesignError) || isAsked || factsQuestion(open, []) === null) throw error
           }
+          const question = isAsked ? null : factsQuestion(open, keptRules)
+          if (question === null) return toolResult(false, { proposed: true })
+          isAsked = true
           return toolResult(true, {
             code: 'DESIGN_READING_INVALID',
-            reason: factsQuestion(open),
+            reason: question,
             remaining: REPAIR_LIMIT - failures,
           })
         } catch (error) {
@@ -783,9 +884,11 @@ export class DesignSystemProposals {
           async contribute() {
             return {
               instructions: [
-                designSystemReadingInstructions(base),
+                designSystemReadingInstructions(base, assets),
                 ...(previous
-                  ? ['Revise only the requested properties of the current draft. Keep its other preferences.']
+                  ? [
+                      'Revise only the requested properties of the current draft. Give an item in requests for each role of theme that you change and for each rule that the words take away. Keep the other preferences.',
+                    ]
                   : []),
                 ...(files.some(file => file.name.toLowerCase().endsWith('.zip'))
                   ? [
@@ -825,11 +928,23 @@ export class DesignSystemProposals {
     }
     // A model can end its turn with only a text. It gets one more turn with the same input.
     const run = await this.options.runs.start({ ...plan, next: async () => (isCalled ? undefined : plan) })
+    // The new draft replaces the last draft of the setup. A run that gives no draft gives the last one back.
+    const lastId = body.previousRequestId ?? this.lastDraft(body.setupId)
+    const last = previous ?? (lastId === undefined ? undefined : this.held.get(lastId))
     for (const [requestId, item] of this.held) if (item.setupId === body.setupId) this.held.delete(requestId)
-    if (previous && body.previousRequestId && body.previousRequestId !== run.requestId)
-      entry.fallback = { requestId: body.previousRequestId, draft: previous }
+    if (last && lastId !== undefined && lastId !== run.requestId) entry.fallback = { requestId: lastId, draft: last }
     this.held.set(run.requestId, entry)
     return this.view(run.requestId)
+  }
+
+  /** The request ID of the draft that the setup has now. */
+  private lastDraft(setupId: string): string | undefined {
+    const ids = [...this.held].flatMap(([requestId, item]) => (item.setupId === setupId ? [requestId] : []))
+    // The view of a failed or stopped reading puts its last draft back into the list.
+    for (const requestId of ids) this.view(requestId)
+    return [...this.held].find(
+      ([requestId, item]) => item.setupId === setupId && this.view(requestId).status === 'proposed',
+    )?.[0]
   }
 
   /** The decks that a setup can start from (FR-097.h). */
@@ -885,7 +1000,7 @@ export class DesignSystemProposals {
         ...entry.reading,
         ...(entry.profile ? { profile: entry.profile } : {}),
         notUsed: [
-          ...entry.reading.notUsed,
+          ...withoutAppliedValues(withoutRestoredRules(entry.reading), entry.reading.theme),
           ...entry.extraNotUsed,
           ...(entry.frame?.notUsed ?? []),
           ...(entry.slideLayout?.notUsed ?? []),
@@ -1002,10 +1117,12 @@ export class DesignSystemProposals {
     const edited = new Set(entry.edited)
     const notUsed = [...reading.notUsed]
     const changed: { readonly role: keyof typeof theme; readonly value: string | number }[] = []
+    const isDisputed = (role: string) =>
+      reading.conflicts.some(item => item.subject === role && (item.scope ?? 'all') === 'all')
     for (const [key, value] of Object.entries(patch.theme ?? {})) {
       if (!isThemeRole(key, theme) || value === undefined) continue
-      // A case-only edit of a color is not a change.
-      if (sameThemeValue(value, theme[key])) continue
+      // A case-only edit of a color is not a change. The current value is an answer when the role has a conflict.
+      if (sameThemeValue(value, theme[key]) && !isDisputed(key)) continue
       changed.push({ role: key, value: typeof value === 'string' ? value.toUpperCase() : value })
     }
     const base = entry.profile ?? {
@@ -1078,13 +1195,14 @@ export class DesignSystemProposals {
     const rules = kept.map(row => row.text),
       ruleSources = kept.map(row => row.source),
       ruleKinds = kept.map(row => row.kind)
-    const conflicts = turn === entry.turn ? reading.conflicts : mergeConflicts(reading.conflicts, [], active, turn)
+    const disputes = turn === entry.turn ? reading.conflicts : mergeConflicts(reading.conflicts, [], active, turn)
+    const conflicts = withoutGoneRules(disputes, reading.rules, rules)
     // An edit of a role with an open conflict for the whole design does not change the role. The Host applies neither
     // side of a conflict, so the role keeps its value (UC-010.A7).
     for (const edit of changed) {
       const key = edit.role
       if (conflicts.some(item => item.subject === key && (item.scope ?? 'all') === 'all')) continue
-      if (sources[key] !== 'kept')
+      if (sources[key] !== 'kept' && !sameThemeValue(edit.value, theme[key]))
         notUsed.push({
           kind: 'other',
           text: String(theme[key]),
@@ -1224,6 +1342,19 @@ function missingLetters(files: readonly BrandKeptFile[], assets: readonly BrandA
       : [],
   )
   return [...new Set(warnings)]
+}
+
+const nameList = (names: readonly string[]) =>
+  names.slice(0, ZIP_NAMES).join(', ') + (names.length > ZIP_NAMES ? ` and ${names.length - ZIP_NAMES} more` : '')
+
+/** An unused item for each presentation that the model reads as a guideline, because its text gives no rule (FR-167). */
+function slideGuides(files: readonly BrandTextFile[], kinds: readonly ModelFile[]): DesignSystemNotUsed[] {
+  const names = files.flatMap(({ name, parts }) =>
+    parts.flatMap(({ label }) =>
+      label.startsWith('slide ') && fileKind(kinds, name, label) === 'guideline' ? [entryName(name, label)] : [],
+    ),
+  )
+  return [...new Set(names)].map(text => ({ kind: 'other', text, reason: SLIDE_GUIDE_REASON, from: null }))
 }
 
 /** True when one file of the setup has the name, so that the name is one identity. */

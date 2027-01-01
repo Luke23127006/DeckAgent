@@ -12,6 +12,7 @@ import type {
   DesignSystemProposal,
   LogoPlacement,
 } from '@deckagent/host-contracts'
+import { LOGO_REASON } from './reading-forms.ts'
 
 /** The fields of a draft that become the saved design system. */
 export type DraftFields = Pick<
@@ -61,17 +62,26 @@ export function draftPreview(draft: DraftFields): DesignDraftPreview {
   return { cover: slide('cover'), content: slide('title-body') }
 }
 
+/** True when both places are the same corner and the same size. */
+export const isSamePlace = (a: LogoPlacement | undefined, b: LogoPlacement | undefined) =>
+  a?.corner === b?.corner && a?.size === b?.size
+
+type LogoFields = Pick<DesignSystemProposal, 'brandAssets' | 'logoPlacementFrom' | 'logoPlacementFile' | 'notUsed'>
+
 /**
- * The proposal with the logo placement of the save. A new placement comes from the user, so its source is `words`.
- * The same placement keeps its citation, and no placement keeps the logo as it is, without a default corner.
+ * The logo fields with the placement that the user chose in the review. A new placement comes from the user, so its
+ * source is `words`. The same placement keeps its citation, and no placement keeps the logo as it is, without a
+ * default corner. The choice closes each open position of the unused items.
  */
-export function placeLogo(proposal: DesignSystemProposal, placement: LogoPlacement | null): DesignSystemProposal {
-  const logo = proposal.brandAssets.find(asset => asset.kind === 'logo')
-  if (!placement || !logo) return proposal
-  if (logo.placement?.corner === placement.corner && logo.placement.size === placement.size) return proposal
+export function placeLogo(fields: LogoFields, placement: LogoPlacement | null): LogoFields {
+  const { brandAssets, logoPlacementFrom, logoPlacementFile } = fields
+  const logo = brandAssets.find(asset => asset.kind === 'logo')
+  if (!placement || !logo) return { brandAssets, logoPlacementFrom, logoPlacementFile, notUsed: fields.notUsed }
+  const notUsed = fields.notUsed.filter(item => item.kind !== 'other' || item.reason !== LOGO_REASON)
+  if (isSamePlace(logo.placement, placement)) return { brandAssets, logoPlacementFrom, logoPlacementFile, notUsed }
   return {
-    ...proposal,
-    brandAssets: proposal.brandAssets.map(asset =>
+    notUsed,
+    brandAssets: brandAssets.map(asset =>
       asset.kind === 'logo' ? { ...asset, placement: { corner: placement.corner, size: placement.size } } : asset,
     ),
     logoPlacementFrom: 'words',

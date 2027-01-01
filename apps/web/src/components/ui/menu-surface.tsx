@@ -10,7 +10,7 @@ export function MenuSurface({ className, ...props }: ComponentProps<'div'>) {
     <div
       {...props}
       className={cn(
-        'fixed z-50 grid gap-0.5 overflow-auto rounded-2xl border border-(--edge) bg-(--card) p-1 text-(length:--t-sm) text-(--ink) shadow-(--pop) [-webkit-backdrop-filter:var(--blur)] [backdrop-filter:var(--blur)] transition-[opacity,transform] duration-150 ease-(--ease-out) data-[side=above]:origin-bottom-right data-[side=below]:origin-top-right starting:scale-95 starting:opacity-0 motion-reduce:transition-none',
+        'fixed z-50 grid grid-cols-1 gap-0.5 overflow-auto rounded-2xl border border-(--edge) bg-(--card) p-1 text-(length:--t-sm) text-(--ink) shadow-(--pop) [-webkit-backdrop-filter:var(--blur)] [backdrop-filter:var(--blur)] transition-[opacity,transform] duration-150 ease-(--ease-out) data-[side=above]:origin-bottom-right data-[side=below]:origin-top-right starting:scale-95 starting:opacity-0 motion-reduce:transition-none',
         className,
       )}
     />

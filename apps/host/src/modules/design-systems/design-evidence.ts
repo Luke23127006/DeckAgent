@@ -1,15 +1,23 @@
-import type { BrandReading, BrandSource, DesignSystem, ThemeRole, readLogoPlacement } from '@deckagent/design'
+import type { BrandReading, BrandSource, DesignSystem, ThemeRole } from '@deckagent/design'
 import type { DesignImportReport, DesignSystemProposal, DesignSystemThemeRole } from '@deckagent/host-contracts'
 import type { BrandTextFile } from './brand-files.store.ts'
-import { namedRoles, type DesignInstruction } from './design-instructions.ts'
+import { requestedRoles, type DesignInstruction, type TurnRequest } from './design-instructions.ts'
 
-// A complete hex color. A longer hex string or a word after it is not the same token.
-const HEX = /(?<![\p{L}\p{N}#])#[0-9a-f]{6}(?![\p{L}\p{N}])/giu
+// A complete hex color. A longer hex string or a word after it is not the same token. A letter without a case, as in
+// Japanese, needs no space before a color or a number, so it is a border of the token.
+const HEX = /(?<![\p{LC}\p{N}#])#[0-9a-f]{6}(?![\p{LC}\p{N}])/giu
+
 // A signed integer or decimal number with an optional `px` unit. A number inside an identifier, as in `gpt-4` or
 // `h1`, a number in a hex token, and a percentage are not literals.
-const NUMBER = /(?<![\p{L}\p{N}#.,_]|[\p{L}\p{N}_][+-])[+-]?\d+(?:[.,]\d+)?(?:\s*px)?(?![\p{L}\p{N}%]|[.,]\d)/giu
+const NUMBER = /(?<![\p{LC}\p{N}#.,_]|[\p{LC}\p{N}_][+-])[+-]?\d+(?:[.,]\d+)?(?:\s*px)?(?![\p{LC}\p{N}%]|[.,]\d)/giu
 
-const normalize = (text: string) => text.normalize('NFC').replace(/\s+/gu, ' ').trim()
+// A size before `px` in a style summary. A number without `px` in a summary is a count, not a size.
+const PIXELS = /(?<![\p{LC}\p{N}#.,_]|[\p{LC}\p{N}_][+-])([+-]?\d+(?:[.,]\d+)?)\s*px(?![\p{LC}\p{N}])/giu
+
+/** The text with the usual letters and digits: a digit of another width is the same digit. */
+const normalize = (text: string) => text.normalize('NFKC').replace(/\s+/gu, ' ').trim()
+
+const numberOf = (text: string | undefined) => Number((text ?? '').replace(/\s*px$/iu, '').replace(',', '.'))
 
 const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')
 
@@ -21,15 +29,26 @@ export function containsLiteral(text: string, value: string | number): boolean {
   const words = normalize(text)
   if (typeof value === 'number') {
     if (!Number.isFinite(value)) return false
-    return [...words.matchAll(NUMBER)].some(
-      match => Number(match[0].replace(/\s*px$/iu, '').replace(',', '.')) === value,
-    )
+    return [...words.matchAll(NUMBER)].some(match => numberOf(match[0]) === value)
   }
   const literal = normalize(value)
   if (!literal) return false
   if (/^#[0-9a-f]{6}$/iu.test(literal))
     return [...words.matchAll(HEX)].some(match => match[0].toUpperCase() === literal.toUpperCase())
   return new RegExp(`(?<![\\p{L}\\p{N}])${escape(literal)}(?![\\p{L}\\p{N}])`, 'iu').test(words)
+}
+
+/**
+ * The colors and the sizes that a text states. Without a color and a size in `px`, each number counts as a size, as in
+ * `Title size: 40`.
+ */
+export function statedValues(text: string): (string | number)[] {
+  const words = normalize(text)
+  const clear = [
+    ...Array.from(words.matchAll(HEX), match => match[0].toUpperCase()),
+    ...Array.from(words.matchAll(PIXELS), match => numberOf(match[1])),
+  ]
+  return clear.length > 0 ? clear : Array.from(words.matchAll(NUMBER), match => numberOf(match[0]))
 }
 
 const same = (a: string | number | null, b: string | number) =>
@@ -101,28 +120,49 @@ export function attributeTheme(
   return { ...reading, theme, sources, fileSources, notUsed }
 }
 
+const UNASKED_REASON = 'DeckAgent found no request for this value in your words. You can set it in the review.'
+
+/** The unused item for a value of the model that a file value replaces. The user can have asked for it in other words. */
+export const unaskedValue = (role: ThemeRole, value: string | number): BrandReading['notUsed'][number] => ({
+  kind: 'other',
+  text: `${role} ${value}`,
+  reason: UNASKED_REASON,
+  from: null,
+})
+
+/** The unused items without a role that has the value of the item now, because a later turn or an edit gave the value. */
+export const withoutAppliedValues = (
+  notUsed: BrandReading['notUsed'],
+  theme: BrandReading['theme'],
+): BrandReading['notUsed'] => {
+  const applied = new Set(roles(theme).map(role => `${role} ${theme[role]}`.toUpperCase()))
+  return notUsed.filter(item => item.kind !== 'other' || !applied.has(item.text.toUpperCase()))
+}
+
 /**
  * The reading with the file value of a prior reading for each role that the model changed without evidence (Step 3
- * of FR-170). The words of this turn must not name the role, and no active record can forbid the prior value. The
- * role gets the source `kept`, so that `retainEvidence` restores the file source of the prior reading.
+ * of FR-170). The words of this turn must not ask for a change of the role, and no active record can forbid the prior
+ * value. The role gets the source `kept`, so that `retainEvidence` restores the file source of the prior reading.
  */
 export function keepFileEvidence(
   prior: BrandReading,
   reading: BrandReading,
   active: readonly DesignInstruction[],
-  words: string,
+  request: TurnRequest,
 ): BrandReading {
   const theme = { ...reading.theme },
-    sources = { ...reading.sources }
-  const named = namedRoles(words)
+    sources = { ...reading.sources },
+    notUsed = [...reading.notUsed]
+  const named = requestedRoles(request)
   for (const role of roles(theme)) {
     if (sources[role] !== 'inferred' || prior.sources[role] !== 'file' || named.has(role)) continue
     const value = prior.theme[role]
     if (active.some(item => item.operator === 'forbid' && same(item.value, value))) continue
+    if (!sameThemeValue(theme[role], value)) notUsed.push(unaskedValue(role, theme[role]))
     Object.assign(theme, { [role]: value })
     sources[role] = 'kept'
   }
-  return { ...reading, theme, sources }
+  return { ...reading, theme, sources, notUsed }
 }
 
 /** The method of a value with a file citation: a declared or an observed style, an image, or the text of the file. */
@@ -172,9 +212,6 @@ export type VisualPart = { from: BrandSource; png: string }
 
 const REJECTED_REASON = 'The cited location does not contain this value.'
 
-// A size before `px` in a style summary. A number without `px` in a summary is a count, not a size.
-const PIXELS = /(?<![\p{L}\p{N}#.,_]|[\p{L}\p{N}_][+-])([+-]?\d+(?:[.,]\d+)?)\s*px(?![\p{L}\p{N}])/giu
-
 /** The one item with the key, or null when no item or more than one item has it. */
 function single<T>(items: readonly T[], key: (item: T) => boolean): T | null {
   const found = items.filter(key)
@@ -195,7 +232,7 @@ function fragments(parts: readonly BrandTextFile[], from: BrandSource): string[]
 function fragmentHas(text: string, label: string, value: string | number) {
   if (label !== 'style summary') return containsLiteral(text, value)
   if (typeof value === 'number')
-    return [...normalize(text).matchAll(PIXELS)].some(match => Number((match[1] ?? '').replace(',', '.')) === value)
+    return [...normalize(text).matchAll(PIXELS)].some(match => numberOf(match[1]) === value)
   return /^#[0-9a-f]{6}$/iu.test(value) && containsLiteral(text, value)
 }
 
@@ -238,7 +275,7 @@ export async function checkCitations(
     Object.assign(theme, { [role]: base.theme[role] })
     sources[role] = 'kept'
     delete fileSources[role]
-    notUsed.push({ kind: 'other', text: role, reason: REJECTED_REASON, from: null })
+    notUsed.push({ kind: 'other', text: `${role} ${reading.theme[role]}`, reason: REJECTED_REASON, from: null })
   }
   for (const role of roles(theme)) {
     const cite = fileSources[role]
@@ -258,53 +295,6 @@ export async function checkCitations(
     reject(role)
   }
   return { ...reading, theme, sources, fileSources, notUsed }
-}
-
-const LOGO_NEGATIVE = new Set([
-  'not',
-  'no',
-  'never',
-  'without',
-  'avoid',
-  "don't",
-  'dont',
-  'don\u2019t',
-  'kh\u00f4ng',
-  '\u0111\u1eebng',
-])
-
-const LOGO_PIXELS: Readonly<Record<string, number>> = { small: 24, medium: 32, large: 40 }
-
-/** A pattern for the words as a whole phrase of a lower-case text. */
-const phrase = (words: string) => new RegExp(`(?<![\\p{L}\\p{N}])(?:${words})(?![\\p{L}\\p{N}])`, 'u')
-
-/** True when one affirmative clause of the text names the logo, the corner and the size of the placement. */
-function statesPlacement(text: string, placement: { readonly corner: string; readonly size: string }) {
-  const [vertical = '', horizontal = ''] = placement.corner.split('-')
-  // Only a hyphen or white space can come between the two corner words.
-  const corner = phrase(`${vertical}(?:-|\\s+)${horizontal}`)
-  const size = phrase(`${placement.size}|${LOGO_PIXELS[placement.size] ?? 0}\\s*px`)
-  return text.split(/[.!?;\n\r]+/u).some(clause => {
-    const lower = normalize(clause).toLowerCase()
-    const tokens = Array.from(lower.matchAll(/[\p{L}\p{N}'\u2019]+/gu), match => match[0])
-    if (!tokens.includes('logo') || tokens.some(token => LOGO_NEGATIVE.has(token))) return false
-    return corner.test(lower) && size.test(lower)
-  })
-}
-
-/**
- * The logo placement of the reading when its source states it (FR-099.h, FR-099.i). A placement without a file
- * needs the words of the user. A placement from a file needs one delivered fragment at its location. One text must
- * have one affirmative clause with `logo`, both corner words in order and the size. Otherwise the placement is null.
- */
-export function checkedLogo(
-  logo: ReturnType<typeof readLogoPlacement>,
-  words: string,
-  parts: readonly BrandTextFile[],
-): ReturnType<typeof readLogoPlacement> {
-  if (!logo) return null
-  const texts = logo.from ? fragments(parts, logo.from) : [words]
-  return texts.some(text => statesPlacement(text, logo.placement)) ? logo : null
 }
 
 /** True when two theme values are one value. A color compares in upper case, and another value exactly. */

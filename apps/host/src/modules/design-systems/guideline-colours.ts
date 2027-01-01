@@ -2,10 +2,12 @@ import type { BrandReading, BrandSource, DesignSystem, RuleConflict, ThemeRole }
 import type { BrandTextFile } from './brand-files.store.ts'
 import { deltaE00, hexToLab } from './color-difference.ts'
 import { COLOR_TOLERANCE, declaredColors } from './declared-conflicts.ts'
-import { asksForColor, namedRoles, type DesignInstruction } from './design-instructions.ts'
-import { quoteWords, type QuoteFinder } from './file-quotes.ts'
-import { fileKind, isGuideText, type GuideReply, type ModelFile, type ModelRule } from './guide-reply.ts'
+import { sameThemeValue, statedValues, unaskedValue } from './design-evidence.ts'
+import { asksForColor, requestedRoles, type DesignInstruction, type TurnRequest } from './design-instructions.ts'
+import { quoteWords, wordKey, type QuoteFinder } from './file-quotes.ts'
+import { fileKind, isGuideText, isTakenAway, type GuideReply, type ModelFile, type ModelRule } from './guide-reply.ts'
 import { DECLARED_THEME } from './ooxml-theme.ts'
+import { NONE_REASON } from './sample-content.ts'
 
 /** A color of a guideline whose quote is at the cited location and has the code. */
 export interface CheckedColour {
@@ -74,7 +76,7 @@ export function checkColours(reply: GuideReply, quotes: QuoteFinder): CheckedCol
  * a rule already, gives no other rule.
  */
 export function withColourBans(rules: readonly ModelRule[], colours: readonly CheckedColour[]): ModelRule[] {
-  const key = (text: string) => ` ${quoteWords(text).join(' ')} `
+  const key = (text: string) => ` ${wordKey(text)} `
   const known = rules.filter(rule => rule.kind !== 'none').map(rule => key(rule.text))
   const allowed = new Set(colours.filter(item => !item.isBanned).map(item => key(item.quote)))
   const bans: ModelRule[] = []
@@ -89,8 +91,10 @@ export function withColourBans(rules: readonly ModelRule[], colours: readonly Ch
 
 /** The facts without the bans of a sentence. */
 export function withoutBan(facts: GuideFacts, sentence: string): GuideFacts {
-  const key = (text: string) => quoteWords(text).join(' ')
-  return { ...facts, colours: facts.colours.filter(item => !item.isBanned || key(item.quote) !== key(sentence)) }
+  return {
+    ...facts,
+    colours: facts.colours.filter(item => !item.isBanned || wordKey(item.quote) !== wordKey(sentence)),
+  }
 }
 
 /** The text of a part that declares values. The counts of a style summary only describe the use of a value. */
@@ -143,19 +147,19 @@ export function applyGuide(
   reading: BrandReading,
   guide: GuidelineColours,
   active: readonly DesignInstruction[],
-  words: string,
+  request: TurnRequest,
   fill: 'all' | 'other' | 'none',
 ): BrandReading {
   const theme = { ...reading.theme },
     sources = { ...reading.sources },
     fileSources = { ...reading.fileSources },
     notUsed = [...reading.notUsed]
-  const named = namedRoles(words)
+  const named = requestedRoles(request)
   const isAsked = (role: ThemeRole) =>
     reading.sources[role] === 'words' ||
     isDecided(active, role) ||
     (reading.sources[role] === 'inferred' && named.has(role)) ||
-    (reading.sources[role] !== 'kept' && asksForColor(words, role))
+    (reading.sources[role] !== 'kept' && asksForColor(request, role))
   const slideRoles = new Set<ThemeRole>(['color.accent', 'color.accent2', 'color.accent3', 'color.text'])
 
   for (const role of COLOUR_ROLES) {
@@ -175,6 +179,7 @@ export function applyGuide(
       .filter(item => !active.some(now => now.operator === 'forbid' && String(now.value).toUpperCase() === item.value))
     const [first] = stated
     if (!first || (sources[role] === 'file' && stated.some(item => item.value === value))) continue
+    if (sources[role] === 'inferred' && first.value !== value) notUsed.push(unaskedValue(role, value))
     Object.assign(theme, { [role]: first.value })
     sources[role] = 'file'
     fileSources[role] = first.from
@@ -217,26 +222,39 @@ export function guideConflicts(
 }
 
 /**
- * The unused items without a line of a guideline that the design uses: the color of a role, or a ban. Only an item of
- * the model can have such a line. An item of the Host always tells a true reason.
+ * The unused items of the reading without a part that the design uses: a rule, a color of the theme, or a line of a
+ * guideline with the color of a role, with a ban, or with only values of the design from that place. The model can give
+ * such a part as unused, or as a line without an instruction. Each other item of the Host tells a true reason.
  */
 export function withoutUsedLines(
-  notUsed: BrandReading['notUsed'],
+  { notUsed, theme, rules, fileSources }: Pick<BrandReading, 'notUsed' | 'theme' | 'rules' | 'fileSources'>,
   model: BrandReading['notUsed'],
   colours: readonly CheckedColour[],
-  theme: DesignSystem['theme'],
 ): BrandReading['notUsed'] {
-  const key = (text: string) => quoteWords(text).join(' ')
-  const used = new Set(
+  const places = new Map(Object.entries(fileSources))
+  const isApplied = (value: string | number, { file, location }: BrandSource) =>
+    Object.entries(theme).some(([role, own]) => {
+      const cite = places.get(role)
+      return cite?.file === file && cite.location === location && sameThemeValue(own, value)
+    })
+  const givesOnlyValues = (item: BrandReading['notUsed'][number]) => {
+    if (item.kind !== 'other' || item.reason !== NONE_REASON || !item.from) return false
+    const { from } = item
+    const values = statedValues(item.text)
+    return values.length > 0 && values.every(value => isApplied(value, from))
+  }
+  const applied = new Set([...rules, ...COLOUR_ROLES.map(role => String(theme[role]))].map(wordKey))
+  const quoted = new Set(
     colours.flatMap(({ value, role, isBanned, quote }) =>
-      isBanned || (role && String(theme[role]).toUpperCase() === value) ? [key(quote)] : [],
+      isBanned || (role && String(theme[role]).toUpperCase() === value) ? [wordKey(quote)] : [],
     ),
   )
+  // A sentence that gives a color can also be a rule. When the words take the rule away, its item stays.
   const isUsed = (item: BrandReading['notUsed'][number]) =>
     item.kind === 'other' &&
-    used.has(key(item.text)) &&
+    (applied.has(wordKey(item.text)) || (quoted.has(wordKey(item.text)) && !isTakenAway(item))) &&
     model.some(own => own.kind === 'other' && own.text === item.text && own.reason === item.reason)
-  return notUsed.filter(item => !isUsed(item))
+  return notUsed.filter(item => !isUsed(item) && !givesOnlyValues(item))
 }
 
 /**

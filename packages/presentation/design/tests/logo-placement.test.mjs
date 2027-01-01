@@ -55,19 +55,28 @@ test('A design system and a snapshot keep the placement of the logo', () => {
 test('A reading can give the placement of the logo, with the file that it comes from', () => {
   assert.equal(readLogoPlacement(base, []), null)
   assert.equal(readLogoPlacement({ ...base, logo: null }, []), null)
-  assert.deepEqual(readLogoPlacement({ ...base, logo: { corner: 'top-left', size: 'small', from: null } }, []), {
+  const quote = 'Small logo, top left.'
+  const words = { corner: 'top-left', size: 'small', quote, from: null }
+  assert.deepEqual(readLogoPlacement({ ...base, logo: words }, []), {
     placement: { corner: 'top-left', size: 'small' },
+    quote,
     from: null,
   })
   const from = { file: 'brand.pdf', location: 'p. 2' }
-  assert.deepEqual(readLogoPlacement({ ...base, logo: { ...placement, from } }, ['brand.pdf']), { placement, from })
+  assert.deepEqual(readLogoPlacement({ ...base, logo: { ...placement, quote, from } }, ['brand.pdf']), {
+    placement,
+    quote,
+    from,
+  })
   for (const value of [
     { ...placement },
-    { ...placement, from: { file: 'other.pdf', location: 'p. 1' } },
-    { corner: 'top-left', size: 'tiny', from: null },
+    { ...placement, from },
+    { ...placement, quote: ' ', from },
+    { ...placement, quote, from: { file: 'other.pdf', location: 'p. 1' } },
+    { ...words, size: 'tiny' },
   ])
     assert.throws(() => readLogoPlacement({ ...base, logo: value }, ['brand.pdf']), invalid('DESIGN_READING_INVALID'))
-  const reading = applyBrandReading(neutral, { ...base, logo: { ...placement, from: null } }, [])
+  const reading = applyBrandReading(neutral, { ...base, logo: { ...placement, quote, from: null } }, [])
   assert.equal(reading.logoPlacementFrom, null)
   assert.equal(reading.logoPlacementFile, null)
 })

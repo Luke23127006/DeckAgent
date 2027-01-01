@@ -1,8 +1,9 @@
 /**
- * Tests: a slide with a logo reads back and renders, and the logo does not move the content.
+ * Tests: a slide with a logo reads back and renders, and its content starts below the logo.
  * Environment: real local headless Chromium via CDP on a 1280x720 viewport with the network blocked.
  * Run: corepack pnpm@11.28.5 build && node --test apps/host/tests/brand-logo-renderer.test.mjs
- * Expected values source: docs/UCs/design-systems.md (BR-017.V8, FR-099.g).
+ * Expected values source: docs/UCs/design-systems.md (BR-017.V8, BR-017.V17, FR-099.g). The top margin is 32 px, and
+ * 72 px with a large logo at the top.
  */
 import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync } from 'node:fs'
@@ -58,7 +59,8 @@ test('A slide with a logo reads back and renders in a real browser', { timeout: 
     const withLogo = await renderer.render(await page('ds-logo'), ['Quarterly review'], signal, 'user-edit')
     const without = await renderer.render(await page('ds-none'), ['Quarterly review'], signal, 'user-edit')
     const title = result => result.regions.find(region => region.nodeId === '__title').bounds
-    assert.deepEqual(title(withLogo), title(without))
+    assert.equal(title(without).y, 32)
+    assert.deepEqual(title(withLogo), { ...title(without), y: 72 })
   } finally {
     await renderer.close()
     rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
